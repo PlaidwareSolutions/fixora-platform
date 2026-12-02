@@ -123,13 +123,44 @@ All paths under `domains/growth/src/` unless named.
 
 ## 9. Break-by-hand
 
-Each key rule broken once by a scripted one-edit mutation; the named test must fail. Results in section 10.
+Each key rule broken once by a scripted one-edit mutation (applied, the named suite run on the private PostgreSQL, the file restored); every named test failed, and the suites pass again on the restored tree.
+
+| # | Mutation | Suite run | Failed |
+| --- | --- | --- | --- |
+| 1 | `publishRecord` never appends (the outbox write removed) | `growth-events.integration.test.ts` | 7 of 7 (every AC-1 test) |
+| 2 | The `consent_type === 'marketing'` filter removed from the withdrawal consumer | `consumers.integration.test.ts` | "another consent type, a person with no recipient, and a requested send are left alone" |
+| 3 | The `enabled` check removed from the preference consumer | `consumers.integration.test.ts` | "AC-3: marketing switched off on any channel ... switching on writes nothing" |
+| 4 | The tombstone skip removed from the audience job | `jobs.integration.test.ts` | "D-10: a scripted source ... skips a tombstoned person ..." |
+| 5 | The freshness refusal mapped as a failure instead of `held` | `jobs.integration.test.ts` | "G-GROW-003-1 undecided: the send job holds ..." |
+| 6 | The delete guard of migration `0129` disabled (`IF false`) | `erasure.integration.test.ts` | "D-7: the full run ..." and "a window not yet passed erases nothing; a veto wins ..." (the refusals by constraint name) |
+| 7 | `campaign_type` dropped from the `CAMPAIGN_SEND_REQUESTED` payload | `growth-events.integration.test.ts` | "D-4 (FIX-ENG-007 I-1): RequestCampaignSend writes exactly one CAMPAIGN_SEND_REQUESTED with the agreed payload" |
+| 8 | `growth.process-campaign-recipients` removed from `EVALUATE_SYSTEM_ACTOR_KEYS` | Trust & Risk `command-support.test.ts` | "lists only the requirement-set read, the matching job and the two Growth recipient jobs ..." |
+| 9 | `REVIEW_SUBMITTED` removed from the not-built consumers | `contracts/deferred.test.ts` | "consumed: the six built consumers and the six not built, together the manifest" |
 
 ## 10. Completion record
 
-Filled at the end of the build.
+**Scope delivered.** Part A as section 2: six events registered and written through the outbox; six consumers (two contact, four erasure); two scheduled jobs and the unscheduled erasure pass; migration `0129_growth-events-and-erasure.sql`; system-actor registry version 40 (nine actors); the two job actors in Trust & Risk `EVALUATE_SYSTEM_ACTOR_KEYS`; `growth-aggregate-operation` active and bound in `fixora-worker`; `growth-erasure-intent` deferred; the port adapters moved into Growth's `./application` entry; the event and job modules live under `application/commands/` (`REPO_DOMAIN_LAYOUT`); `growth.promotional-frequency` not declared (D-11).
 
-## 11. Build state (WIP, 2026-12-01)
+**Acceptance (Part A).** AC-1, AC-2, AC-3 and AC-5 are met by the tests of section 6. AC-4 belongs to Part B. Primary flow step 3's `LifecycleRecalculation` and `AttributionProjection` are not built, each with its reason pinned (G-GROW-004-3, G-GROW-004-4); the lead decides whether that closes the row.
+
+**Status.** Left at `READY` on this branch, as the lead instructed for a Part A that meets every Part A criterion. Consequence: `node scripts/progress-metrics.mjs --check` and the `scripts/progress-metrics.test.mjs` subtest "the committed report agrees with a fresh computation of this tree" report `MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-GROW-004` (implementation commits with a `READY` status) until the completing pull request sets `**Status:** DONE`, its ledger row, and runs `node scripts/reconcile.mjs --sync` (owner decision 2026-11-29), or the branch sets `IN PROGRESS`.
+
+**Validation (private PostgreSQL 16 and Redis, 2026-12-02).**
+
+| Suite | Result |
+| --- | --- |
+| `domains/growth` unit / contract / integration | 318 / 9 / 138 pass |
+| `apps/worker` unit / integration | 121 / 115 pass |
+| `apps/api` unit / integration | 1550 / 1623 pass, 1 todo (the one integration file that failed in the full run, `vs-005-service-execution`, failed while the break-by-hand suites shared the same database and Redis; alone it passes 19 of 19) |
+| `platform/retention`, `platform/database`, `platform/events`, `event-types` | 82, 419, 54, 9 pass |
+| Trust & Risk `command-support.test.ts` | pass |
+| `test:architecture` | 36 pass |
+| `workspace:validate`, `events:validate`, `contracts:validate`, `db:validate` (0001..0129) | OK |
+| `eslint .` in every changed package; `prettier --check` on every touched file | clean |
+| `node --test scripts/*.test.mjs` | 382 of 383; the one failure is the status check above |
+| Break-by-hand (section 9) | 9 of 9 mutations caught |
+
+## 11. Build state (WIP, 2026-12-01; superseded by section 10)
 
 Done and committed: the six registered events (contracts, examples, registry entries, `@fixora/event-types`), the event builders and writer (`application/events/growth-events.ts`) wired into every command, the required outbox at composition (D-3), system-actor registry version 40 (nine actors), the two contact consumers and the four erasure consumers (`application/events/consumers.ts`), the two jobs and the erasure pass (`application/jobs/`), the key expiry operation and the active `growth-aggregate-operation` class, the deferred `growth-erasure-intent` class, migration `0129_growth-events-and-erasure.sql`, the erasure repository and the new repository methods, the moved port adapters (D-13), the Trust & Risk `EVALUATE_SYSTEM_ACTOR_KEYS` change, the erasure-coverage row (participant), the worker composition (`apps/worker/src/growth-composition.ts`: region and staff-grant ports are refusing stubs, no candidate source; consumers and both jobs wired, the pass not scheduled), the API compositions passing the outbox, the manifest `consumes` additions and the not-built lists in `contracts/events.ts`. Growth unit (304) and integration suites pass on a private PostgreSQL, including the new `growth-events.integration.test.ts` (7) and `consumers.integration.test.ts` (5).
 
