@@ -438,6 +438,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         createMarketplaceSupplyFacade({ database: decisionDatabase }),
       ),
       environment: config.runtime.APP_ENV,
+      // FIX-DIAG-011 review M-1: the rollout approval re-reads both staff grants in its transaction
+      staffGrants: customerIdentity.application.staffGrants,
       outbox,
       ...(objectStore === undefined ? {} : { objectStore }),
       // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)

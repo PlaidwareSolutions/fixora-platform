@@ -4,6 +4,7 @@
  * limits. Test-only: excluded from the build and never composed by a bootstrap.
  */
 import {
+  type AiRolloutEnvironment,
   type DiagnosisApplication,
   type MediaConsentPort,
   type MediaLimits,
@@ -20,6 +21,8 @@ import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
+import { composeRolloutStaffGrants } from '../composition/diagnosis.js';
+import type { StaffGrantChecks } from '../composition/feature-flags.js';
 import type { DiagnosisRoutesOptions } from '../routes/diagnosis.js';
 
 export const TEST_MEDIA_LIMITS: MediaLimits = Object.freeze({
@@ -45,6 +48,13 @@ export function diagnosisRoutesForTests(input: {
    * absent, a fake that holds no trade, so a reviewer's trade is refused as unknown.
    */
   readonly tradeCatalog?: TradeCatalogPort;
+  /** FIX-DIAG-011 D-6: the environment whose AI rollout record the routes serve; development when absent. */
+  readonly environment?: AiRolloutEnvironment;
+  /**
+   * FIX-DIAG-011 review M-1: Customer & Identity's staff-grant check, bound as the production
+   * composition binds it; absent, an AI rollout approval refuses to run.
+   */
+  readonly staffGrants?: StaffGrantChecks;
 }): DiagnosisRoutesOptions & {
   /** The governed settings the application reads each time; a test sets `maxWaitSeconds` (FIX-HO-006). */
   readonly settings: { maxEvidenceReturns: number | null; maxWaitSeconds: number | null };
@@ -81,6 +91,10 @@ export function diagnosisRoutesForTests(input: {
     safety,
     tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
     objectStore: store,
+    environment: input.environment ?? 'development',
+    ...(input.staffGrants === undefined
+      ? {}
+      : { rolloutStaffGrants: composeRolloutStaffGrants(input.staffGrants) }),
   });
   return {
     application,

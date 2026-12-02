@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   GOVERNED_EVIDENCE_RETURNS,
   composeDiagnosis,
+  composeRolloutStaffGrants,
   createRetentionHoldAdapter,
   createTradeCatalogAdapter,
   diagnosisApplicationOptions,
@@ -29,6 +30,7 @@ const deps = (environment: 'development' | 'staging' | 'production') =>
     retentionHold: { isHeld: () => Promise.reject(new Error('unused')) },
     tradeCatalog: { isKnownTrade: () => Promise.reject(new Error('unused')) },
     environment,
+    staffGrants: { lockActiveStaffGrant: () => Promise.reject(new Error('unused')) },
     outbox: { append: () => Promise.reject(new Error('unused')) },
   }) as never;
 
@@ -65,6 +67,12 @@ describe('the Diagnosis composition release gate', () => {
     expect(diagnosisApplicationOptions(withLimits).governance?.settings.maxEvidenceReturns).toBe(
       GOVERNED_EVIDENCE_RETURNS,
     );
+  });
+
+  test('FIX-DIAG-011 D-6: the AI rollout record is the one of the environment the API serves', () => {
+    for (const environment of ['development', 'staging', 'production'] as const) {
+      expect(diagnosisApplicationOptions(deps(environment)).environment).toBe(environment);
+    }
   });
 
   test('production refuses the placeholder governance; staging and development accept it', () => {
@@ -128,5 +136,28 @@ describe('the trade-catalog adapter (FIX-DIAG-010 D-3; ADR-0011 S6)', () => {
       tradeCatalog,
     } as never);
     expect(options.tradeCatalog).toBe(tradeCatalog);
+  });
+});
+
+describe('FIX-DIAG-011 review M-1: the rollout approval staff-grant port', () => {
+  test('binds the approver to ai-rollout.decide and the proposer to ai-rollout.propose, in the caller transaction', async () => {
+    const calls: [unknown, string, string][] = [];
+    const port = composeRolloutStaffGrants({
+      lockActiveStaffGrant: (tx, userId, permission) => {
+        calls.push([tx, userId, permission.key]);
+        return Promise.resolve(permission.key === 'ai-rollout.decide');
+      },
+    });
+    const tx = {} as never;
+    expect(await port.lockApproverGrant(tx, 'approver')).toBe(true);
+    expect(await port.proposerStillEligible(tx, 'proposer')).toBe(false);
+    expect(calls).toEqual([
+      [tx, 'approver', 'ai-rollout.decide'],
+      [tx, 'proposer', 'ai-rollout.propose'],
+    ]);
+  });
+
+  test('the production composition binds it, so an approval can run', () => {
+    expect(diagnosisApplicationOptions(deps('staging')).rolloutStaffGrants).toBeDefined();
   });
 });
