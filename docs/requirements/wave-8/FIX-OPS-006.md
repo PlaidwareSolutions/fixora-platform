@@ -1,6 +1,6 @@
 # FIX-OPS-006 - Operations: manual actions with recorded input
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row, before FIX-VS-009 (added on 2026-12-02 under the owner's standing rule, gap G-OPS-002-4; see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P0
