@@ -2,6 +2,7 @@ import type {
   AiRolloutListResponse,
   AiRolloutResponse,
   AiVersionListResponse,
+  ModelEvaluationAgreementResponse,
   ModelVersionRegistrationResponse,
   PromptVersionRegistrationResponse,
   RuleVersionRegistrationResponse,
@@ -14,13 +15,15 @@ import {
   readWith,
   submit,
 } from '../commands/command-api';
+import { type Evidence, ofSet } from './evidence';
 import { type AiRefusal, aiRefusalOf } from './refusals';
-import type { ContentDraft, ModelDraft, VersionSet } from './versions';
+import { type ContentDraft, type ModelDraft, type VersionSet, pendingOf } from './versions';
 
 /**
- * Every call the AI versions screen makes (FIX-MGMT-007 D-2): the eight FIX-DIAG-011 staff routes
- * under `/api/v1/manage/ai-versions` and `/api/v1/manage/ai-rollouts`, through the shared command
- * layer. The reads take no key. Each command takes one key per submission, reused on a retry of the
+ * Every call the AI versions screen makes (FIX-MGMT-007 D-2, D-16): the eight FIX-DIAG-011 staff
+ * routes under `/api/v1/manage/ai-versions` and `/api/v1/manage/ai-rollouts` and the evidence read
+ * of Part 2 (`getModelEvaluationAgreement`, FIX-INT-006), through the shared command layer. The
+ * reads take no key. Each command takes one key per submission, reused on a retry of the
  * same body, so a step-up resend is the same request (FIX-API-003). Register, propose and approve
  * are staff power actions; a decline is not.
  */
@@ -29,13 +32,50 @@ export type AiResult<T> = CommandResult<T, AiRefusal>;
 
 export const AI_SCOPE = 'ai';
 
-/** What the screen shows: this environment's rollouts and the registered versions they name. */
+/** The evaluation evidence of the sets shown; a set that is not there has none to read. */
+export interface AiEvidence {
+  readonly active: Evidence<ModelEvaluationAgreementResponse> | undefined;
+  readonly pending: Evidence<ModelEvaluationAgreementResponse> | undefined;
+}
+
+/**
+ * What the screen shows: this environment's rollouts, the registered versions they name, and the
+ * evidence beside them.
+ */
 export interface AiView {
   readonly rollouts: AiRolloutListResponse;
   readonly versions: AiVersionListResponse;
+  readonly evidence: AiEvidence;
 }
 
-/** Both reads, or the first refusal: a set is never shown without the versions that name it. */
+/**
+ * The evaluation figures of one exact version set (D-16). A refusal does not fail the screen: the
+ * figures are then said to be unread, with the reference. An answer naming another set than the one
+ * asked for is not shown either.
+ */
+export async function readAgreement(
+  deps: CommandDeps,
+  set: VersionSet,
+): Promise<Evidence<ModelEvaluationAgreementResponse>> {
+  const query = {
+    model_version_id: set.model_version_id,
+    prompt_version_id: set.prompt_version_id,
+    rule_version_id: set.rule_version_id,
+  };
+  const read = await readWith(deps, aiRefusalOf, (correlationId) =>
+    deps.api.call('getModelEvaluationAgreement', { query, correlationId }),
+  );
+  if (!read.ok) return { state: 'unread', reference: read.refusal.reference };
+  return ofSet(read.data, set)
+    ? { state: 'read', data: read.data }
+    : { state: 'unread', reference: undefined };
+}
+
+/**
+ * The two governing reads, or the first refusal: a set is never shown without the versions that
+ * name it. Then the evidence of the set that runs and of the proposal waiting, which never fails
+ * the read.
+ */
 export async function readAi(deps: CommandDeps): Promise<AiResult<AiView>> {
   const rollouts = await readWith(deps, aiRefusalOf, (correlationId) =>
     deps.api.call('listAiRollouts', { query: {}, correlationId }),
@@ -45,9 +85,15 @@ export async function readAi(deps: CommandDeps): Promise<AiResult<AiView>> {
     deps.api.call('listAiVersions', { correlationId }),
   );
   if (!versions.ok) return versions;
+  const { active } = rollouts.data;
+  const pending = pendingOf(rollouts.data.rollouts);
+  const evidence: AiEvidence = {
+    active: active === null ? undefined : await readAgreement(deps, active),
+    pending: pending === undefined ? undefined : await readAgreement(deps, pending),
+  };
   return {
     ok: true,
-    data: { rollouts: rollouts.data, versions: versions.data },
+    data: { rollouts: rollouts.data, versions: versions.data, evidence },
     replayed: false,
   };
 }

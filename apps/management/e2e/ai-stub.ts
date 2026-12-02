@@ -3,7 +3,10 @@ import { ADMIN_ME, ME_ID, type Recorded } from './geography-stub';
 
 /**
  * A real-shaped stand-in for the eight FIX-DIAG-011 routes the AI versions screen calls
- * (FIX-MGMT-007 AC-2). It keeps state and answers with the contract's envelopes and codes, applying
+ * (FIX-MGMT-007 AC-2) and the evidence read of Part 2 (`getModelEvaluationAgreement`, FIX-INT-006:
+ * one exact version set by its three ids, every figure withheld while no minimum group size is
+ * composed, and with one composed a figure shown only when each count it is made of reaches it). It
+ * keeps state and answers with the contract's envelopes and codes, applying
  * the server's rules the screen depends on: one environment; the active rollout the proposer read
  * (`DIAGNOSIS_AI_ROLLOUT_STALE`); a provider change, no change and every model switch refused at
  * proposal (`DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT`, `DIAGNOSIS_AI_ROLLOUT_NO_CHANGE`,
@@ -136,6 +139,20 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   decide: ['expected_version', 'reason'],
 };
 
+export interface StubEvaluations {
+  readonly evaluations: number;
+  readonly reviewed: number;
+  readonly agreed: number;
+  readonly technician: number;
+}
+export const setKey = (set: {
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+}): string => `${set.model_version_id}|${set.prompt_version_id}|${set.rule_version_id}`;
+export const AGREEMENT = '/api/v1/manage/analytics/model-evaluation-agreement';
+const SET_FIELDS = ['model_version_id', 'prompt_version_id', 'rule_version_id'] as const;
+
 export class AiStub {
   readonly models: StubModel[] = [
     {
@@ -214,6 +231,12 @@ export class AiStub {
   /** Versions that are registered but not among the newest the list read answers. */
   readonly unlisted = new Set<string>();
   actor: string = ME_ID;
+  /** The composed minimum group size (OD-W9-15): none on main, so every figure is withheld. */
+  minimumGroupSize: number | null = null;
+  /** The evaluation counts the server holds per version set (`setKey`); a set not here has none. */
+  readonly evaluations = new Map<string, StubEvaluations>();
+  /** Answers the evidence read of these sets (`setKey`) instead of the figures: a refusal. */
+  readonly agreementAnswers = new Map<string, ApiAnswer>();
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
 
   /** An environment in which nothing was ever rolled out. */
@@ -229,6 +252,48 @@ export class AiStub {
 
   pending(): StubAiRollout | undefined {
     return this.rollouts.find((r) => r.status === 'PROPOSED');
+  }
+
+  /** The evidence reads received, as the query each named. */
+  readonly agreementReads: Record<string, string>[] = [];
+
+  private agreement(query: Readonly<Record<string, string>>): ApiAnswer {
+    const asked = { ...query };
+    this.agreementReads.push(asked);
+    const extra = Object.keys(asked).filter((f) => !(SET_FIELDS as readonly string[]).includes(f));
+    if (extra.length > 0) this.violations.push(`GET ${AGREEMENT}: query ${extra.join(',')}`);
+    const bad = SET_FIELDS.filter((f) => !UUID.test(asked[f] ?? ''));
+    if (bad.length > 0) {
+      this.violations.push(`GET ${AGREEMENT}: ${bad.join(',')} not an id`);
+      return err(400, 'INTELLIGENCE_REQUEST_INVALID', { fields: bad });
+    }
+    const set = {
+      model_version_id: asked.model_version_id ?? '',
+      prompt_version_id: asked.prompt_version_id ?? '',
+      rule_version_id: asked.rule_version_id ?? '',
+    };
+    const refused = this.agreementAnswers.get(setKey(set));
+    if (refused !== undefined) return refused;
+    const held = this.evaluations.get(setKey(set)) ?? {
+      evaluations: 0,
+      reviewed: 0,
+      agreed: 0,
+      technician: 0,
+    };
+    const minimum = this.minimumGroupSize;
+    const value = (numerator: number, denominator?: number) =>
+      minimum === null
+        ? { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' }
+        : numerator < minimum || (denominator !== undefined && denominator < minimum)
+          ? { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' }
+          : { status: 'SHOWN', numerator, ...(denominator === undefined ? {} : { denominator }) };
+    return ok({
+      ...set,
+      minimum_group_size: minimum,
+      evaluations: value(held.evaluations),
+      review_agreement: value(held.agreed, held.reviewed),
+      technician_confirmed: value(held.technician),
+    });
   }
 
   commands(): Recorded[] {
@@ -291,6 +356,10 @@ export class AiStub {
         prompts: this.prompts.filter((p) => !this.unlisted.has(p.prompt_version_id)),
         rules: this.ruleVersions,
       });
+    }
+    if (method === 'GET' && path === AGREEMENT) {
+      if (key !== undefined) this.violations.push(`${method} ${path}: a key on a read`);
+      return this.agreement(request.query);
     }
     const register = /^\/api\/v1\/manage\/ai-versions\/(models|prompts|rules)$/.exec(path);
     const propose = path === '/api/v1/manage/ai-rollouts';

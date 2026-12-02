@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { keyOf, ok, problem, setup } from '../test-api';
-import { decideAiRollout, proposeAiRollout, readAi, registerModel, registerPrompt } from './ai-api';
+import {
+  decideAiRollout,
+  proposeAiRollout,
+  readAgreement,
+  readAi,
+  registerModel,
+  registerPrompt,
+} from './ai-api';
 
 const ROLLOUT = '90000000-0000-4000-8000-000000000001';
 const SET = {
@@ -11,12 +18,38 @@ const SET = {
 };
 const LIST = { environment: 'staging', active: null, rollouts: [], next_after: null };
 const VERSIONS = { models: [], prompts: [], rules: [] };
+const ACTIVE_SET = { ...SET, prompt_version_id: 'b0000000-0000-4000-8000-000000000001' };
+const UNDECIDED = { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' };
+const agreement = (set: typeof SET) => ({
+  ...set,
+  minimum_group_size: null,
+  evaluations: UNDECIDED,
+  review_agreement: UNDECIDED,
+  technician_confirmed: UNDECIDED,
+});
+const WITH_PENDING = {
+  environment: 'staging',
+  active: { ...ACTIVE_SET, ai_rollout_id: ROLLOUT, status: 'ACTIVE' },
+  rollouts: [
+    { ...SET, ai_rollout_id: '90000000-0000-4000-8000-000000000002', status: 'PROPOSED' },
+    { ...ACTIVE_SET, ai_rollout_id: ROLLOUT, status: 'ACTIVE' },
+  ],
+  next_after: null,
+};
 
 describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
   it('reads the rollouts and the versions together, without a key; either failing fails the read', async () => {
     const { deps, seen } = await setup([ok(LIST), ok(VERSIONS)]);
     const read = await readAi(deps);
-    expect(read).toMatchObject({ ok: true, data: { rollouts: LIST, versions: VERSIONS } });
+    expect(read).toMatchObject({
+      ok: true,
+      data: {
+        rollouts: LIST,
+        versions: VERSIONS,
+        evidence: { active: undefined, pending: undefined },
+      },
+    });
+    // with no set there is no evidence to read
     expect(seen.map((s) => `${s.method} ${new URL(s.url).pathname}`)).toEqual([
       'GET /api/v1/manage/ai-rollouts',
       'GET /api/v1/manage/ai-versions',
@@ -24,6 +57,57 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
     expect(seen.map(keyOf)).toEqual([undefined, undefined]);
     const failing = await setup([ok(LIST), problem(403, 'AUTH_FORBIDDEN')]);
     expect((await readAi(failing.deps)).ok).toBe(false);
+  });
+
+  it('reads the evaluation figures of the set that runs and of the proposal waiting, each by its three ids (D-16)', async () => {
+    const { deps, seen } = await setup([
+      ok(WITH_PENDING),
+      ok(VERSIONS),
+      ok(agreement(ACTIVE_SET)),
+      ok(agreement(SET)),
+    ]);
+    const read = await readAi(deps);
+    expect(read).toMatchObject({
+      ok: true,
+      data: {
+        evidence: {
+          active: { state: 'read', data: ACTIVE_SET },
+          pending: { state: 'read', data: SET },
+        },
+      },
+    });
+    const calls = seen.slice(2).map((s) => new URL(s.url));
+    expect(calls.map((url) => url.pathname)).toEqual(
+      Array(2).fill('/api/v1/manage/analytics/model-evaluation-agreement'),
+    );
+    expect(calls.map((url) => Object.fromEntries(url.searchParams))).toEqual([ACTIVE_SET, SET]);
+    expect(seen.slice(2).map(keyOf)).toEqual([undefined, undefined]);
+  });
+
+  it('an evidence read that is refused does not fail the screen: the figures are unread, with the reference and no server prose (B9)', async () => {
+    const { deps } = await setup([
+      ok(WITH_PENDING),
+      ok(VERSIONS),
+      problem(403, 'AUTH_FORBIDDEN'),
+      ok(agreement(SET)),
+    ]);
+    const read = await readAi(deps);
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.data.evidence.active).toEqual({
+      state: 'unread',
+      reference: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+    });
+    expect(read.data.evidence.pending).toMatchObject({ state: 'read' });
+    expect(JSON.stringify(read)).not.toContain('SERVER PROSE');
+  });
+
+  it('an answer that names another set than the one asked for is not shown (B10)', async () => {
+    const { deps } = await setup([ok(agreement(SET))]);
+    expect(await readAgreement(deps, ACTIVE_SET)).toEqual({
+      state: 'unread',
+      reference: undefined,
+    });
   });
 
   it('a proposal always names the active rollout read, null when none (B3)', async () => {

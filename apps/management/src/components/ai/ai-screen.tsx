@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { holds } from '../../lib/access';
 import { type AiView, readAi } from '../../lib/ai/ai-api';
+import { EVIDENCE_STANDING_TEXT } from '../../lib/ai/evidence';
 import { type AiRefusal, aiCopy } from '../../lib/ai/refusals';
 import {
   AI_ROLLOUT_DECIDE_PERMISSION,
@@ -26,6 +27,7 @@ import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { AgreementView } from './ai-evidence';
 import {
   type AiFormContext,
   AiOutcomeView,
@@ -42,7 +44,8 @@ import {
  * analysis runs as, the proposal waiting for a second person, the rollout history, and the governed
  * commands over the eight FIX-DIAG-011 routes. The screen offers a prompt or rule change and a
  * rollback; it holds no control for the model that runs, the provider or the switch-off (AC-3).
- * Evaluation and cost evidence are not shown: no read of them exists yet (gap G-MGMT-007-1).
+ * Part 2 adds the evidence beside the sets: the evaluation figures of the set that runs and of the
+ * proposal waiting (FIX-INT-006), as the server answers them.
  */
 
 const REPORT = Object.freeze({ name: 'ai_load_failed', route: '/manage/ai' });
@@ -94,6 +97,13 @@ function Pending({
       </dl>
       <h3>Proposed versions</h3>
       <SetView set={rollout} view={view} testId="pending-set" />
+      {view.evidence.pending === undefined ? null : (
+        <AgreementView
+          evidence={view.evidence.pending}
+          of="the proposed versions"
+          testId="pending-agreement"
+        />
+      )}
       {current ? null : (
         <p className="notice" data-testid="pending-stale">
           The versions that run changed since this was proposed: it can no longer be approved.
@@ -261,10 +271,8 @@ export function AiScreen() {
         approval cannot be recorded yet, so the server refuses a model switch. Switching the
         analysis off: that is the service&rsquo;s own configuration.
       </p>
-      <p className="notice" data-testid="no-evidence">
-        Evaluation results and the cost against the monthly ceiling are not shown yet: no read of
-        them exists. A proposal carries a reference to the evidence, which the approver reads where
-        it is kept.
+      <p className="notice" data-testid="evidence-note">
+        {EVIDENCE_STANDING_TEXT}
       </p>
       {outcome === undefined ? null : <AiOutcomeView outcome={outcome} />}
       <p>
@@ -311,6 +319,13 @@ export function AiScreen() {
             ) : (
               <>
                 <SetView set={active} view={view} testId="active-set" />
+                {view.evidence.active === undefined ? null : (
+                  <AgreementView
+                    evidence={view.evidence.active}
+                    of="the versions running now"
+                    testId="active-agreement"
+                  />
+                )}
                 <p data-testid="active-since">
                   Since {at(active.decided_at)}, approved by{' '}
                   {active.decided_by === null ? 'nobody' : who(active.decided_by, shell.userId)}.
