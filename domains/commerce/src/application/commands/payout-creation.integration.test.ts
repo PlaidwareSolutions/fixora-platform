@@ -326,4 +326,21 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
       captures: 1,
     });
   });
+
+  test('FIX-COM-005 Part 2: two replicas reading one capture at once record one fee and create one payout', async () => {
+    const seeded = await seedCapture(10_000n);
+    fake.scripts.getPaymentStatus.script(captureRead(seeded, 10_000n, 320n));
+    fake.scripts.getPaymentStatus.script(captureRead(seeded, 10_000n, 320n));
+    const replica = composeFor(db(), world, fake.providers);
+
+    const runs = await Promise.all([
+      app.jobs.createCapturePayouts({ now: SOON }),
+      replica.jobs.createCapturePayouts({ now: SOON }),
+    ]);
+
+    expect(runs.reduce((sum, run) => sum + (run.outcomes.created ?? 0), 0)).toBe(1);
+    expect(await feesOf(seeded)).toHaveLength(1);
+    expect(await payoutsOf(seeded)).toHaveLength(1);
+    expect(await itemsOf(seeded)).toEqual([]);
+  });
 });
