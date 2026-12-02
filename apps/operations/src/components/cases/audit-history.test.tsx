@@ -40,6 +40,7 @@ const actions: OpsManualActionHistoryResponse = {
   manual_actions: [
     {
       id: ACTION,
+      recorded_input: {},
       action_kind: 'DISPATCH_ESCALATE',
       target_type: 'SERVICE_REQUEST',
       target_id: SUBJECT,

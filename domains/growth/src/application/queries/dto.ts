@@ -6,6 +6,7 @@ import type {
   CampaignRun,
   CampaignVersionContents,
   LifecycleState,
+  ListedAudienceDefinition,
   Segment,
 } from '../../domain/aggregates/model.js';
 import type { RecipientState } from '../../domain/value-objects/vocabulary.js';
@@ -190,5 +191,62 @@ export function toAttributionList(
         }),
       ),
     ),
+  });
+}
+
+/** One row of the staff campaign list (FIX-MGMT-010 D-2): the root only, no version or decision. */
+export interface CampaignSummaryView {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+}
+
+export interface CampaignListView {
+  readonly campaigns: readonly CampaignSummaryView[];
+  /** The id to pass as `after` for the next page; null when this is the last one. */
+  readonly next_after: string | null;
+}
+
+export function toCampaignSummary(campaign: Campaign): CampaignSummaryView {
+  return Object.freeze({
+    id: campaign.id,
+    campaign_type: campaign.campaignType,
+    display_name: campaign.displayName,
+    state: campaign.state,
+    state_changed_at: campaign.stateChangedAt.toISOString(),
+    version: campaign.version,
+    created_at: campaign.createdAt.toISOString(),
+  });
+}
+
+/** One audience definition of the staff list (FIX-MGMT-010 D-2), with its criteria. */
+export interface AudienceView {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  /** A campaign version names it, so it can gain no segment. */
+  readonly in_use: boolean;
+  readonly segments: readonly SegmentView[];
+}
+
+export interface AudienceListView {
+  readonly audiences: readonly AudienceView[];
+  readonly next_after: string | null;
+}
+
+export function toAudienceView(
+  definition: ListedAudienceDefinition,
+  segments: readonly Segment[],
+): AudienceView {
+  return Object.freeze({
+    id: definition.id,
+    display_name: definition.displayName,
+    created_at: definition.createdAt.toISOString(),
+    in_use: definition.inUse,
+    segments: Object.freeze(segments.map(toSegmentView)),
   });
 }

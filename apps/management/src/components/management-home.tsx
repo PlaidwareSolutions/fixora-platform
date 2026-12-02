@@ -3,6 +3,8 @@
 import Link from 'next/link';
 
 import {
+  AI_ROLLOUT_READ_PERMISSION,
+  CAMPAIGN_READ_PERMISSION,
   AUDIT_READ_PERMISSION,
   ECOSYSTEM_PARTNER_READ_PERMISSION,
   FEATURE_FLAG_READ_PERMISSION,
@@ -25,12 +27,14 @@ export function ManagementHome() {
   const policies = holds(permissions, POLICY_VERSION_READ_PERMISSION);
   const partners = holds(permissions, ECOSYSTEM_PARTNER_READ_PERMISSION);
   const flags = holds(permissions, FEATURE_FLAG_READ_PERMISSION);
+  const ai = holds(permissions, AI_ROLLOUT_READ_PERMISSION);
+  const campaigns = holds(permissions, CAMPAIGN_READ_PERMISSION);
   const access = holds(permissions, USER_READ_PERMISSION);
   const audit = holds(permissions, AUDIT_READ_PERMISSION);
   return (
     <>
       <h1>Management</h1>
-      {markets || trades || policies || partners || flags || access || audit ? (
+      {markets || trades || policies || partners || flags || ai || campaigns || access || audit ? (
         <ul>
           {markets ? (
             <li>
@@ -55,6 +59,16 @@ export function ManagementHome() {
           {flags ? (
             <li>
               <Link href="/manage/flags">Feature flags and their rollouts</Link>
+            </li>
+          ) : null}
+          {ai ? (
+            <li>
+              <Link href="/manage/ai">AI versions and their rollouts</Link>
+            </li>
+          ) : null}
+          {campaigns ? (
+            <li>
+              <Link href="/manage/campaigns">Campaigns and their audiences</Link>
             </li>
           ) : null}
           {access ? (

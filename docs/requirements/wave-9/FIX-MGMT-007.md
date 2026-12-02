@@ -1,6 +1,6 @@
 # FIX-MGMT-007 - AI/model rollout management
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 14 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Needs the Wave 8 Management shell, FIX-DIAG-011 and the Intelligence evaluation records.
 **Priority:** P1
@@ -103,3 +103,7 @@ Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 8 Management drafts: plan recorded, independent review at tier HIGH (AI behaviour for customers), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Implementation
+
+Part 1 is built: the screen `/manage/ai` over the eight FIX-DIAG-011 routes (the version set of this environment, a prompt or rule change and a rollback with a second person, the three registrations), recorded in `docs/implementation/FIX-MGMT-007-plan.md` section 5. Part 2 (evaluation and cost evidence, G-MGMT-007-1) waits for FIX-INT-004 and a read of the AI worker's cost record. A model version switch and the first set of an environment are not offered: the server refuses both until the owner's approval mechanism is built (G-MGMT-007-2).

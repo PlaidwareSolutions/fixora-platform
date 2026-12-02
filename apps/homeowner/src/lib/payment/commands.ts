@@ -4,8 +4,8 @@ import type { ViewState } from '../../components/state-view';
 import type { ServicePayment } from './load';
 
 /**
- * The payer's two commands (FIX-HO-013 D-5, D-8, D-9, D-10): the ONE module that sends
- * `createPayment` and `authorizePayment`. Each goes through the command book (one `Idempotency-Key`
+ * The payer's two commands (FIX-HO-013 D-5, D-8, D-9, D-10) and the card-entry request of Part 2
+ * (P2-2): the ONE module that sends `createPayment`, `authorizePayment` and `preparePaymentEntry`. Each goes through the command book (one `Idempotency-Key`
  * per step and payload, reused after a failure and for a second tap, so a double submission
  * authorizes once), never while the device is offline, and is settled from the server's answer
  * only. The authorization's 202 means Fixora recorded the request and asks the provider after its
@@ -166,6 +166,60 @@ export async function attemptAuthorize(
   return settleCommand(outcome);
 }
 
+/** One card-entry request per payment and version; every request makes a new entry (no key is sent). */
+export const entryStep = (target: Target): string => `payment-entry:${target.paymentId}`;
+
+export function sendEntry(
+  api: Pick<ApiClient, 'call'>,
+  target: Target,
+  intent: Intent,
+): Promise<ApiResult<unknown>> {
+  return api.call('preparePaymentEntry', {
+    params: { paymentId: target.paymentId },
+    body: {},
+    correlationId: intent.correlationId,
+  });
+}
+
+export type EntryRequestResult =
+  /** The server's answer (`PaymentEntryResponse`), still to be read by `readEntryAnswer`. */
+  | { readonly kind: 'answered'; readonly data: unknown }
+  /** No provider is composed in this deployment: development falls back to its fixture (P2-2). */
+  | { readonly kind: 'not_configured' }
+  | { readonly kind: 'step_up' }
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'not_available' }
+  | { readonly kind: 'offline' }
+  /** The card provider could not be reached, or the answer was lost: nothing was authorized. */
+  | { readonly kind: 'try_again'; readonly reference?: string };
+
+/**
+ * Asks the server for the provider's card entry of a payment (FIX-HO-013 Part 2, P2-2). It moves no
+ * money and authorizes nothing, so a lost answer is simply "try again". Nothing is sent offline.
+ */
+export async function attemptEntry(deps: CommandDeps, target: Target): Promise<EntryRequestResult> {
+  if (!deps.online()) return { kind: 'offline' };
+  const outcome = await deps.run(entryStep(target), String(target.version), (intent) =>
+    sendEntry(deps.api, target, intent),
+  );
+  if (outcome.ok) return { kind: 'answered', data: outcome.data };
+  const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
+  if (code === 'COMMERCE_PROVIDER_NOT_CONFIGURED') return { kind: 'not_configured' };
+  if (code === 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE') {
+    return { kind: 'try_again', reference: outcome.failure.correlationId };
+  }
+  if (code === 'COMMERCE_PAYMENT_ENTRY_HELD') return { kind: 'not_available' };
+  const settled = settleCommand(outcome);
+  if (settled.kind === 'unsettled') {
+    return settled.reference === undefined
+      ? { kind: 'try_again' }
+      : { kind: 'try_again', reference: settled.reference };
+  }
+  if (settled.kind === 'accepted') return { kind: 'answered', data: settled.data };
+  return settled;
+}
+
 /**
  * A send whose answer was lost or unreadable (review round 2026-12-01, MAJOR-1, MINOR-3): it may have
  * reached Fixora. The page reads Fixora again (and every 5 s while it still shows the same thing),
@@ -205,6 +259,16 @@ export const COMMAND_WORDS = Object.freeze({
     'Fixora could not confirm whether the payment was set up. This page is reading what Fixora holds now; check it, then try again.',
   resendKept: 'Send the authorization again',
   cancelled: 'Card entry was closed. Nothing was sent.',
+  entryUnavailable:
+    'Card entry is not available in this app now, so nothing can be authorized here. Nothing was charged.',
+  entryTryAgain:
+    'Fixora could not open card entry just now. Nothing was authorized or charged. Try again in a moment.',
+  entryStepUp:
+    'For your security, entering a card needs a sign-in from the last 15 minutes. Sign in again, then open card entry once more.',
+  entryReopen: 'Open card entry',
+  keptOfflineHeading: 'Connect to continue',
+  keptOffline:
+    'This needs a connection, and nothing was sent. Connect, then send the authorization. You do not need to enter your card again; it is never authorized twice.',
   stepUpHeading: 'Sign in again to continue',
   stepUp:
     'For your security, authorizing a payment needs a sign-in from the last 15 minutes. Sign in again, then send the authorization once more. You do not need to enter your card again.',

@@ -299,6 +299,8 @@ describe('FIX-OPS-001 AC-2: the ManualAction repository', () => {
       'proposed_by_user_id = gen_random_uuid()',
       "proposed_at = proposed_at - interval '1 minute'",
       'ops_case_id = NULL',
+      // FIX-OPS-006 D-1: the recorded input is part of what was proposed
+      `recorded_input = '{"assignee_technician_id": "00000000-0000-4000-8000-000000000001"}'`,
     ]) {
       const refused = await refusal(
         inTx((tx) =>
@@ -306,6 +308,50 @@ describe('FIX-OPS-001 AC-2: the ManualAction repository', () => {
         ),
       );
       expect(refused.constraint, set).toBe('manual_actions_identity_fixed');
+    }
+  });
+
+  test('FIX-OPS-006: the recorded input round-trips, is `{}` when none is given, and is a bounded object', async () => {
+    const opsCase = await inTx((tx) => createCase(tx));
+    const none = await inTx((tx) => proposeAction(tx, { opsCaseId: opsCase.id }));
+    expect(none.recordedInput).toEqual({});
+    const input = { assignee_technician_id: newId(), credential_version: 3 };
+    const withInput = await inTx((tx) =>
+      proposeAction(tx, { opsCaseId: opsCase.id, recordedInput: input }),
+    );
+    expect(withInput.recordedInput).toEqual(input);
+    expect((await inTx((tx) => repo.loadAction(tx, withInput.id)))?.recordedInput).toEqual(input);
+    // both were proposed at one instant, so the list's order between them is by id: compare by id
+    const listed = await inTx((tx) => repo.listActionsForCase(tx, opsCase.id));
+    expect(new Map(listed.map((a) => [a.id, a.recordedInput]))).toEqual(
+      new Map<string, unknown>([
+        [none.id, {}],
+        [withInput.id, input],
+      ]),
+    );
+    // a later step keeps it
+    const authorized = await inTx((tx) =>
+      repo.saveAction(tx, {
+        ...unchanged(withInput),
+        state: 'AUTHORIZED',
+        authorizedByUserId: newId(),
+        authorizedAt: later(1),
+      }),
+    );
+    expect(authorized.recordedInput).toEqual(input);
+
+    // the table holds an object, and bounds it: an array, a scalar and an oversized object are refused
+    for (const value of ['[1]', '"text"', '1', JSON.stringify({ a: 'x'.repeat(2100) })]) {
+      const refused = await refusal(
+        inTx((tx) =>
+          tx.query(
+            `INSERT INTO operations.manual_actions (ops_case_id, action_kind, target_type, target_id, reason_code, proposed_by_user_id, proposed_at, recorded_input)
+             VALUES ($1, 'DISPATCH_TAKEOVER', 'SERVICE_REQUEST', gen_random_uuid(), 'R', gen_random_uuid(), now(), $2::jsonb)`,
+            [opsCase.id, value],
+          ),
+        ),
+      );
+      expect(refused.constraint, value).toBe('manual_actions_recorded_input_check');
     }
   });
 

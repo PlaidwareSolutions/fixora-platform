@@ -63,7 +63,7 @@ describe('FIX-INT-002 the Intelligence route table', () => {
         '/api/v1/manage/analytics/projections/:projectionKey/rebuild',
         'rebuildAnalyticsProjection',
         'analytics-projection.rebuild',
-        false,
+        true,
         'required',
         'expected-version',
       ],
