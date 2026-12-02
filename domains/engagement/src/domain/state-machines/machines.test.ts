@@ -14,6 +14,7 @@ import {
   ineligibleFacts,
   notification,
   outcome,
+  promotionalNotification,
   review,
   templateVersion,
 } from './fixtures.test-support.js';
@@ -24,6 +25,7 @@ import {
   queueNotification,
   recordDelivered,
   recordDeliveryFailed,
+  refusePromotional,
   resendNotification,
   scheduleRetry,
 } from './notification-operations.js';
@@ -72,12 +74,12 @@ describe('the notification machine is exactly specification section 5 as amended
     );
   });
 
-  test('the 2026-11-24 amendment adds exactly RETRYING>SENT and FAILED>FAILED_FINAL (D-3)', () => {
+  test('the amendments add exactly RETRYING>SENT and FAILED>FAILED_FINAL (2026-11-24, D-3) and QUEUED>FAILED_FINAL (2026-12-02, FIX-ENG-007 D-7)', () => {
     expect([...amendmentEdges('Notification')].sort()).toEqual(
-      ['FAILED>FAILED_FINAL', 'RETRYING>SENT'].sort(),
+      ['FAILED>FAILED_FINAL', 'RETRYING>SENT', 'QUEUED>FAILED_FINAL'].sort(),
     );
     expect(amendmentEdges('Review')).toEqual([]);
-    expect(NOTIFICATION_EDGES).toHaveLength(8);
+    expect(NOTIFICATION_EDGES).toHaveLength(9);
   });
 
   test('the table moves along exactly the amended arrows, one operation per arrow', () => {
@@ -86,13 +88,16 @@ describe('the notification machine is exactly specification section 5 as amended
     expect([...table].sort()).toEqual([...NOTIFICATION_EDGES].sort());
   });
 
-  test('the states are the specification states; nothing leaves DELIVERED or FAILED_FINAL; QUEUED leads only to SENT (OD-ENG-003-01)', () => {
+  test('the states are the specification states; nothing leaves DELIVERED or FAILED_FINAL; QUEUED leads to SENT, or to FAILED_FINAL for a refused promotional notice only (OD-ENG-003-01; FIX-ENG-007 D-7)', () => {
     const states = new Set(NOTIFICATION_EDGES.flatMap((e) => e.split('>')));
     expect([...NOTIFICATION_MACHINE.states].sort()).toEqual([...states].sort());
     for (const terminal of ['DELIVERED', 'FAILED_FINAL']) {
       expect(NOTIFICATION_EDGES.filter((e) => e.startsWith(`${terminal}>`))).toEqual([]);
     }
-    expect(NOTIFICATION_EDGES.filter((e) => e.startsWith('QUEUED>'))).toEqual(['QUEUED>SENT']);
+    expect(NOTIFICATION_EDGES.filter((e) => e.startsWith('QUEUED>')).sort()).toEqual([
+      'QUEUED>FAILED_FINAL',
+      'QUEUED>SENT',
+    ]);
     // DELIVERED is entered only from SENT (section 17)
     expect(NOTIFICATION_EDGES.filter((e) => e.endsWith('>DELIVERED'))).toEqual(['SENT>DELIVERED']);
   });
@@ -196,6 +201,8 @@ const driveNotification: Record<NotificationOperation, (s: NotificationState) =>
     }),
   resendNotification: (s) => resendNotification(notification(s), send(['FAILED_TRANSIENT', null])),
   abandonRetry: (s) => abandonRetry(notification(s), { facts: ineligibleFacts() }),
+  refusePromotional: (s) =>
+    refusePromotional(promotionalNotification(s), { facts: { mode: 'OFF' } }),
   failNotification: (s) =>
     failNotification(notification(s), {
       attempts: attempts('FAILED_PERMANENT'),
@@ -204,7 +211,7 @@ const driveNotification: Record<NotificationOperation, (s: NotificationState) =>
 };
 
 describe('every (state, operation) pair is driven through the real operation', () => {
-  test('Notification: 7 states x 8 operations, 8 legal, 48 refused', () => {
+  test('Notification: 7 states x 9 operations, 9 legal, 54 refused', () => {
     expect(Object.keys(driveNotification).sort()).toEqual([...NOTIFICATION_OPERATIONS].sort());
     let legal = 0;
     let refused = 0;
@@ -225,7 +232,7 @@ describe('every (state, operation) pair is driven through the real operation', (
         }
       }
     }
-    expect({ legal, refused }).toEqual({ legal: 8, refused: 48 });
+    expect({ legal, refused }).toEqual({ legal: 9, refused: 54 });
   });
 
   test('Review: 2 states x 1 operation; the one row moves REQUESTED to SUBMITTED (FIX-HO-014 Part 4), SUBMITTED is terminal', () => {
@@ -261,7 +268,7 @@ describe('every (state, operation) pair is driven through the real operation', (
       }
     }
     expect(seen).toBe(7 ** 2 + 2 ** 2);
-    expect(legal).toBe(8 + 1);
+    expect(legal).toBe(9 + 1);
   });
 
   test('the state is checked first: a pair the table does not hold is refused as such whatever the other inputs', () => {
@@ -280,6 +287,7 @@ describe('every (state, operation) pair is driven through the real operation', (
       scheduleRetry: (s) => scheduleRetry(notification(s), failing),
       resendNotification: (s) => resendNotification(notification(s), failing),
       abandonRetry: (s) => abandonRetry(notification(s), { facts: eligibleFacts() }),
+      refusePromotional: (s) => refusePromotional(promotionalNotification(s), failing),
       failNotification: (s) => failNotification(notification(s), failing),
     };
     let refused = 0;
@@ -296,7 +304,7 @@ describe('every (state, operation) pair is driven through the real operation', (
         refused += 1;
       }
     }
-    expect(refused).toBe(48);
+    expect(refused).toBe(54);
   });
 
   test('a refusal names the machine, the state and the operation, and nothing else', () => {

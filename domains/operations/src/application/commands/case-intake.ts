@@ -201,7 +201,7 @@ export function createCaseIntakeConsumers(intake: CaseIntakeRuntime): readonly E
       defineEventConsumer({
         name: definition.consumer,
         eventType: definition.eventType,
-        versions: [definition.version],
+        versions: definition.versions,
         handle: async (tx, event): Promise<ConsumerEffect> =>
           (await intakeSignal(intake, tx, definition, event)).effect,
       }),

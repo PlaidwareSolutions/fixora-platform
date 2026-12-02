@@ -10,8 +10,8 @@ import {
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { ENGAGEMENT_TEMPLATE_NOT_CONFIGURED } from '../../domain/errors/engagement-application-errors.js';
 import { ENGAGEMENT_REVIEW_ALREADY_REQUESTED } from '../../domain/errors/engagement-errors.js';
-import { catalogueEntry } from '../../domain/value-objects/catalogue.js';
-import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import { catalogueEntry, promotionalEntryOf } from '../../domain/value-objects/catalogue.js';
+import { isCode, isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
 import { isDeliveryChannel } from '../../domain/value-objects/vocabulary.js';
 import { canReadInApp } from './delivery-facts.js';
@@ -156,11 +156,15 @@ async function recordNeedsPerson(
   event: EventEnvelope,
   eventId: string,
   reason: string,
+  /** FIX-ENG-007 D-3: one row per event and channel when a channel has no template. */
+  part?: string,
 ): Promise<ConsumerEffect> {
   const { recorded } = await runtime.operations.recordOperation(
     tx,
     { type: 'Notification', id: derivedOperationId(name, eventId, 'subject') },
-    derivedOperationId(name, eventId, 'needs-person'),
+    part === undefined
+      ? derivedOperationId(name, eventId, 'needs-person')
+      : derivedOperationId(name, eventId, 'needs-person', part),
     'RecordConsumerNeedsPerson',
   );
   if (recorded) {
@@ -169,7 +173,10 @@ async function recordNeedsPerson(
       action: CONSUMER_NEEDS_PERSON_ACTION,
       resource: { type: 'event', id: eventId },
       reason,
-      after: { consumer: name, event_type: event.event_type },
+      after:
+        part === undefined
+          ? { consumer: name, event_type: event.event_type }
+          : { consumer: name, event_type: event.event_type, channel: part },
     });
     try {
       runtime.logger.warn('engagement consumer needs a person', { consumer: name, reason });
@@ -362,6 +369,119 @@ async function onCustomerSignedOff(
   return applied ? 'applied' : 'skipped';
 }
 
+/**
+ * `CAMPAIGN_SEND_REQUESTED` -> promotional notices (FIX-ENG-007 plan D-3; the interface agreed with
+ * FIX-GROW-004 Part A, I-1). One send per campaign recipient whatever the event; for each channel of
+ * the promotional catalogue entry with a current promotional template version, one notice created
+ * and queued. **No consent or preference is read here**: every check is the delivery recheck
+ * (D-4), so each notice ends in an outcome Growth can read. In order:
+ * 1. a person whose erasure is cleared or done: skipped (FIX-ENG-004 review M-3);
+ * 2. a campaign type Engagement does not map: recorded for a person (`CAMPAIGN_TYPE_UNKNOWN`);
+ * 3. no channel with a template: recorded for a person (`TEMPLATE_NOT_CONFIGURED`), nothing written;
+ * 4. the send row, idempotent on the recipient: an existing one ends the handler (a second event
+ *    for the same recipient creates nothing);
+ * 5. the notices, each under the event's source key; a channel with no template gets no notice
+ *    and one needs-person row for that channel.
+ * Duplicate, concurrent and marker-less deliveries change nothing after the first.
+ */
+export const CAMPAIGN_SEND_CONSUMER = 'engagement.campaign-send-requested';
+
+/** The audit action of a recorded send request (FIX-ENG-007 plan section 8). */
+export const PROMOTIONAL_REQUEST_RECORDED_ACTION = 'engagement.promotional.request-recorded';
+
+async function onCampaignSendRequested(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = CAMPAIGN_SEND_CONSUMER;
+  const eventId = eventIdOf(name, event);
+  const payload = payloadOf(name, event);
+  const campaignRecipientId = uuidOf(name, payload, 'campaign_recipient_id');
+  const campaignId = uuidOf(name, payload, 'campaign_id');
+  const campaignRunId = uuidOf(name, payload, 'campaign_run_id');
+  const recipient = uuidOf(name, payload, 'recipient_user_id');
+  const campaignType = payload.campaign_type;
+  if (!isCode(campaignType)) throw new TypeError(`${name}: campaign_type is not a code`);
+  const actor = { type: 'system' as const, id: actorIdOf(runtime, name) };
+  if (await runtime.erasures.isErasureUnderway(tx, recipient)) {
+    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+    return 'skipped';
+  }
+  const entry = promotionalEntryOf(campaignType);
+  if (entry === undefined) {
+    return recordNeedsPerson(runtime, tx, name, event, eventId, 'CAMPAIGN_TYPE_UNKNOWN');
+  }
+  // the channels with a current promotional template version (invariant 4)
+  const configured = [];
+  const missing = [];
+  for (const channel of entry.channels) {
+    const template = await runtime.templates.findTemplate(tx, entry.templateKey, channel);
+    const versions =
+      template === undefined ? [] : await runtime.templates.listTemplateVersions(tx, template.id);
+    if (template?.messageClass === 'PROMOTIONAL' && versions.length > 0) configured.push(channel);
+    else missing.push(channel);
+  }
+  if (configured.length === 0) {
+    return recordNeedsPerson(
+      runtime,
+      tx,
+      name,
+      event,
+      eventId,
+      ENGAGEMENT_TEMPLATE_NOT_CONFIGURED.code,
+    );
+  }
+  const { created, send } = await runtime.promotionalSends.recordSend(tx, {
+    campaignRecipientId,
+    sourceEventId: eventId,
+    campaignId,
+    campaignRunId,
+    recipientUserId: recipient,
+    campaignType: entry.campaignType,
+  });
+  if (!created) {
+    logged(runtime, name, 'skipped', { reason: 'ALREADY_REQUESTED' });
+    return 'skipped';
+  }
+  for (const channel of missing) {
+    await recordNeedsPerson(
+      runtime,
+      tx,
+      name,
+      event,
+      eventId,
+      ENGAGEMENT_TEMPLATE_NOT_CONFIGURED.code,
+      channel,
+    );
+  }
+  for (const channel of configured) {
+    const notice = await createNotificationCommand(runtime, tx, {
+      actor,
+      recipientUserId: recipient,
+      notificationType: entry.notificationType,
+      channel,
+      relatedRecordId: campaignRecipientId,
+      sourceEventId: eventId,
+    });
+    if (notice.outcome === 'created') {
+      await queueNotificationCommand(runtime, tx, {
+        actor,
+        operationId: derivedOperationId(name, eventId, 'queue', channel),
+        notificationId: notice.aggregateId,
+      });
+    }
+  }
+  await runtime.audit(tx, {
+    actor,
+    action: PROMOTIONAL_REQUEST_RECORDED_ACTION,
+    resource: { type: 'promotional_send', id: send.id },
+    after: { campaign_type: entry.campaignType, channels: configured.join(',') },
+  });
+  logged(runtime, name, 'applied', { promotional_send_id: send.id });
+  return 'applied';
+}
+
 export function createEngagementConsumers(runtime: EngagementRuntime): readonly EventConsumer[] {
   const notices = SPECS.map((spec) =>
     defineEventConsumer({
@@ -384,6 +504,12 @@ export function createEngagementConsumers(runtime: EngagementRuntime): readonly 
       eventType: CONSUMED_EVENT_TYPES.CUSTOMER_SIGNED_OFF,
       versions: [1],
       handle: (tx, event) => onCustomerSignedOff(runtime, tx, event),
+    }),
+    defineEventConsumer({
+      name: CAMPAIGN_SEND_CONSUMER,
+      eventType: CONSUMED_EVENT_TYPES.CAMPAIGN_SEND_REQUESTED,
+      versions: [1],
+      handle: (tx, event) => onCampaignSendRequested(runtime, tx, event),
     }),
   ]);
 }

@@ -160,6 +160,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/engagement WorkOrderRequest service-execution',
       // FIX-ENG-006 D-10: the verified address at an email hand-off (Customer & Identity's query port)
       'domains/engagement DeliveryAddress customer-identity',
+      // FIX-ENG-007 D-4 step 5: the promotional contact policy (Trust & Risk declares none back)
+      'domains/engagement PromotionalContactPolicy trust-risk',
       // FIX-GROW-002: Growth's campaign-approval ports, in manifest order; none points back at Growth
       'domains/growth MarketingContact customer-identity',
       'domains/growth PropertyServiceRegion home-intelligence',

@@ -17,6 +17,7 @@ const NIL = '00000000-0000-4000-8000-000000000000';
 
 export const CASE_ID = '00000801-0000-4000-8000-000000000000';
 export const QUEUE_ID = '00000700-0000-4000-8000-000000000000';
+export const SUBJECT_ID = '00000301-0000-4000-8000-000000000000';
 
 export const CASE_AGENT_ME: MeAnswer = {
   status: 200,
@@ -138,6 +139,33 @@ const staffUser = (id: string, role: string) => ({
   ],
 });
 
+export interface StubTimelineEntry {
+  entry_id: string;
+  event_id: string;
+  event_type: string;
+  event_version: number;
+  producer: string;
+  subject_type: string;
+  subject_id: string;
+  occurred_at: string;
+}
+
+/** A timeline entry about the stub case's subject. */
+export const timelineEntry = (
+  n: number,
+  eventType: string,
+  producer: string,
+): StubTimelineEntry => ({
+  entry_id: `00000${String(500 + n).padStart(3, '0')}-0000-4000-8000-000000000000`,
+  event_id: `00000${String(600 + n).padStart(3, '0')}-0000-4000-8000-000000000000`,
+  event_type: eventType,
+  event_version: 1,
+  producer,
+  subject_type: 'SERVICE_REQUEST',
+  subject_id: SUBJECT_ID,
+  occurred_at: `2026-12-01T08:${String(n % 60).padStart(2, '0')}:00.000Z`,
+});
+
 export class CaseStub {
   state = 'OPEN';
   version = 1;
@@ -159,6 +187,10 @@ export class CaseStub {
   secondPersonRequired = false;
   /** The power action's sign-in is older than 15 minutes (OD-W8-24 A). */
   signInStale = false;
+  /** The projection's entries for the case's subject, oldest first (FIX-OPSW-004). */
+  timeline: StubTimelineEntry[] = [];
+  /** The page size the stub answers with; the screen asks for 50 (the server's limit). */
+  timelinePageSize = 50;
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: { match: RegExp; answer: ApiAnswer } | undefined;
@@ -205,7 +237,7 @@ export class CaseStub {
       id: CASE_ID,
       case_kind: 'DISPATCH',
       subject_type: 'SERVICE_REQUEST',
-      subject_id: '00000301-0000-4000-8000-000000000000',
+      subject_id: SUBJECT_ID,
       ops_queue_id: QUEUE_ID,
       state: this.state,
       state_changed_at: '2026-12-01T09:00:00.000Z',
@@ -226,6 +258,25 @@ export class CaseStub {
         }
       }
       return ok({ case_id: CASE_ID, manual_actions: this.actions });
+    }
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/timeline`) {
+      const keys = Object.keys(query).sort();
+      if (query.limit !== '50' || keys.some((k) => k !== 'after' && k !== 'limit')) {
+        this.violations.push(`${path}: query ${JSON.stringify(query)}`);
+      }
+      const after = typeof query.after === 'string' ? query.after : undefined;
+      const from =
+        after === undefined ? 0 : this.timeline.findIndex((e) => e.entry_id === after) + 1;
+      if (after !== undefined && from === 0) this.violations.push(`${path}: unknown cursor`);
+      const entries = this.timeline.slice(from, from + this.timelinePageSize);
+      const more = from + entries.length < this.timeline.length;
+      return ok({
+        case_id: CASE_ID,
+        subject_type: 'SERVICE_REQUEST',
+        subject_id: SUBJECT_ID,
+        entries,
+        next_after: more ? (entries.at(-1)?.entry_id ?? null) : null,
+      });
     }
     if (path === `/api/v1/manage/ops/cases/${CASE_ID}`) {
       return ok({

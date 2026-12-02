@@ -361,7 +361,11 @@ describe('the page carries the report content and navigation', () => {
       html.indexOf(`id="${GLANCE_ID}"`),
       html.indexOf('<div class="preamble">'),
     );
-    assert.ok(!glance.includes('timeline'), 'gone from the progress charts');
+    // the chart's own markup, not the word: a ledger row may name a requirement about a timeline
+    assert.ok(
+      !/delivery-timeline|timeline-figure|timeline-steps|class="timeline"/.test(glance),
+      'gone from the progress charts',
+    );
   });
 
   test('the status tiles row: two combined tiles and the Now slot', () => {

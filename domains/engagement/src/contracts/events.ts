@@ -14,22 +14,24 @@
 export interface EngagementEventIdentity {
   readonly constant: string;
   readonly eventType: string;
-  readonly version: 1;
+  readonly version: 1 | 2;
 }
 
-const identity = (constant: string): EngagementEventIdentity =>
+const identity = (constant: string, version: 1 | 2 = 1): EngagementEventIdentity =>
   Object.freeze({
     constant,
     eventType: `fixora.engagement.${constant.toLowerCase()}`,
-    version: 1 as const,
+    version,
   });
 
 export const ENGAGEMENT_PRODUCER = 'engagement';
 
 export const NOTIFICATION_CREATED = identity('NOTIFICATION_CREATED');
 export const NOTIFICATION_SENT = identity('NOTIFICATION_SENT');
-export const NOTIFICATION_DELIVERED = identity('NOTIFICATION_DELIVERED');
-export const NOTIFICATION_FAILED = identity('NOTIFICATION_FAILED');
+// FIX-ENG-007 plan D-6: version 2 (the message class and the campaign send settlement) is the
+// version published; version 1 stays registered for the events already delivered
+export const NOTIFICATION_DELIVERED = identity('NOTIFICATION_DELIVERED', 2);
+export const NOTIFICATION_FAILED = identity('NOTIFICATION_FAILED', 2);
 export const SUPPRESSION_CREATED = identity('SUPPRESSION_CREATED');
 export const REVIEW_REQUESTED = identity('REVIEW_REQUESTED');
 // FIX-HO-014 Part 4 (plan P4-4): registered with the founder's form (OD-ENG-001-01, round 34)
@@ -69,4 +71,6 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
   TRUST_RISK_DELETION_CLEARED: 'fixora.trust_risk.trust_risk_deletion_cleared',
   TRUST_RISK_DELETION_VETOED: 'fixora.trust_risk.trust_risk_deletion_vetoed',
+  // FIX-ENG-007 plan D-3: Growth's send request (FIX-GROW-004 Part A), one per campaign recipient
+  CAMPAIGN_SEND_REQUESTED: 'fixora.growth.campaign_send_requested',
 } as const);
