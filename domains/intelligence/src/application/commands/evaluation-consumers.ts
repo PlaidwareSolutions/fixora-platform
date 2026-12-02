@@ -244,11 +244,18 @@ async function onPrediction(
     uuidOf(payload, 'diagnostic_case_id', name),
   );
   if (link === undefined) return 'skipped';
+  const evaluationId = evaluationIdOf(uuidOf(payload, 'analysis_id', name));
+  // an analysis is evaluated once (D-11): a second event naming it finds the record and writes
+  // nothing (two at once: one loses on the key and is retried into this branch)
+  const existing = await runtime.evaluations.loadEvaluation(tx, evaluationId);
+  if (existing !== undefined && existing.prediction.sourceEventId !== source.eventId) {
+    return 'skipped';
+  }
   return unlessNotAllowed(async () => {
     const answer = await recordModelEvaluationCommand(runtime, tx, {
       actor: systemActorOf(runtime, name),
       stage: 'AI_PREDICTION',
-      evaluationId: evaluationIdOf(uuidOf(payload, 'analysis_id', name)),
+      evaluationId,
       diagnosticCaseId: link.diagnosticCaseId,
       subjectUserId: link.subjectUserId,
       prediction: {

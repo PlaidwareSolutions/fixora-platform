@@ -7,6 +7,7 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
 import {
+  type Logger,
   type MemorySink,
   createLogger,
   createMemorySink,
@@ -70,7 +71,8 @@ export class ScriptedConsent {
 }
 
 const order = (a: CanonicalEvent, b: CanonicalEvent): number =>
-  a.occurredAt.getTime() - b.occurredAt.getTime() || (a.eventId < b.eventId ? -1 : 1);
+  a.occurredAt.getTime() - b.occurredAt.getTime() ||
+  (a.eventId === b.eventId ? 0 : a.eventId < b.eventId ? -1 : 1);
 
 /** An in-memory canonical event source in source order; `refuse` makes every read throw. */
 export class ScriptedSource implements CanonicalEventSource {
@@ -140,6 +142,7 @@ export interface WorkerHarness {
   readonly consent: ScriptedConsent;
   readonly source: ScriptedSource;
   readonly sink: MemorySink;
+  readonly logger: Logger;
   /** The clock of the runtime; a test moves it. */
   now: Date;
 }
@@ -152,17 +155,18 @@ export function composeWorkerFor(
   const consent = new ScriptedConsent();
   const source = new ScriptedSource();
   const harness: { now: Date } = { now: options.now ?? new Date('2026-12-10T12:00:00.000Z') };
+  const logger = createLogger({
+    identity: {
+      service_name: 'fixora-worker',
+      service_version: 'test',
+      environment: 'development',
+    },
+    sink,
+    level: 'debug',
+  });
   const worker = createIntelligenceWorker({
     database,
-    logger: createLogger({
-      identity: {
-        service_name: 'fixora-worker',
-        service_version: 'test',
-        environment: 'development',
-      },
-      sink,
-      level: 'debug',
-    }),
+    logger,
     minimumGroupSize: null,
     outbox: testOutbox(),
     evaluationConsent: consent.reader,
@@ -170,7 +174,7 @@ export function composeWorkerFor(
     jobs: options.jobs ?? TEST_JOB_SETTINGS,
     clock: () => harness.now,
   });
-  return Object.assign(harness, { worker, consent, source, sink });
+  return Object.assign(harness, { worker, consent, source, sink, logger });
 }
 
 /** An envelope as the dispatcher hands it to a consumer. */
