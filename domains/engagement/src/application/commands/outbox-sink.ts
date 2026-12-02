@@ -4,17 +4,21 @@ import type { Outbox, OutboxEventInput } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
 import type {
+  Notification,
   NotificationRepository,
+  PromotionalSendRepository,
   ReviewRepository,
   SuppressionRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { settlementOf } from '../../domain/state-machines/promotional-settlement.js';
 import type {
   NeedsPersonFlag,
   TransitionContext,
   TransitionSink,
 } from '../ports/transition-sink.js';
 import {
+  type CampaignSettlement,
   type EventContext,
   attemptFailedEvent,
   finalFailureEvent,
@@ -49,7 +53,15 @@ export interface SinkReaders {
   readonly notifications: Pick<NotificationRepository, 'loadNotification' | 'listDeliveryAttempts'>;
   readonly suppressions: Pick<SuppressionRepository, 'loadSuppression'>;
   readonly reviews: Pick<ReviewRepository, 'loadReview'>;
+  /** FIX-ENG-007 D-6: the settlement of a promotional send, in the transaction of the move. */
+  readonly promotionalSends: Pick<
+    PromotionalSendRepository,
+    'lockByCampaignRecipient' | 'listNotices' | 'settle'
+  >;
 }
+
+/** The audit action of a promotional send's settlement (FIX-ENG-007 plan section 8). */
+export const PROMOTIONAL_SETTLED_ACTION = 'engagement.promotional.settled';
 
 export const NO_EVENT = 'NO_EVENT';
 
@@ -66,6 +78,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Notification:resendNotification': 'NOTIFICATION_SENT',
   'Notification:failNotification': 'NOTIFICATION_FAILED',
   'Notification:abandonRetry': 'NOTIFICATION_FAILED',
+  // FIX-ENG-007 D-7: a refused promotional notice ends at once, announced like any final failure
+  'Notification:refusePromotional': 'NOTIFICATION_FAILED',
   'Suppression:createSuppression': 'SUPPRESSION_CREATED',
   'Review:requestReview': 'REVIEW_REQUESTED',
   // FIX-HO-014 P4-4: decided with the founder's form (OD-ENG-001-01, round 34); no answer travels
@@ -78,8 +92,46 @@ export const NEEDS_PERSON_ACTION = 'engagement.notification.needs-person';
 const missing = (record: TransitionRecord, what: string): TypeError =>
   new TypeError(`${record.aggregate}:${record.operation}: the ${what} is not in the transaction`);
 
+/**
+ * FIX-ENG-007 D-6: in the transaction of a promotional notice's move into `DELIVERED` or
+ * `FAILED_FINAL`, the send is locked (after the notice the command already holds), its notices are
+ * read as saved and, if it is unsettled and they settle it, the settlement is written once. The
+ * answer is the settlement this move made, or `null` (a transactional notice, a send already
+ * settled, or one still open). A promotional notice with no send row is a programming error.
+ */
+async function settle(
+  readers: SinkReaders,
+  audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>,
+  tx: Transaction,
+  notification: Notification,
+  context: EventContext,
+): Promise<CampaignSettlement | null> {
+  if (notification.messageClass !== 'PROMOTIONAL') return null;
+  const campaignRecipientId = notification.relatedRecordId;
+  if (campaignRecipientId === null) {
+    throw new TypeError('a promotional notice names its campaign recipient');
+  }
+  const send = await readers.promotionalSends.lockByCampaignRecipient(tx, campaignRecipientId);
+  if (send === undefined) throw new TypeError('a promotional notice has its promotional send');
+  if (send.settledAt !== null) return null;
+  const outcome = settlementOf(await readers.promotionalSends.listNotices(tx, campaignRecipientId));
+  if (outcome === undefined) return null;
+  const settled = await readers.promotionalSends.settle(tx, send.id, {
+    outcome,
+    settledAt: notification.stateChangedAt,
+  });
+  await audit(tx, {
+    actor: context.actor,
+    action: PROMOTIONAL_SETTLED_ACTION,
+    resource: { type: 'promotional_send', id: settled.id },
+    after: { outcome, notification_id: notification.id },
+  });
+  return Object.freeze({ campaignRecipientId, outcome });
+}
+
 async function eventOf(
   readers: SinkReaders,
+  audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>,
   tx: Transaction,
   record: TransitionRecord,
   context: EventContext,
@@ -111,12 +163,25 @@ async function eventOf(
     case 'Notification:resendNotification':
       return notificationSentEvent(context, notification, record, attempts);
     case 'Notification:recordDelivered':
-      return notificationDeliveredEvent(context, notification, record, attempts);
+      return notificationDeliveredEvent(
+        context,
+        notification,
+        record,
+        attempts,
+        await settle(readers, audit, tx, notification, context),
+      );
     case 'Notification:recordDeliveryFailed':
       return attemptFailedEvent(context, notification, record, attempts);
     case 'Notification:failNotification':
     case 'Notification:abandonRetry':
-      return finalFailureEvent(context, notification, record, attempts);
+    case 'Notification:refusePromotional':
+      return finalFailureEvent(
+        context,
+        notification,
+        record,
+        attempts,
+        await settle(readers, audit, tx, notification, context),
+      );
     default:
       throw new TypeError(`${key}: no builder for ${announced}`);
   }
@@ -139,7 +204,7 @@ export function createOutboxTransitionSink(options: {
       context: TransitionContext,
     ): Promise<void> {
       for (const record of records) {
-        const event = await eventOf(readers, tx, record, { actor: context.actor });
+        const event = await eventOf(readers, audit, tx, record, { actor: context.actor });
         // never caught: a failing append rolls the state change back (AC-1 atomicity)
         if (event !== undefined) await outbox.append(tx, event);
       }

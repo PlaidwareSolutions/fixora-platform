@@ -75,6 +75,7 @@ const notice = (id: string, over: Partial<Notice> = {}): Notice => ({
 const wire = (n: Notice) => ({
   id: n.id,
   notification_type: 'WORK_COMPLETED',
+  message_class: 'TRANSACTIONAL',
   topic: 'service_updates',
   related_record: n.related_record,
   subject: n.subject,

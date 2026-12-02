@@ -8,8 +8,9 @@ import {
 /**
  * The transition tables of FIX-ENG-003 (plan section 3). They are the only place a state move is
  * listed: every operation looks its target up here, and tests hold the notification table EQUAL to
- * the arrows of specification section 5 and its dated amendment of 2026-11-24 (decision D-3: a retry
- * is made, `RETRYING -> SENT`; a failure that is not retried ends, `FAILED -> FAILED_FINAL`), the
+ * the arrows of specification section 5 and its dated amendments of 2026-11-24 (decision D-3: a retry
+ * is made, `RETRYING -> SENT`; a failure that is not retried ends, `FAILED -> FAILED_FINAL`) and
+ * 2026-12-02 (FIX-ENG-007 D-7: a refused promotional notice ends, `QUEUED -> FAILED_FINAL`), the
  * review table to section 5 minus the arrows into `MODERATED` and `PUBLISHED` (OD-W7-06 option A,
  * decision D-11), both to the plan, and to every state pair. A pair the tables do not list is
  * refused.
@@ -35,6 +36,8 @@ export const NOTIFICATION_OPERATIONS = Object.freeze([
   'resendNotification',
   'abandonRetry',
   'failNotification',
+  // FIX-ENG-007 D-7: a promotional notice the recheck refuses ends at once
+  'refusePromotional',
 ] as const);
 export type NotificationOperation = (typeof NOTIFICATION_OPERATIONS)[number];
 
@@ -62,6 +65,9 @@ export const NOTIFICATION_TRANSITIONS: readonly Transition<
   // the amendment of 2026-11-24 (decision D-3)
   row('RETRYING', 'resendNotification', 'SENT'),
   row('FAILED', 'failNotification', 'FAILED_FINAL'),
+  // the amendment of 2026-12-02 (FIX-ENG-007 D-7): promotional notices only (the operation refuses
+  // a transactional one); a refused campaign send is never revived later and Growth needs the answer
+  row('QUEUED', 'refusePromotional', 'FAILED_FINAL'),
 ]);
 
 export const REVIEW_TRANSITIONS: readonly Transition<ReviewState, ReviewOperation>[] =

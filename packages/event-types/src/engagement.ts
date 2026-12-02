@@ -58,6 +58,31 @@ export interface NotificationFailedPayloadV1 {
   readonly failed_at: string;
 }
 
+/** FIX-ENG-007 D-2: the class of a notice. */
+export type NotificationMessageClassV2 = 'TRANSACTIONAL' | 'PROMOTIONAL';
+
+/**
+ * FIX-ENG-007 plan D-6 (I-2): version 1 plus the message class and the campaign send settlement,
+ * non-null on exactly one event per promotional send (the delivery that settles it). Version 1 is
+ * no longer published.
+ */
+export interface NotificationDeliveredPayloadV2 extends NotificationDeliveredPayloadV1 {
+  readonly message_class: NotificationMessageClassV2;
+  readonly campaign_recipient_id: string | null;
+  readonly campaign_send_outcome: 'DELIVERED' | null;
+}
+
+/**
+ * FIX-ENG-007 plan D-6, D-8: version 1 plus the message class and the campaign send settlement
+ * (`REFUSED` or `FAILED`, non-null on exactly the settling event). `escalate` is `false` on a final
+ * failure only for a promotional notice refused by the recheck. Version 1 is no longer published.
+ */
+export interface NotificationFailedPayloadV2 extends NotificationFailedPayloadV1 {
+  readonly message_class: NotificationMessageClassV2;
+  readonly campaign_recipient_id: string | null;
+  readonly campaign_send_outcome: 'REFUSED' | 'FAILED' | null;
+}
+
 export interface SuppressionCreatedPayloadV1 {
   readonly suppression_id: string;
   readonly channel: NotificationChannelV1;
