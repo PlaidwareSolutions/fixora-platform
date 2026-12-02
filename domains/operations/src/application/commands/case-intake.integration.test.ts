@@ -162,7 +162,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
 
   test('intake consumers exist for exactly the five signals, each with its registered actor', () => {
     expect(intake.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual(
-      CASE_SIGNALS.map((d) => [d.consumer, d.eventType, [1]]),
+      CASE_SIGNALS.map((d) => [d.consumer, d.eventType, d.versions]),
     );
   });
 
@@ -422,6 +422,41 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
         (a) => a.correlation_id === attemptFailure.correlation_id,
       ),
     ).toEqual([]);
+  });
+
+  test('FIX-ENG-007 D-6: NOTIFICATION_FAILED v2 is read as v1; a promotional refusal needs no person', async () => {
+    const def = definition('operations.notification-failed');
+    const examples = JSON.parse(
+      readFileSync(
+        `${ROOT}/contracts/events/engagement/notification_failed.v2.examples.json`,
+        'utf8',
+      ),
+    ) as EventEnvelope[];
+    const v2 = (index: number, subjectId: string): EventEnvelope => {
+      const example = examples[index];
+      if (example === undefined) throw new Error(`no v2 example ${String(index)}`);
+      const event: EventEnvelope = {
+        ...example,
+        event_id: newId(),
+        aggregate_id: subjectId,
+        actor_type: 'user',
+        actor_id: PRODUCER_ACTOR,
+        correlation_id: newId(),
+        payload: { ...example.payload, notification_id: subjectId },
+      };
+      const checked = validateEvent(contracts, event);
+      if (!checked.ok) throw new Error(JSON.stringify(checked.issues));
+      return event;
+    };
+    const finalId = newId();
+    expect((await deliver(v2(0, finalId), consumerOf(def.consumer))).outcome).toBe('applied');
+    expect(await casesAbout(finalId, 'NOTIFICATION')).toHaveLength(1);
+    const refusedId = newId();
+    expect(await deliver(v2(1, refusedId), consumerOf(def.consumer))).toEqual({
+      outcome: 'applied',
+      result: 'skipped',
+    });
+    expect(await casesAbout(refusedId, 'NOTIFICATION')).toEqual([]);
   });
 
   test('a credential that names no technician opens the case about the contractor (D-13)', async () => {

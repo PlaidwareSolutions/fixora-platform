@@ -401,8 +401,9 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
   ),
   source('engagement', 'fixora.engagement.notification_created', [1], ['notification_id']),
   source('engagement', 'fixora.engagement.notification_sent', [1], ['notification_id']),
-  source('engagement', 'fixora.engagement.notification_delivered', [1], ['notification_id']),
-  source('engagement', 'fixora.engagement.notification_failed', [1], ['notification_id']),
+  // FIX-ENG-007 D-6: versions 1 and 2 (version 2 adds the campaign fields; the timeline reads neither)
+  source('engagement', 'fixora.engagement.notification_delivered', [1, 2], ['notification_id']),
+  source('engagement', 'fixora.engagement.notification_failed', [1, 2], ['notification_id']),
   source('engagement', 'fixora.engagement.review_requested', [1], ['work_order_id']),
   source('engagement', 'fixora.engagement.review_submitted', [1], ['work_order_id']),
 ]);

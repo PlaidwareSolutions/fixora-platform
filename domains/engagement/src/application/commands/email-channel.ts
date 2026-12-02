@@ -153,6 +153,9 @@ export async function handOffEmail(
 
   const channel = runtime.emailChannel;
   if (channel === undefined) return refuse('EMAIL_CHANNEL_OFF');
+  // FIX-ENG-007 D-1: no promotional email leaves without its unsubscribe link (Part B), so until
+  // then every promotional hand-off is refused here, before the address read and the spend claim
+  if (notification.messageClass === 'PROMOTIONAL') return refuse('UNSUBSCRIBE_LINK_UNCONFIGURED');
 
   // D-10: the address at this moment, VERIFIED only; anything but a non-empty string is none
   let address: unknown;
