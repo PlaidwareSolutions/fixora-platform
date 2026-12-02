@@ -2,7 +2,9 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 import {
   ADMIN_B,
+  AGREEMENT,
   AI_ME,
+  COST,
   AI_READER_ME,
   AiStub,
   FIRST_ROLLOUT,
@@ -15,6 +17,7 @@ import {
   RULE_2,
   SUM_1,
   aiMe,
+  setKey,
 } from '../ai-stub';
 import {
   type MeAnswer,
@@ -46,6 +49,7 @@ const P2 = 'diagnosis.analysis version 2 (checksum 222222222222…)';
 const R1 = `diagnosis.safety version 1 (checksum ${SUM_1.slice(0, 12)}…)`;
 const R2 = 'diagnosis.safety version 2 (checksum 222222222222…)';
 const M1 = `${PROVIDER} / example-model, label 2026-10`;
+const ACTIVE = { model_version_id: MODEL_1, prompt_version_id: PROMPT_1, rule_version_id: RULE_1 };
 
 async function enter(page: Page, ai: AiStub, me: MeAnswer = AI_ME): Promise<Stubs> {
   const stubs = await stub(page, me);
@@ -110,7 +114,7 @@ async function signOut(page: Page): Promise<void> {
   await page.context().clearCookies();
 }
 
-test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
+test.describe('the AI versions screen (FIX-MGMT-007)', () => {
   test('shows the version set the server reports for its environment; no provider, model or switch-off control exists (AC-1, AC-3); axe', async ({
     page,
   }) => {
@@ -126,7 +130,9 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
       'a person still reviews the result where review is required and the deterministic safety rules still apply',
     );
     await expect(page.getByTestId('not-here')).toContainText('the server refuses a model switch');
-    await expect(page.getByTestId('no-evidence')).toContainText('are not shown yet');
+    await expect(page.getByTestId('evidence-note')).toContainText(
+      'each shown or withheld by the server, and nothing is worked out from them here',
+    );
     // version 1 is the first set: nothing earlier to return to
     await expect(page.getByTestId('no-rollback')).toBeVisible();
     await expect(page.getByTestId('history').locator('tbody tr')).toHaveCount(1);
@@ -516,5 +522,215 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'AI versions' })).toHaveCount(0);
     expect(refused.requests.filter((r) => r.path.startsWith('/api/v1/manage/ai-'))).toEqual([]);
+  });
+  test('as main composes it every evaluation figure is withheld and no number reaches the page; the figures are of the set that runs and of the proposal waiting (Part 2, AC-5); axe', async ({
+    page,
+  }) => {
+    const ai = new AiStub();
+    // the server holds counts; with no minimum group size composed it answers none of them
+    // and a faulty server that sends a count with a withheld figure still puts no number on the page
+    ai.leakWithheld = true;
+    ai.evaluations.set(setKey(ACTIVE), {
+      evaluations: 947,
+      reviewed: 853,
+      agreed: 761,
+      technician: 673,
+    });
+    await enter(page, ai);
+    await ready(page);
+    const figures = page.getByTestId('active-agreement');
+    await expect(figures.locator('caption')).toHaveText(
+      'Evaluation figures of the versions running now',
+    );
+    await expect(figures.locator('tbody th')).toHaveText([
+      'Evaluations recorded',
+      'Agreed with the human review, of those a person reviewed',
+      'Reached the technician stage (a count, not agreement)',
+    ]);
+    await expect(figures.locator('tbody td')).toHaveText(
+      Array(3).fill('Withheld: the smallest group that may be shown is not named'),
+    );
+    await expect(page.getByTestId('active-agreement-minimum')).toHaveText(
+      'Every figure is withheld until the owner names the smallest group that may be shown.',
+    );
+    const html = await page.locator('main').innerHTML();
+    for (const held of ['947', '853', '761', '673']) expect(html).not.toContain(held);
+    expect(ai.agreementReads).toEqual([ACTIVE]);
+    await expect(page.getByTestId('pending-agreement')).toHaveCount(0);
+
+    // a proposal: the approver sees the figures of the proposed set, which has never run
+    await proposePrompt(page);
+    await expect(page.getByTestId('pending-agreement').locator('caption')).toHaveText(
+      'Evaluation figures of the proposed versions',
+    );
+    await expect(page.getByTestId('pending-agreement').locator('tbody td')).toHaveText(
+      Array(3).fill('Withheld: the smallest group that may be shown is not named'),
+    );
+    expect(ai.agreementReads.at(-1)).toEqual({ ...ACTIVE, prompt_version_id: PROMPT_2 });
+    await axe(page);
+    expect(ai.violations).toEqual([]);
+  });
+
+  test('once a minimum is composed a figure is the counts the server sent, a small one stays withheld, and nothing is worked out (Part 2, AC-6)', async ({
+    page,
+  }) => {
+    const ai = new AiStub();
+    ai.minimumGroupSize = 5;
+    ai.evaluations.set(setKey(ACTIVE), {
+      evaluations: 41,
+      reviewed: 37,
+      agreed: 29,
+      technician: 3,
+    });
+    await enter(page, ai);
+    await ready(page);
+    await expect(page.getByTestId('active-agreement').locator('tbody td')).toHaveText([
+      '41',
+      '29 of 37',
+      'Withheld: too few to show',
+    ]);
+    await expect(page.getByTestId('active-agreement-minimum')).toContainText(
+      'A figure is shown only when each count it is made of is at least 5; for agreement that includes the number that did not agree.',
+    );
+    // 36 of 37 agreed leaves one who did not: the server withholds it, and so does the page
+    ai.evaluations.set(setKey(ACTIVE), {
+      evaluations: 41,
+      reviewed: 37,
+      agreed: 36,
+      technician: 9,
+    });
+    await page.getByRole('button', { name: 'Read the versions again' }).click();
+    await expect(page.getByTestId('active-agreement').locator('tbody td')).toHaveText([
+      '41',
+      'Withheld: too few to show',
+      '9',
+    ]);
+    // no percentage and no difference: 29 of 37 is 78 per cent, and 4 were not reviewed
+    const text = await page.locator('section[aria-labelledby="ai-active"]').innerText();
+    expect(text).not.toMatch(/%|per cent|78|\b4 (were|not)/);
+    await axe(page);
+    expect(ai.violations).toEqual([]);
+  });
+
+  test('evidence reads that are refused leave the versions and every command as they are, and say what could not be read (Part 2, AC-8)', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ai = new AiStub();
+    ai.agreementAnswers.set(setKey(ACTIVE), {
+      status: 403,
+      body: {
+        error: {
+          code: 'AUTH_FORBIDDEN',
+          message: 'SERVER PROSE THAT MUST NOT BE SHOWN',
+          retryable: false,
+          details: {},
+        },
+      },
+    });
+    ai.costAnswer = {
+      status: 503,
+      body: {
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'SERVER PROSE THAT MUST NOT BE SHOWN',
+          retryable: true,
+          details: {},
+        },
+      },
+    };
+    // the reports the development sink writes to the console (`consoleSink`)
+    const reported: { name?: string; state?: string; correlationId?: string }[] = [];
+    page.on('console', (message) => {
+      if (!message.text().startsWith('[fixora report]')) return;
+      void message
+        .args()[1]
+        ?.jsonValue()
+        .then(
+          (report: { name?: string }) => reported.push(report),
+          () => undefined,
+        );
+    });
+    await enter(page, ai);
+    await ready(page);
+    await expect(page.getByTestId('active-set')).toContainText(P1);
+    // each unread read is reported once per read, with a closed state and its reference
+    await expect
+      .poll(() =>
+        reported
+          .filter((r) => r.name === 'ai_evidence_unread')
+          .map((r) => r.state)
+          .sort(),
+      )
+      .toEqual(['agreement:forbidden', 'cost:unavailable']);
+    expect(reported.filter((r) => r.name === 'ai_load_failed')).toEqual([]);
+    await expect(page.getByTestId('cost-unread')).toContainText(
+      'The AI cost of this month could not be read. Nothing else on this page depends on it. Reference: ',
+    );
+    await expect(page.getByTestId('cost')).toHaveCount(0);
+    await expect(page.getByTestId('active-agreement-unread')).toContainText(
+      'The evaluation figures of this set could not be read. Nothing else on this page depends on them. Reference: ',
+    );
+    await expect(page.getByTestId('active-agreement')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('SERVER PROSE');
+    // the commands are still offered and still work
+    await proposePrompt(page);
+    await expect(page.getByTestId('pending-agreement')).toBeVisible();
+    expect(ai.requests.filter((r) => r.path === AGREEMENT).length).toBeGreaterThan(1);
+    expect(ai.requests.filter((r) => r.path === COST).length).toBeGreaterThan(1);
+    await axe(page);
+    expect(ai.violations).toEqual([]);
+  });
+  test("shows the month's recorded AI cost beside the monthly ceiling, as a statement with no control; a cost with unpriced answers is a floor and a reached ceiling is said (Part 2, AC-7); axe", async ({
+    page,
+  }) => {
+    const ai = new AiStub();
+    await enter(page, ai);
+    await ready(page);
+    const cost = page.getByTestId('cost');
+    await expect(cost.locator('caption')).toHaveText(
+      'Recorded in this environment for 2026-12: from 2026-12-01 up to, not including, 2027-01-01 (UTC)',
+    );
+    await expect(cost.locator('tbody th')).toHaveText([
+      'Recorded cost',
+      'Monthly ceiling',
+      'Provider answers recorded',
+      'Of those, with no price',
+      'Units the provider read',
+      'Units the provider wrote',
+    ]);
+    await expect(cost.locator('tbody td')).toHaveText([
+      '$12.345678',
+      '$50.00',
+      '320',
+      '0',
+      '812345',
+      '94321',
+    ]);
+    await expect(page.getByTestId('cost-standing')).toContainText(
+      'The ceiling is monitored and is never a hard stop: no analysis is refused for cost',
+    );
+    await expect(page.getByTestId('cost-floor')).toHaveCount(0);
+    await expect(page.getByTestId('cost-reached')).toHaveCount(0);
+    // a statement only: the section holds no control, and nothing says the cost is under the ceiling
+    const section = page.locator('section[aria-labelledby="ai-cost"]');
+    await expect(section.locator('input, select, textarea, button, a')).toHaveCount(0);
+    expect(await section.innerText()).not.toMatch(/under|within|below|remaining|%/i);
+
+    // over the ceiling, with answers that had no price
+    ai.cost = { ...ai.cost, calls: 900, unpriced_calls: 2, cost_micro_usd: 50_000_001 };
+    await page.getByRole('button', { name: 'Read the versions again' }).click();
+    await expect(cost.locator('[data-figure="cost"] td')).toHaveText('At least $50.000001');
+    await expect(page.getByTestId('cost-reached')).toHaveText(
+      'The recorded cost has reached the monthly ceiling.',
+    );
+    await expect(page.getByTestId('cost-floor')).toContainText(
+      '2 recorded answers have no price, so their cost is unknown and is not in the figure',
+    );
+    // reaching the ceiling switches nothing off: the proposal form is still offered
+    await expect(panel(page, 'propose-rollout')).toBeVisible();
+    await axe(page);
+    expect(ai.commands()).toEqual([]);
+    expect(ai.violations).toEqual([]);
   });
 });

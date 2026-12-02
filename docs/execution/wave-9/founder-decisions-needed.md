@@ -659,12 +659,25 @@ Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
 - **Blocks.** FIX-MGMT-007 Part 2, so the requirement stays IN PROGRESS.
 - **Placeholder (fails closed).** No figure is shown or inferred. A proposal carries an evidence reference the server records and does not check; the approver reads the evidence where it is kept. Closing it: FIX-INT-004, a server read of the cost record, then the figures on the screen.
 - **Adopted 2026-12-02 (engineering recommendation, under the owner's standing rule; `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`).** Two new Wave 9 rows supply the reads: FIX-DIAG-012 (a stored record of each billed AI call and a staff read of a month's cost beside the OD-W2-12 ceiling) and FIX-INT-006 (agreement of the AI prediction with the human review for one version set, every figure withheld until OD-W9-15 names the minimum group size). FIX-MGMT-007 Part 2 follows them.
+- **Closed 2026-12-02 (FIX-MGMT-007 Part 2).** Both figures are on `/manage/ai`: the evaluation figures of the set that runs and of the proposal waiting, each the server's answer and all withheld until OD-W9-15 names the minimum group size, and the month's recorded AI cost beside the ceiling.
 
 ### G-MGMT-007-2 The first version set and a model switch cannot be proposed from the screen (plan D-6)
 
 - **Question.** None new: OD-DIAG-011-01 was decided in founder round 34 (the approver cites the owner's recorded decision). The mechanism is not built, so the server refuses every model version switch, the first rollout of an environment included.
 - **Blocks.** Activating any version set through Management in an environment that has none.
 - **Placeholder (fails closed).** The screen offers no model choice and says why. Closing it: the server mechanism (hand-off H-2 of the FIX-DIAG-011 plan), then a model choice and the owner decision reference on the proposal form.
+
+### G-MGMT-007-3 A candidate version set has no evaluation figures before it runs (Part 2, plan section 8)
+
+- **Question.** None for the owner yet. The requirement asks to "compare a candidate with the live version on evaluation evidence". The agreement read (FIX-INT-006) is of version sets that have run: a new prompt or rule has no evaluations until it is live, so the page has nothing to compare for it.
+- **Blocks.** Nothing built. A decision to roll out a new prompt or rule still rests on the evidence the proposal's reference names, which the server records and does not check.
+- **Placeholder (fails closed).** The page says a set that has not run has no figures of its own, shows its figures as the server answers them (withheld), and works nothing out. The figures serve a rollback (the set returned to has run) and the watch after a rollout. Closing it: an evaluation of a candidate on recorded, consented cases before it runs (a new requirement in Diagnosis & AI and Intelligence), then its figures beside the proposal.
+
+### G-MGMT-007-4 Only the current month's AI cost is shown (Part 2, plan D-20)
+
+- **Question.** None. The server reads any calendar month (`month=YYYY-MM`); the page asks for the current one only.
+- **Blocks.** Reading last month's total from Management in the first days of a month.
+- **Placeholder.** The current month, with its bounds in UTC. Closing it: a month choice on the page, client only.
 
 ## 10. Raised at planning: FIX-MGMT-010 (campaign/growth configuration)
 
