@@ -1,7 +1,11 @@
 import { type Money, toWire } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
-import { type PaymentFactSubject, acknowledgedOnlyPayload } from '@fixora/platform-payments';
+import {
+  type PaymentDisputeStage,
+  type PaymentFactSubject,
+  acknowledgedOnlyPayload,
+} from '@fixora/platform-payments';
 import {
   type VerifiedWebhook,
   type WebhookDelivery,
@@ -46,8 +50,9 @@ import { STRIPE_API_VERSION } from './transport.js';
  *
  * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
  * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
- * dispute it also carries `dispute_stage` and `disputed_reference` (SC-3 item 6), which the port on
- * `main` does not read yet. Nothing of the card, the person or Stripe's free text crosses.
+ * dispute it also carries `dispute_stage` and `disputed_reference` (SC-3 item 6; the port's
+ * `PAYMENT_DISPUTE_STAGES`, read by `readPaymentWebhook` since P2-D3). Nothing of the card, the
+ * person or Stripe's free text crosses.
  */
 
 /** SC-5 step 4: Stripe's libraries' default tolerance; an engineering constant. */
@@ -57,18 +62,6 @@ export const STRIPE_SIGNATURE_HEADER = 'stripe-signature';
 const WEBHOOK_SECRET_PREFIX = 'whsec_';
 const TIMESTAMP = /^\d{1,12}$/;
 const HEX_SIGNATURE = /^[0-9a-f]{64}$/;
-
-/** The dispute stages of SC-3 item 6. */
-export const DISPUTE_STAGES = Object.freeze([
-  'OPENED',
-  'UPDATED',
-  'FUNDS_WITHDRAWN',
-  'FUNDS_REINSTATED',
-  'CLOSED_WON',
-  'CLOSED_LOST',
-  'CLOSED_OTHER',
-] as const);
-export type DisputeStage = (typeof DISPUTE_STAGES)[number];
 
 /** The event types the endpoint subscribes to (SC-6), and only these. */
 export const STRIPE_MAPPED_EVENT_TYPES = Object.freeze([
@@ -137,14 +130,14 @@ function stringOf(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, DisputeStage>> = Object.freeze({
+const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, PaymentDisputeStage>> = Object.freeze({
   'charge.dispute.created': 'OPENED',
   'charge.dispute.updated': 'UPDATED',
   'charge.dispute.funds_withdrawn': 'FUNDS_WITHDRAWN',
   'charge.dispute.funds_reinstated': 'FUNDS_REINSTATED',
 });
 
-function closedStage(status: unknown): DisputeStage {
+function closedStage(status: unknown): PaymentDisputeStage {
   if (status === 'won') return 'CLOSED_WON';
   if (status === 'lost') return 'CLOSED_LOST';
   return 'CLOSED_OTHER';
