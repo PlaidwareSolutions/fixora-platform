@@ -79,6 +79,16 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listAuditEvents',
   // FIX-OPSW-013: the case's age as the server measures it (Operations staff read)
   'getOpsCaseSlaStatus',
+  // FIX-OPSW-009: the claims list and the claim workbench (Trust & Risk staff routes; the server decides)
+  'listClaims',
+  'getClaim',
+  'openClaim',
+  'recordClaimEvidence',
+  'submitClaimForReview',
+  'decideClaim',
+  'startClaimRemediation',
+  'closeClaim',
+  'withdrawClaim',
   // FIX-OPSW-014: the queue and case streams (Operations staff routes; passed through as they arrive)
   'streamOpsQueueEvents',
   'streamOpsCaseEvents',

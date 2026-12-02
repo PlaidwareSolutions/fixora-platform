@@ -17,6 +17,8 @@ and workbench (`/ops/credentials`, `/ops/credentials/{technicianId}`). Record:
 `docs/implementation/FIX-OPSW-007-plan.md`.
 **FIX-OPSW-006** Part 1 adds the dispatch exception list and workbench (`/ops/dispatch`,
 `/ops/dispatch/{requestId}`). Record: `docs/implementation/FIX-OPSW-006-plan.md`.
+**FIX-OPSW-009** Part 1 adds the claims list and the claim workbench (`/ops/claims`,
+`/ops/claims/{claimId}`). Record: `docs/implementation/FIX-OPSW-009-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
@@ -188,6 +190,27 @@ working one the server names, as a link to the case workspace, where a takeover 
 proposed and carried out as a recorded manual action; while a case is linked the workbench withdraws its
 own takeover (G-OPSW-006-5, option A). Rule R-1 applies: on stubs only.
 
+## The claims list and the claim workbench (FIX-OPSW-009 Part 1)
+
+`/ops/claims` lists the claims in one state as Trust & Risk returns them (`listClaims` by `status`: at
+most 50, oldest opened first; the screen says when more exist), opens a claim by identifier, and opens a
+new claim on a work order (optionally naming one of its incidents; nothing else is taken, OD-W6-16).
+`/ops/claims/{claimId}` reads one claim with its evidence references and steps (`getClaim`). Nine Trust &
+Risk operations are called, only from `src/lib/claims/claim-api.ts`, with the review screens' mechanics.
+The pages mount on `risk.claim.read`; the case workspace links a `CLAIM` case here.
+
+What is offered is `claimOffer(status)` in `src/lib/claims/offer.ts`, held by `offer.test.ts` to the
+domain's chain: `OPEN` evidence and withdraw; `EVIDENCE_GATHERING` evidence, submit for review and
+withdraw; `REVIEW` decide; `DECISION` the remediation step; `REMEDIATION` close; `CLOSED` nothing. The
+remediation step has no content: no rework, refund, credit or insurance action exists here. While the
+claim is not `CLOSED` the screen states that the payout of its work order is held (the OD-W6-16
+placeholder) and shows no payout and moves no money (G-OPSW-009-2). The outcome is a typed code checked
+against the contract's pattern; with no approved outcome list the server refuses every decision and the
+refusal is shown (G-OPSW-009-1). Decide, close and withdraw are power actions: on
+`AUTH_RECENT_SIGN_IN_REQUIRED` the gate's sign-in, then the same request with the same key. The opener's
+decision and withdrawal are refused by the server in Production and shown. Rule R-1 applies: on stubs
+only.
+
 ## Live refresh (FIX-OPSW-014; OD-W8-20 A)
 
 The queue page and the case workspace open a status stream once their first read answered
@@ -283,7 +306,8 @@ Everything below is owned by later requirements and must not be added ahead of t
 
 - Every other queue, the case workspace, search and the other journeys of the specification (later
   requirements); the AI review queue and workbench are FIX-OPSW-005, the credential review queue and
-  workbench FIX-OPSW-007, the dispatch exception list and workbench FIX-OPSW-006.
+  workbench FIX-OPSW-007, the dispatch exception list and workbench FIX-OPSW-006, the claims list and
+  workbench FIX-OPSW-009.
 - A step-up screen of its own for power actions (FIX-OPSW-007's block clear and FIX-OPSW-006's
   takeover use the shared notice and the gate's sign-in form) and a recovery-code screen for a lost
   authenticator (the runbook's support path stands in).
