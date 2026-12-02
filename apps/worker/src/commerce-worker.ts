@@ -4,6 +4,7 @@ import {
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
 import type { Database } from '@fixora/platform-database';
+import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, consumeOnce, defineEventConsumer } from '@fixora/platform-idempotency';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
@@ -95,12 +96,18 @@ export function createCommerceWorker(deps: {
    * between intents once it aborts, as the scheduler's jobs do.
    */
   readonly signal?: AbortSignal;
+  /**
+   * FIX-COM-006 Part 2: the registered payment providers, only with `PAYMENT_PROVIDER=stripe`;
+   * absent, every provider call refuses with COMMERCE_PROVIDER_NOT_CONFIGURED.
+   */
+  readonly providers?: RegisteredPaymentProviders;
 }): CommerceWorker {
   const commerce = composeCommerceApplication({
     database: deps.database,
     logger: deps.logger,
     telemetry: deps.telemetry,
     outbox: deps.outbox,
+    ...(deps.providers === undefined ? {} : { providers: deps.providers }),
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   });
   const heldReport = commerce.erasureHeldReportConsumer({

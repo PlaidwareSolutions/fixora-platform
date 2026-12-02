@@ -1,0 +1,42 @@
+{
+  "name": "@fixora/platform-payments-stripe",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Stripe Connect adapter of the payments ports (FIX-COM-006 Part 2, ADR-0021): PaymentGateway and MarketplacePayoutProvider over direct charges on the payee's connected account, with idempotency keys from Fixora operation ids, no SDK retries and a request deadline below the provider-call lease; the Stripe-Signature webhook verifier in Fixora code (hmacSha256, signaturesEqual); and the `payments` configuration section, which refuses live keys. The only module that imports the Stripe server SDK. Server-only. Logs nothing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "smoke": "node dist/smoke.js"
+  },
+  "dependencies": {
+    "@fixora/money": "workspace:*",
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-payments": "workspace:*",
+    "@fixora/platform-webhooks": "workspace:*",
+    "@fixora/shared-types": "workspace:*",
+    "stripe": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

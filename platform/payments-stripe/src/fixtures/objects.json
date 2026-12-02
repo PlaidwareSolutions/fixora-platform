@@ -1,0 +1,137 @@
+{
+  "_note": "Stripe test-mode object shapes for API version 2026-10-28.endive, written from Stripe's published object shapes (FIX-COM-006 Part 2, plan P2-3). Every id is synthetic and there is no personal data. Refreshed from the sandbox run (P2-O1) with every id replaced.",
+  "customer": {
+    "id": "cus_Fx0000000001",
+    "object": "customer",
+    "created": 1764583200,
+    "livemode": false,
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000001" }
+  },
+  "setup_intent": {
+    "id": "seti_Fx0000000001",
+    "object": "setup_intent",
+    "client_secret": "seti_Fx0000000001_secret_Fx000000000000000001",
+    "created": 1764583200,
+    "customer": "cus_Fx0000000001",
+    "livemode": false,
+    "status": "requires_payment_method",
+    "usage": "off_session",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000002" }
+  },
+  "payment_intent_requires_capture": {
+    "id": "pi_Fx0000000001",
+    "object": "payment_intent",
+    "amount": 12550,
+    "amount_capturable": 12550,
+    "amount_received": 0,
+    "capture_method": "manual",
+    "created": 1764583200,
+    "currency": "usd",
+    "customer": "cus_Fx0000000001",
+    "livemode": false,
+    "status": "requires_capture",
+    "latest_charge": "ch_Fx0000000001",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000003" }
+  },
+  "payment_intent_requires_action": {
+    "id": "pi_Fx0000000002",
+    "object": "payment_intent",
+    "amount": 12550,
+    "amount_capturable": 0,
+    "amount_received": 0,
+    "capture_method": "manual",
+    "created": 1764583200,
+    "currency": "usd",
+    "livemode": false,
+    "status": "requires_action",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000003" }
+  },
+  "payment_intent_incremented": {
+    "id": "pi_Fx0000000001",
+    "object": "payment_intent",
+    "amount": 15000,
+    "amount_capturable": 15000,
+    "amount_received": 0,
+    "capture_method": "manual",
+    "created": 1764583200,
+    "currency": "usd",
+    "livemode": false,
+    "status": "requires_capture",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000003" }
+  },
+  "payment_intent_captured": {
+    "id": "pi_Fx0000000001",
+    "object": "payment_intent",
+    "amount": 15000,
+    "amount_capturable": 0,
+    "amount_received": 14000,
+    "capture_method": "manual",
+    "created": 1764583200,
+    "currency": "usd",
+    "livemode": false,
+    "status": "succeeded",
+    "latest_charge": {
+      "id": "ch_Fx0000000001",
+      "object": "charge",
+      "amount": 15000,
+      "amount_captured": 14000,
+      "currency": "usd",
+      "balance_transaction": {
+        "id": "txn_Fx0000000001",
+        "object": "balance_transaction",
+        "amount": 14000,
+        "currency": "usd",
+        "fee": 2536,
+        "fee_details": [
+          { "amount": 436, "currency": "usd", "type": "stripe_fee" },
+          { "amount": 2100, "currency": "usd", "type": "application_fee" }
+        ]
+      }
+    },
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000003" }
+  },
+  "refund_succeeded": {
+    "id": "re_Fx0000000001",
+    "object": "refund",
+    "amount": 4000,
+    "created": 1764590400,
+    "currency": "usd",
+    "payment_intent": "pi_Fx0000000001",
+    "status": "succeeded",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000006" }
+  },
+  "refund_pending": {
+    "id": "re_Fx0000000002",
+    "object": "refund",
+    "amount": 4000,
+    "created": 1764590400,
+    "currency": "usd",
+    "payment_intent": "pi_Fx0000000001",
+    "status": "pending",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000007" }
+  },
+  "account": {
+    "id": "acct_Fx0000000001",
+    "object": "account",
+    "created": 1764583200,
+    "charges_enabled": true,
+    "payouts_enabled": true,
+    "requirements": { "currently_due": [], "disabled_reason": null },
+    "metadata": {}
+  },
+  "account_link": {
+    "object": "account_link",
+    "created": 1764583200,
+    "expires_at": 1764583500,
+    "url": "https://connect.stripe.com/setup/e/acct_Fx0000000001/Fx0000000001"
+  },
+  "payout_pending": {
+    "id": "po_Fx0000000001",
+    "object": "payout",
+    "amount": 11464,
+    "created": 1764590400,
+    "currency": "usd",
+    "status": "pending",
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000008" }
+  }
+}
