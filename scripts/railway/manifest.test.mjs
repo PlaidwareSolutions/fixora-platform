@@ -2739,7 +2739,7 @@ describe('verify', () => {
         // FIX-DIAG-009 D-15: and the two R2 credentials the owner seals before the switch goes on
         assert.deepEqual(worker.sealedVariables, [AI_KEY, 'R2_ACCESS_KEY', 'R2_SECRET_KEY'], file);
         assert.equal(Object.hasOwn(worker.variables, AI_KEY), false, file);
-        // the registered version ids are set at activation, not now
+        // no version id is a deployed variable: the worker reads the active AI rollout (FIX-DIAG-011)
         for (const key of [
           'DIAGNOSIS_AI_MODEL_VERSION_ID',
           'DIAGNOSIS_AI_PROMPT_VERSION_ID',

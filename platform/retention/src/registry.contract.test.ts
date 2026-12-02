@@ -631,6 +631,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'identity.role_change_requests',
         'CONFIDENTIAL',
       ],
+      // FIX-DIAG-011 D-18: the AI rollout record, deferred (G-DIAG-RET-1)
+      [
+        'diagnosis-ai-rollout',
+        'deferred',
+        '@fixora/domain-diagnosis-ai',
+        'diagnosis.ai_rollouts',
+        'INTERNAL',
+      ],
       // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
       [
         'ecosystem-partner',
@@ -1321,6 +1329,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
       // FIX-ID-009: the staff role-change proposals wait for the Customer & Identity pass
       ['identity-role-change-request', expect.stringContaining('G-ID-RET-1')],
+      // FIX-DIAG-011: the AI rollout record waits for the Diagnosis & AI pass
+      ['diagnosis-ai-rollout', expect.stringContaining('G-DIAG-RET-1')],
       // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07 (the key is active since FIX-ECO-002)
       ...[
         'ecosystem-partner',
@@ -1453,17 +1463,19 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                               ? /OD-W7-14[\s\S]*never purged automatically/
                               : entry.id === 'identity-role-change-request'
                                 ? /G-ID-RET-1[\s\S]*never purged automatically/
-                                : entry.id === 'risk-incident'
-                                  ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                                  : entry.id.startsWith('risk-complaint')
-                                    ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                                    : entry.id.startsWith('risk-claim') ||
-                                        entry.id === 'risk-payment-fact' ||
-                                        entry.id === 'risk-fraud-signal'
-                                      ? /OD-W6-14[\s\S]*never purged automatically/
-                                      : entry.id === 'event-redelivery-request'
-                                        ? /G-PLAT-EVT-REDELIVER-1[\s\S]*never purged automatically/
-                                        : /redelivery horizon/,
+                                : entry.id === 'diagnosis-ai-rollout'
+                                  ? /G-DIAG-RET-1[\s\S]*never purged automatically/
+                                  : entry.id === 'risk-incident'
+                                    ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                                    : entry.id.startsWith('risk-complaint')
+                                      ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                                      : entry.id.startsWith('risk-claim') ||
+                                          entry.id === 'risk-payment-fact' ||
+                                          entry.id === 'risk-fraud-signal'
+                                        ? /OD-W6-14[\s\S]*never purged automatically/
+                                        : entry.id === 'event-redelivery-request'
+                                          ? /G-PLAT-EVT-REDELIVER-1[\s\S]*never purged automatically/
+                                          : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

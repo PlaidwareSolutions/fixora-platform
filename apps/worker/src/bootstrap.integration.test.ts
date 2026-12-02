@@ -556,6 +556,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'identity-contact-address',
         // FIX-ID-009: the staff role-change proposals, deferred (G-ID-RET-1)
         'identity-role-change-request',
+        // FIX-DIAG-011: the AI rollout record, deferred (G-DIAG-RET-1)
+        'diagnosis-ai-rollout',
         // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
         'ecosystem-partner',
         'ecosystem-partner-organization',

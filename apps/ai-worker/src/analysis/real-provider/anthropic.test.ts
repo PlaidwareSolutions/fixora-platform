@@ -46,6 +46,8 @@ const request = (overrides: Partial<AnalysisRequest> = {}): AnalysisRequest => (
   ],
   transcripts: [{ assetId: AA, text: 'the tap drips all night' }],
   intakeAnswers: [{ questionKey: 'where', answer: 'kitchen' }],
+  // FIX-DIAG-011 D-17: the active rollout's versions, which the orchestrator reads before the send
+  versions: IDS,
   ...overrides,
 });
 
@@ -95,7 +97,6 @@ function provider(fetchImpl: typeof fetch) {
     {
       provider: 'anthropic',
       apiKey: new SecretValue(KEY),
-      versions: IDS,
     },
     { fetch: fetchImpl },
   );
@@ -111,7 +112,6 @@ describe('the real adapter over a mocked HTTP boundary', () => {
       createAnthropicProvider({
         apiKey: new SecretValue(KEY),
         price: priceOf('claude-sonnet-5-5'),
-        versions: IDS,
         limits,
       }),
     ).toThrow(/options\.fetch is required/);
@@ -123,7 +123,6 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     const rejected = createAnthropicProvider({
       apiKey: new SecretValue(KEY),
       price: priceOf('claude-sonnet-5-5'),
-      versions: IDS,
       limits,
       fetch: refusing,
     });
@@ -400,11 +399,22 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     expect(http.seen).toHaveLength(0);
   });
 
+  test('FIX-DIAG-011 D-17: a request without the active rollout versions is refused and nothing is sent', async () => {
+    const http = boundary();
+    const unversioned = { ...request() };
+    delete (unversioned as { versions?: unknown }).versions;
+    const error = await provider(http.fetch)
+      .analyze(unversioned, call())
+      .catch((e: unknown) => e);
+    expect((error as AppError).code).toBe('AI_PROVIDER_REJECTED');
+    expect((error as AppError).retryable).toBe(false);
+    expect(http.seen).toHaveLength(0);
+  });
+
   test('limits have no default and the price must be sourced', () => {
     const base = {
       apiKey: new SecretValue(KEY),
       price: priceOf('claude-sonnet-5-5'),
-      versions: IDS,
     };
     for (const limits of [
       { maxOutputTokens: 0, maxImages: 1, maxTextChars: 1 },

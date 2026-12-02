@@ -154,14 +154,15 @@ process refuses `on` in production.
 (the code default too): no provider is composed and no case is analysed. Its one sealed variable,
 `DIAGNOSIS_ANTHROPIC_API_KEY`, is named in `sealedVariables` and never written by `apply`; `verify`
 reports it absent as `RAILWAY_DRIFT` only while the selector is `anthropic`, so the provider merges
-and ships off with the key unset. The process refuses to start with `anthropic` selected and the key,
-or any of the three registered version ids (`DIAGNOSIS_AI_MODEL_VERSION_ID`,
-`DIAGNOSIS_AI_PROMPT_VERSION_ID`, `DIAGNOSIS_AI_RULE_VERSION_ID`, non-secret variables set at
-activation), missing; and it refuses `anthropic` in `production` until the signed vendor terms are
+and ships off with the key unset. The process refuses to start with `anthropic` selected and the key
+missing; and it refuses `anthropic` in `production` until the signed vendor terms are
 recorded (OD-W2-09). Since FIX-DIAG-009 the case-submitted event is routed to `ai-media`, but the
 only orchestration a deployment composes is route-only, and processing refuses a selected provider,
 so selecting the provider starts no analysis. The owner's steps are in the FIX-DIAG-007 plan,
-section 13.
+section 13. Since FIX-DIAG-011 the versions the analysis runs as are not variables: the worker reads
+the active AI rollout of its environment (the Diagnosis rollout record, `/api/v1/manage/ai-rollouts`)
+before each call and sends nothing without one, so no version id is set on either manifest (the
+three `DIAGNOSIS_AI_*_VERSION_ID` variables belong to the one-call controlled run only).
 
 ### Development values
 
