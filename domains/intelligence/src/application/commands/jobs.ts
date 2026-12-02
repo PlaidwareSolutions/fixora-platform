@@ -63,7 +63,8 @@ import {
  * **Idempotency.** A fact per source event, a value per definition version, period and market, the
  * watermark and the state by compare-and-set under the row lock. **Retry and backoff.** The next
  * run (the interval) resumes from the stored watermark and the periods still without a value.
- * **Timeout.** The run bound and the database statement timeout. **Terminal failure.** A contract
+ * **Timeout.** The run bound, checked between steps. No statement timeout bounds a step itself
+ * (lead item G-INT-005-2). **Terminal failure.** A contract
  * fault (a `TypeError`: a malformed source answer, a broken invariant) or a refusing source ends
  * the run `partial` with its code; the projection stays not served, and nothing half-done is
  * visible (each step's transaction rolled back). The numbers are engineering settings, never

@@ -638,10 +638,22 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
-        recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery),
+        recordProviderWebhook(
+          runtime,
+          runtime.providerEvents,
+          transaction,
+          delivery,
+          payoutRuntime,
+        ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery);
+          await recordProviderWebhook(
+            runtime,
+            runtime.providerEvents,
+            transaction,
+            delivery,
+            payoutRuntime,
+          );
         },
       }),
     }),
