@@ -2,11 +2,14 @@ import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import {
   type EmailChannel,
   type EngagementWorker,
+  type MarketingOptOutRecorder,
   type NoticeRecipientsPort,
   type PromotionalDeliveryMode,
+  type UnsubscribeLinks,
   createContactFactsAdapter,
   createDeliveryAddressAdapter,
   createEngagementWorker,
+  createMarketingOptOutAdapter,
   validateDeliverySettings,
 } from '@fixora/domain-engagement/application';
 import type { Database } from '@fixora/platform-database';
@@ -76,6 +79,13 @@ export function composeEngagementWorker(options: {
   readonly emailChannel?: EmailChannel;
   /** FIX-ENG-007 D-12: absent, `OFF` (every promotional notice is refused at the recheck). */
   readonly promotionalDelivery?: PromotionalDeliveryMode;
+  /** FIX-ENG-007 D-10: absent, no unsubscribe link is issued, so no promotional email is sent. */
+  readonly unsubscribeLinks?: UnsubscribeLinks;
+  /**
+   * FIX-ENG-007 D-11: Customer & Identity's `RecordMarketingOptOut` in its own transaction (the
+   * bootstrap passes the Customer & Identity worker; this module reaches one application entry).
+   */
+  readonly marketingOptOutRecorder?: MarketingOptOutRecorder;
 }): EngagementWorker {
   const identity = createCustomerIdentityFacade({ database: options.decisionDatabase });
   return createEngagementWorker({
@@ -91,6 +101,12 @@ export function composeEngagementWorker(options: {
     ...(options.promotionalDelivery === undefined
       ? {}
       : { promotionalDelivery: options.promotionalDelivery }),
+    ...(options.unsubscribeLinks === undefined
+      ? {}
+      : { unsubscribeLinks: options.unsubscribeLinks }),
+    ...(options.marketingOptOutRecorder === undefined
+      ? {}
+      : { marketingOptOut: createMarketingOptOutAdapter(options.marketingOptOutRecorder) }),
     jobs: ENGAGEMENT_DELIVERY_SETTINGS.jobs,
     retry: ENGAGEMENT_DELIVERY_SETTINGS.retry,
   });

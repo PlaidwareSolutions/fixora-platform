@@ -161,7 +161,7 @@ describe('the DTOs carry no recipient, provider reference, source event or addre
 });
 
 describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () => {
-  test('six application errors, owned by FIX-ENG-002 and FIX-ENG-006, unique across the three lists', () => {
+  test('seven application errors, owned by FIX-ENG-002, FIX-ENG-006 and FIX-ENG-007, unique across the three lists', () => {
     const all = [...ENGAGEMENT_ERRORS, ...ENGAGEMENT_RULE_ERRORS, ...ENGAGEMENT_APPLICATION_ERRORS];
     expect(new Set(all.map((e) => e.code)).size).toBe(all.length);
     expect(ENGAGEMENT_APPLICATION_ERRORS.map((e) => [e.code, e.status, e.retryable])).toEqual([
@@ -172,10 +172,16 @@ describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () =>
       ['ENGAGEMENT_TEMPLATE_NOT_CONFIGURED', 422, false],
       // FIX-ENG-006 plan D-8: an unmatched delivery fact is redelivered by the provider
       ['ENGAGEMENT_DELIVERY_FACT_UNMATCHED', 409, true],
+      // FIX-ENG-007 plan D-10: every refused unsubscribe link, with one answer
+      ['ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID', 400, false],
     ]);
     for (const e of ENGAGEMENT_APPLICATION_ERRORS) {
       expect(e.owner).toBe(
-        e.code === 'ENGAGEMENT_DELIVERY_FACT_UNMATCHED' ? 'FIX-ENG-006' : 'FIX-ENG-002',
+        e.code === 'ENGAGEMENT_DELIVERY_FACT_UNMATCHED'
+          ? 'FIX-ENG-006'
+          : e.code === 'ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID'
+            ? 'FIX-ENG-007'
+            : 'FIX-ENG-002',
       );
       expect(e.message).not.toMatch(/\{|\$/);
     }

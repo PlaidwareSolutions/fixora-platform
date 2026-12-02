@@ -162,6 +162,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/engagement DeliveryAddress customer-identity',
       // FIX-ENG-007 D-4 step 5: the promotional contact policy (Trust & Risk declares none back)
       'domains/engagement PromotionalContactPolicy trust-risk',
+      // FIX-ENG-007 D-11: the forwarded opt-out (Customer & Identity declares no port on Engagement)
+      'domains/engagement MarketingOptOut customer-identity',
       // FIX-GROW-002: Growth's campaign-approval ports, in manifest order; none points back at Growth
       'domains/growth MarketingContact customer-identity',
       'domains/growth PropertyServiceRegion home-intelligence',

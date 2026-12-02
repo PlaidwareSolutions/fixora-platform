@@ -120,6 +120,10 @@ import {
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
 import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
+import {
+  composeUnsubscribeLinks,
+  engagementUnsubscribeSection,
+} from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
 import {
   composeDiagnosis,
@@ -254,10 +258,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       optionalStorageSection,
       privacyExportSection,
       emailProviderSection,
+      engagementUnsubscribeSection,
       paymentsSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
+  // FIX-ENG-007 D-10: refused here, before anything opens, when the sealed keys are malformed
+  const unsubscribeLinks = composeUnsubscribeLinks(config.engagement_unsubscribe);
   // FIX-COM-006 Part 2 (P2-D9, P2-D10; ADR-0021): the payment provider, refused here before anything
   // opens when `PAYMENT_PROVIDER=stripe` and a key is missing, malformed or live; with `unselected`
   // (the default) nothing is composed and Commerce keeps COMMERCE_PROVIDER_NOT_CONFIGURED
@@ -606,6 +613,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
+      // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
+      ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
     });
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
     // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from

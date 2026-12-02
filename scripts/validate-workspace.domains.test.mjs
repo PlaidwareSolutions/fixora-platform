@@ -242,6 +242,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ProposeRoleChange',
       'ApproveRoleChange',
       'DeclineRoleChange',
+      'RecordMarketingOptOut',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 8), [
       'ListOrganizationMembers',
@@ -632,7 +633,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
   const port = (provider, operation, kind, name = 'FixturePort') =>
     `ports:\n  - port: ${name}\n    provider: ${provider}\n    operation: ${operation}\n    kind: ${kind}\n`;
 
-  test('the kind: command allowlist cites ADR-0011: EvaluatePolicy for any domain, the manual-action commands for Operations only', () => {
+  test('the kind: command allowlist cites ADR-0011: EvaluatePolicy for any domain, the manual-action commands for Operations only, the forwarded opt-out for Engagement only', () => {
     assert.deepEqual(
       PORT_COMMAND_ALLOWLIST.map((entry) => [
         entry.consumer ?? '*',
@@ -659,6 +660,12 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
           'service-execution',
           'CloseWorkOrderAfterAssignmentEnded',
           'ADR-0011 S3 manual-action amendment',
+        ],
+        [
+          'engagement',
+          'customer-identity',
+          'RecordMarketingOptOut',
+          'ADR-0011 S3 forwarded opt-out amendment',
         ],
       ],
     );

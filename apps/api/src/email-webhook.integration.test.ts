@@ -60,6 +60,7 @@ const config = (provider: 'none' | 'resend'): EmailProviderConfig => ({
   EMAIL_PROVIDER_WEBHOOK_TOLERANCE_SECONDS: 300,
   EMAIL_PROVIDER_DAILY_SEND_LIMIT: undefined,
   EMAIL_PROVIDER_MONTHLY_SEND_LIMIT: undefined,
+  EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: undefined,
 });
 const SWITCH_ON = { switchedOnAt: '2026-11-01T00:00:00.000Z', decisionRecord: 'test only' };
 

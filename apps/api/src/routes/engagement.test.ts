@@ -11,7 +11,9 @@ import { engagementRoutes } from './engagement.js';
  * versioned.
  */
 describe('the Engagement route table', () => {
-  const routes = engagementRoutes(stubEngagementRoutes());
+  const all = engagementRoutes(stubEngagementRoutes());
+  // FIX-ENG-007 D-10: the two anonymous unsubscribe routes are checked on their own below
+  const routes = all.filter((r) => r.access !== undefined);
 
   test('eight routes, each with its permission', () => {
     expect(routes.map((r) => [r.method, r.path, r.operationId, r.access?.permission.key])).toEqual([
@@ -71,8 +73,30 @@ describe('the Engagement route table', () => {
     expect(recent).toEqual(['createMessageTemplateVersion', 'createSuppression']);
   });
 
+  test('the unsubscribe link has two anonymous POST routes and nothing else is anonymous (FIX-ENG-007 D-10): no permission, no idempotency key, one refusal code of their own, and no GET', () => {
+    const anonymous = all.filter((r) => r.access === undefined);
+    expect(anonymous.map((r) => [r.method, r.path, r.operationId, r.auth, r.body])).toEqual([
+      ['POST', '/api/v1/engagement/unsubscribe', 'unsubscribeFromMarketing', 'anonymous', 'json'],
+      [
+        'POST',
+        '/api/v1/engagement/unsubscribe/one-click',
+        'unsubscribeFromMarketingOneClick',
+        'anonymous',
+        'none',
+      ],
+    ]);
+    for (const route of anonymous) {
+      expect(route.idempotency, route.operationId).toBe('none');
+      expect(
+        route.errors.map((e) => e.code).filter((code) => code.startsWith('ENGAGEMENT_')),
+        route.operationId,
+      ).toEqual(['ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID']);
+    }
+    expect(all.filter((r) => r.path.includes('/unsubscribe') && r.method !== 'POST')).toEqual([]);
+  });
+
   test('no route publishes the internal non-participant code (it answers as AUTH_FORBIDDEN)', () => {
-    for (const route of routes) {
+    for (const route of all) {
       expect(route.errors.map((e) => e.code)).not.toContain('ENGAGEMENT_ACTOR_NOT_PERMITTED');
     }
   });
