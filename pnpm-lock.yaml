@@ -746,6 +746,9 @@ importers:
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
+      '@fixora/domain-intelligence':
+        specifier: workspace:*
+        version: link:../../domains/intelligence
       '@fixora/domain-marketplace-fulfillment':
         specifier: workspace:*
         version: link:../../domains/marketplace-fulfillment

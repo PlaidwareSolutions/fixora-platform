@@ -31,6 +31,7 @@
     "@fixora/domain-ecosystem": "workspace:*",
     "@fixora/domain-engagement": "workspace:*",
     "@fixora/domain-home-intelligence": "workspace:*",
+    "@fixora/domain-intelligence": "workspace:*",
     "@fixora/domain-marketplace-fulfillment": "workspace:*",
     "@fixora/domain-marketplace-supply": "workspace:*",
     "@fixora/domain-operations": "workspace:*",
