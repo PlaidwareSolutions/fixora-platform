@@ -8,6 +8,7 @@ import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { PROMOTIONAL_CATALOGUE } from '../../domain/value-objects/catalogue.js';
 import { useTestDatabase } from '../../infrastructure/repositories/engagement.test-support.js';
 import { CAMPAIGN_SEND_CONSUMER, CONSUMER_NEEDS_PERSON_ACTION } from './consumers.js';
+import { ERASURE_CONSUMERS } from './erasure.js';
 import {
   STAFF,
   type World,
@@ -230,6 +231,78 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
     await deliver(db, consumer(undecidedWorld()), sendEvent(recipient));
     await runJob(undecidedWorld().worker.sendNotificationJob);
     expect((await noticesFor(recipient))[0]?.state).toBe('FAILED_FINAL');
+    expect((await sendsFor(recipient))[0]?.settled_outcome).toBe('REFUSED');
+  });
+
+  test("D-14: the erasure pass deletes the person's promotional sends; a send request for a person under erasure creates nothing", async () => {
+    const w = offWorld();
+    const erasure = (name: keyof typeof ERASURE_CONSUMERS) =>
+      consumerNamed(w.worker.erasureConsumers, ERASURE_CONSUMERS[name]);
+    const recipient = newId();
+    await deliver(db, consumer(w), sendEvent(recipient));
+    await runJob(w.worker.sendNotificationJob);
+    expect(await sendsFor(recipient)).toHaveLength(1);
+    const intent = newId();
+    await deliver(
+      db,
+      erasure('deletionDue'),
+      envelope(CONSUMED_EVENT_TYPES.USER_DELETION_DUE, {
+        user_id: recipient,
+        effective_at: '2026-11-25T12:00:00.000Z',
+      }),
+    );
+    await deliver(
+      db,
+      erasure('erasureRequested'),
+      envelope(CONSUMED_EVENT_TYPES.ACCOUNT_ERASURE_REQUESTED, {
+        intent_id: intent,
+        generation: 1,
+        user_id: recipient,
+        trigger: 'ACCOUNT_DELETION',
+        requested_at: '2026-11-25T12:00:00.000Z',
+      }),
+    );
+    await deliver(
+      db,
+      erasure('cleared'),
+      envelope(CONSUMED_EVENT_TYPES.TRUST_RISK_DELETION_CLEARED, {
+        intent_id: intent,
+        generation: 1,
+        source_domain: 'customer-identity',
+        window_ends_at: new Date(Date.now() - 60_000).toISOString(),
+        decided_at: '2026-11-25T12:00:00.000Z',
+      }),
+    );
+    // under way once cleared (FIX-ENG-004 review M-3): a later send request for the person is skipped, nothing written
+    expect(await deliver(db, consumer(w), sendEvent(recipient))).toMatchObject({
+      outcome: 'applied',
+      result: 'skipped',
+    });
+    expect(await sendsFor(recipient)).toHaveLength(1);
+    await inContext(() => w.worker.runErasureHardDeletePass({ batchSize: 50 }));
+    expect(await sendsFor(recipient)).toEqual([]);
+    expect(await noticesFor(recipient)).toEqual([]);
+  });
+
+  test('D-5: a send row is never deleted or re-settled outside the erasure pass', async () => {
+    const recipient = newId();
+    await deliver(db, consumer(offWorld()), sendEvent(recipient));
+    await runJob(offWorld().worker.sendNotificationJob);
+    const [send] = await sendsFor(recipient);
+    if (send === undefined) throw new Error('no send');
+    await expect(
+      inTx((tx: Transaction) =>
+        tx.query('DELETE FROM engagement.promotional_sends WHERE id = $1', [send.id]),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      inTx((tx: Transaction) =>
+        tx.query(
+          "UPDATE engagement.promotional_sends SET settled_outcome = 'DELIVERED' WHERE id = $1",
+          [send.id],
+        ),
+      ),
+    ).rejects.toThrow();
     expect((await sendsFor(recipient))[0]?.settled_outcome).toBe('REFUSED');
   });
 });
