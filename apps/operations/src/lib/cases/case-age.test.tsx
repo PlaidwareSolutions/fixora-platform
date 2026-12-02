@@ -78,14 +78,18 @@ describe('readCaseAge (D-1)', () => {
 
 describe('ageText (D-2)', () => {
   it.each([
-    [0, '0 minutes'],
+    [0, 'Under a minute'],
+    [59, 'Under a minute'],
     [60, '1 minute'],
+    [119, '1 minute'],
     [3_599, '59 minutes'],
     [3_600, '1 hour'],
+    [7_199, '1 hour'],
     [12_610, '3 hours'],
     [172_799, '47 hours'],
     [172_800, '2 days'],
     [864_000, '10 days'],
+    [Number.MAX_SAFE_INTEGER, '104249991374 days'],
   ])('%d seconds is "%s"', (seconds, text) => {
     expect(ageText(seconds)).toBe(text);
   });
@@ -94,6 +98,7 @@ describe('ageText (D-2)', () => {
     expect(ageText(-1)).toBe('Unknown');
     expect(ageText(1.5)).toBe('Unknown');
     expect(ageText(Number.NaN)).toBe('Unknown');
+    expect(ageText(Number.POSITIVE_INFINITY)).toBe('Unknown');
   });
 });
 
@@ -125,6 +130,48 @@ describe('CaseAgeSection (AC-1, AC-2)', () => {
     );
   });
 
+  it('a young and a very old case render the same but for the age words (no mark from the age)', () => {
+    const young = html({ ...AGE, age_seconds: 60 });
+    const old = html({ ...AGE, age_seconds: 10_000_000 });
+    expect(young).toContain('>1 minute<');
+    expect(old).toContain('>115 days<');
+    expect(old.replace('>115 days<', '>1 minute<')).toBe(young);
+  });
+
+  it('names the time since opening, not a wait (a closed case is counted too)', () => {
+    const out = html({ ...AGE, state: 'CLOSED' });
+    expect(out).toContain('Time since opened');
+    expect(out).not.toMatch(/Waiting|Open for/);
+  });
+
+  it('loading, a failed read and a stale answer each say so, with no control', () => {
+    const base = { refresh: () => undefined, busy: false, offline: false };
+    const refusal = { id: 'forbidden', effect: 'keep', reference: 'r' } as const;
+    const services = testServices(scriptedProvider()).services;
+    const loading = render(
+      services,
+      <CaseAgeSection age={{ ...base, busy: true, state: { phase: 'loading' } }} />,
+    );
+    expect(loading).toContain('Reading the time since opened.');
+    expect(loading).toContain('aria-busy="true"');
+    expect(loading).not.toContain('data-testid="case-age"');
+    const failed = render(
+      services,
+      <CaseAgeSection age={{ ...base, state: { phase: 'failed', refusal } }} />,
+    );
+    expect(failed).not.toContain('data-testid="case-age"');
+    expect(failed).toContain('role="alert"');
+    const stale = render(
+      services,
+      <CaseAgeSection age={{ ...base, state: { phase: 'ready', data: AGE, stale: refusal } }} />,
+    );
+    expect(stale).toContain('<dd data-testid="case-age">3 hours</dd>');
+    expect(stale).toContain('role="alert"');
+    for (const out of [loading, failed, stale]) {
+      expect(out).not.toMatch(/<button|<form|<a |<input/);
+    }
+  });
+
   it('no goal, band, colour or mark of lateness in the age code (OD-W8-05 B)', () => {
     const root = join(import.meta.dirname, '..', '..');
     for (const file of ['lib/cases/case-age.ts', 'components/cases/case-age.tsx']) {
@@ -135,6 +182,11 @@ describe('CaseAgeSection (AC-1, AC-2)', () => {
       expect(code, file).not.toMatch(/overdue|at[ _-]risk|\bSLA\b|threshold|breach/i);
       expect(code, file).not.toMatch(/\b(red|amber|green|yellow)\b/i);
       expect(code, file).not.toMatch(/Date\.now|new Date\(\)/);
+      // the server's count is used once, as the words' input, and nowhere else
+      const uses = code.match(/age_seconds/g) ?? [];
+      const asWords = code.match(/ageText\(state\.data\.age_seconds\)/g) ?? [];
+      expect(uses.length, file).toBe(asWords.length);
+      expect(code, file).not.toMatch(/className=\{/);
     }
   });
 });

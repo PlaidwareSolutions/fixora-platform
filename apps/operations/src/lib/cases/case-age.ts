@@ -23,12 +23,14 @@ export const readCaseAge = (deps: CaseDeps, caseId: string): Promise<CaseResult<
   );
 
 /**
- * The server's whole seconds as words: minutes under an hour, whole hours under two days, whole
- * days after (the queue screens' units, FIX-OPSW-002 D-3). A count that is not a whole number of
- * seconds from zero up is not shown as an age.
+ * The server's whole seconds as words: "Under a minute", then whole minutes under an hour, whole
+ * hours under two days, whole days after (hours and days as on the queue screens, FIX-OPSW-002
+ * D-3; minutes are this screen's own). A count that is not a whole number of seconds from zero up
+ * is not shown as an age.
  */
 export function ageText(seconds: number): string {
   if (!Number.isSafeInteger(seconds) || seconds < 0) return 'Unknown';
+  if (seconds < 60) return 'Under a minute';
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`;
   const hours = Math.floor(minutes / 60);
