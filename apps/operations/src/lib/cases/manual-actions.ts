@@ -7,6 +7,7 @@ import {
 } from '../access';
 import {
   CREDENTIAL_REJECTION_REASONS,
+  DISPATCH_ESCALATION_REASONS,
   type ReasonOption,
   TAKEOVER_REASONS,
   WORK_ORDER_CLOSE_REASONS,
@@ -59,11 +60,8 @@ export interface KindEntry {
   readonly reasons: readonly ReasonOption[] | undefined;
 }
 
-const field = (
-  name: string,
-  type: InputFieldEntry['type'],
-  label: string,
-): InputFieldEntry => Object.freeze({ name, type, label });
+const field = (name: string, type: InputFieldEntry['type'], label: string): InputFieldEntry =>
+  Object.freeze({ name, type, label });
 
 export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
   Object.freeze({
@@ -108,8 +106,8 @@ export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
     owningPermission: 'dispatch.assign',
     changes:
       'Marketplace Fulfillment assigns the service request in manual dispatch to the recorded technician, if the technician is still eligible.',
-    // G-OPS-006-3: no closed reason list exists for this kind, so it is not offered
-    reasons: undefined,
+    // G-OPS-006-3 (provisional): Fulfillment's approved reasons a person is asked to dispatch for
+    reasons: DISPATCH_ESCALATION_REASONS,
   }),
   Object.freeze({
     kind: 'CREDENTIAL_VERIFY',

@@ -774,6 +774,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
+- **Built by FIX-OPS-006 (2026-12-02).** The recorded-input column and three kinds: the dispatch assign and the credential verify and reject (plan `docs/implementation/FIX-OPS-006-plan.md`). The eligibility override and the stranded-review hand-over stay refused; the notice re-send is G-OPS-006-1.
 
 ### G-OPS-005-1 "Refused and audited": a refusal is logged, not audited (lead; requirement wording; raised by the FIX-OPS-005 plan, D-6)
 
@@ -895,3 +896,27 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** The search route is gated on `ops-case.read` rather than a search key, so every holder of case read may search (each kind still needs its own read key).
 - **Engineering recommendation.** Keep it until a role should search without reading cases; then seed `ops-search.read`.
 - **Placeholder (as built).** `ops-case.read`.
+
+## 28. Raised at planning: FIX-OPS-006 (manual actions with recorded input)
+
+Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, legal or commercial value is invented: the one list reused below is the owner's own.
+
+### G-OPS-006-1 A failed notice cannot be sent again by a person (owner; raised by the FIX-OPS-006 plan, D-5)
+
+- **Gap.** The requirement names a notice re-send among the new kinds. Engagement has no staff command that re-sends a notice, and OD-W7-19 A decided that after `FAILED_FINAL` nothing moves or resends it.
+- **Options.** (A) Keep OD-W7-19 A: a notification-failure case is resolved by a person without a manual action (the note and the resolution record what was done outside the platform). (B) Reverse OD-W7-19 A for staff: a new Engagement command and state edge, then a kind for it.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A. No kind exists for a notice; a proposal of one is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`.
+
+### G-OPS-006-2 The case workspace does not read a technician's credentials (lead; raised by the same plan, D-8)
+
+- **Gap.** A credential case is about a technician or a contractor. The credential kinds need the credential's identifier and its version, and the case workspace has no read of them.
+- **What would close it.** A staff read of a technician's credentials in the case workspace (or a link from the credential workbench that opens the proposal with both values).
+- **Placeholder (as built).** The person types the credential's identifier and version as the credential workbench shows them. The server checks the shape, and Supply refuses a credential that does not exist or changed.
+
+### G-OPS-006-3 The reason of an assign and of a verify (owner; raised by the same plan, D-3, D-4)
+
+- **Gap.** A proposal needs a reason code (OD-W8-17 A) and the screens offer only an approved list (founder round 34 item 4). Fulfillment's assign and Supply's verify take no reason, so no list exists for either.
+- **Options.** (A) The owner names a list for each. (B) The assign reuses Fulfillment's approved dispatch escalation list (`STAFF_DISPATCH_ESCALATION_REASONS`: the reasons a person is asked to dispatch); the verify waits for the owner's list.
+- **Engineering recommendation.** B until the owner names lists.
+- **Placeholder (as built).** B. The assign's proposal is checked against the dispatch escalation list at the server and offered from it on the screen. The verify takes any well-formed code through the API (as the rejection-path confirm does, G-OPSW-011-1) and is not offered on the screen.

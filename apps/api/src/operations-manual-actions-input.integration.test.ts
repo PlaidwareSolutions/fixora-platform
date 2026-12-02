@@ -288,16 +288,31 @@ describe('FIX-OPS-006: manual actions with a recorded input', () => {
         action_kind: kind,
         target_type: targetType,
         target_id: randomUUID(),
-        reason_code: 'CUSTOMER_REQUEST',
+        // a reason its kind accepts, so the refusal is the input's
+        reason_code: kind === 'DISPATCH_ASSIGN' ? 'NO_ELIGIBLE_TECHNICIAN' : 'CUSTOMER_REQUEST',
         ...(input === undefined ? {} : { input }),
       });
       expect([refused.status, refused.code], JSON.stringify(refused.body)).toEqual([
         400,
         'OPERATIONS_REQUEST_INVALID',
       ]);
+      expect(JSON.stringify(refused.body)).toContain('input');
       expect(await actionsOfCase(opened.id)).toEqual([]);
     },
   );
+
+  test('DISPATCH_ASSIGN: a reason outside Fulfillment’s approved list is refused at the proposal (G-OPS-006-3)', async () => {
+    const opened = await openCase(admin, 'DISPATCH');
+    const refused = await propose(admin, opened, {
+      action_kind: 'DISPATCH_ASSIGN',
+      target_type: 'SERVICE_REQUEST',
+      target_id: randomUUID(),
+      reason_code: 'CUSTOMER_REQUEST',
+      input: { assignee_technician_id: randomUUID() },
+    });
+    expect([refused.status, refused.code]).toEqual([400, 'OPERATIONS_REQUEST_INVALID']);
+    expect(await actionsOfCase(opened.id)).toEqual([]);
+  });
 
   test('DISPATCH_ASSIGN: the recorded technician goes to Fulfillment, whose refusal ends it REJECTED', async () => {
     const technicianId = randomUUID();

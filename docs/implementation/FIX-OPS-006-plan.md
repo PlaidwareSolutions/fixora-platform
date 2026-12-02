@@ -30,6 +30,7 @@
 
 - **G-OPS-006-1 (owner).** A failed notice cannot be sent again by a person: OD-W7-19 A ends it `FAILED_FINAL` and no command re-sends it. Placeholder: the case is resolved without an action.
 - **G-OPS-006-2 (lead).** The credential kinds need the credential's identifier and version, which the case workspace does not read; the person copies them from the credential workbench.
+- **G-OPS-006-3 (owner).** The assign and the verify take no reason of their own, so no approved list exists. As built: the assign reuses Fulfillment's dispatch escalation list (server and screen); the verify takes any well-formed code through the API and is not offered on the screen.
 
 ## 4. Tests and hand-break plan
 
@@ -37,3 +38,28 @@
 - Integration: the repository round trip and the guard (the column cannot change); `manual-action-commands.integration` (propose with input, a wrong shape writes nothing, the claim's call carries the input); `operations-manual-actions.integration` (each new kind proposed, authorized, executed through the owning command; an owning refusal is `REJECTED` and the record unchanged; an unknown answer stays `EXECUTING`); the D-26 map; the authorization matrix and the FIX-OPS-005 battery rows for the new kinds.
 - Client: unit for the form's fields and the recorded input at authorization; browser on the stub.
 - Hand breaks: 1. the input rule accepts an extra field; 2. an adapter reads a fresh version instead of the recorded one; 3. the guard lets the column change; 4. a kind without its owning key in the map.
+
+## 5. As built (2026-12-02)
+
+Changes to the decisions above, each found while building:
+
+- **D-2, field names.** A `uuid` field's name ends `_id` and a `version` field's `_version` (`validateKindDeclarations` refuses any other). The audit summary's key rule (FIX-OPS-005 D-10: identifiers, states, versions and closed codes only, by key) then holds for every recorded field without a list of exceptions.
+- **D-3, the assign reads the request first.** Fulfillment's `assignTechnician` records its operation against the request before it loads it, so a request it does not hold fails as a database error, which the port reads as an unknown answer (`EXECUTING`). The adapter reads the request first: Fulfillment's `NOT_FOUND` is then a refusal (`REJECTED`). Nothing of the read is sent on.
+- **D-3, the assign's reason.** Checked at the proposal against `STAFF_DISPATCH_ESCALATION_REASONS` (G-OPS-006-3).
+- **D-6, the audit.** The proposal's audit row holds each recorded field under `input_<name>`.
+- **D-8, the screen.** A kind lists the case subject types it is offered on: the assign on a service request's case (the target is the case's subject), the credential kinds on a technician's or a contractor's case (the credential's identifier is typed). The form is one component per kind, so nothing typed or confirmed for one kind is sent with another. The recorded input is shown in the history and in the statement a person confirms at authorization and at execution. The verify is not offered (G-OPS-006-3).
+- **The contract.** `recorded_input` is required on the action view; `input` is optional on the proposal. Its values are typed `string | integer` (the response check does not read `oneOf`).
+
+Tests: Operations domain 412 unit and 118 integration; API 1633 unit; `operations-manual-actions-input.integration.test.ts` (17: verify and reject through Supply's real commands, the changed credential, ten wrong shapes, the assign's reason and refusal, D-26, the guard); the matrix and the earlier manual-action suites unchanged and green; Operations app 582 unit and two new browser tests on the stub.
+
+Not built from section 4: a separate matrix row per new kind. The matrix is by route and actor, and the new kinds use the same three routes; the owning key of a credential kind is proved in the new suite (D-26).
+
+Hand breaks, each caught and reverted:
+
+| # | Break | Caught by |
+| --- | --- | --- |
+| 1 | The input rule accepts an extra field | `invariants.test.ts` (2 tests) |
+| 2 | The reject adapter sends a newer version than the recorded one | the new API suite (2 tests: the reject, the changed credential) |
+| 3 | The guard lets `recorded_input` change | `manual-action-repository.integration.test.ts` |
+| 4 | A kind without its owning key in the map | `routes` D-26 test and the app's `manual-actions.test.ts` |
+

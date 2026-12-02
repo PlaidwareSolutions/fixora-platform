@@ -52,9 +52,10 @@ test('propose, authorize and execute: each step confirmed by the server, the own
   const cs = new CaseStub();
   cs.executionOutcome = null;
   await enter(page, cs);
-  // only the kind for the case's subject, and no rejection-path confirm (G-OPSW-011-1)
+  // only the kinds for the case's subject, and no rejection-path confirm (G-OPSW-011-1)
   await expect(panel(page, 'propose').getByLabel('Kind').locator('option')).toHaveText([
     'Take over dispatch',
+    'Assign a technician',
   ]);
   await expect(
     panel(page, 'propose').getByRole('button', { name: 'Review and confirm' }),
@@ -211,4 +212,57 @@ test('a credential reject records the credential and its version, shown at every
     .then((r) => {
       expect(r.violations.map((v) => v.id)).toEqual([]);
     });
+});
+
+test('an assign records the technician; a change of kind carries nothing typed to another kind', async ({
+  page,
+}) => {
+  const TECHNICIAN = '00000b01-0000-4000-8000-000000000000';
+  const cs = new CaseStub();
+  await enter(page, cs);
+  const form = panel(page, 'propose');
+  const review = form.getByRole('button', { name: 'Review and confirm' });
+  // a reason picked for the takeover is not a reason of the assign
+  await form.getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await form.getByLabel('Kind').selectOption('DISPATCH_ASSIGN');
+  await expect(form.getByLabel('Reason')).toHaveValue('');
+  await expect(form.getByLabel('Reason').locator('option')).toContainText([
+    'No eligible technician',
+  ]);
+  await form.getByLabel('Reason').selectOption('TECHNICIAN_UNRESPONSIVE');
+  await expect(review).toBeDisabled();
+  await form.getByLabel('Technician identifier').fill(TECHNICIAN.toUpperCase());
+  await expect(review).toBeDisabled();
+  await form.getByLabel('Technician identifier').fill(TECHNICIAN);
+  // the takeover has no technician field, and comes back with its own reason
+  await form.getByLabel('Kind').selectOption('DISPATCH_TAKEOVER');
+  await expect(form.getByLabel('Technician identifier')).toHaveCount(0);
+  await expect(form.getByLabel('Reason')).toHaveValue('CUSTOMER_REQUEST');
+  await form.getByLabel('Kind').selectOption('DISPATCH_ASSIGN');
+  await expect(form.getByLabel('Technician identifier')).toHaveValue(TECHNICIAN);
+  await review.click();
+  await expect(page.getByTestId('propose-statement')).toContainText(
+    `Propose "Assign a technician" on SERVICE_REQUEST ${SUBJECT.slice(0, 8)}, the record this case is about, with the reason TECHNICIAN_UNRESPONSIVE. Recorded with it: Technician identifier: ${TECHNICIAN}.`,
+  );
+  await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
+  await expect(page.getByTestId('action-input')).toHaveText(
+    `Recorded with the proposal: Technician identifier: ${TECHNICIAN}`,
+  );
+  // while the assign is pending only the other kind is offered
+  await expect(form.getByLabel('Kind').locator('option')).toHaveText(['Take over dispatch']);
+  await actionPanel(page, 'authorize').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(actionPanel(page, 'authorize')).toContainText(
+    `Recorded with the proposal: Technician identifier: ${TECHNICIAN}.`,
+  );
+
+  const [proposed] = posts(cs);
+  expect(proposed?.body).toEqual({
+    action_kind: 'DISPATCH_ASSIGN',
+    target_type: 'SERVICE_REQUEST',
+    target_id: SUBJECT,
+    reason_code: 'TECHNICIAN_UNRESPONSIVE',
+    input: { assignee_technician_id: TECHNICIAN },
+    expected_version: 1,
+  });
+  expect(cs.violations).toEqual([]);
 });

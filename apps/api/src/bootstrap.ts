@@ -54,6 +54,7 @@ import {
 } from '@fixora/domain-marketplace-supply/application';
 import {
   type FulfillmentApplication,
+  STAFF_DISPATCH_ESCALATION_REASONS,
   STAFF_TAKEOVER_REASONS,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -1009,6 +1010,9 @@ const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: ca
  */
 export const MANUAL_ACTION_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   DISPATCH_TAKEOVER: STAFF_TAKEOVER_REASONS,
+  // FIX-OPS-006 (G-OPS-006-3, provisional): the assign takes no reason of its own, so the proposal
+  // takes one of Fulfillment's approved reasons a person is asked to dispatch for
+  DISPATCH_ASSIGN: STAFF_DISPATCH_ESCALATION_REASONS,
   // FIX-OPS-006 D-4: the reject's reason is Supply's closed list, refused at the proposal
   CREDENTIAL_REJECT: CREDENTIAL_REJECTION_REASONS,
 });
