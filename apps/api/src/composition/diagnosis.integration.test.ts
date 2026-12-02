@@ -34,6 +34,11 @@ import { composeDiagnosis, diagnosisApplicationOptions } from './diagnosis.js';
  */
 const worker = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
 
+/** These suites approve no AI rollout: the staff-grant check is never reached (FIX-DIAG-011 M-1). */
+const NO_STAFF_GRANTS = {
+  lockActiveStaffGrant: () => Promise.reject(new Error('no rollout approval in this suite')),
+};
+
 describe('the API composition governs the evidence-return count', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
@@ -65,6 +70,7 @@ describe('the API composition governs the evidence-return count', () => {
         retentionHold: { isHeld: () => Promise.resolve(false) },
         tradeCatalog: createStaticTradeCatalog(),
         environment,
+        staffGrants: NO_STAFF_GRANTS,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       });
       const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -171,6 +177,7 @@ describe('the API composition governs the evidence-return count', () => {
         retentionHold: { isHeld: () => Promise.resolve(false) },
         tradeCatalog: createStaticTradeCatalog(),
         environment,
+        staffGrants: NO_STAFF_GRANTS,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       };
       expect(
@@ -269,6 +276,7 @@ describe('the API composition carries the decided media limits', () => {
       retentionHold: { isHeld: () => Promise.resolve(false) },
       tradeCatalog: createStaticTradeCatalog(),
       environment: 'staging',
+      staffGrants: NO_STAFF_GRANTS,
       outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       objectStore: createMemoryObjectStore(),
       mediaLimits: settings.mediaLimits,
@@ -436,6 +444,7 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
         retentionHold: { isHeld: () => Promise.resolve(false) },
         tradeCatalog: createStaticTradeCatalog(),
         environment,
+        staffGrants: NO_STAFF_GRANTS,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       },
     };

@@ -28,6 +28,8 @@ import {
 import { readCost, readUsage, validateProviderAnswer } from './output.js';
 import type {
   AnalysisRequest,
+  AnalysisVersionSource,
+  AnalysisVersions,
   MultimodalReasoningProvider,
   ProviderAnswer,
   SendConsentPort,
@@ -153,6 +155,13 @@ export interface OrchestratorOptions {
    * never a second result (the domain records one analysis).
    */
   readonly lease?: Lock;
+  /**
+   * FIX-DIAG-011 (plan D-17): the versions a send runs as, read just before each analysis from the
+   * active AI rollout. Composed for the real provider; when it answers nothing or fails, nothing is
+   * sent and the case goes to a person (fail closed). Absent, no version is read (the scripted fake,
+   * which states its own; the real adapter refuses a request without versions anyway).
+   */
+  readonly versions?: AnalysisVersionSource;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   /** Test seam for the back-off wait. */
@@ -378,7 +387,30 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     onStep: (step: OrchestratorStep) => void,
   ): Promise<void> {
     onStep('RunMultimodalAnalysis');
-    const request = requestOf(plan);
+    // FIX-DIAG-011 D-17: what this send runs as is the active rollout, read now; none, a set the
+    // adapter does not run, or an unreadable record sends nothing and a person reviews the case. The
+    // held and refused cases never got here: the rollout changes no routing (Constitution section 11)
+    let versions: AnalysisVersions | undefined;
+    if (options.versions !== undefined) {
+      try {
+        versions = await options.versions.read();
+      } catch {
+        versions = undefined;
+      }
+      if (versions === undefined) {
+        try {
+          blockedCounter.add(1, { reason: 'rollout' });
+        } catch {
+          // telemetry never fails the work it observes
+        }
+        onStep('RecordAIAnalysis');
+        await record(eventId, plan, { kind: 'failure', reason: 'PROVIDER_ERROR' });
+        noted('RecordAIAnalysis', 'no_active_rollout');
+        return;
+      }
+    }
+    const request: AnalysisRequest =
+      versions === undefined ? requestOf(plan) : { ...requestOf(plan), versions };
     const called = await callProvider(plan, request);
     onStep('RecordAIAnalysis');
     if (called.kind === 'blocked') {

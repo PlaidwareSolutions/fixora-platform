@@ -25,6 +25,12 @@ import {
   DIAGNOSIS_REQUEST_INVALID,
 } from '../../domain/errors/diagnosis-errors.js';
 import type { MediaLimits } from '../../domain/state-machines/settings.js';
+import type {
+  AiRolloutRepository,
+  AiRolloutStaffGrants,
+  VersionRegistrations,
+} from '../../domain/aggregates/ai-rollout.js';
+import type { AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import type { TransitionService } from './transition-service.js';
@@ -90,6 +96,19 @@ export interface DiagnosisRuntime {
   readonly reviews: HumanReviewRepository;
   readonly results: ResultRepository;
   readonly versions: VersionRecordRepository;
+  /** FIX-DIAG-011: the version registrations with their outcome, and the AI rollout record. */
+  readonly registrations: VersionRegistrations;
+  readonly rollouts: AiRolloutRepository;
+  /**
+   * FIX-DIAG-011 (plan D-6): the environment this process serves; the rollout commands and reads act
+   * on its record only. Absent, they refuse to run (a composition that does not name it).
+   */
+  readonly environment: AiRolloutEnvironment | undefined;
+  /**
+   * FIX-DIAG-011 review M-1: the approver's and the proposer's staff grants, re-read at approval.
+   * Absent, an approval refuses to run (a composition that does not bind it).
+   */
+  readonly rolloutStaffGrants: AiRolloutStaffGrants | undefined;
   readonly app: ApplicationRepository;
   readonly consent: MediaConsentPort | undefined;
   readonly safety: SafetyPolicyPort | undefined;
@@ -329,6 +348,28 @@ export const DIAGNOSTIC_EVIDENCE_READ = declarePermission({
   resourceType: 'diagnostic_case',
 });
 
+/**
+ * FIX-DIAG-011 (plan D-13; founder round 27, OD-W9-17 and OD-W9-06 A): the AI version and rollout
+ * keys, held by platform_admin only (migration identity-ai-rollout-permissions); ops_agent holds none.
+ */
+export const AI_VERSION_REGISTER = declarePermission({
+  key: 'ai-version.register',
+  description: 'Register a model, prompt or rule version of the diagnosis analysis (audited).',
+});
+export const AI_ROLLOUT_READ = declarePermission({
+  key: 'ai-rollout.read',
+  description: 'Read the registered AI versions and the AI rollout record of this environment.',
+});
+export const AI_ROLLOUT_PROPOSE = declarePermission({
+  key: 'ai-rollout.propose',
+  description: 'Propose an AI rollout or rollback of this environment, with a reason (privileged).',
+});
+export const AI_ROLLOUT_DECIDE = declarePermission({
+  key: 'ai-rollout.decide',
+  description:
+    "Approve (activating it) or decline a proposed AI rollout, with a reason; never one's own proposal (privileged).",
+});
+
 export const DIAGNOSIS_PERMISSIONS: readonly DiagnosisPermission[] = Object.freeze([
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_READ,
@@ -337,6 +378,10 @@ export const DIAGNOSIS_PERMISSIONS: readonly DiagnosisPermission[] = Object.free
   DIAGNOSTIC_REVIEW_READ,
   DIAGNOSTIC_REVIEW_COMPLETE,
   DIAGNOSTIC_EVIDENCE_READ,
+  AI_VERSION_REGISTER,
+  AI_ROLLOUT_READ,
+  AI_ROLLOUT_PROPOSE,
+  AI_ROLLOUT_DECIDE,
 ]);
 
 /** The service's name for an operation (`submitCase` is recorded as `SubmitCase`). */

@@ -78,6 +78,7 @@ export {
   runFulfillmentJob,
   seedActiveTechnicians,
   setFulfillmentConsumers,
+  setServiceConsumers,
   seedOffers,
   seedVisit,
   staffAssign,

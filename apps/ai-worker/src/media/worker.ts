@@ -1,7 +1,7 @@
-import type { DiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
+import { AI_WORKER_KEY, type DiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database } from '@fixora/platform-database';
-import type { EventContracts } from '@fixora/platform-events';
+import { type EventContracts, systemActorId } from '@fixora/platform-events';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import {
   type EventJobWorker,
@@ -25,7 +25,12 @@ import {
   createOrchestrator,
   createRouteOnlyOrchestrator,
 } from '../analysis/orchestrator.js';
-import type { MultimodalReasoningProvider, SendConsentPort } from '../analysis/ports.js';
+import type {
+  AnalysisVersionSource,
+  MultimodalReasoningProvider,
+  SendConsentPort,
+} from '../analysis/ports.js';
+import { createRealProviderRolloutSource } from '../analysis/real-provider/index.js';
 import { createCaseJobProcessor, isCaseSubmittedJob } from '../analysis/processor.js';
 import { createMediaJobProcessor } from './processor.js';
 
@@ -51,6 +56,12 @@ export interface AnalysisJobsOptions {
   readonly consent?: SendConsentPort;
   /** The per-case lease around the provider call (Part 2, AC-P2-04); composed for a real provider. */
   readonly lease?: Lock;
+  /**
+   * FIX-DIAG-011 (plan D-17): where each send reads its versions. `'active-rollout'` (what
+   * `resolveAnalysis` composes for the real provider) reads this environment's active AI rollout
+   * through the Diagnosis application; a source is a test seam; absent, none is read (a fake).
+   */
+  readonly versions?: AnalysisVersionSource | 'active-rollout';
 }
 
 /**
@@ -137,6 +148,18 @@ export function createMediaWorker(options: MediaWorkerOptions): EventJobWorker {
       settings: analysis.settings,
       ...(analysis.consent === undefined ? {} : { consent: analysis.consent }),
       ...(analysis.lease === undefined ? {} : { lease: analysis.lease }),
+      ...(analysis.versions === undefined
+        ? {}
+        : {
+            versions:
+              analysis.versions === 'active-rollout'
+                ? createRealProviderRolloutSource(() =>
+                    options.diagnosis.queries.getActiveAiRollout({
+                      actor: { type: 'system', id: systemActorId(AI_WORKER_KEY) },
+                    }),
+                  )
+                : analysis.versions,
+          }),
       logger: options.logger,
       telemetry: options.telemetry,
     });

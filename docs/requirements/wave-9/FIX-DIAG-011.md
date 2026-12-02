@@ -1,6 +1,6 @@
 # FIX-DIAG-011 - Diagnosis & AI: version registration and AI rollout record
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** unnumbered row (`-`) before sequence 14 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Starts early in lane B' (depends only on merged work) and precedes FIX-MGMT-007.
 **Priority:** P1

@@ -21,8 +21,20 @@ export interface AnalysisEvidence {
   readonly derived: boolean;
 }
 
+/** The registered versions an analysis runs as (invariant 2; FIX-DIAG-011: the active rollout). */
+export interface AnalysisVersions {
+  readonly modelVersionId: string;
+  readonly promptVersionId: string;
+  readonly ruleVersionId: string;
+}
+
 export interface AnalysisRequest {
   readonly caseId: string;
+  /**
+   * FIX-DIAG-011 (plan D-17): the versions of the active rollout, read just before the send. The
+   * real adapter refuses a request without them (nothing is sent); the scripted fake ignores them.
+   */
+  readonly versions?: AnalysisVersions;
   /** The property-context version the case was opened against. */
   readonly propertyContextVersion: number;
   readonly evidence: readonly AnalysisEvidence[];
@@ -49,6 +61,15 @@ export interface ProviderAnswer {
 export interface MultimodalReasoningProvider {
   /** Must stop when `call.signal` aborts. A rejection is a provider error; an abort is a timeout. */
   analyze(request: AnalysisRequest, call: PortCall): Promise<ProviderAnswer>;
+}
+
+/**
+ * FIX-DIAG-011 (plan D-17): where the orchestrator reads the versions a send runs as, just before
+ * each analysis. `undefined` (none active, or a set the composed adapter does not run) and a
+ * rejection both stop the send: nothing leaves the process and a person reviews the case.
+ */
+export interface AnalysisVersionSource {
+  read(): Promise<AnalysisVersions | undefined>;
 }
 
 /**

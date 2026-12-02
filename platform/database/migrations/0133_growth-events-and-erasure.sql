@@ -1,4 +1,4 @@
--- 0131_growth-events-and-erasure.sql (FIX-GROW-004 Part A)
+-- 0133_growth-events-and-erasure.sql (FIX-GROW-004 Part A)
 -- owner: growth
 --
 -- Account erasure for Growth (FIX-GROW-004 plan D-8; ADR-0017; FD-14 statements 2 and 3). Expand
