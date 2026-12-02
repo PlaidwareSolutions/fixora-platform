@@ -194,3 +194,39 @@ Test support: `World.decisionOverrides` in `application.test-support.ts` (the st
 | # | Rule broken | Named test that failed |
 | --- | --- | --- |
 | B8 | `AuthorizePayment` touches the provider (a status read) before its own checks, for every caller | M "authorizePayment (payment.authorize): 16 actor kinds" (the deny fingerprint's provider call counts) |
+
+---
+
+# Part 2a: the payout cases that are now built (2026-12-02)
+
+## P2-1. What changed since Part 1
+
+Section 0 listed four Part 2 items. Two are built on `main`: payout creation (FIX-COM-002 Part 4) and `RecordPayoutStatus`, `PAYOUT_PAID` and the payout sweep (FIX-COM-002 Parts 5 to 8), with the `EvaluatePayouts` job (Part 9). Two still wait on the owner: `RetryFailedPayout` (OD-COM-003-03) and disputes (G-COM-004-7, OD-W6-13). This part maps the built cases to tests and adds the cells no existing test held. FIX-COM-005 stays IN PROGRESS.
+
+## P2-2. Coverage: case to test
+
+File keys as in section 4, plus **PCR** `payout-creation.integration`. `new` marks a test this part adds (each title starts "FIX-COM-005 Part 2").
+
+| Case | Test |
+| --- | --- |
+| Payout creation: who may run it | No route exists. The job runs under `commerce.reconcile-provider-facts` only; PCR "the fee the provider shows is recorded and the payout is created NOT_ELIGIBLE, once" holds the system actor on the audit row |
+| Payout creation: policy version | The share comes from the fee split recorded at capture with its policy name and version (PF D-10); creation reads no policy |
+| Payout creation: idempotency | PCR "... created NOT_ELIGIBLE, once" (a second run reads nothing); PCR new "two replicas reading one capture at once record one fee and create one payout" |
+| Payout creation: failure cells | PCR "a provider failure writes nothing ..."; "a capture that still fails past the margin goes to a person"; "a provider record showing another amount ..."; "a payee share that does not exceed the fee ... (F-6)"; "with no provider composed nothing is read" |
+| Evaluation by the job: one hold | P "Part 9" (five tests); P new "two replicas evaluating at once hold a payout once"; P new "the job and a person evaluating at once hold a payout once" |
+| Duplicate payout webhook | P "created, then paid ..." (the same reports again are `ALREADY_APPLIED`); P new "one delivery redelivered is a duplicate; two reports of one release at once apply it once" |
+| Re-signed payout webhook | Held before Commerce, for every subject: WC "a resend and a re-signed changed body record nothing more"; WH "a bad or missing signature is refused" |
+| Out-of-order payout webhook | P "a paid report before the release is applied goes to a person ..."; P "Part 7: the created report ahead of its call: held, then applied ..."; P "Part 7: a paid report held ahead of the release ..." |
+| A lost release answer settled by a person | P "Part 8: READ then CONFIRM ..."; "READ of a declined payout, then CONFIRM: FAILED"; "a read that settles nothing ..."; P new "two staff confirming one read-settled release at once apply it once" |
+| The confirmer is never the payer or a payee member | P "Part 8: refusals ..."; M row `reconcilePayout` |
+| The payout sweep: terminal failure and escalation | P "Part 6: a release whose after-commit step never ran ..."; "a call still PENDING past the margin goes to a person ..." |
+| Staff, two factors, recent sign-in on `reconcilePayout` | M the eighteenth row (FIX-COM-002 Part 8) |
+
+## P2-3. Still Part 2 (blocked)
+
+| Item | Waits on |
+| --- | --- |
+| `RetryFailedPayout` | OD-COM-003-03 (`FAILED` has no exit) |
+| Dispute events and `ResolveDispute` | G-COM-004-7, OD-W6-13 |
+| A pending release never reported on | G-COM-002-10 (an ADR-0019 amendment) |
+

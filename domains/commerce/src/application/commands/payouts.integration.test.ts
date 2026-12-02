@@ -1176,6 +1176,53 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(movesOf()).toEqual([]);
     });
 
+    test('FIX-COM-005 Part 2: one delivery redelivered is a duplicate; two reports of one release at once apply it once', async () => {
+      const { s, operationId, reference } = await releasePending();
+      const report = (eventId: string) =>
+        verifiedPaymentWebhook(
+          eventId,
+          paymentWebhookData({
+            subject: 'PAYOUT_RELEASE',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+            amount: usd(8_700n),
+            operationId,
+            occurredAt: EVENT_TIME,
+          }),
+        );
+      const receive = async (eventId: string) => {
+        const verified = await report(eventId);
+        return inTx(async (tx) => {
+          await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+          const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
+          return app.providerWebhooks.record(tx, delivery);
+        });
+      };
+
+      // two different events reporting the same release, received together
+      const settled = await Promise.allSettled([
+        receive(`evt_${randomUUID()}`),
+        receive(`evt_${randomUUID()}`),
+      ]);
+      expect(settled.some((one) => one.status === 'fulfilled')).toBe(true);
+      expect(await payoutNow(s.payout.id)).toMatchObject({
+        state: 'RELEASED',
+        providerPayoutReference: reference,
+      });
+      expect(movesOf()).toEqual([['confirmPayoutRelease', 'RELEASED', WEBHOOK_ACTOR]]);
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+
+      // the same event delivered again is recorded once
+      const eventId = `evt_${randomUUID()}`;
+      expect(await receive(eventId)).toMatchObject({
+        kind: 'RECORDED',
+        disposition: 'ALREADY_APPLIED',
+      });
+      expect(await receive(eventId)).toEqual({ kind: 'DUPLICATE' });
+      expect(movesOf()).toHaveLength(1);
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+    });
+
     describe('Part 7 (G-COM-002-8): a payout fact held at receipt is re-joined by the provider sweep', () => {
       const SWEEP_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.reconcile-provider-facts'];
       const sweepFacts = () =>
@@ -1551,6 +1598,27 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         details: { reason: 'NOTHING_TO_CONFIRM' },
       });
     });
+
+    test('FIX-COM-005 Part 2: two staff confirming one read-settled release at once apply it once', async () => {
+      const { s, operationId } = await unknownRelease();
+      const read = await reconcile(s.payout.id, operationId, 'READ');
+      providerShows('SUCCEEDED', `po_${randomUUID().slice(0, 8)}`);
+      await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+
+      const settled = await Promise.allSettled([
+        reconcile(s.payout.id, operationId, 'CONFIRM', STAFF),
+        reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF),
+      ]);
+      expect(settled.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'RELEASED' });
+      expect(
+        world.recorded.flatMap((entry) => entry.records.map((record) => record.operation)),
+      ).toEqual(['confirmPayoutRelease']);
+      const items = await itemsOf(s.payout.id);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' });
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
   });
 
   describe('Part 9: the EvaluatePayouts job', () => {
@@ -1648,6 +1716,48 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         examined: 0,
         interrupted: true,
       });
+    });
+
+    test('FIX-COM-005 Part 2: two replicas evaluating at once hold a payout once', async () => {
+      const s = await favourable();
+      const replica = composeFor(db(), world, fake.providers);
+      const [first, second] = await Promise.all([
+        app.jobs.evaluatePayouts({ batch: 500 }),
+        replica.jobs.evaluatePayouts({ batch: 500 }),
+      ]);
+      expect((first.outcomes.evaluation_held ?? 0) + (second.outcomes.evaluation_held ?? 0)).toBe(
+        1,
+      );
+      expect(
+        (first.outcomes.evaluation_failed ?? 0) + (second.outcomes.evaluation_failed ?? 0),
+      ).toBe(0);
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'HOLD', version: 3 });
+      expect(movesOf(s.payout.id).map((move) => move[1])).toEqual(['ELIGIBLE', 'HOLD']);
+      const audit = (await readAuditEvents(db(), { actorId: JOB_ACTOR })).filter(
+        (row) => row.resource_id === s.payout.id,
+      );
+      expect(audit).toHaveLength(1);
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('FIX-COM-005 Part 2: the job and a person evaluating at once hold a payout once', async () => {
+      const s = await favourable();
+      const settled = await Promise.allSettled([runJob(), evaluate(s.payout.id)]);
+      expect(settled[0].status).toBe('fulfilled');
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'HOLD', version: 3 });
+      expect(movesOf(s.payout.id).map((move) => move[1])).toEqual(['ELIGIBLE', 'HOLD']);
+      // one evaluation moved it: one audit row that reports the hold, whoever wrote it
+      const moved = [
+        ...(await readAuditEvents(db(), { actorId: JOB_ACTOR })),
+        ...(await readAuditEvents(db(), { actorId: STAFF })),
+      ].filter(
+        (row) =>
+          row.resource_id === s.payout.id &&
+          row.action === 'payout.eligibility.evaluate' &&
+          (row.after_summary as { state?: string } | null)?.state === 'HOLD',
+      );
+      expect(moved).toHaveLength(1);
+      expect(fake.scripts.createPayout.callCount).toBe(0);
     });
   });
 });
