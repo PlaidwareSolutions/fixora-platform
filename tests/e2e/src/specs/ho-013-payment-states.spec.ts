@@ -384,8 +384,15 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
     ['app', 'kind', 'name', 'route', 'sessionId', 'version'].sort(),
   );
   const text = JSON.stringify(reports);
-  for (const secret of [PAY, WO, REQUEST, '185', 'fixture-method', 'AUTHORIZED', 'authorized'])
-    expect(text).not.toContain(secret);
+  for (const id of [PAY, WO, REQUEST]) expect(text).not.toContain(id);
+  // the random session and correlation ids may hold any digits ('185' among them), so the short
+  // values are looked for in the text with every uuid masked
+  const masked = text.replace(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+    '<id>',
+  );
+  for (const secret of ['185', 'fixture-method', 'AUTHORIZED', 'authorized'])
+    expect(masked).not.toContain(secret);
 });
 
 test('AC-2, D-8, review MAJOR-1 and MINOR-3: a double tap creates once and authorizes once; a lost answer is "could not confirm", re-read, and the person\'s resend carries the same reference and key, with no second card entry', async ({
