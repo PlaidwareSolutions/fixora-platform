@@ -317,6 +317,65 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       expect(old).toMatchObject({ state: 'STALE', served_as_current: false, values: [] });
     });
 
+    test('ListAnalyticsCatalog: every metric of the list, recorded or not; the projection null until its row exists', async () => {
+      const before = await ctx(() => main.queries.listAnalyticsCatalog());
+      expect(before.minimum_group_size).toBeNull();
+      expect((await ctx(() => named.queries.listAnalyticsCatalog())).minimum_group_size).toBe(N);
+      expect(before.metrics.map((m) => [m.metric_key, m.versions.length])).toEqual([
+        ['SAFETY_ESCALATIONS', 1],
+        ['HUMAN_REVIEW_RATE', 1],
+        ['MANUAL_DISPATCHES', 1],
+        ['JOB_OFFER_ACCEPTANCE_RATE', 1],
+        ['BOOKING_CONVERSION_RATE', 1],
+      ]);
+      for (const metric of before.metrics) {
+        const recorded = await versionsOf(metric.metric_key);
+        expect(
+          metric.versions.map((v) => v.defined_at),
+          metric.metric_key,
+        ).toEqual([recorded[0] === undefined ? null : recorded[0].createdAt.toISOString()]);
+      }
+      // this suite defines MANUAL_DISPATCHES and never JOB_OFFER_ACCEPTANCE_RATE
+      const dispatches = before.metrics.find((m) => m.metric_key === 'MANUAL_DISPATCHES');
+      expect(dispatches).toMatchObject({
+        source: 'INITIAL_DEPLOYMENT_SPECIFICATION_48',
+        versions: [
+          {
+            definition_version: 1,
+            value_kind: 'COUNT',
+            numerator_events: ['fixora.marketplace_fulfillment.manual_dispatch_required'],
+            denominator_events: null,
+          },
+        ],
+      });
+      expect(dispatches?.versions[0]?.defined_at).not.toBeNull();
+      expect(
+        before.metrics.find((m) => m.metric_key === 'JOB_OFFER_ACCEPTANCE_RATE')?.versions[0]
+          ?.defined_at,
+      ).toBeNull();
+      expect(before.projections).toEqual([
+        {
+          projection_key: 'OPERATIONAL_EVENT_COUNTS',
+          state: null,
+          state_changed_at: null,
+          version: null,
+        },
+      ]);
+      const made = await run((tx) =>
+        projectionRepository.ensureProjection(tx, 'OPERATIONAL_EVENT_COUNTS'),
+      );
+      const after = await ctx(() => main.queries.listAnalyticsCatalog());
+      expect(after.projections).toEqual([
+        {
+          projection_key: 'OPERATIONAL_EVENT_COUNTS',
+          state: 'PENDING',
+          state_changed_at: made.stateChangedAt.toISOString(),
+          version: made.version,
+        },
+      ]);
+      expect(JSON.stringify(after)).not.toMatch(/"numerator":|"denominator":/);
+    });
+
     test('read refusals: unlisted key, undefined version, unknown projection, bad limit', async () => {
       expect((await appRejection(ctx(() => main.queries.getMetric('REPEAT_RATE')))).code).toBe(
         'INTELLIGENCE_METRIC_NOT_IN_CATALOG',

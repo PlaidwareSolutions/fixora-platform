@@ -126,6 +126,15 @@ export const AI_ROLLOUT_READ_PERMISSION = 'ai-rollout.read';
  */
 export const CAMPAIGN_READ_PERMISSION = 'campaign.read';
 
+/**
+ * The analytics screens' key (FIX-MGMT-011 D-1; FIX-INT-002): `analytics.read`
+ * (`listAnalyticsCatalog`, `getAnalyticsMetric`, `getAnalyticsGeoDensity`,
+ * `getAnalyticsDashboardProjection`), held by the platform administrator role only (OD-W9-06
+ * shape). Recording a version and rebuilding check their own keys (`src/lib/analytics/rules.ts`);
+ * each route authorises again.
+ */
+export const ANALYTICS_READ_PERMISSION = 'analytics.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -166,6 +175,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Campaigns',
     path: '/manage/campaigns',
     permission: CAMPAIGN_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Analytics',
+    path: '/manage/analytics',
+    permission: ANALYTICS_READ_PERMISSION,
   }),
   Object.freeze({
     label: 'Accounts and access',
