@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:intelligence:projection_rebuilt:v1",
+  "title": "fixora.intelligence.projection_rebuilt payload, version 1",
+  "description": "A rebuild of an analytics projection from canonical events completed and the projection is served as current again (RebuildAnalyticsProjection, REBUILDING to CURRENT; invariant 6). A first build announces nothing. Registered by FIX-INT-004 (plan section 4). The projection's id, its key and the instant only: never a count, a metric value, a source event id or a person (Intelligence specification sections 15 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_projection_id", "projection_key", "rebuilt_at"],
+  "properties": {
+    "event_projection_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "projection_key": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "rebuilt_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

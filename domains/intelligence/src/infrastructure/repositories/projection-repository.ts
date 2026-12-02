@@ -387,7 +387,9 @@ export function createProjectionRepository(): ProjectionRepository {
         'a lowercase uuid',
       );
       assertThat(
-        Array.isArray(input.factTypes) && input.factTypes.length > 0 && input.factTypes.every(isCode),
+        Array.isArray(input.factTypes) &&
+          input.factTypes.length > 0 &&
+          input.factTypes.every(isCode),
         operation,
         'factTypes',
         'upper-case codes',

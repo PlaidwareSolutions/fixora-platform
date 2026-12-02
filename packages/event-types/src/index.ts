@@ -223,3 +223,10 @@ export type {
   PartnerCreatedPayloadV1,
   WebhookDeliveryFailedPayloadV1,
 } from './ecosystem.js';
+
+// FIX-INT-004: the registered Intelligence Platform payloads
+export type {
+  EvaluationStageV1,
+  ModelEvaluationRecordedPayloadV1,
+  ProjectionRebuiltPayloadV1,
+} from './intelligence.js';

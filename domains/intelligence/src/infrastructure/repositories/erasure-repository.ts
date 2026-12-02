@@ -15,7 +15,7 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
-import { assertTransaction, saveVersioned , write } from './sql.js';
+import { assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
  * The erasure intents (FIX-INT-004 plan D-13; ADR-0017; FD-14 statements 2 and 3; the FIX-ENG-004
@@ -79,7 +79,8 @@ const SELECT_SQL = `SELECT ${COLUMNS} FROM intelligence.erasure_intents WHERE id
 const LOCK_SQL = `SELECT ${COLUMNS} FROM intelligence.erasure_intents WHERE id = $1 FOR UPDATE`;
 const ERASABLE_SQL = `SELECT ${COLUMNS} FROM intelligence.erasure_intents
   WHERE phase = 'CLEARED' AND erasable_from <= $1 ORDER BY erasable_from, id LIMIT $2`;
-const ANY_OF_USER_SQL = 'SELECT 1 AS found FROM intelligence.erasure_intents WHERE user_id = $1 LIMIT 1';
+const ANY_OF_USER_SQL =
+  'SELECT 1 AS found FROM intelligence.erasure_intents WHERE user_id = $1 LIMIT 1';
 const RECENTLY_ERASED_SQL = `SELECT ${COLUMNS} FROM intelligence.erasure_intents
   WHERE phase = 'DELETED' AND deleted_at >= $1 ORDER BY deleted_at DESC, id LIMIT $2`;
 

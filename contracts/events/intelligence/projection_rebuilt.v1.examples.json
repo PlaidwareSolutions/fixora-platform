@@ -1,0 +1,25 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000009411",
+    "event_type": "fixora.intelligence.projection_rebuilt",
+    "event_version": 1,
+    "aggregate_type": "EventProjection",
+    "aggregate_id": "4c1f0a2e-8b3d-4e5f-9a60-000000009402",
+    "occurred_at": "2026-12-08T09:30:00.000Z",
+    "recorded_at": "2026-12-08T09:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "e3ef329f-1b14-40e6-8be5-eb187dfc96df",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000009411",
+    "causation_id": null,
+    "payload": {
+      "event_projection_id": "4c1f0a2e-8b3d-4e5f-9a60-000000009402",
+      "projection_key": "OPERATIONAL_EVENT_COUNTS",
+      "rebuilt_at": "2026-12-08T09:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "intelligence",
+      "schema": "fixora.intelligence.projection_rebuilt.v1"
+    }
+  }
+]
