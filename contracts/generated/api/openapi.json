@@ -28268,6 +28268,87 @@
       }
     },
     "/api/v1/technician/work-orders/{workOrderId}/tasks": {
+      "get": {
+        "operationId": "getWorkTasksAsTechnician",
+        "summary": "Get the work tasks",
+        "description": "GetWorkTasks (FIX-TECH-022 D-3): every work task of the work order, and what RecordWorkTask accepts now, read in the same transaction and computed by the command's own rule. No price (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkTasksResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      },
       "post": {
         "operationId": "recordWorkTask",
         "summary": "Record a work task",
@@ -54444,6 +54525,47 @@
             "items": {
               "$ref": "#/components/schemas/ScopeChangeResponse"
             }
+          }
+        }
+      },
+      "WorkTasksResponse": {
+        "description": "The work tasks of a work order and what RecordWorkTask accepts now (FIX-TECH-022 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04).",
+        "type": "object",
+        "required": [
+          "work_order_id",
+          "tasks",
+          "work_order_version",
+          "can_record_task",
+          "scope_version_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "work_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkTaskResponse"
+            }
+          },
+          "work_order_version": {
+            "description": "The work-order version RecordWorkTask compares (its expected_version).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "can_record_task": {
+            "description": "True only for the work order's technician while RecordWorkTask would accept a task for a valid body at work_order_version under scope_version_id; the command's answer stays final.",
+            "type": "boolean"
+          },
+          "scope_version_id": {
+            "description": "The current customer-approved scope version a task is recorded under now (its scope_version_id); null exactly when can_record_task is false.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },

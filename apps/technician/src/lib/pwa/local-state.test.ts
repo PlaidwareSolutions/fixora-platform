@@ -4,6 +4,7 @@ import { ACTION_INTENTS_STORAGE_KEY } from '../action-intents';
 import { FINDING_INTENTS_STORAGE_KEY } from '../finding-intents';
 import { OFFLINE_QUEUE_STORAGE_KEY, checkStoredQueue, createOfflineQueue } from '../offline-queue';
 import { PART_INTENTS_STORAGE_KEY } from '../part-intents';
+import { TASK_INTENTS_STORAGE_KEY } from '../task-intents';
 import { INTENTS_STORAGE_KEY } from '../pending-intents';
 import { SCOPE_CHANGE_INTENTS_STORAGE_KEY } from '../scope-change-intents';
 import { SCOPE_INTENTS_STORAGE_KEY } from '../scope-intents';
@@ -78,7 +79,7 @@ function run(storage: MemoryStorage) {
 }
 
 describe('the registry', () => {
-  it('names exactly the seven device stores of this build (T-LS-0)', () => {
+  it('names exactly the eight device stores of this build (T-LS-0)', () => {
     expect(Object.keys(KNOWN_DEVICE_KEYS).sort()).toEqual(
       [
         INTENTS_STORAGE_KEY,
@@ -87,6 +88,7 @@ describe('the registry', () => {
         SCOPE_INTENTS_STORAGE_KEY,
         SCOPE_CHANGE_INTENTS_STORAGE_KEY,
         PART_INTENTS_STORAGE_KEY,
+        TASK_INTENTS_STORAGE_KEY,
         OFFLINE_QUEUE_STORAGE_KEY,
       ].sort(),
     );

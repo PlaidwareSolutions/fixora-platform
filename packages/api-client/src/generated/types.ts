@@ -3348,6 +3348,15 @@ export type ScopeHistoryResponse = {
   readonly changes: readonly ScopeChangeResponse[];
 };
 
+/** The work tasks of a work order and what RecordWorkTask accepts now (FIX-TECH-022 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
+export type WorkTasksResponse = {
+  readonly work_order_id: string;
+  readonly tasks: readonly WorkTaskResponse[];
+  readonly work_order_version: number;
+  readonly can_record_task: boolean;
+  readonly scope_version_id: string | null;
+};
+
 /** The installed parts of a work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now (FIX-TECH-011 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
 export type InstalledPartsResponse = {
   readonly work_order_id: string;
@@ -6283,6 +6292,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly getWorkTasksAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkTasksResponse;
   };
   readonly recordWorkTask: {
     readonly params: { readonly workOrderId: string; };

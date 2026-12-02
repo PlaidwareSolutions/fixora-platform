@@ -246,6 +246,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
       scope: none,
       scopeChange: none,
       part: none,
+      task: none,
       action: none,
       offer: none,
     };
