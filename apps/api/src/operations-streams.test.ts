@@ -48,7 +48,13 @@ function routesWith(notifier: StatusNotifier | undefined, state: FakeApplication
     if (state.fail) return Promise.reject(new Error('the command failed'));
     return Promise.resolve({
       data: {
-        case: { id: CASE_ID, ops_queue_id: state.queueId, version: 7, subject: 'never sent' },
+        case: {
+          id: CASE_ID,
+          ops_queue_id: state.queueId,
+          version: 7,
+          state: 'OPEN',
+          subject_id: 'never sent',
+        },
         manual_action: { id: ANY_ID },
       },
       call: { kind: 'TEST' },
