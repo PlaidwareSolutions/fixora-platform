@@ -21,6 +21,7 @@ import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { AuditHistorySection } from './audit-history';
 import { CaseNotice } from './case-notice';
 import { ManualActionsSection } from './manual-actions';
 import { TimelineSection } from './timeline-section';
@@ -319,6 +320,15 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             />
           </ShellContext.Provider>
           <TimelineSection timeline={timeline} />
+          {/* FIX-OPSW-012: administrators only; read on request, never with the case */}
+          <AuditHistorySection
+            deps={deps}
+            view={view}
+            actions={actions.state.phase === 'ready' ? actions.state.data : undefined}
+            permissions={shell.permissions ?? []}
+            userId={shell.userId}
+            offline={offline}
+          />
         </>
       )}
     </>
