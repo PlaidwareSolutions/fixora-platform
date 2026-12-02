@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AUDIT_EVENT_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -507,5 +508,40 @@ describe('the service-exception lists: permissions and operations (FIX-OPSW-011 
       const description = contract.slice(at, at + 2500);
       expect(/Permission ([a-z][a-z.-]*[a-z])/.exec(description)?.[1], id).toBe(key);
     }
+  });
+});
+
+describe('the audit trails: the permission and the operation (FIX-OPSW-012 D-1, D-2; OD-W8-08 A)', () => {
+  const key = `'${AUDIT_EVENT_READ_PERMISSION}'`;
+
+  it('audit-event.read is declared once with no resource type and granted to platform_admin only', () => {
+    const declared = statements(allSql, 'identity.permissions').filter((s) => s.includes(key));
+    expect(declared).toHaveLength(1);
+    expect(declared[0]).toContain(`(${key}, NULL, false)`);
+    const roles = [
+      ...new Set(
+        statements(allSql, 'identity.role_permissions').flatMap((s) =>
+          s
+            .split(/\bOR\b/)
+            .filter((clause) => clause.includes(key))
+            .flatMap((clause) => rolesOf(clause)),
+        ),
+      ),
+    ];
+    expect(roles).toEqual(['platform_admin']);
+    for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+      expect(cell).not.toContain(key);
+    }
+  });
+
+  it('listAuditEvents is a GET of the contract that states the key', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const at = contract.indexOf(
+      '  /api/v1/manage/audit:\n    get:\n      operationId: listAuditEvents\n',
+    );
+    expect(at).toBeGreaterThan(-1);
+    expect(/Permission ([a-z][a-z.-]*[a-z])/.exec(contract.slice(at, at + 2500))?.[1]).toBe(
+      AUDIT_EVENT_READ_PERMISSION,
+    );
   });
 });

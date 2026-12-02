@@ -45,8 +45,14 @@ const PATH_DELETED = [
   'metric_value_sources',
   'experiment_assignments',
   'model_evaluations',
+  'evaluation_links',
+  // FIX-INT-004 D-13: a tombstone is never deleted (`erasure_intents_no_delete`), nor truncated
+  'erasure_intents',
 ];
-const PERSON_LINKED = ['experiment_assignments', 'model_evaluations'];
+/** Deletable row by row (withdrawal, erasure): no delete guard. FIX-INT-004 adds the links. */
+const PERSON_LINKED = ['experiment_assignments', 'model_evaluations', 'evaluation_links'];
+/** FIX-INT-004 D-13: names a person, and is kept as the evidence of the erasure (ADR-0017). */
+const TOMBSTONES = ['erasure_intents'];
 /** Review M-1: no person column, but each row names a canonical event that names a person. */
 const PSEUDONYMOUS = ['analytics_facts', 'metric_value_sources'];
 
@@ -85,13 +91,13 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
        GROUP BY c.relname, k.conname, k.oid`,
     );
 
-  test('the nine tables exist and nothing else: no forecast, geospatial-cell or feature table (OD-W9-16 A)', async () => {
+  test('the eleven tables exist and nothing else: no forecast, geospatial-cell or feature table (OD-W9-16 A)', async () => {
     const tables = (
       await rows<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'intelligence'`,
       )
     ).map((r) => r.table_name);
-    expect(TABLES).toHaveLength(9);
+    expect(TABLES).toHaveLength(11);
     expect(tables.sort()).toEqual([...TABLES].sort());
     expect(tables.filter((t) => /forecast|geospatial|cell|feature|warehouse/.test(t))).toEqual([]);
   });
@@ -193,6 +199,12 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       'analytics_facts.market_id',
       'analytics_facts.service_region_id',
       'analytics_facts.source_event_id',
+      'erasure_intents.account_intent_id',
+      'erasure_intents.user_id',
+      'evaluation_links.diagnostic_case_id',
+      'evaluation_links.reference_id',
+      'evaluation_links.source_event_id',
+      'evaluation_links.subject_user_id',
       'event_projections.last_source_event_id',
       'experiment_assignments.subject_user_id',
       'metric_value_sources.source_event_id',
@@ -208,8 +220,10 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       'model_evaluations.subject_user_id',
       'model_evaluations.technician_source_event_id',
     ]);
-    // a person is referenced on the two person-linked tables only
+    // a person is referenced on the person-linked tables and the erasure tombstone only
     expect(bare.filter((name) => name.endsWith('user_id'))).toEqual([
+      'erasure_intents.user_id',
+      'evaluation_links.subject_user_id',
       'experiment_assignments.subject_user_id',
       'model_evaluations.subject_user_id',
     ]);
@@ -260,11 +274,11 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
     expect(Object.keys(EVALUATION_STAGE_COLUMNS)).toHaveLength(4);
   });
 
-  test('a version column exists on projections and experiments and nowhere else (D-1)', async () => {
+  test('a version column exists on projections, experiments and erasure tombstones and nowhere else (D-1; FIX-INT-004 D-13)', async () => {
     const withVersion = (await columns())
       .filter((c) => c.column_name === 'version')
       .map((c) => c.table_name);
-    expect(withVersion.sort()).toEqual(['event_projections', 'experiments']);
+    expect(withVersion.sort()).toEqual(['erasure_intents', 'event_projections', 'experiments']);
   });
 
   test('nothing is seeded: no projection, no metric defined (OD-W9-13 placeholder), no experiment, no evaluation', async () => {
@@ -326,14 +340,16 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'intelligence'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(9);
+    expect(comments).toHaveLength(11);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
     }
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const name of TABLES) {
       expect(level(name), name).toBe(
-        PERSON_LINKED.includes(name) || PSEUDONYMOUS.includes(name) ? 'CONFIDENTIAL' : 'INTERNAL',
+        PERSON_LINKED.includes(name) || PSEUDONYMOUS.includes(name) || TOMBSTONES.includes(name)
+          ? 'CONFIDENTIAL'
+          : 'INTERNAL',
       );
     }
     const columnComments = await rows<{ name: string; comment: string | null }>(
@@ -347,6 +363,9 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       'model_evaluations.diagnostic_case_id',
       'analytics_facts.source_event_id',
       'metric_value_sources.source_event_id',
+      'evaluation_links.subject_user_id',
+      'evaluation_links.source_event_id',
+      'erasure_intents.user_id',
     ]) {
       expect(columnComments.find((r) => r.name === marked)?.comment, marked).toMatch(
         /^CONFIDENTIAL: .*never logged/,
@@ -379,6 +398,16 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       ).toEqual([]);
       expect(of(table), table).toContain(`${table}_no_truncate`);
     }
+    // FIX-INT-004: a link is append only; a tombstone moves only by its guard and is never deleted
+    expect(of('evaluation_links')).toContain('evaluation_links_no_update');
+    expect(of('erasure_intents')).toEqual(
+      expect.arrayContaining([
+        'erasure_intents_guard_insert',
+        'erasure_intents_guard_update',
+        'erasure_intents_no_delete',
+        'erasure_intents_no_truncate',
+      ]),
+    );
     expect(of('aggregate_operations')).toEqual([]);
   });
 
