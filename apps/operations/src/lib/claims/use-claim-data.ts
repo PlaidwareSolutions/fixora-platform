@@ -21,6 +21,8 @@ import type { ClaimRefusal } from './refusals';
  * while the browser is offline (amendment A-43). Nothing is cached anywhere else.
  */
 
+const CLAIM_LOAD = Object.freeze({ name: 'claim_load_failed', route: '/ops/claims' });
+
 export const useClaimDeps = (): ClaimDeps | undefined => useReviewDeps();
 
 export type Loaded<T> =
@@ -63,13 +65,23 @@ function useRefreshTriggers(refresh: () => void): boolean {
   return offline;
 }
 
-/** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
-function useRead<T>(
+/**
+ * One read that may be repeated; the latest answer wins, a failure after a success is `stale`. Shared
+ * by the complaint and incident screens (FIX-OPSW-009 Part 2).
+ */
+export function useRead<T>(
   read: ((deps: ClaimDeps) => Promise<ClaimResult<T>>) | undefined,
+  report: { readonly name: string; readonly route: string } = CLAIM_LOAD,
 ): ReadState<T> {
   const deps = useClaimDeps();
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
+  // another read (another state, work order or id): what was shown is not its answer, so it goes
+  const [readOf, setReadOf] = useState(() => read);
+  if (readOf !== read) {
+    setReadOf(() => read);
+    setState({ phase: 'loading' });
+  }
   const [tick, setTick] = useState(0);
   const [answered, setAnswered] = useState(-1);
   const latest = useRef(0);
@@ -91,8 +103,8 @@ function useRead<T>(
       const { refusal } = result;
       reporter.report({
         kind: 'error',
-        name: 'claim_load_failed',
-        route: '/ops/claims',
+        name: report.name,
+        route: report.route,
         state: refusal.id,
         correlationId: refusal.reference,
       });
@@ -102,7 +114,7 @@ function useRead<T>(
           : { phase: 'failed', refusal },
       );
     });
-  }, [deps, read, tick, reporter]);
+  }, [deps, read, tick, reporter, report]);
 
   return {
     state,

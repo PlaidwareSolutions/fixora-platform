@@ -117,7 +117,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search and (FIX-OPSW-004) the timeline and (FIX-OPSW-012) the audit trails and (FIX-OPSW-013) the case age and (FIX-OPSW-009) the claims, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search and (FIX-OPSW-004) the timeline and (FIX-OPSW-012) the audit trails and (FIX-OPSW-013) the case age and (FIX-OPSW-009) the claims, complaints and incidents, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -189,6 +189,20 @@ describe('source scans', () => {
       'submitClaimForReview',
       'withdrawClaim',
     ].map((operation) => `lib/claims/claim-api.ts:${operation}`);
+    // FIX-OPSW-009 Part 2: two reads and six commands, then two reads and one command
+    const complaints = [
+      'closeComplaint',
+      'getComplaint',
+      'listComplaints',
+      'openComplaint',
+      'proposeComplaintResolution',
+      'resolveComplaint',
+      'startComplaintInvestigation',
+      'triageComplaint',
+    ].map((operation) => `lib/complaints/complaint-api.ts:${operation}`);
+    const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
+      (operation) => `lib/incidents/incident-api.ts:${operation}`,
+    );
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
@@ -220,6 +234,9 @@ describe('source scans', () => {
         'lib/cases/case-age.ts:getOpsCaseSlaStatus',
         // FIX-OPSW-009: the claims list and the claim workbench (Trust & Risk staff routes)
         ...claims,
+        // FIX-OPSW-009 Part 2: the complaint and incident screens (Trust & Risk staff routes)
+        ...complaints,
+        ...incidents,
       ].sort(),
     );
   });
