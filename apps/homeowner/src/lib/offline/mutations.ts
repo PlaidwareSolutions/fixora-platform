@@ -21,6 +21,9 @@ export const CRITICAL_MUTATIONS: Readonly<Partial<Record<OperationId, string>>> 
   rejectScopeChange: 'scope approval',
   recordCustomerSignoffAsHomeowner: 'final sign-off',
   recordCustomerConcern: 'sign-off: a problem with the completed work',
+  // FIX-HO-013 D-12: payment is never treated as committed offline (section 11)
+  createPayment: 'payment: the payment the authorization is for',
+  authorizePayment: 'payment authorization',
   acceptTerms: 'policy decision: the terms',
   grantConsent: 'policy decision: a consent',
   withdrawConsent: 'policy decision: a consent',

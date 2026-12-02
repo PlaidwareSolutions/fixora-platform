@@ -13,10 +13,15 @@ const roots = [
   resolve(SRC, 'components/service-work'),
   resolve(SRC, 'app/service'),
 ];
+/**
+ * FIX-HO-013 D-1: the payment page is its own lane (`lib/payment`, `components/payment`, scanned by
+ * `lib/payment/source-scan.test.ts`); exactly its page directory is skipped here.
+ */
+const PAYMENT_PAGE = resolve(SRC, 'app/service/[requestId]/payment');
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = join(dir, e.name);
-    if (e.isDirectory()) return sources(full);
+    if (e.isDirectory()) return full === PAYMENT_PAGE ? [] : sources(full);
     return /\.tsx?$/.test(e.name) && !/\.test(?:-support)?\.tsx?$/.test(e.name) ? [full] : [];
   });
 }
@@ -30,6 +35,16 @@ const code = (f: string): string =>
 describe('FIX-HO-011 source scans', () => {
   it('finds the modules it is meant to scan', () => {
     expect(files.length).toBeGreaterThanOrEqual(11);
+  });
+
+  it('FIX-HO-013 D-1: skips exactly the payment page, and still scans every other service page', () => {
+    expect(files.some((f) => f.startsWith(PAYMENT_PAGE))).toBe(false);
+    const pages = files.filter((f) => f.endsWith('page.tsx')).map((f) => f.replace(SRC, ''));
+    expect(pages.sort()).toEqual([
+      '/app/service/[requestId]/complete/page.tsx',
+      '/app/service/[requestId]/scope-change/page.tsx',
+      '/app/service/[requestId]/scope/page.tsx',
+    ]);
   });
 
   it('writes no price, amount, estimate or payment word and no currency sign, and formats no money', () => {

@@ -69,8 +69,24 @@ describe('the referrer policy of the token page', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
+  it("FIX-HO-013 MAJOR-2: sends no referrer from the payment page (the card provider's return carries words in the query)", async () => {
+    for (const path of [
+      '/service/33333333-3333-4333-8333-333333333333/payment',
+      '/service/33333333-3333-4333-8333-333333333333/payment?redirect_status=succeeded',
+    ]) {
+      const response = await run(path);
+      expect(response.headers.get('referrer-policy'), path).toBe('no-referrer');
+      expect(response.headers.get('cache-control'), path).toBe('no-store');
+    }
+  });
+
   it('keeps the usual policy elsewhere', async () => {
-    for (const path of ['/sign-in', '/forgot-password', '/account/pending']) {
+    for (const path of [
+      '/sign-in',
+      '/forgot-password',
+      '/account/pending',
+      '/service/33333333-3333-4333-8333-333333333333/scope',
+    ]) {
       const response = await run(path);
       expect(response.headers.get('referrer-policy'), path).toBe('strict-origin-when-cross-origin');
       expect(response.headers.get('cache-control'), path).toBe('no-store');
