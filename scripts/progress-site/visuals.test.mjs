@@ -587,7 +587,9 @@ describe('the open items by owner panel', () => {
   ].join('\n');
   const { FIXTURE_SECTIONS } = fixtureModule;
   const withItems = (markdown = OWNER_MARKDOWN) =>
-    parseReport(makeReport({ sections: { snapshot: `${FIXTURE_SECTIONS.snapshot}\n\n${markdown}` } }));
+    parseReport(
+      makeReport({ sections: { snapshot: `${FIXTURE_SECTIONS.snapshot}\n\n${markdown}` } }),
+    );
 
   test('derives the rows and counts per owner', () => {
     const { model: parsed, findings } = withItems();
@@ -628,7 +630,10 @@ describe('the open items by owner panel', () => {
     for (const [markdown, code] of cases) {
       const { model: parsed, findings } = withItems(markdown);
       assert.equal(parsed, null);
-      assert.ok(findings.some((finding) => finding.code === code), code);
+      assert.ok(
+        findings.some((finding) => finding.code === code),
+        code,
+      );
     }
   });
 });

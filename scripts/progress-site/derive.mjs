@@ -459,7 +459,14 @@ export function deriveOwnerItems({ sections }, fail) {
       );
       return null;
     }
-    items.push({ owner: plain(owner), item, blocks, since: plain(since), neededBy, line: row.line });
+    items.push({
+      owner: plain(owner),
+      item,
+      blocks,
+      since: plain(since),
+      neededBy,
+      line: row.line,
+    });
   }
   const counts = Object.fromEntries(OWNER_NAMES.map((name) => [name, 0]));
   for (const entry of items) counts[entry.owner] += 1;

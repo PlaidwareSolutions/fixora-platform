@@ -120,7 +120,10 @@ describe('the page carries the report content and navigation', () => {
   });
 
   test('the status view shows the open items by owner, one row per report row', () => {
-    assert.ok(model.visuals.ownerItems, 'the real report must carry the "Open items by owner" table');
+    assert.ok(
+      model.visuals.ownerItems,
+      'the real report must carry the "Open items by owner" table',
+    );
     assert.equal(panelRows('owner-items-panel'), model.visuals.ownerItems.items.length);
   });
 
