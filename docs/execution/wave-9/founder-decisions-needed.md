@@ -420,6 +420,18 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing in Part A.
 - **Placeholder (fails closed).** The stricter reading: fewer messages, never more. Recommended: the lead confirms it, or narrows it to open, non-vetoed tombstones in both participants.
 
+### G-GROW-005-1 Engagement's suppression list is not read by Growth (lead item; raised by the FIX-GROW-005 plan, section 8)
+
+- **Question.** Growth's suppression input is the campaign version's suppression rules (none can be written) and the FIX-GROW-004 consumers of a marketing withdrawal or switch-off. A suppression a staff member creates in Engagement (`createSuppression`) is not read by Growth, so a send can be requested for that person and is refused only at delivery. Is the delivery-side recheck the intended single point?
+- **Blocks.** Nothing on `main` (no send is requested while G-GROW-003-1 and OD-W9-05 stand). FIX-ENG-007.
+- **Placeholder (fails closed).** As built. Recommended: FIX-ENG-007 proves its recheck refuses an Engagement-suppressed person for a campaign send, so no promotional message is delivered whichever side reads it.
+
+### G-GROW-005-2 A port that never answers holds its job (lead item; raised by the FIX-GROW-005 plan, section 8)
+
+- **Question.** No per-port deadline and no idle-in-transaction timeout exist, so a port that never answers holds the job's transaction and one pooled connection until it answers. Its locks are Growth's only (FIX-GROW-005 D-11), so no service path waits on it. Should a per-port deadline be set?
+- **Blocks.** Nothing. The real region adapter and the candidate source (G-GROW-004-2).
+- **Placeholder.** As built (the FIX-ENG-005 D-7 and FIX-FUL-005 H-F5-1 position). Recommended: a per-port deadline as an engineering setting when the candidate source is composed.
+
 ### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
 
 - **Question.** Some candidate metrics of OD-W9-13 (the business plan's "repeat rate", "referral rate") count distinct households or people, not events. A distinct count needs a stable key per household in `intelligence`, which OD-W9-15 and section 18 ("minimize PII") argue against, and the key would be person-linked (erasure, OD-W9-21).
