@@ -3,6 +3,7 @@ import { FINDING_INTENTS_STORAGE_KEY } from '../finding-intents';
 import { deviceStorage } from '../job-intents';
 import { OFFLINE_QUEUE_STORAGE_KEY, checkStoredQueue } from '../offline-queue';
 import { PART_INTENTS_STORAGE_KEY } from '../part-intents';
+import { TASK_INTENTS_STORAGE_KEY } from '../task-intents';
 import { INTENTS_STORAGE_KEY } from '../pending-intents';
 import { SCOPE_CHANGE_INTENTS_STORAGE_KEY } from '../scope-change-intents';
 import { SCOPE_INTENTS_STORAGE_KEY } from '../scope-intents';
@@ -44,6 +45,7 @@ export const KNOWN_DEVICE_KEYS: Readonly<Record<string, 'intents' | 'operations'
   [SCOPE_INTENTS_STORAGE_KEY]: 'intents',
   [SCOPE_CHANGE_INTENTS_STORAGE_KEY]: 'intents',
   [PART_INTENTS_STORAGE_KEY]: 'intents',
+  [TASK_INTENTS_STORAGE_KEY]: 'intents',
   [OFFLINE_QUEUE_STORAGE_KEY]: 'operations',
 });
 

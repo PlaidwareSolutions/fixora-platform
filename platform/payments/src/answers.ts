@@ -132,10 +132,14 @@ export function readPaymentEntry(value: unknown): PaymentEntry {
   if (answer.kind === 'PROVIDER_HOSTED_FIELDS') {
     const token = answer.clientToken;
     if (typeof token !== 'string' || !CLIENT_TOKEN_PATTERN.test(token)) return invalid();
+    // G-COM-002-1: the account is stated, as a reference or as null; absent is not a valid answer
+    if (!Object.hasOwn(answer, 'accountReference')) return invalid();
+    const accountReference = optionalReference(answer.accountReference);
     return Object.freeze({
       kind: 'PROVIDER_HOSTED_FIELDS',
       entryReference,
       clientToken: token,
+      accountReference,
       expiresAt,
     });
   }

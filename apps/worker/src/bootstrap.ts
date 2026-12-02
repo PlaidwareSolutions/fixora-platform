@@ -36,6 +36,7 @@ import {
 } from '@fixora/domain-ecosystem/application';
 import {
   createOperationsCaseIntake,
+  createOperationsTimeline,
   createOperationsWorker,
 } from '@fixora/domain-operations/application';
 import {
@@ -122,6 +123,7 @@ import {
   PAYMENTS_RUNNER_SETTINGS,
   createCommerceWorker,
 } from './commerce-worker.js';
+import { composeWorkerPayments, paymentsSection } from './composition/payments.js';
 import { createConsumerRouter } from './consumers.js';
 import {
   accountDeletionSection,
@@ -339,10 +341,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       privacyExportJobSection,
       fulfillmentMatchingSection,
       emailProviderSection,
+      paymentsSection,
     ],
   });
   // FIX-ENG-006 D-4: refused here, before anything opens, unless none or switched on and complete
   const emailChannel = composeEmailChannel(config.emailProvider, config.runtime.APP_ENV);
+  // FIX-COM-006 Part 2 (P2-D9): the payment provider, refused here before anything opens when
+  // PAYMENT_PROVIDER=stripe and the key is missing, malformed or live; `unselected` composes nothing
+  const paymentProviders = composeWorkerPayments(config.payments, config.runtime.APP_ENV);
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
   const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
@@ -651,6 +657,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           outbox,
           signal: options.signal,
+          ...(paymentProviders === undefined ? {} : { providers: paymentProviders }),
         });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
@@ -710,6 +717,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-OPS-004 Part A1 (plan D-2): the Operations case intake, one consumer per failure
           // signal; each opens or links one case per subject and kind
           ...createOperationsCaseIntake({ outbox, logger, telemetry }).consumers,
+          // FIX-OPS-004 Part A2 (plan D-14): the unified timeline projection, one consumer per event
+          // type that names a case subject; identifiers only, never authority
+          ...createOperationsTimeline().consumers,
           // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run, one audit
           // row per account intent and generation; it erases nothing. FIX-ECO-004 section 5: the
           // delivery consumers of the three integration-health events

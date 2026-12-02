@@ -153,6 +153,7 @@ getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
 getOpsCaseSlaStatus
+getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
 getPartner
@@ -199,6 +200,7 @@ getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
 getWorkOrderReview
+getWorkTasksAsTechnician
 grantConsent
 grantPartnerEntitlement
 grantPartnerEntitlementV2
@@ -278,6 +280,7 @@ overrideEligibilityBlock
 overrideTechnicianAvailability
 pauseCampaign
 placeRetentionHold
+preparePaymentEntry
 previewPolicy
 proposeAiRollout
 proposeComplaintResolution
@@ -346,6 +349,7 @@ rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
 scheduleCampaign
+searchOperationalEntities
 sendTestDelivery
 setContactAddress
 setContractorServiceZones

@@ -1,0 +1,191 @@
+'use client';
+
+import Link from 'next/link';
+import { type SyntheticEvent, useEffect, useState } from 'react';
+
+import { useServices } from '../../lib/app-context';
+import type { CaseRefusal } from '../../lib/cases/refusals';
+import { useReviewDeps } from '../../lib/review/use-review-data';
+import { KIND_LABEL, type SearchResult, resultLink, runSearch } from '../../lib/search/search-api';
+import { CaseNotice } from '../cases/case-notice';
+import { NotForRealData } from '../review/not-for-real-data';
+
+/**
+ * `/ops/search` (FIX-OPSW-003 D-7, D-8): one input, one search. The text lives in this component's
+ * state only: it is sent in the body of one POST, never put in the URL, browser storage or a report,
+ * and it is cleared from nothing else because it is kept nowhere else. The server decides the key and
+ * which kinds the person may see; the screen shows its answer (kind, identifier, status) and its
+ * refusals, and opens a case or a work order's dispatch workbench where Operations has a screen.
+ * Search is derived and never authoritative: a record not found here may still exist.
+ */
+
+export const SEARCH_ROUTE = '/ops/search';
+
+const label = (kind: string): string =>
+  Object.hasOwn(KIND_LABEL, kind) ? (KIND_LABEL[kind] ?? kind) : kind;
+
+interface Answer {
+  readonly key: string;
+  readonly results: readonly SearchResult[];
+}
+
+export function OperationalSearch() {
+  const deps = useReviewDeps();
+  const { reporter } = useServices();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<Answer | undefined>(undefined);
+  const [refusal, setRefusal] = useState<CaseRefusal | undefined>(undefined);
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.onLine,
+  );
+
+  useEffect(() => {
+    const on = (): void => {
+      setOffline(false);
+    };
+    const off = (): void => {
+      setOffline(true);
+    };
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
+  const submit = async (event: SyntheticEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    if (deps === undefined || busy || offline || text.trim().length === 0) return;
+    setBusy(true);
+    setRefusal(undefined);
+    setAnswer(undefined);
+    const result = await runSearch(deps, text);
+    setBusy(false);
+    if (result.ok) {
+      setAnswer({ key: result.data.key, results: result.data.results });
+      // D-8: the key kind only; never the text, never an identifier
+      reporter.report({
+        kind: 'funnel',
+        name: 'search_performed',
+        route: SEARCH_ROUTE,
+        state: `${result.data.key}:ok`,
+      });
+      return;
+    }
+    setRefusal(result.refusal);
+    reporter.report({
+      kind: 'error',
+      name: 'search_refused',
+      route: SEARCH_ROUTE,
+      state: `search:${result.refusal.effect === 'retry' ? 'failed' : 'refused'}`,
+      correlationId: result.refusal.reference,
+    });
+  };
+
+  return (
+    <>
+      <h1>Search</h1>
+      <NotForRealData />
+      <form
+        role="search"
+        aria-label="Operational search"
+        autoComplete="off"
+        aria-busy={busy}
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
+        <label htmlFor="ops-search-text">Record identifier or exact email address</label>
+        <p id="ops-search-hint">
+          Paste a case, customer, work order or payment identifier. Searching by email needs the
+          email search permission and matches the address exactly as stored. Names, street addresses
+          and phone numbers are not searched.
+        </p>
+        <input
+          id="ops-search-text"
+          name="ops-search-text"
+          type="search"
+          aria-describedby="ops-search-hint"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={254}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            // review N-3: an answer describes the text that was sent, not a new one
+            setAnswer(undefined);
+          }}
+        />
+        <button
+          type="submit"
+          disabled={busy || offline || deps === undefined || text.trim().length === 0}
+        >
+          {busy ? 'Searching' : 'Search'}
+        </button>
+      </form>
+      {offline ? (
+        <p className="notice" role="status" data-testid="offline">
+          You are offline. Search is switched off until you are back online.
+        </p>
+      ) : null}
+      {refusal === undefined ? null : <CaseNotice refusal={refusal} />}
+      {answer === undefined ? null : <SearchResults answer={answer} />}
+    </>
+  );
+}
+
+export function SearchResults({ answer }: { readonly answer: Answer }) {
+  if (answer.results.length === 0) {
+    return (
+      <p role="status" data-testid="no-results">
+        Nothing you may open matches this {answer.key === 'email' ? 'email address' : 'identifier'}.
+        Search is not a complete record: a record you cannot read, or one written moments ago, is
+        not listed.
+      </p>
+    );
+  }
+  return (
+    <section aria-label="Search results">
+      <p role="status" data-testid="result-count">
+        {answer.results.length === 1
+          ? '1 record found.'
+          : `${String(answer.results.length)} records found.`}
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Kind</th>
+            <th scope="col">Identifier</th>
+            <th scope="col">Status</th>
+            <th scope="col">Open</th>
+          </tr>
+        </thead>
+        <tbody>
+          {answer.results.map((result) => {
+            const link = resultLink(result);
+            return (
+              <tr key={`${result.kind}:${result.id}`} data-kind={result.kind}>
+                <td>{label(result.kind)}</td>
+                <td>
+                  <code>{result.id}</code>
+                </td>
+                <td>{result.status}</td>
+                <td>
+                  {link === null ? (
+                    'No Operations screen'
+                  ) : (
+                    <Link href={link}>
+                      {result.kind === 'OPS_CASE' ? 'Open the case' : 'Open the dispatch workbench'}
+                    </Link>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}

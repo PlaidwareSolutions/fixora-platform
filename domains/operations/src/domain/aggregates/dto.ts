@@ -108,6 +108,27 @@ export interface ManualActionHistory {
   readonly manual_actions: readonly ManualActionView[];
 }
 
+/** FIX-OPS-004 Part A2 (plan D-17): one timeline entry, identifiers, a type and times only. */
+export interface TimelineEntryView {
+  readonly entry_id: string;
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly event_version: number;
+  readonly producer: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly occurred_at: string;
+}
+
+/** GetUnifiedTimeline: the case's subject and one page of its entries, oldest first. */
+export interface UnifiedTimelinePage {
+  readonly case_id: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly entries: readonly TimelineEntryView[];
+  readonly next_after: string | null;
+}
+
 /** What a case command answers: the case after the command and the child it wrote, if any. */
 export interface OpsCaseCommandData {
   readonly case: OpsCaseSummary;
