@@ -89,4 +89,10 @@ HIGH. Unlike FIX-VS-005 (STANDARD, one domain's own journey), this slice proves 
 
 ## 9. Completion record
 
-Filled in when built.
+Filled in when Part 1 is built whole. Step 1a built on 2026-12-02 (`apps/api/src/vs-009-operations-exceptions.integration.test.ts`, 9 tests, section 6 rows 1 to 9, passing locally). Build notes for the record:
+
+- The technician role holds no `credential.submit`: the company's contractor administrator submits the credential for the technician; an `ops_agent` (not the submitter) starts verification and rejects it.
+- The `ops_agent` runs the staff matching route (it holds `dispatch.match`). No technician is onboarded to ACTIVE and the company has no service zone, so matching answers `NO_ELIGIBLE_CANDIDATE`.
+- The worker log names a skip without its reason: the suite asserts `skipped` and that no case, signal or event was written, for both `ALREADY_RECORDED` and `NO_PERSON_NEEDED`.
+- The takeover reason is `TECHNICIAN_UNAVAILABLE` (from `STAFF_TAKEOVER_REASONS`); the stale-sign-in check uses a third takeover, executed afterwards with a recent sign-in so no action is left `AUTHORIZED`.
+- Direct writes: the synthetic identities and role assignments, the trade reference row (as FIX-VS-004) and the D-4 fault injection. No harness or product change.
