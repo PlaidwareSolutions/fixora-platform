@@ -9,12 +9,7 @@ export {
   PAYMENT_ENTRY_LIFETIME_MS,
   createStripePaymentProviders,
 } from './adapter.js';
-export type {
-  StripePayeeOnboarding,
-  StripePaymentProviderOptions,
-  StripeReadExtensions,
-  StripeStatusQuery,
-} from './adapter.js';
+export type { StripePayeeOnboarding, StripePaymentProviderOptions } from './adapter.js';
 export {
   DEPLOYED_PAYEE_ONBOARDING,
   DEPLOYED_PAYOUTS,
@@ -44,10 +39,9 @@ export {
 } from './transport.js';
 export type { StripeFetch } from './transport.js';
 export {
-  DISPUTE_STAGES,
   STRIPE_MAPPED_EVENT_TYPES,
   STRIPE_SIGNATURE_HEADER,
   STRIPE_SIGNATURE_TOLERANCE_SECONDS,
   createStripeWebhookVerifier,
 } from './verifier.js';
-export type { DisputeStage, StripeWebhookVerifierOptions } from './verifier.js';
+export type { StripeWebhookVerifierOptions } from './verifier.js';
