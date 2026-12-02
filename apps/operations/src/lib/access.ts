@@ -89,6 +89,17 @@ export const SERVICE_EXCEPTION_PERMISSIONS: readonly string[] = Object.freeze([
   JOB_FAILURE_READ_PERMISSION,
 ]);
 
+/**
+ * The keys of the claim screens (FIX-OPSW-009 D-1; Trust & Risk's claim routes, migration 0079):
+ * `risk.claim.read` shows the entry and mounts the pages; the other three only decide which forms are
+ * shown. Presentation only: every claim command is authorised, and its separations checked, by its
+ * route. A contract test ties them to the seed.
+ */
+export const CLAIM_READ_PERMISSION = 'risk.claim.read';
+export const CLAIM_OPEN_PERMISSION = 'risk.claim.open';
+export const CLAIM_PROGRESS_PERMISSION = 'risk.claim.progress';
+export const CLAIM_DECIDE_PERMISSION = 'risk.claim.decide';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -120,6 +131,12 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Search',
     path: '/ops/search',
     permission: 'ops-case.read',
+  }),
+  // FIX-OPSW-009 D-1: the claims in one state and the claim workbench
+  Object.freeze({
+    label: 'Claims',
+    path: '/ops/claims',
+    permission: CLAIM_READ_PERMISSION,
   }),
 ]);
 

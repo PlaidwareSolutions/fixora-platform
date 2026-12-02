@@ -85,6 +85,13 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'completeCampaign',
   'getCampaignRun',
   'createSegment',
+  // FIX-MGMT-011: the analytics screens (analytics-api.ts)
+  'listAnalyticsCatalog',
+  'getAnalyticsMetric',
+  'getAnalyticsGeoDensity',
+  'getAnalyticsDashboardProjection',
+  'defineAnalyticsMetric',
+  'rebuildAnalyticsProjection',
   // FIX-MGMT-012: the access screens (users-api.ts)
   'listRoles',
   'listUsers',

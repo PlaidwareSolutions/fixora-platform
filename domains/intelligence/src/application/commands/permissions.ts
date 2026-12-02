@@ -31,7 +31,7 @@ function declare(input: { readonly key: string; readonly description: string }) 
 export const ANALYTICS_READ = declare({
   key: 'analytics.read',
   description:
-    'Read metrics, dashboard projections and service-region density, every count withheld below the minimum group size (staff; GetMetric, GetDashboardProjection, GetGeoDensity).',
+    'Read metrics, dashboard projections, service-region density and the agreement figures of an AI version set, every count withheld below the minimum group size (staff; GetMetric, GetDashboardProjection, GetGeoDensity, GetModelEvaluationAgreement).',
 });
 export const ANALYTICS_EVALUATION_READ = declare({
   key: 'analytics-evaluation.read',

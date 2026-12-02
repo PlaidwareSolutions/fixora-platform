@@ -145,6 +145,7 @@ getJobOffer
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
+getModelEvaluationAgreement
 getMyAvailability
 getMyCredentialStatus
 getMyEarnings
@@ -214,6 +215,7 @@ joinWaitlist
 leaveWaitlist
 listAiRollouts
 listAiVersions
+listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents

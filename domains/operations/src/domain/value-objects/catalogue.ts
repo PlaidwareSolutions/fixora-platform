@@ -6,9 +6,9 @@
  * (`WORK_ORDER`), never a fact about a person (no "suspended technician", no "unsafe property"), so a
  * subject type never names another domain's sensitive fact (the FIX-OPS-001 hand-off).
  *
- * The kinds are those OD-W8-15 A lists whose producers are merged. The payment kind waits for
- * Commerce's failure events (FIX-COM-004): an expand migration and one entry here. FIX-OPS-004 may
- * add a subject type to a kind as its consumers need one.
+ * The kinds are those OD-W8-15 A lists whose producers are merged. The payment kind arrived with
+ * Commerce's failure events (FIX-OPS-004 Part B, plan D-22; migration `operations-payment-queue`).
+ * FIX-OPS-004 may add a subject type to a kind as its consumers need one.
  */
 export interface CaseKindEntry {
   readonly kind: string;
@@ -33,6 +33,9 @@ export const CASE_KINDS: readonly CaseKindEntry[] = Object.freeze([
   entry('SAFETY', ['DIAGNOSTIC_CASE', 'WORK_ORDER']),
   // Trust & Risk: a complaint or a claim (COMPLAINT_OPENED, CLAIM_OPENED)
   entry('COMPLAINT_CLAIM', ['COMPLAINT', 'CLAIM']),
+  // Commerce: a declined capture (PAYMENT_CAPTURE_FAILED) or a failed payout (PAYOUT_FAILED); the
+  // subject is Commerce's record by reference, never an amount or a state (FIX-OPS-004 D-22)
+  entry('PAYMENT', ['PAYMENT', 'PAYOUT']),
 ]);
 
 export function caseKindEntry(kind: unknown): CaseKindEntry | undefined {

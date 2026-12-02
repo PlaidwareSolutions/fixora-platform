@@ -36,7 +36,9 @@ import { staffAccess } from '../http/staff-access.js';
  * are idempotent (FIX-API-003) with the bounded serialization retry; the rebuild carries
  * `expected_version` (FIX-API-004), and the definition its optional `expected_version` in the body
  * (absent for a first version). The reads are read-only for every domain (invariant 1): every
- * count is withheld until the owner names the minimum group size (OD-W9-15).
+ * count is withheld until the owner names the minimum group size (OD-W9-15). `listAnalyticsCatalog`
+ * (FIX-MGMT-011 D-2) lists the metric list and the known projections for the Management screen: it
+ * reads no fact or value and so carries no count.
  */
 export interface IntelligenceRoutesOptions {
   readonly application: IntelligenceApplication;
@@ -172,6 +174,17 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
   return [
     route({
       method: 'GET',
+      path: '/catalog',
+      operationId: 'listAnalyticsCatalog',
+      permission: ANALYTICS_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        readQuery(request, []);
+        return ok(await queries.listAnalyticsCatalog());
+      },
+    }),
+    route({
+      method: 'GET',
       path: '/metrics/:metricKey',
       operationId: 'getAnalyticsMetric',
       permission: ANALYTICS_READ,
@@ -257,6 +270,31 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
           body: request.body,
         });
         return ok(result.data);
+      },
+    }),
+    // FIX-INT-006: an aggregate of one exact version set, on the aggregate key (it returns no
+    // person, case or record id); its own path, so it is never read as an evaluation id
+    route({
+      method: 'GET',
+      path: '/model-evaluation-agreement',
+      operationId: 'getModelEvaluationAgreement',
+      permission: ANALYTICS_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const names = ['model_version_id', 'prompt_version_id', 'rule_version_id'] as const;
+        readQuery(request, names);
+        const [modelVersionId, promptVersionId, ruleVersionId] = names.map((name) =>
+          request.query.get(name),
+        );
+        const invalid = names.filter((name) => !UUID.test(request.query.get(name) ?? ''));
+        if (invalid.length > 0) throw requestInvalid(invalid);
+        return ok(
+          await queries.getModelEvaluationAgreement({
+            modelVersionId,
+            promptVersionId,
+            ruleVersionId,
+          }),
+        );
       },
     }),
     route({

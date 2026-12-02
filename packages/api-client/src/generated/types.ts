@@ -3749,8 +3749,8 @@ export type NotificationDeliveryStatusResponse = {
 
 /** A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows. */
 export type CreateOpsCaseRequest = {
-  readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM";
-  readonly subject_type: "CLAIM" | "COMPLAINT" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
+  readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM" | "PAYMENT";
+  readonly subject_type: "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
   readonly subject_id: string;
 };
 
@@ -4431,6 +4431,37 @@ export type AnalyticsMetricVersion = {
   readonly denominator_events: readonly AnalyticsEventType[] | null;
 };
 
+/** ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list and the known projections. No count, rate or density. */
+export type AnalyticsCatalogResponse = {
+  readonly minimum_group_size: number | null;
+  readonly metrics: readonly AnalyticsCatalogMetric[];
+  readonly projections: readonly AnalyticsCatalogProjection[];
+};
+
+/** One metric of the metric list and every version the list holds for it, oldest first. */
+export type AnalyticsCatalogMetric = {
+  readonly metric_key: AnalyticsCode;
+  readonly source: "INITIAL_DEPLOYMENT_SPECIFICATION_48" | "MASTER_BUSINESS_PLAN";
+  readonly versions: readonly AnalyticsCatalogVersion[];
+};
+
+/** One version of the metric list; defined_at is null while DefineMetric has not recorded it. */
+export type AnalyticsCatalogVersion = {
+  readonly definition_version: number;
+  readonly value_kind: "COUNT" | "RATIO";
+  readonly numerator_events: readonly AnalyticsEventType[];
+  readonly denominator_events: readonly AnalyticsEventType[] | null;
+  readonly defined_at: string | null;
+};
+
+/** One projection the platform feeds; state, state_changed_at and version are null while no row exists for it yet. */
+export type AnalyticsCatalogProjection = {
+  readonly projection_key: AnalyticsCode;
+  readonly state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING" | null;
+  readonly state_changed_at: string | null;
+  readonly version: number | null;
+};
+
 /** A canonical event type of the event registry. */
 export type AnalyticsEventType = string;
 
@@ -4534,6 +4565,17 @@ export type AnalyticsEvaluationStage = {
   readonly code: AnalyticsCode;
   readonly recorded_at: string;
 } | null;
+
+/** GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size (OD-W9-15: minimum_group_size is null while the owner has not named it, and every value is withheld). Never a person, a diagnostic case id, an evaluation id or a source event id. */
+export type ModelEvaluationAgreementResponse = {
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+  readonly minimum_group_size: number | null;
+  readonly evaluations: AnalyticsDisplayedValue;
+  readonly review_agreement: AnalyticsDisplayedValue;
+  readonly technician_confirmed: AnalyticsDisplayedValue;
+};
 
 /** GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text. */
 export type ModelEvaluationResponse = {
@@ -4863,6 +4905,12 @@ export interface OperationTypes {
     readonly body: RegisterRuleVersionRequest;
     readonly data: RuleVersionRegistrationResponse;
   };
+  readonly listAnalyticsCatalog: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AnalyticsCatalogResponse;
+  };
   readonly getAnalyticsMetric: {
     readonly params: { readonly metricKey: string; };
     readonly query: { readonly definition_version?: number; readonly limit?: number; };
@@ -4880,6 +4928,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DefineAnalyticsMetricRequest;
     readonly data: AnalyticsMetricDefinitionResponse;
+  };
+  readonly getModelEvaluationAgreement: {
+    readonly params: undefined;
+    readonly query: { readonly model_version_id: string; readonly prompt_version_id: string; readonly rule_version_id: string; };
+    readonly body: undefined;
+    readonly data: ModelEvaluationAgreementResponse;
   };
   readonly getModelEvaluation: {
     readonly params: { readonly evaluationId: string; };

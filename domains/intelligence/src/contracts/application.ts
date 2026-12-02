@@ -53,16 +53,21 @@ import {
   userActor,
 } from '../application/commands/runtime.js';
 import {
+  type AgreementQuery,
   type MetricQuery,
   getDashboardProjection,
   getGeoDensity,
   getMetric,
   getModelEvaluation,
+  getModelEvaluationAgreement,
+  listAnalyticsCatalog,
 } from '../application/queries/queries.js';
 import type {
+  AnalyticsCatalogView,
   DashboardProjectionView,
   GeoDensityView,
   MetricView,
+  ModelEvaluationAgreementView,
   ModelEvaluationView,
 } from '../domain/aggregates/dto.js';
 import { isMinimumGroupSize } from '../domain/value-objects/suppression.js';
@@ -90,7 +95,11 @@ export { METRIC_CATALOG } from '../domain/value-objects/metric-catalog.js';
 export type { MetricCatalogEntry } from '../domain/value-objects/metric-catalog.js';
 export { MINIMUM_GROUP_SIZE, WITHHELD_REASONS } from '../domain/value-objects/suppression.js';
 export type { DisplayedValue, WithheldReason } from '../domain/value-objects/suppression.js';
-export { VALUE_PAGE_DEFAULT, VALUE_PAGE_LIMIT } from '../application/queries/queries.js';
+export {
+  KNOWN_PROJECTION_KEYS,
+  VALUE_PAGE_DEFAULT,
+  VALUE_PAGE_LIMIT,
+} from '../application/queries/queries.js';
 export { MAX_REASON_LENGTH } from '../application/commands/runtime.js';
 export {
   DEFAULT_INTELLIGENCE_JOB_SETTINGS,
@@ -99,6 +108,10 @@ export {
 export { INTELLIGENCE_EVENT_ERRORS } from '../domain/errors/intelligence-event-errors.js';
 export type { FactPosition } from '../domain/aggregates/model.js';
 export type {
+  AnalyticsCatalogView,
+  CatalogMetricView,
+  CatalogProjectionView,
+  CatalogVersionView,
   DashboardProjectionView,
   DashboardValueView,
   EvaluationRecordView,
@@ -109,11 +122,13 @@ export type {
   MetricValueView,
   MetricVersionView,
   MetricView,
+  ModelEvaluationAgreementView,
   ModelEvaluationView,
   ProjectionCommandView,
   RegionDensityView,
 } from '../domain/aggregates/dto.js';
 export type {
+  AgreementQuery,
   CanonicalEvent,
   CanonicalEventSource,
   DefineMetricInput,
@@ -178,11 +193,17 @@ export interface IntelligenceApplication {
       query?: { readonly limit?: number },
     ) => Promise<DashboardProjectionView>;
     readonly getGeoDensity: (metricKey: string, query?: MetricQuery) => Promise<GeoDensityView>;
+    /** FIX-MGMT-011 D-2: the metric list and the known projections; no count, rate or density. */
+    readonly listAnalyticsCatalog: () => Promise<AnalyticsCatalogView>;
     /** Audited: the viewer is recorded (a person-linked record, OD-W9-14). */
     readonly getModelEvaluation: (
       viewer: unknown,
       evaluationId: string,
     ) => Promise<ModelEvaluationView>;
+    /** FIX-INT-006: counts of one exact version set, each withheld under the minimum group size. */
+    readonly getModelEvaluationAgreement: (
+      query: AgreementQuery,
+    ) => Promise<ModelEvaluationAgreementView>;
   };
 }
 
@@ -255,10 +276,13 @@ export function composeIntelligenceApplication(
         read((tx) => getDashboardProjection(runtime, tx, projectionKey, query)),
       getGeoDensity: (metricKey: string, query?: MetricQuery) =>
         read((tx) => getGeoDensity(runtime, tx, metricKey, query)),
+      listAnalyticsCatalog: () => read((tx) => listAnalyticsCatalog(runtime, tx)),
       getModelEvaluation: (viewer: unknown, evaluationId: string) => {
         const actor = userActor(viewer, 'GetModelEvaluation');
         return read((tx) => getModelEvaluation(runtime, tx, actor, evaluationId));
       },
+      getModelEvaluationAgreement: (query: AgreementQuery) =>
+        read((tx) => getModelEvaluationAgreement(runtime, tx, query)),
     }),
   });
 }

@@ -2,6 +2,8 @@ import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
+  AnalyticsCatalogView,
+  CatalogMetricView,
   DashboardProjectionView,
   DashboardValueView,
   GeoDensityView,
@@ -9,6 +11,7 @@ import type {
   MetricValueView,
   MetricVersionView,
   MetricView,
+  ModelEvaluationAgreementView,
   ModelEvaluationView,
   RegionDensityView,
 } from '../../domain/aggregates/dto.js';
@@ -28,7 +31,12 @@ import {
 } from '../../domain/errors/intelligence-errors.js';
 import { servedAsCurrent } from '../../domain/state-machines/projection-operations.js';
 import { isCode, isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
-import { catalogEntry, isCatalogMetric } from '../../domain/value-objects/metric-catalog.js';
+import { OPERATIONAL_EVENT_COUNTS } from '../../contracts/events.js';
+import {
+  METRIC_CATALOG,
+  catalogEntry,
+  isCatalogMetric,
+} from '../../domain/value-objects/metric-catalog.js';
 import {
   type DisplayedValue,
   displayedValue,
@@ -311,6 +319,73 @@ export async function getDashboardProjection(
   );
 }
 
+/** The projections the code feeds (FIX-INT-004 D-1: one). */
+export const KNOWN_PROJECTION_KEYS: readonly string[] = Object.freeze([OPERATIONAL_EVENT_COUNTS]);
+
+/**
+ * `ListAnalyticsCatalog` (FIX-MGMT-011 D-2): the metric list in code with the instant each version
+ * was recorded (or `null`), and the known projections with their state (or `null` while the worker
+ * has made no row). It answers what a staff screen may ask the other reads for, so the screen types
+ * no key. It reads no fact and no value, so it carries no count, rate or density at all.
+ */
+export async function listAnalyticsCatalog(
+  runtime: IntelligenceRuntime,
+  tx: Transaction,
+): Promise<AnalyticsCatalogView> {
+  return observed(
+    runtime,
+    'ListAnalyticsCatalog',
+    { type: 'MetricDefinition', id: () => undefined },
+    async () => {
+      const metrics: CatalogMetricView[] = [];
+      for (const metricKey of [...new Set(METRIC_CATALOG.map((e) => e.metricKey))]) {
+        const recorded = await runtime.metrics.listMetricVersions(tx, metricKey);
+        const entries = METRIC_CATALOG.filter((e) => e.metricKey === metricKey).sort(
+          (a, b) => a.definitionVersion - b.definitionVersion,
+        );
+        const [first] = entries;
+        if (first === undefined) continue;
+        metrics.push(
+          Object.freeze({
+            metric_key: metricKey,
+            source: first.source,
+            versions: Object.freeze(
+              entries.map((e) => {
+                const stored = recorded.find((r) => r.definitionVersion === e.definitionVersion);
+                return Object.freeze({
+                  definition_version: e.definitionVersion,
+                  value_kind: e.valueKind,
+                  numerator_events: [...e.numeratorEvents],
+                  denominator_events:
+                    e.denominatorEvents === null ? null : [...e.denominatorEvents],
+                  defined_at: stored === undefined ? null : iso(stored.createdAt),
+                });
+              }),
+            ),
+          }),
+        );
+      }
+      const projections = [];
+      for (const projectionKey of KNOWN_PROJECTION_KEYS) {
+        const projection = await runtime.projections.findProjection(tx, projectionKey);
+        projections.push(
+          Object.freeze({
+            projection_key: projectionKey,
+            state: projection?.state ?? null,
+            state_changed_at: projection === undefined ? null : iso(projection.stateChangedAt),
+            version: projection?.version ?? null,
+          }),
+        );
+      }
+      return Object.freeze({
+        minimum_group_size: runtime.minimumGroupSize,
+        metrics: Object.freeze(metrics),
+        projections: Object.freeze(projections),
+      });
+    },
+  );
+}
+
 const stageView = (stage: CodedStage | null) =>
   stage === null ? null : Object.freeze({ code: stage.code, recorded_at: iso(stage.at) });
 
@@ -363,6 +438,72 @@ export async function getModelEvaluation(
         resource: { type: 'model_evaluation', id: evaluation.id },
       });
       return evaluationView(evaluation);
+    },
+  );
+}
+
+export interface AgreementQuery {
+  readonly modelVersionId: unknown;
+  readonly promptVersionId: unknown;
+  readonly ruleVersionId: unknown;
+}
+
+/**
+ * `GetModelEvaluationAgreement` (FIX-INT-006): for one exact AI version set, the evaluations
+ * recorded, how many of those reviewed had a prediction outcome equal to the review's, and how many
+ * a technician confirmed. Counts of what is stored now (a withdrawn or erased person's records are
+ * gone), each a `DisplayedValue` under the composed minimum (OD-W9-15; `null` on main, so every
+ * figure is withheld). Not audited as a person-linked read: it returns no person, case, evaluation
+ * or event identifier, and a set with no evaluation is indistinguishable from any small group.
+ * Only the exact set is read, so the groups of two reads at one instant never overlap. The counts
+ * are live: the same set read at two instants can differ by one household (G-INT-006-1, part of
+ * OD-W9-15, as are the differences between the figures of one answer).
+ */
+export async function getModelEvaluationAgreement(
+  runtime: IntelligenceRuntime,
+  tx: Transaction,
+  query: AgreementQuery,
+): Promise<ModelEvaluationAgreementView> {
+  return observed(
+    runtime,
+    'GetModelEvaluationAgreement',
+    { type: 'ModelEvaluation', id: () => undefined },
+    async () => {
+      const { modelVersionId, promptVersionId, ruleVersionId } = query;
+      if (!isUuid(modelVersionId) || !isUuid(promptVersionId) || !isUuid(ruleVersionId)) {
+        throw requestInvalid([
+          ...(isUuid(modelVersionId) ? [] : ['model_version_id']),
+          ...(isUuid(promptVersionId) ? [] : ['prompt_version_id']),
+          ...(isUuid(ruleVersionId) ? [] : ['rule_version_id']),
+        ]);
+      }
+      const counts = await runtime.evaluations.countAgreement(tx, {
+        modelVersionId,
+        promptVersionId,
+        ruleVersionId,
+      });
+      const minimum = runtime.minimumGroupSize;
+      // the remainder that disagreed is as much a group as the part that agreed (plan D-3)
+      const disagreed = counts.reviewed - counts.agreedWithReview;
+      const agreement =
+        minimum !== null && disagreed < minimum
+          ? withheld('BELOW_MINIMUM_GROUP_SIZE')
+          : displayedValue(
+              { numerator: counts.agreedWithReview, denominator: counts.reviewed },
+              minimum,
+            );
+      return Object.freeze({
+        model_version_id: modelVersionId,
+        prompt_version_id: promptVersionId,
+        rule_version_id: ruleVersionId,
+        minimum_group_size: minimum,
+        evaluations: displayedValue({ numerator: counts.evaluations, denominator: null }, minimum),
+        review_agreement: agreement,
+        technician_confirmed: displayedValue(
+          { numerator: counts.technicianConfirmed, denominator: null },
+          minimum,
+        ),
+      });
     },
   );
 }

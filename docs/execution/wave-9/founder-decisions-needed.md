@@ -518,6 +518,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Built (FIX-INT-005).** A: the route declares it, `POWER_ACTIONS` and the published contract name it (`AUTH_RECENT_SIGN_IN_REQUIRED` added to its answers), and the matrix pins it (10 allowed cells, 50 refused). This amends OD-INT-002-01's option A to B of that entry ("both").
 
 
+### G-INT-006-1 Related figures of one agreement answer (part of OD-W9-15; raised by the FIX-INT-006 record, section 5)
+
+- **Question.** `GetModelEvaluationAgreement` answers three figures of one version set. Each is withheld below the minimum group size, and the agreement also when the disagreeing remainder is. Two differences remain. Inside one answer: the evaluations minus the reviewed (not yet reviewed) and the evaluations minus the technician-confirmed (not confirmed) can be small while the figures are shown. Over time: the counts are live and the read is not audited, so the same set read before and after one review or one withdrawal differs by one household. Does the minimum group size apply to such differences?
+- **Blocks.** Nothing in the build: no figure is shown until OD-W9-15 names a size.
+- **Placeholder (fails closed).** Every figure withheld (`MINIMUM_GROUP_SIZE_UNDECIDED`). Recommended when the size is named: withhold a figure whenever a difference it allows inside the answer is below the size (the same answer the metric reads need for a market total against its regions), and serve figures bucketed by period or rounded so that two reads cannot isolate one household.
+
+
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
@@ -641,6 +648,7 @@ Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
 - **Question.** The requirement asks for evaluation evidence from Intelligence and the AI worker's cost against the monthly ceiling beside a candidate version. No evaluation can be recorded or computed (FIX-INT-004 is not built), every count is withheld until the minimum group size is named (OD-W9-15), and no route reads the AI worker's cost record.
 - **Blocks.** FIX-MGMT-007 Part 2, so the requirement stays IN PROGRESS.
 - **Placeholder (fails closed).** No figure is shown or inferred. A proposal carries an evidence reference the server records and does not check; the approver reads the evidence where it is kept. Closing it: FIX-INT-004, a server read of the cost record, then the figures on the screen.
+- **Adopted 2026-12-02 (engineering recommendation, under the owner's standing rule; `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`).** Two new Wave 9 rows supply the reads: FIX-DIAG-012 (a stored record of each billed AI call and a staff read of a month's cost beside the OD-W2-12 ceiling) and FIX-INT-006 (agreement of the AI prediction with the human review for one version set, every figure withheld until OD-W9-15 names the minimum group size). FIX-MGMT-007 Part 2 follows them.
 
 ### G-MGMT-007-2 The first version set and a model switch cannot be proposed from the screen (plan D-6)
 
@@ -669,3 +677,34 @@ Raised by `docs/implementation/FIX-MGMT-010-plan.md`. No founder value is set.
 - **Question.** None for the founder. `listCampaigns` and `listAudiences` order by creation time with no index for it, and the audience list reads each audience's criteria separately.
 - **Blocks.** Nothing while these staff-only tables are small; a page is at most 100 rows.
 - **Placeholder.** None needed. Closing it: an index migration and a single criteria read in a later Growth change.
+
+## 11. Raised at planning: FIX-MGMT-011 (analytics/marketplace-health dashboards)
+
+Raised by `docs/implementation/FIX-MGMT-011-plan.md`. No founder value is set.
+
+### G-MGMT-011-1 Platform health has no staff read (plan D-1, F-2)
+
+- **Question.** None for the founder. The Management specification's route table names a platform health page; FIX-OBS-003's workflow-health metrics are engineering telemetry with no staff HTTP read.
+- **Blocks.** Nothing: engineering reads those metrics in the monitoring tool.
+- **Placeholder (fails closed).** No health page and no navigation entry exist. Closing it: a staff read of workflow health (a platform requirement), then the page.
+
+### G-MGMT-011-2 Waitlist demand has no metric (hand-off HOME6-F2; OD-W8-11)
+
+- **Question.** None new: OD-W8-11 and OD-W9-15 ask the owner for the minimum group size. The reviewed metric list (OD-W9-13 A) holds no waitlist metric.
+- **Blocks.** Nothing today: no waitlist figure is shown anywhere.
+- **Placeholder (fails closed).** Nothing is shown. Closing it: a listed metric for waitlist demand, which then shows under the same small-group rule; HOME6-F2 stays open until then.
+
+### G-MGMT-011-3 Places are shown by identifier (plan D-10)
+
+- **Question.** None for the founder. A figure's market or service region is shown by a short identifier, not its name: the analytics reads carry identifiers only, and the names need `geography.read`, which an analytics reader may not hold.
+- **Blocks.** Nothing while every figure is withheld; a reader can match the identifier on the Markets page.
+- **Placeholder.** The full identifier is the cell's title. Closing it: names in the analytics answers, or a join on the screen for a holder of `geography.read`.
+
+### G-MGMT-011-4 Only the newest page of figures is reachable (plan D-3)
+
+- **Question.** None for the founder. The three value reads answer one page (50, at most 100) with `has_more` and no cursor.
+- **Blocks.** Nothing while every figure is withheld.
+- **Placeholder.** The screen says when only the newest are shown. The metric page shows the figures of the newest recorded version only; no metric has a second version today. Closing it: a cursor on the three reads (an Intelligence change), then "show older" and a version choice.
+
+Related, already registered: G-INT-004-3 (values are per market only, so "By service region" lists nothing until an event carries a region) and OD-INT-002-02 (whether shown figures may reveal a withheld one; the screen adds no arithmetic and makes no promise).
+
