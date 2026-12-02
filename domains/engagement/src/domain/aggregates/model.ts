@@ -471,6 +471,36 @@ export interface PromotionalSendRepository {
   ): Promise<PromotionalSend>;
 }
 
+// marketing opt-out request (FIX-ENG-007 plan D-11) ----------------------------------------------
+
+/** One person's marketing opt-out through an unsubscribe link, forwarded once to Customer & Identity. */
+export interface MarketingOptOutRequest {
+  readonly id: string;
+  readonly userId: string;
+  readonly requestedAt: Date;
+  readonly forwardedAt: Date | null;
+  readonly staleFlaggedAt: Date | null;
+}
+
+export interface MarketingOptOutRepository {
+  /**
+   * D-11: writes the person's request unless one exists (one per person); a second valid link
+   * inserts nothing and never aborts the transaction. Answers whether this call created it.
+   */
+  recordRequest(
+    tx: Transaction,
+    input: { readonly id: string; readonly userId: string; readonly requestedAt: Date },
+  ): Promise<{ readonly created: boolean }>;
+  /** The oldest requests not yet forwarded, at most `limit`. */
+  listUnforwarded(tx: Transaction, limit: number): Promise<readonly MarketingOptOutRequest[]>;
+  /** Marks the request forwarded, once; `false` when it already was (or is gone). */
+  markForwarded(tx: Transaction, id: string, at: Date): Promise<boolean>;
+  /** Marks an unforwarded request surfaced for a person, once; `false` when it already was. */
+  markStaleFlagged(tx: Transaction, id: string, at: Date): Promise<boolean>;
+  /** The `requested_at` of the oldest unforwarded request, or `null` (the pending-age gauge). */
+  oldestUnforwarded(tx: Transaction): Promise<Date | null>;
+}
+
 // preference projection (decision D-8) ---------------------------------------------------------
 
 export interface PreferenceProjection {
@@ -577,6 +607,8 @@ export interface UserRecords {
   readonly reviewRequests: readonly ExportRow[];
   /** FIX-ENG-007 D-14: campaign type, created, settled outcome; no campaign wording. */
   readonly promotionalSends: readonly ExportRow[];
+  /** FIX-ENG-007 D-14: the person's marketing opt-out request, if any. */
+  readonly marketingOptOutRequests: readonly ExportRow[];
 }
 
 export interface ErasureRepository {
@@ -637,5 +669,6 @@ export interface ErasureRepository {
     readonly preferences: number;
     readonly reviews: number;
     readonly promotionalSends: number;
+    readonly marketingOptOutRequests: number;
   }>;
 }
