@@ -53953,12 +53953,13 @@
         }
       },
       "PaymentEntry": {
-        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null.",
+        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null.",
         "type": "object",
         "required": [
           "kind",
           "handle",
           "provider_account",
+          "client_key",
           "url",
           "valid_until"
         ],
@@ -53980,6 +53981,13 @@
             "maxLength": 512
           },
           "provider_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[\\x21-\\x7e]{1,255}$"
+          },
+          "client_key": {
             "type": [
               "string",
               "null"
