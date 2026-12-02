@@ -8,8 +8,12 @@ import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import { erasureRepository } from '../../infrastructure/repositories/erasure-repository.js';
 import { recipientRepository } from '../../infrastructure/repositories/recipient-repository.js';
-import { useTestDatabase } from '../../infrastructure/repositories/growth.test-support.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/growth.test-support.js';
 import {
   PERMIT,
   type Scheduled,
@@ -25,7 +29,7 @@ import {
   running,
   withContext,
 } from './application.test-support.js';
-import { CONTACT_CONSUMERS } from './consumers.js';
+import { CONTACT_CONSUMERS, ERASURE_CONSUMERS } from './consumers.js';
 
 /**
  * FIX-GROW-004 Part A plan D-5, D-6 (AC-3; specification section 17) on a real PostgreSQL: a
@@ -223,5 +227,197 @@ describe('FIX-GROW-004: the contact consumers', () => {
     const bad = envelope(CONSUMED_EVENT_TYPES.CONSENT_WITHDRAWN, { consent_type: 'marketing' });
     await expect(deliver(handle.db(), consentConsumer(), bad)).rejects.toThrow(TypeError);
     expect(await state(id)).toBe('CANDIDATE');
+  });
+  test('D-6: a preference change redelivered is skipped by the marker; with its marker lost it finds nothing pending', async () => {
+    const person = randomUUID();
+    const run = await running(w.app, inTx, people);
+    const id = await recipientFor(run, person);
+    const event = preferenceEvent(person, 'marketing', false);
+    expect(await deliver(handle.db(), preferenceConsumer(), event)).toEqual(APPLIED);
+    expect(await deliver(handle.db(), preferenceConsumer(), event)).toEqual({
+      outcome: 'duplicate',
+    });
+    expect(
+      await withContext(() =>
+        handle.db().transaction((tx) => preferenceConsumer().handle(tx, event)),
+      ),
+    ).toBe('skipped');
+    const events = await readOutboxEvents(handle.db(), { aggregateId: id });
+    expect(events.map((e) => e.event_type)).toEqual([
+      'fixora.growth.campaign_recipient_suppressed',
+    ]);
+  });
+
+  // the erasure consumers' duplicate and generation handling (review finding 3) ------------------
+
+  const erasureConsumer = (name: string) => consumerNamed(w.worker.erasureConsumers, name);
+  const erasureRequested = (userId: string, intentId: string, generation: number) =>
+    envelope(CONSUMED_EVENT_TYPES.ACCOUNT_ERASURE_REQUESTED, {
+      intent_id: intentId,
+      generation,
+      user_id: userId,
+      requested_at: '2026-12-01T12:00:00.000Z',
+    });
+  const decision = (type: 'cleared' | 'vetoed', intentId: string, generation: number) =>
+    type === 'cleared'
+      ? envelope(CONSUMED_EVENT_TYPES.TRUST_RISK_DELETION_CLEARED, {
+          intent_id: intentId,
+          generation,
+          source_domain: 'customer-identity',
+          decided_at: '2026-12-01T12:00:00.000Z',
+          window_ends_at: '2999-01-01T00:00:00.000Z',
+        })
+      : envelope(CONSUMED_EVENT_TYPES.TRUST_RISK_DELETION_VETOED, {
+          intent_id: intentId,
+          generation,
+          source_domain: 'customer-identity',
+          decided_at: '2026-12-01T12:00:00.000Z',
+        });
+  const handleOnce = (name: string, event: ReturnType<typeof envelope>) =>
+    withContext(() => handle.db().transaction((tx) => erasureConsumer(name).handle(tx, event)));
+  const intentOf = (accountIntentId: string) =>
+    inTx((tx) => erasureRepository.findIntentByAccountIntent(tx, accountIntentId));
+  /** The audit rows of a tombstone across the four erasure consumers' actors, by action. */
+  const erasureRows = async (intentId: string) => {
+    const rows = [];
+    for (const key of Object.values(ERASURE_CONSUMERS)) {
+      const audit = await readAuditEvents(handle.db(), {
+        actorId: systemActorId(key, SYSTEM_ACTORS),
+      });
+      rows.push(...audit.filter((a) => a.resource_id === intentId));
+    }
+    return rows;
+  };
+  const erasureAudit = async (intentId: string) =>
+    (await erasureRows(intentId)).map((a) => a.action).sort();
+
+  test('D-6: ACCOUNT_ERASURE_REQUESTED redelivered is skipped by the marker and, with its marker lost, by the generation; nothing more is suppressed or audited', async () => {
+    const person = randomUUID();
+    const run = await running(w.app, inTx, people);
+    const id = await recipientFor(run, person);
+    const accountIntent = randomUUID();
+    const event = erasureRequested(person, accountIntent, 1);
+    const name = ERASURE_CONSUMERS.erasureRequested;
+    expect(await deliver(handle.db(), erasureConsumer(name), event)).toEqual(APPLIED);
+    expect(await state(id)).toBe('SUPPRESSED');
+    expect(await deliver(handle.db(), erasureConsumer(name), event)).toEqual({
+      outcome: 'duplicate',
+    });
+    expect(await handleOnce(name, event)).toBe('skipped');
+    const intent = await intentOf(accountIntent);
+    expect(intent).toMatchObject({ phase: 'REQUESTED', generation: 1 });
+    expect(await erasureAudit(intent?.id ?? '')).toEqual(['growth.erasure.requested']);
+    const suppressed = (await readOutboxEvents(handle.db(), { aggregateId: id })).filter(
+      (e) => e.event_type === 'fixora.growth.campaign_recipient_suppressed',
+    );
+    expect(suppressed).toHaveLength(1);
+  });
+
+  test('D-6: a veto redelivered is skipped by the marker and, with its marker lost, by the phase', async () => {
+    const person = randomUUID();
+    const accountIntent = randomUUID();
+    await deliver(
+      handle.db(),
+      erasureConsumer(ERASURE_CONSUMERS.erasureRequested),
+      erasureRequested(person, accountIntent, 1),
+    );
+    const name = ERASURE_CONSUMERS.vetoed;
+    const veto = decision('vetoed', accountIntent, 1);
+    expect(await deliver(handle.db(), erasureConsumer(name), veto)).toEqual(APPLIED);
+    expect(await deliver(handle.db(), erasureConsumer(name), veto)).toEqual({
+      outcome: 'duplicate',
+    });
+    expect(await handleOnce(name, veto)).toBe('skipped');
+    const intent = await intentOf(accountIntent);
+    expect(intent).toMatchObject({ phase: 'VETOED', generation: 1 });
+    expect(await erasureAudit(intent?.id ?? '')).toEqual([
+      'growth.erasure.requested',
+      'growth.erasure.vetoed',
+    ]);
+  });
+
+  test('D-7: ACCOUNT_ERASURE_REQUESTED with a higher generation re-opens a VETOED tombstone (REQUESTED, no window, no decision); the older generation is then skipped', async () => {
+    const person = randomUUID();
+    const accountIntent = randomUUID();
+    const requested = ERASURE_CONSUMERS.erasureRequested;
+    await deliver(
+      handle.db(),
+      erasureConsumer(requested),
+      erasureRequested(person, accountIntent, 1),
+    );
+    await deliver(
+      handle.db(),
+      erasureConsumer(ERASURE_CONSUMERS.vetoed),
+      decision('vetoed', accountIntent, 1),
+    );
+    const vetoed = await intentOf(accountIntent);
+    expect(vetoed).toMatchObject({ phase: 'VETOED', generation: 1 });
+    expect(vetoed?.decidedAt).not.toBeNull();
+
+    expect(
+      await deliver(
+        handle.db(),
+        erasureConsumer(requested),
+        erasureRequested(person, accountIntent, 2),
+      ),
+    ).toEqual(APPLIED);
+    const reopened = await intentOf(accountIntent);
+    expect(reopened).toMatchObject({
+      id: vetoed?.id,
+      phase: 'REQUESTED',
+      generation: 2,
+      erasableFrom: null,
+      decidedAt: null,
+    });
+    const row = (await erasureRows(vetoed?.id ?? '')).find(
+      (a) => a.action === 'growth.erasure.reopened',
+    );
+    expect(row).toBeDefined();
+    expect(JSON.stringify(row)).not.toContain(person);
+    // the generation-1 request redelivered without its marker, and a generation-1 clearance, are
+    // stale; the generation-2 clearance applies
+    expect(await handleOnce(requested, erasureRequested(person, accountIntent, 1))).toBe('skipped');
+    expect(
+      await deliver(
+        handle.db(),
+        erasureConsumer(ERASURE_CONSUMERS.cleared),
+        decision('cleared', accountIntent, 1),
+      ),
+    ).toEqual(SKIPPED);
+    expect(
+      await deliver(
+        handle.db(),
+        erasureConsumer(ERASURE_CONSUMERS.cleared),
+        decision('cleared', accountIntent, 2),
+      ),
+    ).toEqual(APPLIED);
+    expect(await intentOf(accountIntent)).toMatchObject({ phase: 'CLEARED', generation: 2 });
+  });
+
+  test('D-6 out of order: a generation-2 request before the generation-1 veto is the retryable GROWTH_ERASURE_OUT_OF_ORDER and writes nothing; retried after the veto it re-opens', async () => {
+    const person = randomUUID();
+    const accountIntent = randomUUID();
+    const requested = ERASURE_CONSUMERS.erasureRequested;
+    await deliver(
+      handle.db(),
+      erasureConsumer(requested),
+      erasureRequested(person, accountIntent, 1),
+    );
+    const before = await intentOf(accountIntent);
+    const early = erasureRequested(person, accountIntent, 2);
+    const error = await appRejection(deliver(handle.db(), erasureConsumer(requested), early));
+    expect(error.code).toBe('GROWTH_ERASURE_OUT_OF_ORDER');
+    expect(error.retryable).toBe(true);
+    expect(await intentOf(accountIntent)).toEqual(before);
+    expect(await erasureAudit(before?.id ?? '')).toEqual(['growth.erasure.requested']);
+
+    await deliver(
+      handle.db(),
+      erasureConsumer(ERASURE_CONSUMERS.vetoed),
+      decision('vetoed', accountIntent, 1),
+    );
+    // the marker was not kept for the refused delivery: the redelivery applies
+    expect(await deliver(handle.db(), erasureConsumer(requested), early)).toEqual(APPLIED);
+    expect(await intentOf(accountIntent)).toMatchObject({ phase: 'REQUESTED', generation: 2 });
   });
 });
