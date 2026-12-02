@@ -333,7 +333,8 @@ describe('the mapping (SC-6)', () => {
       });
     }
     // a dispute that names no PaymentIntent falls back to its charge
-    const { payment_intent: _none, ...chargeOnly } = dispute;
+    const chargeOnly: Record<string, unknown> = { ...dispute };
+    delete chargeOnly.payment_intent;
     expect(await payloadOf(event('charge.dispute.created', chargeOnly))).toMatchObject({
       disputed_reference: `${ACCOUNT}/ch_Fx0000000001`,
     });
