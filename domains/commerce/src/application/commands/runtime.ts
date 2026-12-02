@@ -9,6 +9,7 @@ import type {
   CustomerPaymentProfileRepository,
   IntentRepository,
   OperationRepository,
+  PayeeReferenceRepository,
   Payment,
   PaymentRepository,
   ProviderEventRepository,
@@ -68,6 +69,8 @@ export interface CommerceRuntime {
   /** FIX-COM-004 Part 2: the provider events and the facts Commerce kept with them. */
   readonly providerEvents: ProviderEventRepository;
   readonly profiles: CustomerPaymentProfileRepository;
+  /** FIX-COM-006 P2-D3: the payee's recorded account at the provider, for a bound status read. */
+  readonly payeeReferences: PayeeReferenceRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */
   readonly database: Database | undefined;
   /** Absent in every deployable until a provider is chosen (OD-W6-17): provider commands refuse. */

@@ -33,6 +33,8 @@ export interface CallRow {
   readonly settled_event_source: string | null;
   readonly settled_event_id: string | null;
   readonly lease_lapsed: boolean;
+  /** When the operation id was first claimed (FIX-COM-006 P2-D3: bounds a read by operation id). */
+  readonly claimed_at: Date;
   readonly [column: string]: unknown;
 }
 
