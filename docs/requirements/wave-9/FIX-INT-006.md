@@ -1,6 +1,6 @@
 # FIX-INT-006 - Intelligence Platform: model evaluation agreement read
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth and Intelligence
 **Sequence:** unnumbered row, before 14 (added on 2026-12-02 under the owner's standing rule, gap G-MGMT-007-1; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P1
@@ -72,11 +72,11 @@ Set by the plan.
 
 ## Acceptance Criteria
 
-- [ ] With the minimum group size undecided, every figure is `WITHHELD` for any version set, with or without evaluations.
-- [ ] With a size composed in a test, figures at or above it are shown and correct, and figures below it are withheld.
-- [ ] Agreement counts only evaluations with a review stage; the technician figure is a count, not an agreement.
-- [ ] The answer holds no person, case, evaluation or event identifier.
-- [ ] Only the permitted staff role reads it; every other role is refused.
+- [x] With the minimum group size undecided, every figure is `WITHHELD` for any version set, with or without evaluations.
+- [x] With a size composed in a test, figures at or above it are shown and correct, and figures below it are withheld.
+- [x] Agreement counts only evaluations with a review stage; the technician figure is a count, not an agreement.
+- [x] The answer holds no person, case, evaluation or event identifier.
+- [x] Only the permitted staff role reads it; every other role is refused.
 
 ## Tests
 
@@ -100,3 +100,7 @@ OD-W9-15 (the minimum group size; founder with counsel). No value here is invent
 ## Definition of Done
 
 Independent review at the tier the plan assigns, CI on the exact head, completion record; the completing pull request sets DONE in its own diff.
+
+## Implementation
+
+Built as `docs/implementation/FIX-INT-006-plan.md` records: the query `GetModelEvaluationAgreement`, the staff route `GET /api/v1/manage/analytics/model-evaluation-agreement` on the key `analytics.read`, no migration and no audit row. The agreement is also withheld when the disagreeing remainder is below the minimum group size (plan D-3). One question registered for OD-W9-15: G-INT-006-1.

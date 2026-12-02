@@ -69,6 +69,15 @@ describe('FIX-INT-002 the Intelligence route table', () => {
       ],
       [
         'GET',
+        '/api/v1/manage/analytics/model-evaluation-agreement',
+        'getModelEvaluationAgreement',
+        'analytics.read',
+        false,
+        'none',
+        'none',
+      ],
+      [
+        'GET',
         '/api/v1/manage/analytics/model-evaluations/:evaluationId',
         'getModelEvaluation',
         'analytics-evaluation.read',

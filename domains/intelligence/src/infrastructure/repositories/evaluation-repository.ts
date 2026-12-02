@@ -5,6 +5,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import type {
   CodedStage,
+  EvaluationAgreementCounts,
   EvaluationRepository,
   LaterStage,
   ModelEvaluation,
@@ -251,6 +252,46 @@ export function createEvaluationRepository(): EvaluationRepository {
       assertThat(isUuid(id), 'loadEvaluation', 'id', 'a lowercase uuid');
       const row = (await tx.query<EvaluationRow>(SELECT_SQL, [id])).rows[0];
       return row === undefined ? undefined : toEvaluation(row);
+    },
+
+    async countAgreement(tx: Transaction, versions): Promise<EvaluationAgreementCounts> {
+      const operation = 'countAgreement';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(versions), operation, 'versions', 'an object');
+      assertThat(isUuid(versions.modelVersionId), operation, 'modelVersionId', 'a lowercase uuid');
+      assertThat(
+        isUuid(versions.promptVersionId),
+        operation,
+        'promptVersionId',
+        'a lowercase uuid',
+      );
+      assertThat(isUuid(versions.ruleVersionId), operation, 'ruleVersionId', 'a lowercase uuid');
+      // one aggregate row, always: a set with no evaluation counts zeros (FIX-INT-006 D-2)
+      const row = (
+        await tx.query<
+          QueryRow & {
+            readonly evaluations: string;
+            readonly reviewed: string;
+            readonly agreed: string;
+            readonly technician: string;
+          }
+        >(
+          `SELECT count(*) AS evaluations,
+                  count(review_outcome) AS reviewed,
+                  count(*) FILTER (WHERE review_outcome = prediction_outcome) AS agreed,
+                  count(technician_finding_code) AS technician
+             FROM intelligence.model_evaluations
+            WHERE model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3`,
+          [versions.modelVersionId, versions.promptVersionId, versions.ruleVersionId],
+        )
+      ).rows[0];
+      if (row === undefined) throw new Error('countAgreement: the aggregate returned no row');
+      return Object.freeze({
+        evaluations: Number(row.evaluations),
+        reviewed: Number(row.reviewed),
+        agreedWithReview: Number(row.agreed),
+        technicianConfirmed: Number(row.technician),
+      });
     },
 
     async listEvaluationsOfCase(tx: Transaction, diagnosticCaseId) {

@@ -518,6 +518,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Built (FIX-INT-005).** A: the route declares it, `POWER_ACTIONS` and the published contract name it (`AUTH_RECENT_SIGN_IN_REQUIRED` added to its answers), and the matrix pins it (10 allowed cells, 50 refused). This amends OD-INT-002-01's option A to B of that entry ("both").
 
 
+### G-INT-006-1 Related figures of one agreement answer (part of OD-W9-15; raised by the FIX-INT-006 record, section 5)
+
+- **Question.** `GetModelEvaluationAgreement` answers three figures of one version set. Each is withheld below the minimum group size, and the agreement also when the disagreeing remainder is. The evaluations minus the reviewed is the number not yet reviewed, which can be small while both figures are shown. Does the minimum group size apply to such differences inside one answer?
+- **Blocks.** Nothing in the build: no figure is shown until OD-W9-15 names a size.
+- **Placeholder (fails closed).** Every figure withheld (`MINIMUM_GROUP_SIZE_UNDECIDED`). Recommended when the size is named: withhold a figure whenever a difference it allows is below the size, the same answer the metric reads need for a market total against its regions.
+
+
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 

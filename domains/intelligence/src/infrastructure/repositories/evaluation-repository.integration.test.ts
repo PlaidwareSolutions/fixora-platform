@@ -279,6 +279,72 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     expect(truncated.constraint).toBe('model_evaluations_no_truncate');
   });
 
+  test('FIX-INT-006: the counts of one exact version set, of what is stored now; a withdrawn person is no longer counted and a null version never matches', async () => {
+    const set = { modelVersionId: newId(), promptVersionId: newId(), ruleVersionId: newId() };
+    const record = async (
+      outcome: string,
+      stages: { readonly review?: string; readonly technician?: boolean } = {},
+      overrides: Partial<typeof set> & { readonly subjectUserId?: string } = {},
+    ) => {
+      const { subjectUserId, ...versions } = overrides;
+      const base = newPrediction(subjectUserId === undefined ? {} : { subjectUserId });
+      const { evaluation } = await inTx((tx) =>
+        evaluations.recordPrediction(tx, {
+          ...base,
+          prediction: { ...base.prediction, outcome, ...set, ...versions },
+        }),
+      );
+      if (stages.review !== undefined) {
+        const code = stages.review;
+        await inTx((tx) =>
+          evaluations.recordStage(tx, evaluation.id, 'humanReview', { ...review(), code }),
+        );
+      }
+      if (stages.technician === true) {
+        await inTx((tx) =>
+          evaluations.recordStage(tx, evaluation.id, 'technicianConfirmation', {
+            code: 'TECHNICIAN_CONFIRMED',
+            sourceEventId: newId(),
+            at: later(45),
+          }),
+        );
+      }
+    };
+    const counts = () => inTx((tx) => evaluations.countAgreement(tx, set));
+    expect(await counts()).toEqual({
+      evaluations: 0,
+      reviewed: 0,
+      agreedWithReview: 0,
+      technicianConfirmed: 0,
+    });
+    const leaving = newId();
+    await record('RESULT_READY', { review: 'RESULT_READY', technician: true });
+    await record('RESULT_READY', { review: 'HUMAN_REVIEW_REQUIRED' });
+    await record('SAFETY_ESCALATION', { review: 'SAFETY_ESCALATION' }, { subjectUserId: leaving });
+    await record('RESULT_READY', { technician: true });
+    await record('RESULT_READY');
+    // other sets: one id different, or a version the event did not carry
+    await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: newId() });
+    await record('RESULT_READY', { review: 'RESULT_READY' }, { promptVersionId: newId() });
+    await record('RESULT_READY', { review: 'RESULT_READY' }, { ruleVersionId: newId() });
+    expect(await counts()).toEqual({
+      evaluations: 5,
+      reviewed: 3,
+      agreedWithReview: 2,
+      technicianConfirmed: 2,
+    });
+    await inTx((tx) => evaluations.deleteEvaluationsOfSubject(tx, leaving));
+    expect(await counts()).toEqual({
+      evaluations: 4,
+      reviewed: 2,
+      agreedWithReview: 1,
+      technicianConfirmed: 2,
+    });
+    await expect(
+      inTx((tx) => evaluations.countAgreement(tx, { ...set, ruleVersionId: 'not-a-uuid' })),
+    ).rejects.toThrow(/ruleVersionId/);
+  });
+
   test('an operation id is recorded once per aggregate; the command it named is read back (D-13)', async () => {
     const aggregate = { type: 'MetricDefinition', id: newId() } as const;
     const operationId = newId();

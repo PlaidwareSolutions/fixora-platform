@@ -9,6 +9,7 @@ import type {
   MetricValueView,
   MetricVersionView,
   MetricView,
+  ModelEvaluationAgreementView,
   ModelEvaluationView,
   RegionDensityView,
 } from '../../domain/aggregates/dto.js';
@@ -363,6 +364,71 @@ export async function getModelEvaluation(
         resource: { type: 'model_evaluation', id: evaluation.id },
       });
       return evaluationView(evaluation);
+    },
+  );
+}
+
+export interface AgreementQuery {
+  readonly modelVersionId: unknown;
+  readonly promptVersionId: unknown;
+  readonly ruleVersionId: unknown;
+}
+
+/**
+ * `GetModelEvaluationAgreement` (FIX-INT-006): for one exact AI version set, the evaluations
+ * recorded, how many of those reviewed had a prediction outcome equal to the review's, and how many
+ * a technician confirmed. Counts of what is stored now (a withdrawn or erased person's records are
+ * gone), each a `DisplayedValue` under the composed minimum (OD-W9-15; `null` on main, so every
+ * figure is withheld). Not audited as a person-linked read: it returns no person, case, evaluation
+ * or event identifier, and a set with no evaluation is indistinguishable from any small group.
+ * Only the exact set is read, so two answers never overlap (no differencing between reads).
+ */
+export async function getModelEvaluationAgreement(
+  runtime: IntelligenceRuntime,
+  tx: Transaction,
+  query: AgreementQuery,
+): Promise<ModelEvaluationAgreementView> {
+  return observed(
+    runtime,
+    'GetModelEvaluationAgreement',
+    { type: 'ModelEvaluation', id: () => undefined },
+    async () => {
+      const { modelVersionId, promptVersionId, ruleVersionId } = query;
+      const invalid = [
+        ...(isUuid(modelVersionId) ? [] : ['model_version_id']),
+        ...(isUuid(promptVersionId) ? [] : ['prompt_version_id']),
+        ...(isUuid(ruleVersionId) ? [] : ['rule_version_id']),
+      ];
+      if (!isUuid(modelVersionId) || !isUuid(promptVersionId) || !isUuid(ruleVersionId)) {
+        throw requestInvalid(invalid);
+      }
+      const counts = await runtime.evaluations.countAgreement(tx, {
+        modelVersionId,
+        promptVersionId,
+        ruleVersionId,
+      });
+      const minimum = runtime.minimumGroupSize;
+      // the remainder that disagreed is as much a group as the part that agreed (plan D-3)
+      const disagreed = counts.reviewed - counts.agreedWithReview;
+      const agreement =
+        minimum !== null && disagreed < minimum
+          ? withheld('BELOW_MINIMUM_GROUP_SIZE')
+          : displayedValue(
+              { numerator: counts.agreedWithReview, denominator: counts.reviewed },
+              minimum,
+            );
+      return Object.freeze({
+        model_version_id: modelVersionId,
+        prompt_version_id: promptVersionId,
+        rule_version_id: ruleVersionId,
+        minimum_group_size: minimum,
+        evaluations: displayedValue({ numerator: counts.evaluations, denominator: null }, minimum),
+        review_agreement: agreement,
+        technician_confirmed: displayedValue(
+          { numerator: counts.technicianConfirmed, denominator: null },
+          minimum,
+        ),
+      });
     },
   );
 }

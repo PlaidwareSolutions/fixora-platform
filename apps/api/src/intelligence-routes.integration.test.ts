@@ -28,6 +28,9 @@ import {
  */
 
 const BASE = '/api/v1/manage/analytics';
+/** FIX-INT-006: the agreement read of one version set (the prompt and rule ids default to the model's). */
+const agreementPath = (model: string, prompt = model, rule = model): string =>
+  `${BASE}/model-evaluation-agreement?model_version_id=${model}&prompt_version_id=${prompt}&rule_version_id=${rule}`;
 
 async function assignRole(api: IdentityApi, userId: string, roleKey: string): Promise<void> {
   await api.admin.rows(
@@ -90,6 +93,40 @@ async function value(
       input.denominator ?? null,
     ],
   );
+}
+
+/** FIX-INT-006: stores `count` evaluations of a version set, each of another person and case. */
+async function evaluations(
+  api: IdentityApi,
+  set: { readonly model: string; readonly prompt?: string; readonly rule?: string },
+  count: number,
+  stages: { readonly review?: string; readonly technician?: boolean } = {},
+): Promise<void> {
+  for (let i = 0; i < count; i += 1) {
+    await api.admin.rows(
+      `INSERT INTO intelligence.model_evaluations
+         (diagnostic_case_id, subject_user_id, consent_checked_at, prediction_outcome,
+          prediction_source_event_id, predicted_at, model_version_id, prompt_version_id,
+          rule_version_id, review_outcome, review_source_event_id, reviewed_at,
+          technician_finding_code, technician_source_event_id, technician_observed_at)
+       VALUES ($1, $2, now(), 'RESULT_READY', $3, now() - interval '1 hour', $4, $5, $6,
+               $7, $8, $9, $10, $11, $12)`,
+      [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        set.model,
+        set.prompt ?? set.model,
+        set.rule ?? set.model,
+        stages.review ?? null,
+        stages.review === undefined ? null : randomUUID(),
+        stages.review === undefined ? null : new Date(),
+        stages.technician === true ? 'TECHNICIAN_CONFIRMED' : null,
+        stages.technician === true ? randomUUID() : null,
+        stages.technician === true ? new Date() : null,
+      ],
+    );
+  }
 }
 
 describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes them)', () => {
@@ -200,9 +237,10 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     () => get(principal, 'getAnalyticsDashboardProjection', `${BASE}/projections/${projectionKey}`),
     () => rebuild(principal, projectionKey, { expected_version: 1, reason: 'x' }),
     () => get(principal, 'getModelEvaluation', `${BASE}/model-evaluations/${randomUUID()}`),
+    () => get(principal, 'getModelEvaluationAgreement', agreementPath(randomUUID())),
   ];
 
-  test('anonymous, no role, homeowner, ops_agent, technician and contractor_admin (partner) are refused on all six routes, and nothing is written', async () => {
+  test('anonymous, no role, homeowner, ops_agent, technician and contractor_admin (partner) are refused on all seven routes, and nothing is written', async () => {
     const target = await projection(a(), 'CURRENT');
     const before = await counts();
     for (const [principal, status, code] of [
@@ -394,6 +432,64 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     );
     expect([malformed.status, malformed.code]).toEqual([400, 'INTELLIGENCE_REQUEST_INVALID']);
   });
+
+  test('FIX-INT-006 GetModelEvaluationAgreement: with no minimum group size every figure is withheld, a set with evaluations reads exactly as a set with none, and nothing is written', async () => {
+    const stored = randomUUID();
+    const empty = randomUUID();
+    await evaluations(a(), { model: stored }, 3, { review: 'RESULT_READY', technician: true });
+    const before = await a().admin.rows<{ n: number }>(
+      'SELECT count(*)::int AS n FROM platform.audit_events',
+    );
+    const withheld = { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' };
+    const shape = (id: string) => ({
+      model_version_id: id,
+      prompt_version_id: id,
+      rule_version_id: id,
+      minimum_group_size: null,
+      evaluations: withheld,
+      review_agreement: withheld,
+      technician_confirmed: withheld,
+    });
+    const first = await get(admin, 'getModelEvaluationAgreement', agreementPath(stored));
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.data).toEqual(shape(stored));
+    const second = await get(admin, 'getModelEvaluationAgreement', agreementPath(empty));
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    expect(second.data).toEqual(shape(empty));
+    // an aggregate with no person in it: no audit row, unlike the read of one evaluation
+    expect(
+      await a().admin.rows<{ n: number }>('SELECT count(*)::int AS n FROM platform.audit_events'),
+    ).toEqual(before);
+  });
+
+  test('FIX-INT-006 GetModelEvaluationAgreement: all three version ids are required, each once and well formed, and no other parameter is accepted', async () => {
+    const id = randomUUID();
+    const base = `${BASE}/model-evaluation-agreement`;
+    for (const [query, fields] of [
+      ['', ['model_version_id', 'prompt_version_id', 'rule_version_id']],
+      [`?model_version_id=${id}&prompt_version_id=${id}`, ['rule_version_id']],
+      [`?model_version_id=${id}&prompt_version_id=${id}&rule_version_id=nope`, ['rule_version_id']],
+      [
+        `?model_version_id=${id.toUpperCase()}&prompt_version_id=${id}&rule_version_id=${id}`,
+        ['model_version_id'],
+      ],
+      [
+        `?model_version_id=${id}&model_version_id=${id}&prompt_version_id=${id}&rule_version_id=${id}`,
+        ['model_version_id'],
+      ],
+      [
+        `?model_version_id=${id}&prompt_version_id=${id}&rule_version_id=${id}&market_id=${id}`,
+        ['market_id'],
+      ],
+    ] as const) {
+      const refused = await get(admin, 'getModelEvaluationAgreement', `${base}${query}`);
+      expect([refused.status, refused.code], query).toEqual([400, 'INTELLIGENCE_REQUEST_INVALID']);
+      expect(
+        (refused.body as { error: { details: { fields: string[] } } }).error.details.fields,
+        query,
+      ).toEqual(fields);
+    }
+  });
 });
 
 describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minimum, OD-W9-15)', () => {
@@ -487,5 +583,63 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
       [atN, { status: 'SHOWN', numerator: 5, denominator: null }],
       [belowN, { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' }],
     ]);
+  });
+
+  test('FIX-INT-006 GetModelEvaluationAgreement at N = 5: a figure is shown only when every count it is made of, and the disagreeing remainder, is at least N; only the exact set is counted', async () => {
+    const read = async (model: string, prompt = model, rule = model) => {
+      const got = await a().call({
+        operationId: 'getModelEvaluationAgreement',
+        method: 'GET',
+        path: agreementPath(model, prompt, rule),
+        principal: admin,
+      });
+      expect(got.status, JSON.stringify(got.body)).toBe(200);
+      expect(got.data.minimum_group_size).toBe(5);
+      return [got.data.evaluations, got.data.review_agreement, got.data.technician_confirmed];
+    };
+    const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
+    const count = (numerator: number) => ({ status: 'SHOWN', numerator, denominator: null });
+
+    // 6 agreed, 5 disagreed, 1 not reviewed; 5 of them technician-confirmed
+    const shown = randomUUID();
+    await evaluations(a(), { model: shown }, 5, { review: 'RESULT_READY', technician: true });
+    await evaluations(a(), { model: shown }, 1, { review: 'RESULT_READY' });
+    await evaluations(a(), { model: shown }, 5, { review: 'HUMAN_REVIEW_REQUIRED' });
+    await evaluations(a(), { model: shown }, 1);
+    expect(await read(shown)).toEqual([
+      count(12),
+      { status: 'SHOWN', numerator: 6, denominator: 11 },
+      count(5),
+    ]);
+
+    // 9 agreed, 4 disagreed: the remainder is a group below N, so the agreement is withheld
+    const remainder = randomUUID();
+    await evaluations(a(), { model: remainder }, 9, { review: 'RESULT_READY' });
+    await evaluations(a(), { model: remainder }, 4, {
+      review: 'SAFETY_ESCALATION',
+      technician: true,
+    });
+    expect(await read(remainder)).toEqual([count(13), below, below]);
+
+    // 4 agreed, 6 disagreed: the agreeing part is below N
+    const few = randomUUID();
+    await evaluations(a(), { model: few }, 4, { review: 'RESULT_READY' });
+    await evaluations(a(), { model: few }, 6, { review: 'UNSUPPORTED' });
+    expect(await read(few)).toEqual([count(10), below, below]);
+
+    // 4 evaluations, and a set with none: both read as below N
+    const small = randomUUID();
+    await evaluations(a(), { model: small }, 4, { review: 'RESULT_READY', technician: true });
+    expect(await read(small)).toEqual([below, below, below]);
+    expect(await read(randomUUID())).toEqual([below, below, below]);
+
+    // the exact set only: the same model under another prompt or rule is another group
+    const model = randomUUID();
+    const prompt = randomUUID();
+    await evaluations(a(), { model }, 5);
+    await evaluations(a(), { model, prompt }, 7);
+    expect((await read(model))[0]).toEqual(count(5));
+    expect((await read(model, prompt))[0]).toEqual(count(7));
+    expect((await read(model, model, prompt))[0]).toEqual(below);
   });
 });
