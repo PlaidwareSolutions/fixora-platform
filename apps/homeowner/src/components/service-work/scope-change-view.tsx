@@ -7,7 +7,7 @@ import type { ChangePrices } from '../../lib/payment/change-price';
 import { ROUTES } from '../../lib/routes';
 import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
 import type { ChangeView, PendingChangeView } from '../../lib/service-work/read';
-import { ChangePriceStatement, VersionPrice } from '../payment/change-price';
+import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';
 import { WorkStatusCard } from './work-status';
 
 /**
@@ -105,7 +105,7 @@ export interface DecisionControlsProps {
   readonly confirmHeading?: Ref<HTMLHeadingElement>;
   readonly answerButton?: (answer: Answer) => Ref<HTMLButtonElement>;
   /** FIX-HO-022 D-5: the waiting change's money, said again before an approval is sent. */
-  readonly changePrices?: ChangePrices;
+  readonly changePrices: ChangePrices;
 }
 
 function ConfirmAnswer({
@@ -135,13 +135,14 @@ function ConfirmAnswer({
         {DECISION_NOT_FOR_RELEASE}
       </p>
       <p>{copy.text}</p>
-      {answer === 'approve' && changePrices !== undefined ? (
+      {answer === 'approve' ? (
         <ChangePriceStatement change={changePrices.change} where="confirm" />
       ) : null}
       <p>
         <button
           type="button"
           data-testid="change-confirm-send"
+          {...(answer === 'approve' ? { 'aria-describedby': SENTENCE_ID } : {})}
           disabled={busy}
           onClick={() => {
             onConfirm();
@@ -204,7 +205,7 @@ export function DecisionControls({
         onConfirm={onConfirm}
         onBack={onBack}
         {...(confirmHeading === undefined ? {} : { confirmHeading })}
-        {...(changePrices === undefined ? {} : { changePrices })}
+        changePrices={changePrices}
       />
     );
   }

@@ -78,7 +78,8 @@ const ownWords = (html: string): string =>
   html
     .replace(/<dl data-testid="change-(?:base|proposed)-price">.*?<\/dl>/g, '')
     .replace(/<p data-testid="change-(?:base|proposed)-no-price">.*?<\/p>/g, '')
-    .replace(/<p data-testid="(?:change|confirm)-price-change"[^>]*>.*?<\/p>/g, '');
+    .replace(/<p id="[^"]*" data-testid="(?:change|confirm)-price-change"[^>]*>.*?<\/p>/g, '')
+    .replace(/ aria-describedby="confirm-price-change"/g, '');
 const render = (v: ChangeView, busy = false, changePrices: ChangePrices = NO_PRICES) =>
   renderToStaticMarkup(
     <ChangeDetails
@@ -230,6 +231,7 @@ function controls(over: Partial<DecisionControlsProps> = {}) {
     canReject: true,
     busy: false,
     confirming: undefined,
+    changePrices: NO_PRICES,
     onChoose: (answer: Answer) => calls.push(`choose:${answer}`),
     onConfirm: () => calls.push('confirm'),
     onBack: () => calls.push('back'),
@@ -311,6 +313,38 @@ describe('FIX-HO-022 (gap G-P2a-2): the prices of the change', () => {
     expect(reject).not.toContain('confirm-price-change');
     expect(reject).not.toContain('$');
   });
+
+  it('review finding 2, 3: the page hands the prices to the confirm state, and the confirm control is described by the sentence', () => {
+    const html = renderToStaticMarkup(
+      <ChangeDetails
+        view={view({ canApprove: true, canReject: true })}
+        changePrices={prices(12500, 15000)}
+        stale={false}
+        onRetry={noop}
+        scopeHref="/service/x/scope"
+        busy={false}
+        confirming="approve"
+        onChoose={noop}
+        onConfirm={noop}
+        onBack={noop}
+      />,
+    );
+    expect(html).toContain('id="confirm-price-change"');
+    expect(html).toContain(CHANGE_PRICE_WORDS.higher('$25.00'));
+    expect(html).toMatch(
+      /data-testid="change-confirm-send" aria-describedby="confirm-price-change"/,
+    );
+    const decline = renderToStaticMarkup(
+      controls({ confirming: 'reject', changePrices: prices(12500, 15000) }).tree,
+    );
+    expect(decline).not.toContain('aria-describedby');
+  });
+
+  it('review nit 4: each price list is named for its version', () => {
+    const html = render(view(), false, prices(12500, 15000));
+    expect(html).toContain('aria-label="Price of the scope approved now"');
+    expect(html).toContain('aria-label="Price of the scope the change proposes"');
+  });
 });
 
 describe('review note-7: the confirm state (lead-adopted 2026-11-27)', () => {
@@ -326,7 +360,7 @@ describe('review note-7: the confirm state (lead-adopted 2026-11-27)', () => {
       expect(html).not.toContain('data-testid="change-reject"');
       // focus target: the heading is focusable (the screen moves focus to it when it opens)
       expect(html).toMatch(/<h2 id="change-confirm-heading" tabindex="-1">/);
-      expect(MONEY.test(html)).toBe(false);
+      expect(MONEY.test(ownWords(html))).toBe(false);
     }
     expect(CONFIRM_WORDS.reject.heading).toBe('You are about to decline this change');
   });

@@ -10,6 +10,14 @@ import { type PriceView, describePriceChange, formatAmount } from '../../lib/pay
  */
 const LINE_WORDS = Object.freeze({ LABOR: 'Labor', MATERIALS: 'Materials' });
 
+/** The id of the sentence in the confirm state: the confirm control is described by it. */
+export const SENTENCE_ID = 'confirm-price-change';
+
+const LIST_NAMES = Object.freeze({
+  base: 'Price of the scope approved now',
+  proposed: 'Price of the scope the change proposes',
+});
+
 export const CHANGE_PRICE_WORDS = Object.freeze({
   total: 'Total confirmed by your technician',
   noPrice: 'No price is shown to you here for this scope.',
@@ -31,7 +39,7 @@ export function VersionPrice({
     return <p data-testid={`change-${which}-no-price`}>{CHANGE_PRICE_WORDS.noPrice}</p>;
   }
   return (
-    <dl data-testid={`change-${which}-price`}>
+    <dl data-testid={`change-${which}-price`} aria-label={LIST_NAMES[which]}>
       {price.lines.map((line) => (
         <div key={line.kind}>
           <dt>{LINE_WORDS[line.kind]}</dt>
@@ -56,17 +64,17 @@ export function ChangePriceStatement({
   readonly change: Money | null;
   readonly where: 'change' | 'confirm';
 }) {
-  const testId = `${where}-price-change`;
+  const testId = where === 'confirm' ? SENTENCE_ID : `${where}-price-change`;
   if (change === null) {
     return (
-      <p data-testid={testId} data-direction="unknown">
+      <p id={testId} data-testid={testId} data-direction="unknown">
         {CHANGE_PRICE_WORDS.noChange}
       </p>
     );
   }
   const view = describePriceChange(change);
   return (
-    <p data-testid={testId} data-direction={view.direction}>
+    <p id={testId} data-testid={testId} data-direction={view.direction}>
       {view.direction === 'same'
         ? CHANGE_PRICE_WORDS.same
         : CHANGE_PRICE_WORDS[view.direction](view.by)}

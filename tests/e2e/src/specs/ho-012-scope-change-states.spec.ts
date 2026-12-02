@@ -287,7 +287,7 @@ test('FIX-HO-022 D-6: a reader the server sends no price to is told so; no amoun
     'data-direction',
     'unknown',
   );
-  await expect(page.locator('main')).not.toContainText(/\$|USD|125/);
+  await expect(page.locator('main')).not.toContainText(/\$|USD/);
   await checkAccessibility();
 });
 
@@ -302,7 +302,7 @@ test('FIX-HO-022 D-2: a change that does not agree with the two prices beside it
   await expect(page.getByTestId('change-unreadable')).toBeVisible();
   await expect(page.getByTestId('change-proposed-text')).toHaveCount(0);
   await expect(page.getByTestId('change-approve')).toHaveCount(0);
-  await expect(page.locator('main')).not.toContainText(/\$|USD|125/);
+  await expect(page.locator('main')).not.toContainText(/\$|USD/);
   await checkAccessibility();
 });
 

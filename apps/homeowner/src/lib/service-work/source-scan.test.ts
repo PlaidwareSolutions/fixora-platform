@@ -38,7 +38,7 @@ const MONEY_LANE_HANDOFF: Readonly<Record<string, readonly string[]>> = Object.f
   ],
   'components/service-work/scope-change-view.tsx': [
     "import type { ChangePrices } from '../../lib/payment/change-price';",
-    "import { ChangePriceStatement, VersionPrice } from '../payment/change-price';",
+    "import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';",
   ],
 });
 const raw = (f: string): string => readFileSync(f, 'utf8');
@@ -88,6 +88,15 @@ describe('FIX-HO-011 source scans', () => {
     ]);
     expect(view.match(/<VersionPrice /g)).toHaveLength(2);
     expect(view.match(/<ChangePriceStatement /g)).toHaveLength(2);
+    // review finding 1: no other way to the values: no optional chain, computed key, alias or
+    // destructure of the prices, and no amount field of the money type anywhere in the lane
+    for (const f of files) {
+      const t = code(f);
+      expect(/changePrices\s*(\?\.|\[)|=\s*changePrices\b|amountMinor/.test(t), f).toBe(false);
+    }
+    const screen = code(resolve(SRC, 'components/service-work/scope-change-screen.tsx'));
+    expect(screen.match(/changePrices/g)).toHaveLength(2);
+    expect(screen).toContain('changePrices={data.changePrices}');
     for (const f of files) {
       if (f.endsWith('scope-change-view.tsx')) continue;
       expect(/changePrices\.\w|VersionPrice|ChangePriceStatement/.test(code(f)), f).toBe(false);
