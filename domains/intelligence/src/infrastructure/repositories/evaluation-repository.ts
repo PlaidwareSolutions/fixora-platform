@@ -266,7 +266,9 @@ export function createEvaluationRepository(): EvaluationRepository {
         'a lowercase uuid',
       );
       assertThat(isUuid(versions.ruleVersionId), operation, 'ruleVersionId', 'a lowercase uuid');
-      // one aggregate row, always: a set with no evaluation counts zeros (FIX-INT-006 D-2)
+      // one aggregate row, always: a set with no evaluation counts zeros (FIX-INT-006 D-2). Each
+      // homeowner counts once, by their latest evaluation under the set (OD-W9-15 record R-1), so
+      // every count is a number of people and one homeowner moves it by at most one
       const row = (
         await tx.query<
           QueryRow & {
@@ -274,28 +276,20 @@ export function createEvaluationRepository(): EvaluationRepository {
             readonly reviewed: string;
             readonly agreed: string;
             readonly technician: string;
-            readonly evaluation_subjects: string;
-            readonly reviewed_subjects: string;
-            readonly agreed_subjects: string;
-            readonly disagreed_subjects: string;
-            readonly technician_subjects: string;
           }
         >(
-          `SELECT count(*) AS evaluations,
+          `WITH latest AS (
+             SELECT DISTINCT ON (subject_user_id)
+                    prediction_outcome, review_outcome, technician_finding_code
+               FROM intelligence.model_evaluations
+              WHERE model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3
+              ORDER BY subject_user_id, predicted_at DESC, id DESC
+           )
+           SELECT count(*) AS evaluations,
                   count(review_outcome) AS reviewed,
                   count(*) FILTER (WHERE review_outcome = prediction_outcome) AS agreed,
-                  count(technician_finding_code) AS technician,
-                  count(DISTINCT subject_user_id) AS evaluation_subjects,
-                  count(DISTINCT subject_user_id) FILTER (WHERE review_outcome IS NOT NULL)
-                    AS reviewed_subjects,
-                  count(DISTINCT subject_user_id) FILTER (WHERE review_outcome = prediction_outcome)
-                    AS agreed_subjects,
-                  count(DISTINCT subject_user_id) FILTER (WHERE review_outcome <> prediction_outcome)
-                    AS disagreed_subjects,
-                  count(DISTINCT subject_user_id) FILTER (WHERE technician_finding_code IS NOT NULL)
-                    AS technician_subjects
-             FROM intelligence.model_evaluations
-            WHERE model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3`,
+                  count(technician_finding_code) AS technician
+             FROM latest`,
           [versions.modelVersionId, versions.promptVersionId, versions.ruleVersionId],
         )
       ).rows[0];
@@ -305,11 +299,6 @@ export function createEvaluationRepository(): EvaluationRepository {
         reviewed: Number(row.reviewed),
         agreedWithReview: Number(row.agreed),
         technicianConfirmed: Number(row.technician),
-        evaluationSubjects: Number(row.evaluation_subjects),
-        reviewedSubjects: Number(row.reviewed_subjects),
-        agreedSubjects: Number(row.agreed_subjects),
-        disagreedSubjects: Number(row.disagreed_subjects),
-        technicianSubjects: Number(row.technician_subjects),
       });
     },
 

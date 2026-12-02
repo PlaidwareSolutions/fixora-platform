@@ -6,7 +6,7 @@ import { isCount } from './checks.js';
  *
  * **The owner named the minimum on 2026-12-02: 10, at service region or market level only.** It is
  * a number of people's homes, so it is composed where a group can be counted in people
- * (`MINIMUM_GROUP_SIZE`): the evaluation agreement read, whose records name their homeowner
+ * (`MINIMUM_GROUP_SIZE`): the evaluation agreement read, which counts each homeowner once
  * (`agreementValues` below). A zero is a group smaller than the minimum too.
  *
  * **Event counts stay withheld** (`EVENT_COUNT_MINIMUM_GROUP_SIZE` is `null`). Every metric value is
@@ -25,7 +25,7 @@ export const EVENT_COUNT_MINIMUM_GROUP_SIZE: number | null = null;
 
 /** Why a value is withheld. */
 export const WITHHELD_REASONS = Object.freeze([
-  /** OD-W9-15: no minimum group size is named, so no count is shown. */
+  /** No minimum group size is composed for this kind of count (event counts: G-INT-002-1). */
   'MINIMUM_GROUP_SIZE_UNDECIDED',
   /** A count it is made of is below the named minimum ("fewer than N"). */
   'BELOW_MINIMUM_GROUP_SIZE',
@@ -86,19 +86,15 @@ export function roundedDown(count: number, base: number): number {
 }
 
 /**
- * What `GetModelEvaluationAgreement` counted for one version set: records, and for each group of
- * records the distinct homeowners in it (the group's size in people, which the minimum is about).
+ * What `GetModelEvaluationAgreement` counted for one version set. Every count is a number of
+ * distinct homeowners: each homeowner counts once, by their latest evaluation under the set, so a
+ * count is the size of a group in people, which the minimum is about.
  */
 export interface AgreementCounts {
   readonly evaluations: number;
   readonly reviewed: number;
   readonly agreedWithReview: number;
   readonly technicianConfirmed: number;
-  readonly evaluationSubjects: number;
-  readonly reviewedSubjects: number;
-  readonly agreedSubjects: number;
-  readonly disagreedSubjects: number;
-  readonly technicianSubjects: number;
 }
 
 export interface AgreementValues {
@@ -111,17 +107,17 @@ export interface AgreementValues {
  * The three figures of one agreement answer under the minimum (G-INT-006-1, settled by the record's
  * R-1 to R-4):
  *
- * - **People, not records (R-1).** A figure is shown only when every group it is made of holds at
- *   least the minimum of distinct homeowners; one homeowner with twelve evaluations is a group of
- *   one. The agreement is made of three groups: the reviewed, those that agreed and those that did
- *   not (the complement, OD-INT-002-02 A).
- * - **Rounded (R-2, R-3).** A shown count is rounded down to a multiple of the minimum. Two figures
- *   of one answer then differ by a range a minimum wide either way, never by an exact small number
- *   (evaluations minus reviewed, evaluations minus confirmed), and the same figure read at two
- *   instants is equal unless a multiple was crossed, so one review or one withdrawal does not show
- *   as a difference of one. The agreement keeps its rate as far as that allows: the reviewed are
- *   rounded down, and the agreeing part is scaled to that total and rounded to the nearest multiple
- *   (never to none or to all, since both parts are groups of at least the minimum).
+ * - **People (R-1).** The repository counts each homeowner once, so every count here is a group of
+ *   people and one homeowner moves a count by at most one. A figure is shown only when every group
+ *   it is made of reaches the minimum. The agreement is made of three: the reviewed, those that
+ *   agreed and those that did not (the complement, OD-INT-002-02 A).
+ * - **Rounded down (R-2, R-3).** Every shown count is rounded down to a multiple of the minimum,
+ *   the agreement's two terms each on its own. Two figures of one answer then differ by a range a
+ *   minimum wide either way, never by an exact small number, and the same figure read at two
+ *   instants is equal unless its own count crossed a multiple (limit L-1). No term is scaled or
+ *   rounded to nearest: a share has thresholds between multiples at which one review would show.
+ *
+ * A reviewed count below the agreed count is no stored state and is a `TypeError`.
  */
 export function agreementValues(
   counts: AgreementCounts,
@@ -130,8 +126,12 @@ export function agreementValues(
   if (!isMinimumGroupSize(minimumGroupSize)) {
     throw new TypeError('agreementValues: minimumGroupSize must be null or a whole number from 1');
   }
-  if (!Object.values(counts).every(isCount)) {
+  const { evaluations, reviewed, agreedWithReview, technicianConfirmed } = counts;
+  if (![evaluations, reviewed, agreedWithReview, technicianConfirmed].every(isCount)) {
     throw new TypeError('agreementValues: the counts must be whole numbers from 0');
+  }
+  if (agreedWithReview > reviewed || reviewed > evaluations || technicianConfirmed > evaluations) {
+    throw new TypeError('agreementValues: a part exceeds the group it is part of');
   }
   if (minimumGroupSize === null) {
     const undecided = withheld('MINIMUM_GROUP_SIZE_UNDECIDED');
@@ -143,21 +143,22 @@ export function agreementValues(
   }
   const n = minimumGroupSize;
   const below = withheld('BELOW_MINIMUM_GROUP_SIZE');
-  const count = (records: number, subjects: number): DisplayedValue =>
-    subjects < n
+  const count = (people: number): DisplayedValue =>
+    people < n
       ? below
-      : Object.freeze({ status: 'SHOWN', numerator: roundedDown(records, n), denominator: null });
-  let reviewAgreement: DisplayedValue = below;
-  if (counts.reviewedSubjects >= n && counts.agreedSubjects >= n && counts.disagreedSubjects >= n) {
-    const denominator = roundedDown(counts.reviewed, n);
-    const share = (counts.agreedWithReview * denominator) / counts.reviewed;
-    // both parts are groups of at least n, so the share is never rounded to none or to all
-    const numerator = Math.min(Math.max(Math.round(share / n) * n, n), denominator - n);
-    reviewAgreement = Object.freeze({ status: 'SHOWN', numerator, denominator });
-  }
+      : Object.freeze({ status: 'SHOWN', numerator: roundedDown(people, n), denominator: null });
+  const disagreed = reviewed - agreedWithReview;
   return Object.freeze({
-    evaluations: count(counts.evaluations, counts.evaluationSubjects),
-    reviewAgreement,
-    technicianConfirmed: count(counts.technicianConfirmed, counts.technicianSubjects),
+    evaluations: count(evaluations),
+    // both parts reach n, so the rounded numerator is from n to the rounded denominator less n
+    reviewAgreement:
+      agreedWithReview < n || disagreed < n
+        ? below
+        : Object.freeze({
+            status: 'SHOWN',
+            numerator: roundedDown(agreedWithReview, n),
+            denominator: roundedDown(reviewed, n),
+          }),
+    technicianConfirmed: count(technicianConfirmed),
   });
 }

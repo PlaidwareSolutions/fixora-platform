@@ -13,7 +13,7 @@ import {
 
 /**
  * FIX-INT-002 plan D-6 (OD-W9-15; founder round 27: no count, rate or density is shown at any level
- * until the owner names the minimum). The rule at its boundary, with a composed N.
+ * until the owner names the minimum; named 10 on 2026-12-02 for groups of homes). The rule at its boundary, with a composed N.
  */
 describe('FIX-INT-002 D-6: small-group suppression', () => {
   test('OD-W9-15: the owner named 10; event counts have no minimum on main (G-INT-002-1), so every metric value is withheld, a large count included', () => {
@@ -84,37 +84,20 @@ describe('FIX-INT-002 D-6: small-group suppression', () => {
 
 /**
  * OD-W9-15 at the owner's 10 and G-INT-006-1 (record R-1 to R-4): the figures of one agreement
- * answer, by people and rounded.
+ * answer. Every count is a number of homeowners (the repository counts each once).
  */
 describe('OD-W9-15, G-INT-006-1: the agreement figures under the minimum group size', () => {
   const N = 10;
   const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
   const count = (numerator: number) => ({ status: 'SHOWN', numerator, denominator: null });
-  /** A set in which each record is another homeowner, unless a subject count is stated. */
-  const counts = (
-    records: {
-      evaluations?: number;
-      reviewed?: number;
-      agreedWithReview?: number;
-      technicianConfirmed?: number;
-    },
-    subjects: Partial<AgreementCounts> = {},
-  ): AgreementCounts => {
-    const r = {
-      evaluations: 0,
-      reviewed: 0,
-      agreedWithReview: 0,
-      technicianConfirmed: 0,
-      ...records,
-    };
+  const counts = (c: Partial<AgreementCounts>): AgreementCounts => {
+    const reviewed = c.reviewed ?? 0;
+    const technicianConfirmed = c.technicianConfirmed ?? 0;
     return {
-      ...r,
-      evaluationSubjects: r.evaluations,
-      reviewedSubjects: r.reviewed,
-      agreedSubjects: r.agreedWithReview,
-      disagreedSubjects: r.reviewed - r.agreedWithReview,
-      technicianSubjects: r.technicianConfirmed,
-      ...subjects,
+      evaluations: c.evaluations ?? Math.max(reviewed, technicianConfirmed),
+      reviewed,
+      agreedWithReview: c.agreedWithReview ?? 0,
+      technicianConfirmed,
     };
   };
   const values = (c: AgreementCounts, n: number | null = N) => {
@@ -147,7 +130,7 @@ describe('OD-W9-15, G-INT-006-1: the agreement figures under the minimum group s
     }
   });
 
-  test('the boundary in people: ten homeowners are shown, nine are not, and a zero is a small group', () => {
+  test('the boundary: ten homeowners are shown, nine are not, and a zero is a small group', () => {
     expect(values(counts({ evaluations: 10, technicianConfirmed: 10 }))).toEqual([
       count(10),
       below,
@@ -161,37 +144,9 @@ describe('OD-W9-15, G-INT-006-1: the agreement figures under the minimum group s
     expect(values(counts({}))).toEqual([below, below, below]);
   });
 
-  test('R-1: records are not people: many evaluations of few homeowners are withheld', () => {
-    // 40 evaluations of 9 homeowners; 30 confirmed, of 9 homeowners
-    expect(
-      values(
-        counts(
-          { evaluations: 40, technicianConfirmed: 30 },
-          { evaluationSubjects: 9, technicianSubjects: 9 },
-        ),
-      ),
-    ).toEqual([below, below, below]);
-    // 30 reviewed and split 15 to 15, but those that did not agree are 9 homeowners
-    expect(
-      values(
-        counts({ evaluations: 30, reviewed: 30, agreedWithReview: 15 }, { disagreedSubjects: 9 }),
-      )[1],
-    ).toEqual(below);
-    expect(
-      values(
-        counts({ evaluations: 30, reviewed: 30, agreedWithReview: 15 }, { agreedSubjects: 9 }),
-      )[1],
-    ).toEqual(below);
-    expect(
-      values(
-        counts({ evaluations: 30, reviewed: 30, agreedWithReview: 15 }, { reviewedSubjects: 9 }),
-      )[1],
-    ).toEqual(below);
-  });
-
   test('the agreement needs the agreeing part and the disagreeing remainder at ten homeowners each', () => {
     const agreement = (agreedWithReview: number, reviewed: number) =>
-      values(counts({ evaluations: reviewed, reviewed, agreedWithReview }))[1];
+      values(counts({ reviewed, agreedWithReview }))[1];
     expect(agreement(10, 20)).toEqual({ status: 'SHOWN', numerator: 10, denominator: 20 });
     expect(agreement(11, 20)).toEqual(below);
     expect(agreement(20, 20)).toEqual(below);
@@ -199,67 +154,96 @@ describe('OD-W9-15, G-INT-006-1: the agreement figures under the minimum group s
     expect(agreement(0, 20)).toEqual(below);
   });
 
-  test('R-2: every shown count is a multiple of the minimum, both terms of the agreement included', () => {
+  test('R-2: every shown count is rounded down to a multiple of the minimum, each term on its own', () => {
     expect(
       values(
         counts({ evaluations: 137, reviewed: 52, agreedWithReview: 37, technicianConfirmed: 29 }),
       ),
-    ).toEqual([count(130), { status: 'SHOWN', numerator: 40, denominator: 50 }, count(20)]);
-    // 10 agreed of 29 reviewed: 10 of 20, the nearest multiple of the share of the rounded total
-    expect(values(counts({ evaluations: 29, reviewed: 29, agreedWithReview: 10 }))[1]).toEqual({
+    ).toEqual([count(130), { status: 'SHOWN', numerator: 30, denominator: 50 }, count(20)]);
+    expect(values(counts({ reviewed: 30, agreedWithReview: 15 }))[1]).toEqual({
       status: 'SHOWN',
       numerator: 10,
-      denominator: 20,
+      denominator: 30,
     });
-    // a small part never rounds to none, and a large part never to all
-    expect(values(counts({ evaluations: 1000, reviewed: 1000, agreedWithReview: 12 }))[1]).toEqual({
-      status: 'SHOWN',
-      numerator: 10,
-      denominator: 1000,
-    });
-    expect(values(counts({ evaluations: 1000, reviewed: 1000, agreedWithReview: 988 }))[1]).toEqual(
-      { status: 'SHOWN', numerator: 990, denominator: 1000 },
-    );
+    // one more or one fewer evaluation beside the reviewed is no exact difference
+    expect(
+      values(
+        counts({ evaluations: 51, reviewed: 50, agreedWithReview: 30, technicianConfirmed: 50 }),
+      ),
+    ).toEqual([count(50), { status: 'SHOWN', numerator: 30, denominator: 50 }, count(50)]);
   });
 
-  test('R-3: one more review, or one withdrawal, inside a multiple changes no shown figure', () => {
-    const before = counts({
-      evaluations: 133,
-      reviewed: 101,
-      agreedWithReview: 60,
-      technicianConfirmed: 45,
-    });
-    const reviewedOneMore = counts({
-      evaluations: 133,
-      reviewed: 102,
-      agreedWithReview: 61,
-      technicianConfirmed: 45,
-    });
-    const oneWithdrew = counts({
-      evaluations: 132,
-      reviewed: 100,
-      agreedWithReview: 59,
-      technicianConfirmed: 44,
-    });
-    expect(values(reviewedOneMore)).toEqual(values(before));
-    expect(values(oneWithdrew)).toEqual(values(before));
+  test('R-2: over every set up to 80 homeowners, a shown term is a multiple of ten, the numerator from ten to the denominator less ten', () => {
+    for (let reviewed = 0; reviewed <= 80; reviewed += 1) {
+      for (let agreed = 0; agreed <= reviewed; agreed += 1) {
+        const [, agreement] = values(counts({ reviewed, agreedWithReview: agreed }));
+        const shown = agreed >= N && reviewed - agreed >= N;
+        expect(agreement?.status, `${String(agreed)} of ${String(reviewed)}`).toBe(
+          shown ? 'SHOWN' : 'WITHHELD',
+        );
+        if (agreement?.status !== 'SHOWN' || agreement.denominator === null) continue;
+        expect(agreement.numerator % N).toBe(0);
+        expect(agreement.denominator % N).toBe(0);
+        expect(agreement.numerator).toBeGreaterThanOrEqual(N);
+        expect(agreement.numerator).toBeLessThanOrEqual(agreement.denominator - N);
+      }
+    }
   });
 
-  test('R-2: evaluations beside reviewed or confirmed never differ by an exact small number', () => {
-    // one evaluation is not reviewed, and one is not confirmed: neither shows as a difference of one
-    const [evaluations, agreement, confirmed] = values(
-      counts({ evaluations: 51, reviewed: 50, agreedWithReview: 30, technicianConfirmed: 50 }),
-    );
-    expect([evaluations, agreement, confirmed]).toEqual([
-      count(50),
-      { status: 'SHOWN', numerator: 30, denominator: 50 },
-      count(50),
+  test('R-3: one homeowner more or fewer in any group changes a shown figure only when that count crosses a multiple of ten, and then by ten', () => {
+    const tens = (c: number) => Math.floor(c / N);
+    for (let reviewed = 20; reviewed <= 70; reviewed += 1) {
+      for (let agreed = N; agreed <= reviewed - N; agreed += 1) {
+        const before = counts({ evaluations: reviewed + 3, reviewed, agreedWithReview: agreed });
+        // one more review: it agrees, or it does not
+        for (const more of [1, 0]) {
+          const after = counts({
+            evaluations: reviewed + 3,
+            reviewed: reviewed + 1,
+            agreedWithReview: agreed + more,
+          });
+          const [, a] = values(before);
+          const [, b] = values(after);
+          if (a?.status !== 'SHOWN' || b?.status !== 'SHOWN') continue;
+          expect(b.numerator - a.numerator).toBe((tens(agreed + more) - tens(agreed)) * N);
+          expect((b.denominator ?? 0) - (a.denominator ?? 0)).toBe(
+            (tens(reviewed + 1) - tens(reviewed)) * N,
+          );
+        }
+      }
+    }
+    // inside a multiple, a review that disagrees and one that agrees read the same
+    const read = (reviewed: number, agreedWithReview: number) =>
+      values(counts({ reviewed, agreedWithReview }))[1];
+    expect(read(31, 15)).toEqual(read(30, 15));
+    expect(read(32, 16)).toEqual(read(30, 15));
+  });
+
+  test('a minimum of one shows exact counts (a suite only: main composes ten)', () => {
+    expect(values(counts({ evaluations: 3, reviewed: 2, agreedWithReview: 1 }), 1)).toEqual([
+      count(3),
+      { status: 'SHOWN', numerator: 1, denominator: 2 },
+      below,
     ]);
   });
 
-  test('a malformed count or minimum is a TypeError', () => {
+  test('a malformed count, a part above its group, or a malformed minimum is a TypeError', () => {
     expect(() => agreementValues(counts({ evaluations: 1.5 }), N)).toThrow(TypeError);
-    expect(() => agreementValues(counts({}, { agreedSubjects: -1 }), N)).toThrow(TypeError);
+    expect(() =>
+      agreementValues(counts({ evaluations: 5, reviewed: 5, agreedWithReview: 6 }), N),
+    ).toThrow(TypeError);
+    expect(() =>
+      agreementValues(
+        { evaluations: 5, reviewed: 6, agreedWithReview: 0, technicianConfirmed: 0 },
+        N,
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      agreementValues(
+        { evaluations: 5, reviewed: 0, agreedWithReview: 0, technicianConfirmed: 6 },
+        N,
+      ),
+    ).toThrow(TypeError);
     expect(() => agreementValues(counts({}), 0)).toThrow(TypeError);
   });
 });

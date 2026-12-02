@@ -454,11 +454,11 @@ export interface AgreementQuery {
 /**
  * `GetModelEvaluationAgreement` (FIX-INT-006): for one exact AI version set, the evaluations
  * recorded, how many of those reviewed had a prediction outcome equal to the review's, and how many
- * a technician confirmed. Counts of what is stored now (a withdrawn or erased person's records are
- * gone), each a `DisplayedValue` under the owner's minimum of 10 (OD-W9-15), by the rules of
- * `agreementValues`: a group is counted in distinct homeowners, the disagreeing remainder is a
- * group, and every shown count is rounded down to a multiple of the minimum (`rounded_to`), which
- * settles G-INT-006-1. Not audited as a person-linked read: it returns no person, case, evaluation
+ * a technician confirmed, each a number of homeowners (each counted once, by their latest evaluation
+ * under the set). Counts of what is stored now (a withdrawn or erased person's records are gone),
+ * each a `DisplayedValue` under the owner's minimum of 10 (OD-W9-15), by the rules of
+ * `agreementValues`: the disagreeing remainder is a group, and every shown count is rounded down to
+ * a multiple of the minimum (`rounded_to`), which settles G-INT-006-1. Not audited as a person-linked read: it returns no person, case, evaluation
  * or event identifier, and a set with no evaluation is indistinguishable from any small group.
  * Only the exact set is read, so the groups of two reads at one instant never overlap.
  */

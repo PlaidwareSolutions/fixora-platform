@@ -38,38 +38,22 @@ function runtimeOf(counts: EvaluationAgreementCounts, minimumGroupSize: number |
 }
 
 const tx = { query: () => Promise.reject(new Error('the query reads only its repository')) };
-type Records = Pick<
-  EvaluationAgreementCounts,
-  'evaluations' | 'reviewed' | 'agreedWithReview' | 'technicianConfirmed'
->;
-/** A set in which each record is another homeowner, unless a subject count is stated. */
-const countsOf = (
-  records: Partial<Records>,
-  subjects: Partial<EvaluationAgreementCounts> = {},
-): EvaluationAgreementCounts => {
-  const r = {
-    evaluations: 0,
-    reviewed: 0,
-    agreedWithReview: 0,
-    technicianConfirmed: 0,
-    ...records,
-  };
+/** Counts of homeowners; `evaluations` defaults to the larger of its parts. */
+const countsOf = (c: Partial<EvaluationAgreementCounts>): EvaluationAgreementCounts => {
+  const reviewed = c.reviewed ?? 0;
+  const technicianConfirmed = c.technicianConfirmed ?? 0;
   return {
-    ...r,
-    evaluationSubjects: r.evaluations,
-    reviewedSubjects: r.reviewed,
-    agreedSubjects: r.agreedWithReview,
-    disagreedSubjects: r.reviewed - r.agreedWithReview,
-    technicianSubjects: r.technicianConfirmed,
-    ...subjects,
+    evaluations: c.evaluations ?? Math.max(reviewed, technicianConfirmed),
+    reviewed,
+    agreedWithReview: c.agreedWithReview ?? 0,
+    technicianConfirmed,
   };
 };
 const read = async (
-  records: Partial<Records>,
+  counts: Partial<EvaluationAgreementCounts>,
   minimum: number | null,
-  subjects: Partial<EvaluationAgreementCounts> = {},
 ): Promise<unknown[]> => {
-  const { runtime } = runtimeOf(countsOf(records, subjects), minimum);
+  const { runtime } = runtimeOf(countsOf(counts), minimum);
   const view = await getModelEvaluationAgreement(runtime, tx as never, SET);
   expect(view.minimum_group_size).toBe(minimum);
   expect(view.rounded_to).toBe(minimum);
@@ -104,19 +88,13 @@ describe('FIX-INT-006: GetModelEvaluationAgreement under the minimum group size'
       below,
       below,
     ]);
-    // 25 evaluations of nine homeowners: a group of nine
-    expect(await read({ evaluations: 25 }, 10, { evaluationSubjects: 9 })).toEqual([
-      below,
-      below,
-      below,
-    ]);
   });
 
   test('N = 10: the agreement needs the agreeing part and the disagreeing remainder at ten homeowners', async () => {
     const agreement = async (agreedWithReview: number, reviewed: number) =>
-      (await read({ evaluations: reviewed, reviewed, agreedWithReview }, 10))[1];
+      (await read({ reviewed, agreedWithReview }, 10))[1];
     expect(await agreement(10, 20)).toEqual({ status: 'SHOWN', numerator: 10, denominator: 20 });
-    expect(await agreement(37, 52)).toEqual({ status: 'SHOWN', numerator: 40, denominator: 50 });
+    expect(await agreement(37, 52)).toEqual({ status: 'SHOWN', numerator: 30, denominator: 50 });
     // the remainder is nine homeowners, or none
     expect(await agreement(11, 20)).toEqual(below);
     expect(await agreement(20, 20)).toEqual(below);

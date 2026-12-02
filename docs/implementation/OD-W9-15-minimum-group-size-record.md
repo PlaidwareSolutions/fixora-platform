@@ -9,25 +9,26 @@
 
 | Read | Counts | After this change |
 | --- | --- | --- |
-| `GetModelEvaluationAgreement` | Evaluation records, each naming its homeowner | The owner's 10 applies, by rules R-1 to R-4. `minimum_group_size` 10, `rounded_to` 10 |
+| `GetModelEvaluationAgreement` | Homeowners, each once, by their latest evaluation under the set | The owner's 10 applies, by rules R-1 to R-4. `minimum_group_size` 10, `rounded_to` 10 |
 | `GetMetric`, `GetGeoDensity`, `GetDashboardProjection` (and the `minimum_group_size` of `ListAnalyticsCatalog`) | Canonical events per market or service region; no fact holds a household | Still withheld, `MINIMUM_GROUP_SIZE_UNDECIDED`, `minimum_group_size` null. See section 3 |
 
-No evaluation record exists on main until OD-W9-14's consent reader is bound in an environment, so today the agreement read answers `BELOW_MINIMUM_GROUP_SIZE` for every set (a set with none is a group below 10) instead of `MINIMUM_GROUP_SIZE_UNDECIDED`.
+**This read is live, not dormant.** The worker already binds the consent reader of OD-W9-14 (`apps/worker/src/intelligence-composition.ts`), so wherever the worker runs and homeowners have granted the consent, evaluation records exist and this change shows real figures once a group reaches 10. A set below 10 (or with none) now answers `BELOW_MINIMUM_GROUP_SIZE` instead of `MINIMUM_GROUP_SIZE_UNDECIDED`.
 
 ## 2. The rules of the agreement answer (G-INT-006-1; all lead-adopted)
 
 | # | Rule | Why | Rejected |
 | --- | --- | --- | --- |
-| R-1 | **A group is counted in distinct homeowners** (`subject_user_id`), never in records. A figure is shown only when every group it is made of holds at least 10: the evaluations; for agreement the reviewed, those that agreed and those that did not (the complement, OD-INT-002-02 A); the technician-confirmed. A zero is a small group | The owner's number is about homes. One homeowner with twelve evaluated cases is a group of one. The record already names its homeowner, so no new key is stored | Counting records (FIX-INT-006 D-3 as first built) |
-| R-2 | **Every shown count is rounded down to a multiple of 10** (`rounded_to`). The agreement shows the reviewed rounded down, and the agreeing part as its share of that total at the nearest multiple of 10, never none and never all | Two figures of one answer then differ by a range ten wide either way and never by an exact small number (evaluations minus reviewed, evaluations minus confirmed), which says no more than "fewer than 10" may say. The rounding base is the owner's number, so no new value is invented | Withholding `evaluations` whenever the not-reviewed are fewer than 10: once nearly every case is reviewed, that hides either the total or the agreement for good |
-| R-3 | **The same rounding answers reads at two instants.** One review, one confirmation or one withdrawal inside a multiple changes no shown figure | The counts are live and the read is not audited (FIX-INT-006 D-5) | A stored daily snapshot (it would outlive a withdrawal, FIX-INT-006 D-7); a period filter (a day with one review is still a difference of one) |
+| R-1 | **Each homeowner counts once**, by their latest evaluation under the set (`subject_user_id`; latest by `predicted_at`). Every figure is therefore a number of homeowners, and one homeowner moves any count by at most one. A figure is shown only when every group it is made of holds at least 10: the evaluated; for agreement those that agreed and those that did not (the complement, OD-INT-002-02 A); the technician-confirmed. A zero is a small group | The owner's number is about homes. One homeowner with twelve evaluated cases is a group of one, and if their records were all counted, their withdrawal would move a figure by twelve and one homeowner could dominate a rate (independent review, Major 2). The record already names its homeowner, so no new key is stored | Counting records (FIX-INT-006 D-3 as first built); gating on homeowners while showing records (first draft of this change) |
+| R-2 | **Every shown count is rounded down to a multiple of 10** (`rounded_to`), the two terms of the agreement each on its own. Since both parts of the agreement reach 10, its numerator is from 10 to the denominator less 10 | Two figures of one answer then differ by a range ten wide either way and never by an exact small number (evaluations minus reviewed, evaluations minus confirmed), which says no more than "fewer than 10" may say. The rounding base is the owner's number, so no new value is invented | Withholding `evaluations` whenever the not-reviewed are fewer than 10: once nearly every case is reviewed, that hides either the total or the agreement for good. Scaling the agreeing part to the rounded total and rounding to nearest (first draft): the share has thresholds between multiples, so one review could move the numerator by 10 and its direction told the outcome (independent review, Major 1) |
+| R-3 | **The same rounding answers reads at two instants.** One review, one confirmation or one withdrawal changes a shown figure only when that figure's own count crosses a multiple of 10 (limit L-1), and then by 10 | The counts are live and the read is not audited (FIX-INT-006 D-5) | A stored daily snapshot (it would outlive a withdrawal, FIX-INT-006 D-7); a period filter (a day with one review is still a difference of one) |
 | R-4 | The reasons are unchanged (`BELOW_MINIMUM_GROUP_SIZE`); `rounded_to` is one additive, required field of the answer | A client must be able to say the figures are rounded | A new `status` |
 
 **Limits, stated plainly.**
 
-- **L-1 A crossing is visible.** Someone who reads the same set repeatedly sees a figure step by 10 at the moment a multiple is crossed, and so learns that one event happened about then (not whose, and not its outcome unless the agreement steps too). Closing it needs stored, periodically frozen figures, which conflicts with deletion on withdrawal. Registered as G-INT-006-2.
+- **L-1 A crossing is visible.** Someone who reads the same set repeatedly sees a figure step by 10 at the moment its count crosses a multiple, and so learns that one event happened about then; if it is the agreement's numerator that steps, that a review agreed. The same holds at the threshold itself: a figure appears when its group reaches 10 homeowners, so a reader who knows an evaluation just landed learns whether that homeowner was new to the set. Any threshold has this. Closing it needs stored, periodically frozen figures, which conflicts with deletion on withdrawal. Registered as G-INT-006-2.
 - **L-2 Homeowner, not home.** The key is the consenting homeowner. Two homeowners of one home count as two; one homeowner with two homes counts as one. No home key is stored in `intelligence` (section 18: minimize).
-- **L-3 Precision.** 37 of 52 reads 40 of 50 (80% for 71%); 370 of 520 reads 370 of 520 (the error shrinks with volume). A small sample is shown coarsely on purpose.
+- **L-3 Precision.** 37 of 52 reads 30 of 50 (60% for 71%); 19 of 29 reads 10 of 20; 370 of 520 reads exactly. The shown rate can be off by up to a third at the smallest sizes and the error shrinks with volume. A small sample is shown coarsely on purpose, and a client should say the figures are rounded down.
+- **L-4 Latest evaluation only.** A homeowner's earlier evaluations under the same set are not in the figures. When a new evaluation replaces a reviewed one, that homeowner leaves the reviewed until the new one is reviewed.
 
 ## 3. Why event counts stay withheld
 
@@ -40,7 +41,7 @@ So the composition carries two numbers: `minimumGroupSize` (10, people) and `eve
 
 ## 4. Built
 
-- `domains/intelligence`: `MINIMUM_GROUP_SIZE = 10`, `EVENT_COUNT_MINIMUM_GROUP_SIZE = null`, `roundedDown`, `agreementValues` (pure, unit-tested at the boundary); `countAgreement` also counts the distinct homeowners of each group in the same single statement; the metric reads use the event-count minimum.
+- `domains/intelligence`: `MINIMUM_GROUP_SIZE = 10`, `EVENT_COUNT_MINIMUM_GROUP_SIZE = null`, `roundedDown`, `agreementValues` (pure, unit-tested at the boundary); `countAgreement` counts each homeowner once, by their latest evaluation, in one statement; the metric reads use the event-count minimum.
 - `apps/api`, `apps/worker`: compose `MINIMUM_GROUP_SIZE` (10). The API's composition test pins 10 and that no event-count minimum is passed.
 - Contract: `ModelEvaluationAgreementResponse.rounded_to` (additive); descriptions of the five analytics reads.
 - `apps/management`: only the fixtures and the stub carry the new field. The wording on `/manage/ai` and on the analytics pages is the Management lane's (the standing sentence "until the owner names the smallest group" is now out of date).
@@ -48,4 +49,8 @@ So the composition carries two numbers: `minimumGroupSize` (10, people) and `eve
 
 ## 5. Evidence
 
-Filled in by the pull request description: unit tests of the rules, the repository count with one homeowner in several records, the API route at the bootstrap's 10 and at a composed 5, the authorization matrix.
+Filled in by the pull request description: unit tests of the rules (boundary, and sweeps of R-2 and R-3 over every small set), the repository count with one homeowner in three records, the API route withheld at the bootstrap's 10 and shown at a composed 5, the authorization matrix.
+
+## 6. Independent review (tier HIGH)
+
+One independent review of the first draft. Major 1 (the scaled numerator stepped inside a multiple and told a review's outcome): fixed by R-2 as now written. Major 2 (groups gated in people but shown in records): fixed by R-1 as now written. Major 5 (the record called the read dormant; the worker binds the consent reader): section 1 corrected. Minors and nits: the threshold transition added to L-1; the pure rule refuses a part above its group; sweep tests for R-2 and R-3 and a minimum of 1; contract and comment wording corrected. Left for the Management lane: `/manage/ai` does not yet say the figures are rounded down.

@@ -126,15 +126,14 @@ export interface ModelEvaluationAgreementView {
   readonly model_version_id: string;
   readonly prompt_version_id: string;
   readonly rule_version_id: string;
-  /** OD-W9-15: the owner's minimum, in distinct homeowners (10); `null` withholds every value. */
+  /** OD-W9-15: the owner's minimum, in homeowners (10); `null` withholds every value. */
   readonly minimum_group_size: number | null;
   /**
-   * Every shown count is rounded down to a multiple of this (the minimum), and the agreement's
-   * numerator is its share of the rounded total at the nearest multiple (G-INT-006-1); `null` when
-   * no minimum is composed.
+   * Every shown count is rounded down to a multiple of this (the minimum), both terms of the
+   * agreement each on its own (G-INT-006-1); `null` when no minimum is composed.
    */
   readonly rounded_to: number | null;
-  /** The evaluations recorded under the set (a count: no denominator). */
+  /** The homeowners evaluated under the set, each once (a count: no denominator). */
   readonly evaluations: DisplayedValue;
   /**
    * Agreement with the human review: evaluations whose prediction outcome equals the review's
@@ -142,7 +141,7 @@ export interface ModelEvaluationAgreementView {
    * the minimum (plan D-3).
    */
   readonly review_agreement: DisplayedValue;
-  /** The evaluations a technician confirmed (a count, not an agreement: G-INT-004-5). */
+  /** The homeowners whose latest evaluation a technician confirmed (a count, not an agreement: G-INT-004-5). */
   readonly technician_confirmed: DisplayedValue;
 }
 

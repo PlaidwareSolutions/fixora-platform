@@ -36,7 +36,8 @@ import { staffAccess } from '../http/staff-access.js';
  * are idempotent (FIX-API-003) with the bounded serialization retry; the rebuild carries
  * `expected_version` (FIX-API-004), and the definition its optional `expected_version` in the body
  * (absent for a first version). The reads are read-only for every domain (invariant 1): every
- * count is withheld until the owner names the minimum group size (OD-W9-15). `listAnalyticsCatalog`
+ * metric value is withheld while no minimum for event counts is composed (G-INT-002-1), and the
+ * evaluation agreement is under the owner's minimum of 10 homeowners (OD-W9-15). `listAnalyticsCatalog`
  * (FIX-MGMT-011 D-2) lists the metric list and the known projections for the Management screen: it
  * reads no fact or value and so carries no count.
  */

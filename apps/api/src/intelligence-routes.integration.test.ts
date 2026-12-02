@@ -677,10 +677,13 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
       count(5),
     ]);
 
-    // records are not people: 12 evaluations of one homeowner, all confirmed, are a group of one
+    // each homeowner counts once: 12 evaluations of one homeowner, all confirmed, are a group of
+    // one, and beside five other homeowners they add one to the count, not twelve
     const one = randomUUID();
     await evaluations(a(), { model: one }, 12, { technician: true }, randomUUID());
     expect(await read(one)).toEqual([below, below, below]);
+    await evaluations(a(), { model: one }, 5, { technician: true });
+    expect(await read(one)).toEqual([count(5), below, count(5)]);
 
     // 9 agreed, 4 disagreed: the remainder is a group below N, so the agreement is withheld
     const remainder = randomUUID();
