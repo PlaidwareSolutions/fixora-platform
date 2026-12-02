@@ -1,6 +1,6 @@
 # FIX-OPSW-012 - Phase 1 Plan and Implementation Record (Audit history UX)
 
-**Requirement:** `docs/requirements/wave-8/FIX-OPSW-012.md` (Wave 8, P0; owner platform; client Operations; dependencies FIX-PLAT-009, FIX-OPS-002, FIX-OPSW-011, all DONE once #622 merges). Review tier **HIGH** (staff authority, protected data). `/security-review` before ready.
+**Requirement:** `docs/requirements/wave-8/FIX-OPSW-012.md` (Wave 8, P1; owner platform; client Operations; dependencies FIX-PLAT-009, FIX-OPS-002, FIX-OPSW-011, all DONE once #622 merges). Review tier **HIGH** (staff authority, protected data). `/security-review` before ready.
 **Branch:** Lane 1 (Operations), after FIX-OPSW-004 (#635).
 **Decision rule:** the owner's standing rule (2026-12-01): every decision below is the recommended option. No founder, legal or commercial value is set.
 **Binding:** OD-W8-08 A (administrators only, every audit read itself logged); OD-PLAT-009-01 A (the list never carries a reason or a summary; a reveal is per row, audited, `platform_admin` only); Constitution section 21 (audit records are append-oriented, never edited); amendment A-43 (online-required, nothing in browser storage); rule R-1 (stubs only until FIX-SEC-005's live proof).
@@ -26,6 +26,8 @@
 
 - **G-OPSW-012-1.** "Reason where allowed" (primary flow step 2) is shown only as "a reason is recorded": the per-row reveal lives in Management (`/manage/audit`, FIX-MGMT-013). Recommendation: keep one reveal screen; link to it from here when Operations and Management share a session (FIX-SEC-005).
 
+- **G-OPSW-012-2.** Every case view writes `operations.case.viewed` under `ops_case`, so on a busy case the first page of its trail can be mostly views, and the audit read has no way to leave them out. Recommendation: an `exclude_action` (or action-prefix) filter on `listAuditEvents`, a Platform row. Placeholder: the hint says the trail includes views; older pages are read on request.
+
 ## 4. Tests and hand-break plan
 
 - Unit: the read's path and query (first and older page), the refusal mapping without prose; the subject's audit type; withheld and null fields; the recorded parts; paging keeps each row once; the section absent without the key, one trail per case, subject and action with nothing read yet; the seed grants `audit-event.read` to `platform_admin` only and the contract states the key; the source scan lists the call.
@@ -40,12 +42,16 @@
 
 ### 5.2 Tests
 
-- Operations app unit 600 (audit read and presentation 6, section and rows 5, seed 2, source scan updated); browser: `audit-history.spec.ts` 4, with `timeline.spec.ts`, `cases.spec.ts` and `manual-actions.spec.ts` passing beside it.
+- Operations app unit 600 (audit read and presentation 6, section and rows 5, seed 2, source scan updated); browser: `audit-history.spec.ts` 5, with `timeline.spec.ts`, `cases.spec.ts` and `manual-actions.spec.ts` passing beside it.
 
 ### 5.3 Hand breaks (all caught, then restored)
 
 1. Section without the key: the unit "is absent without audit-event.read" and the browser AC-1 test fail. 2. A trail read on mount: the browser "only on request" test fails. 3. A withheld field shown: both "withheld" unit tests fail. 4. An older page without the cursor: the browser "older records" test fails. 5. No resource id: the unit read test fails.
 
-### 5.4 Notes
+### 5.4 Review (HIGH, 2026-12-02)
 
-- Gap G-OPSW-012-1 is registered in `docs/execution/wave-8/founder-decisions-needed.md` section 26.
+No blocker. Verified by the reviewer: no read without the key or without a click; trails neither remount nor re-read after a command; the response shape and "withheld" match `platform/audit`; all eight subject types have writers under their lower-cased type; forwarding `listAuditEvents` is acceptable (the route enforces the key and audits every read; Management forwards it too; the reveal is not forwarded). Fixed: M-1 (each "older records" button names its trail), M-2 (the hint says a trail includes each time staff opened the case; registered as G-OPSW-012-2), M-3 (a refused read is reported by its id and handed to the workspace, which sends a fresh-sign-in refusal to the gate; a second-factor refusal keeps its control), L-4 (the count line says when the trail was read), L-5 (the empty text speaks of the record's own type; the hint says related records are not included), L-6 (a guard in the first read), L-7 (a refused "read again" keeps the rows), L-9 (times to the second), L-10 (browser tests of a manual action's trail, offline, rows kept after a command and a refused re-read). Accepted: L-8 (the status line is inserted with its text; the count is also in the caption's table), the "(you)" mark (a comparison with the signed-in id, D-5), request and correlation ids not shown (the audit id is the reference). Security review: no findings.
+
+### 5.5 Notes
+
+- Gaps G-OPSW-012-1 and 2 are registered in `docs/execution/wave-8/founder-decisions-needed.md` section 26.

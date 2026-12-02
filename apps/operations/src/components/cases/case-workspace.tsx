@@ -328,6 +328,14 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             permissions={shell.permissions ?? []}
             userId={shell.userId}
             offline={offline}
+            onRefusal={(refusal) => {
+              // review M-3: a sign-in the audit read asks for goes to the gate, as a command's does;
+              // nothing else about the case changes
+              if (refusal.effect === 'step_up') {
+                notices.raise('recent_sign_in_required');
+                session.markExpired();
+              }
+            }}
           />
         </>
       )}

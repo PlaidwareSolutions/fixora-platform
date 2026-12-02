@@ -81,7 +81,9 @@ test('an administrator reads the case trail only on request; rows are the server
   await expect(rows.nth(1)).toContainText('withheld');
   await expect(rows.nth(1)).not.toContainText('(you)');
   await expect(rows.nth(2)).toContainText('system (not recorded)');
-  await expect(caseTrail.getByTestId('audit-count')).toContainText('3 records shown; that is all.');
+  await expect(caseTrail.getByTestId('audit-count')).toContainText(
+    '3 records shown; that is all, as read at',
+  );
   expect(auditReads(cs).map((r) => r.query)).toEqual([
     { resource_type: 'ops_case', resource_id: CASE_ID },
   ]);
@@ -109,12 +111,15 @@ test('an administrator reads the case trail only on request; rows are the server
   await expect(page.getByTestId('done')).toBeVisible();
   await expect(page.getByTestId('case-state')).toHaveText('Assigned');
   expect(auditReads(cs)).toHaveLength(reads);
+  // what was read stays shown through the case's re-read
+  await expect(rows).toHaveCount(3);
   expect(cs.violations).toEqual([]);
 });
 
 test('older records are read on request after the last one shown; an empty trail says so', async ({
   page,
 }) => {
+  expectConsoleErrors(REFUSED_STATUS);
   const cs = new CaseStub();
   cs.auditPageSize = 2;
   cs.audit = [5, 4, 3, 2, 1].map((n) =>
@@ -125,7 +130,7 @@ test('older records are read on request after the last one shown; an empty trail
   await caseTrail.getByRole('button', { name: 'Show the audit trail of this case' }).click();
   const rows = caseTrail.getByTestId('audit-rows').locator('tbody tr');
   await expect(rows).toHaveCount(2);
-  const older = caseTrail.getByRole('button', { name: 'Show older records' });
+  const older = caseTrail.getByRole('button', { name: 'Show older records of this case' });
   await older.click();
   await expect(rows).toHaveCount(4);
   expect(auditReads(cs).at(-1)?.query).toEqual({
@@ -141,6 +146,41 @@ test('older records are read on request after the last one shown; an empty trail
   const subjectTrail = trail(page, 'service_request', SUBJECT_ID);
   await subjectTrail.getByRole('button', { name: 'Show the audit trail of the record' }).click();
   await expect(subjectTrail.getByTestId('audit-empty')).toBeVisible();
+
+  // review L-7: a refused "read again" keeps the rows shown and says so
+  cs.auditAllowed = false;
+  await caseTrail.getByRole('button', { name: 'Read the audit trail of this case again' }).click();
+  await expect(caseTrail.locator('[data-refusal]')).toBeVisible();
+  await expect(rows).toHaveCount(5);
+  expect(cs.violations).toEqual([]);
+});
+
+test('a manual action has its own trail; offline switches the audit buttons off', async ({
+  page,
+  context,
+}) => {
+  const cs = new CaseStub();
+  await enter(page, cs, CASE_ADMIN_ME);
+  // propose an action so the case has one
+  const propose = page.locator('[data-action="propose"]');
+  await propose.getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await propose.getByRole('button', { name: 'Review and confirm' }).click();
+  await propose.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
+  await expect(page.locator('[data-manual-action]')).toHaveCount(1);
+  const actionId = cs.actions[0]?.id ?? 'missing';
+  cs.audit = [auditRow(1, 'manual_action', actionId, 'operations.manual-action.proposed')];
+  const actionTrail = trail(page, 'manual_action', actionId);
+  const show = actionTrail.getByRole('button', { name: /^Show the audit trail of manual action / });
+  await context.setOffline(true);
+  await expect(show).toBeDisabled();
+  await context.setOffline(false);
+  await expect(show).toBeEnabled();
+  await show.click();
+  await expect(actionTrail.getByTestId('audit-rows').locator('tbody tr')).toHaveCount(1);
+  expect(auditReads(cs).at(-1)?.query).toEqual({
+    resource_type: 'manual_action',
+    resource_id: actionId,
+  });
   expect(cs.violations).toEqual([]);
 });
 

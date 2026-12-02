@@ -70,6 +70,7 @@ const section = (permissions: readonly string[], v = view(), deps: CaseDeps | nu
       permissions={permissions}
       userId={ME}
       offline={false}
+      onRefusal={() => undefined}
     />,
   );
 

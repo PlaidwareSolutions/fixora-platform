@@ -3,6 +3,8 @@
 import type { OpsCaseViewResponse, OpsManualActionHistoryResponse } from '@fixora/api-client';
 import { useState } from 'react';
 
+import { useServices } from '../../lib/app-context';
+
 import { AUDIT_EVENT_READ_PERMISSION } from '../../lib/access';
 import {
   type AuditRow,
@@ -17,7 +19,7 @@ import {
 } from '../../lib/cases/audit-history';
 import type { CaseDeps } from '../../lib/cases/case-api';
 import type { CaseRefusal } from '../../lib/cases/refusals';
-import { shortRef, when } from '../review/labels';
+import { shortRef } from '../review/labels';
 import { CaseNotice } from './case-notice';
 
 /**
@@ -39,7 +41,17 @@ type TrailState =
       readonly nextAfter: string | null;
       readonly reading: boolean;
       readonly refusal: CaseRefusal | undefined;
+      /** When the first page shown was read, by this browser's clock (review L-4). */
+      readonly readAt: string;
     };
+
+/** UTC to the second: rows of the same minute stay apart and their order can be checked (review L-9). */
+function whenExact(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? 'Unknown'
+    : `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+}
 
 /** A read that threw instead of answering: shown as the service being unavailable. */
 const THREW: CaseRefusal = Object.freeze({ id: 'unavailable', effect: 'retry', reference: '' });
@@ -75,7 +87,7 @@ export function AuditRows({
       <tbody>
         {rows.map((row) => (
           <tr key={row.audit_id} data-audit={row.audit_id}>
-            <td>{when(row.occurred_at)}</td>
+            <td>{whenExact(row.occurred_at)}</td>
             <td>
               <code>{shownField(row, 'action')}</code>
             </td>
@@ -97,6 +109,7 @@ export function AuditTrail({
   label,
   userId,
   offline,
+  onRefusal,
 }: {
   readonly deps: CaseDeps;
   readonly subject: AuditSubject;
@@ -104,12 +117,38 @@ export function AuditTrail({
   readonly label: string;
   readonly userId: string | undefined;
   readonly offline: boolean;
+  /** A refusal of a read, for the workspace's sign-in handling (review M-3). */
+  readonly onRefusal: (refusal: CaseRefusal) => void;
 }) {
+  const { reporter } = useServices();
   const [state, setState] = useState<TrailState>({ phase: 'idle' });
   const busy = state.phase === 'reading' || (state.phase === 'shown' && state.reading);
 
+  /** A refused read: reported by its id only, and handed to the workspace (review M-3). */
+  const refused = (refusal: CaseRefusal): void => {
+    reporter.report({
+      kind: 'error',
+      name: 'audit_trail_load_failed',
+      route: '/ops/cases',
+      state: refusal.id,
+      correlationId: refusal.reference,
+    });
+    onRefusal(refusal);
+  };
+
   const readFirst = (): void => {
-    setState({ phase: 'reading' });
+    if (busy) return;
+    // review L-7: a failed "read again" keeps what is shown and says so
+    const kept = state.phase === 'shown' ? state : undefined;
+    setState(
+      kept === undefined ? { phase: 'reading' } : { ...kept, reading: true, refusal: undefined },
+    );
+    const failed = (refusal: CaseRefusal): TrailState => {
+      refused(refusal);
+      return kept === undefined
+        ? { phase: 'failed', refusal }
+        : { ...kept, reading: false, refusal };
+    };
     void readAuditTrail(deps, subject)
       .then(
         (answer): TrailState =>
@@ -120,17 +159,22 @@ export function AuditTrail({
                 nextAfter: answer.data.next_after,
                 reading: false,
                 refusal: undefined,
+                readAt: new Date().toISOString(),
               }
-            : { phase: 'failed', refusal: answer.refusal },
-        (): TrailState => ({ phase: 'failed', refusal: THREW }),
+            : failed(answer.refusal),
+        (): TrailState => failed(THREW),
       )
       .then(setState);
   };
 
   const readOlder = (): void => {
     if (state.phase !== 'shown' || state.nextAfter === null || state.reading) return;
-    const { rows, nextAfter } = state;
+    const { rows, nextAfter, readAt } = state;
     setState({ ...state, reading: true, refusal: undefined });
+    const failed = (refusal: CaseRefusal): TrailState => {
+      refused(refusal);
+      return { phase: 'shown', rows, nextAfter, reading: false, refusal, readAt };
+    };
     void readAuditTrail(deps, subject, nextAfter)
       .then(
         (answer): TrailState =>
@@ -141,9 +185,10 @@ export function AuditTrail({
                 nextAfter: answer.data.next_after,
                 reading: false,
                 refusal: undefined,
+                readAt,
               }
-            : { phase: 'shown', rows, nextAfter, reading: false, refusal: answer.refusal },
-        (): TrailState => ({ phase: 'shown', rows, nextAfter, reading: false, refusal: THREW }),
+            : failed(answer.refusal),
+        (): TrailState => failed(THREW),
       )
       .then(setState);
   };
@@ -162,12 +207,14 @@ export function AuditTrail({
         </button>
       </p>
       {state.phase === 'reading' ? <p role="status">Reading the audit trail.</p> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
+      {state.phase === 'failed' ? (
+        <CaseNotice refusal={state.refusal} withAction={state.refusal.effect === 'second_factor'} />
+      ) : null}
       {state.phase === 'shown' ? (
         <>
           {state.rows.length === 0 ? (
             <p role="status" data-testid="audit-empty">
-              No audit record names {label}.
+              No audit record is held under {label}&apos;s own type and identifier.
             </p>
           ) : (
             <>
@@ -180,16 +227,22 @@ export function AuditTrail({
                 {state.rows.length === 1
                   ? '1 record shown'
                   : `${String(state.rows.length)} records shown`}
-                {state.nextAfter === null ? '; that is all.' : '; older records follow.'}
+                {state.nextAfter === null ? '; that is all' : '; older records follow'}, as read at{' '}
+                {whenExact(state.readAt)}.
               </p>
             </>
           )}
           {state.refusal === undefined ? null : (
-            <CaseNotice refusal={state.refusal} withAction={false} />
+            <CaseNotice
+              refusal={state.refusal}
+              withAction={state.refusal.effect === 'second_factor'}
+            />
           )}
           {state.nextAfter === null ? null : (
             <button type="button" disabled={busy || offline} onClick={readOlder}>
-              {state.reading ? 'Reading older records' : 'Show older records'}
+              {state.reading
+                ? `Reading older records of ${label}`
+                : `Show older records of ${label}`}
             </button>
           )}
         </>
@@ -209,6 +262,7 @@ export function AuditHistorySection({
   permissions,
   userId,
   offline,
+  onRefusal,
 }: {
   readonly deps: CaseDeps | undefined;
   readonly view: OpsCaseViewResponse;
@@ -217,6 +271,7 @@ export function AuditHistorySection({
   readonly permissions: readonly string[];
   readonly userId: string | undefined;
   readonly offline: boolean;
+  readonly onRefusal: (refusal: CaseRefusal) => void;
 }) {
   // AC-1: without the key (or before the calls can be made) the section is absent
   if (deps === undefined || !canReadAudit(permissions)) return null;
@@ -227,7 +282,9 @@ export function AuditHistorySection({
       <h2 id="audit-title">Audit history</h2>
       <p className="hint">
         Administrators only. Each trail is read when you ask for it, and every read is itself
-        recorded. Reasons and before and after details are not shown here.
+        recorded. Reasons and before and after details are not shown here. A trail holds the records
+        written under that case, record or action itself, including each time staff opened the case;
+        records written under a related record (a credential, a review) are not in it.
       </p>
       <h3>The case</h3>
       <AuditTrail
@@ -237,6 +294,7 @@ export function AuditHistorySection({
         label="this case"
         userId={userId}
         offline={offline}
+        onRefusal={onRefusal}
       />
       <h3>
         The record the case is about (<code>{c.subject_type}</code>{' '}
@@ -254,6 +312,7 @@ export function AuditHistorySection({
           label="the record"
           userId={userId}
           offline={offline}
+          onRefusal={onRefusal}
         />
       )}
       {actions === undefined || actions.manual_actions.length === 0 ? null : (
@@ -268,6 +327,7 @@ export function AuditHistorySection({
                   label={`manual action ${shortRef(a.id)}`}
                   userId={userId}
                   offline={offline}
+                  onRefusal={onRefusal}
                 />
               </li>
             ))}

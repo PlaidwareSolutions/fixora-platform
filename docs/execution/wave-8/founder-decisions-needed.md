@@ -911,3 +911,9 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Engineering recommendation.** A.
 - **Placeholder (as built).** Each row says whether a reason and the states before and after are recorded, never their text.
 
+### G-OPSW-012-2 A case's audit trail is crowded by its own view records (lead; raised by the review of FIX-OPSW-012)
+
+- **Gap.** Every read of a case writes `operations.case.viewed` under `ops_case`, and the workspace reads the case on open, on return to the tab and after each command. The first page of a busy case's trail can be mostly views; the audit read filters by one exact action only.
+- **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
+- **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
+
