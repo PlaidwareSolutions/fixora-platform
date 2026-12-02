@@ -42,9 +42,6 @@ function Command<T>(props: Omit<Parameters<typeof CommonCommand<T, TradeRefusal>
   return <CommonCommand<T, TradeRefusal> {...props} reports={TRADE_REPORTS} />;
 }
 
-const POWER =
-  'This is a power action: the server asks for a sign-in from the last 15 minutes, and if yours is older you are asked to sign in again first; what you typed is kept.';
-
 function CodeField({
   id,
   label,
@@ -91,17 +88,16 @@ export function CreateTradeForm({ context }: { readonly context: FormContext }) 
       context={context}
       id="create-trade"
       reportAs="create_trade"
+      operation="createTrade"
+      reason={null}
       title="Create a trade"
       level={2}
       statement={
-        <>
-          <p>
-            This creates the trade <code data-testid="create-trade-code">{code}</code> in this
-            environment. A code cannot be corrected or deleted afterwards: a mistyped code can only
-            be retired. Check every character.
-          </p>
-          <p>{POWER}</p>
-        </>
+        <p>
+          This creates the trade <code data-testid="create-trade-code">{code}</code> in this
+          environment. A code cannot be corrected or deleted afterwards: a mistyped code can only be
+          retired. Check every character.
+        </p>
       }
       valid={isCode(code)}
       send={() => createTrade(context.deps, code)}
@@ -133,17 +129,16 @@ export function CreateSkillForm({
       context={context}
       id={id}
       reportAs="create_skill"
+      operation="createSkill"
+      reason={null}
       title={`Add a skill to ${trade.trade_code}`}
       level={3}
       statement={
-        <>
-          <p>
-            This creates the skill <code data-testid={`${id}-code`}>{code}</code> under the trade{' '}
-            <code>{trade.trade_code}</code>. A code cannot be corrected or deleted afterwards: a
-            mistyped code can only be retired. Check every character.
-          </p>
-          <p>{POWER}</p>
-        </>
+        <p>
+          This creates the skill <code data-testid={`${id}-code`}>{code}</code> under the trade{' '}
+          <code>{trade.trade_code}</code>. A code cannot be corrected or deleted afterwards: a
+          mistyped code can only be retired. Check every character.
+        </p>
       }
       valid={isCode(code)}
       send={() => createSkill(context.deps, trade.id, code)}
@@ -202,21 +197,20 @@ export function RetireTradeForm({
       context={context}
       id={id}
       reportAs="retire_trade"
+      operation="retireTrade"
+      reason={reason}
       title={`Retire the trade ${trade.trade_code}`}
       level={3}
       statement={
-        <>
-          <p>
-            This retires <code>{trade.trade_code}</code> with the reason{' '}
-            <code data-testid={`${id}-reason`}>{reason}</code>. It is hidden from new choices and
-            refused for new results; every record that holds it keeps it.{' '}
-            {active === 0
-              ? 'It has no active skill.'
-              : `Its ${active === 1 ? 'active skill is' : `${String(active)} active skills are`} retired with it: no technician can be given ${active === 1 ? 'it' : 'them'} afterwards.`}{' '}
-            A retired code cannot be brought back, renamed or deleted.
-          </p>
-          <p>{POWER}</p>
-        </>
+        <p>
+          This retires <code>{trade.trade_code}</code> with the reason{' '}
+          <code data-testid={`${id}-reason`}>{reason}</code>. It is hidden from new choices and
+          refused for new results; every record that holds it keeps it.{' '}
+          {active === 0
+            ? 'It has no active skill.'
+            : `Its ${active === 1 ? 'active skill is' : `${String(active)} active skills are`} retired with it: no technician can be given ${active === 1 ? 'it' : 'them'} afterwards.`}{' '}
+          A retired code cannot be brought back, renamed or deleted.
+        </p>
       }
       valid={isCode(reason)}
       send={() => retireTrade(context.deps, trade.id, reason)}
@@ -255,18 +249,17 @@ export function RetireSkillForm({
       context={context}
       id={id}
       reportAs="retire_skill"
+      operation="retireSkill"
+      reason={reason}
       title={`Retire the skill ${skill.skill_code} of ${trade.trade_code}`}
       level={3}
       statement={
-        <>
-          <p>
-            This retires <code>{skill.skill_code}</code> of <code>{trade.trade_code}</code> with the
-            reason <code data-testid={`${id}-reason`}>{reason}</code>. It is refused as a new choice
-            for a technician; every technician who holds it keeps it. A retired code cannot be
-            brought back, renamed or deleted.
-          </p>
-          <p>{POWER}</p>
-        </>
+        <p>
+          This retires <code>{skill.skill_code}</code> of <code>{trade.trade_code}</code> with the
+          reason <code data-testid={`${id}-reason`}>{reason}</code>. It is refused as a new choice
+          for a technician; every technician who holds it keeps it. A retired code cannot be brought
+          back, renamed or deleted.
+        </p>
       }
       valid={isCode(reason)}
       send={() => retireSkill(context.deps, skill.id, reason)}

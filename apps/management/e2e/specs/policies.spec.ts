@@ -123,6 +123,69 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     expect(ps.violations).toEqual([]);
   });
 
+  test('a rollback is a new draft started from an earlier version: filled from it, named, sent as a new draft; the earlier version unchanged (FIX-MGMT-014 D-5); axe', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    await ready(page, VETO);
+    // v2: a market draft of 48 hours
+    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('Where this version applies').selectOption('market');
+    await page.getByLabel('Market', { exact: true }).selectOption(MARKET_ID);
+    await review(page);
+    await confirm(page);
+    await expect(page.getByTestId('outcome')).toContainText('Draft v2 was created');
+
+    // start from v2: its market and value are filled in, and the notice takes focus
+    const v2 = page.locator('[data-version="v2"]');
+    await v2.getByRole('button', { name: 'Show the values of v2' }).click();
+    await v2.getByRole('button', { name: 'Start a new draft from v2' }).click();
+    const source = page.getByTestId(`${ID}-source`);
+    await expect(source).toBeFocused();
+    await expect(source).toContainText('Started from v2');
+    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('48');
+    await expect(page.getByLabel('Where this version applies')).toHaveValue('market');
+    await expect(page.getByLabel('Market', { exact: true })).toHaveValue(MARKET_ID);
+    await axe(page);
+    // "start from empty" clears it all
+    await source.getByRole('button', { name: 'Start from empty instead' }).click();
+    await expect(source).toHaveCount(0);
+    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('');
+    await expect(page.getByLabel('Where this version applies')).toHaveValue('global');
+
+    // start from v1, the version in force: global, 24 hours
+    const v1 = page.locator('[data-version="v1"]');
+    await v1.getByRole('button', { name: 'Show the values of v1' }).click();
+    await v1.getByRole('button', { name: 'Start a new draft from v1' }).click();
+    await expect(page.getByTestId(`${ID}-source`)).toContainText('Started from v1');
+    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('24');
+    await expect(page.getByLabel('Where this version applies')).toHaveValue('global');
+    const statement = await review(page);
+    await expect(statement.getByTestId(`${ID}-from-source`)).toContainText(
+      'authored from v1, which is not changed',
+    );
+    await expect(statement.getByTestId(`${ID}-value-text-vetoWindowHours`)).toHaveText('24');
+    await expect(statement.getByTestId(`${ID}-scope-text`)).toHaveText('Global (everywhere)');
+    // the shared confirmation: this command records no reason, and it is not a power action
+    const facts = statement.getByTestId(`${ID}-facts`);
+    await expect(facts.locator('[data-fact="no-reason"]')).toBeVisible();
+    await expect(facts.locator('[data-fact="power"]')).toHaveCount(0);
+    await confirm(page);
+    await expect(page.getByTestId('outcome')).toContainText('Draft v3 was created');
+    await expect(page.getByTestId(`${ID}-source`)).toHaveCount(0);
+    await expect(v1.getByTestId('version-state')).toHaveText('Active');
+    // two new drafts, each a createPolicyVersion; nothing was sent to v1
+    expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
+      [
+        `/api/v1/manage/policies/${VETO}/versions`,
+        { scope: { market: MARKET_ID }, values: { vetoWindowHours: 48 } },
+      ],
+      [`/api/v1/manage/policies/${VETO}/versions`, { scope: {}, values: { vetoWindowHours: 24 } }],
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+
   test('every parameter kind and a governed placeholder, with a window, for another declared policy (AC-1)', async ({
     page,
   }) => {

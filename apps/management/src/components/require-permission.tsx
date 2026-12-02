@@ -5,9 +5,11 @@ import type { ReactNode } from 'react';
 import { StateView } from '@fixora/staff-shell';
 
 import {
+  AUDIT_READ_PERMISSION,
   GEOGRAPHY_READ_PERMISSION,
   POLICY_VERSION_READ_PERMISSION,
   TRADE_MANAGE_PERMISSION,
+  USER_READ_PERMISSION,
   holds,
 } from '../lib/access';
 import { useShell } from '../lib/shell-context';
@@ -53,4 +55,14 @@ export function PoliciesOnly({ children }: { readonly children: ReactNode }) {
   return (
     <RequirePermission permission={POLICY_VERSION_READ_PERMISSION}>{children}</RequirePermission>
   );
+}
+
+/** The audit history's gate: `audit-event.read` (FIX-MGMT-013 D-1). */
+export function AuditOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={AUDIT_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The access pages' gate: `user.read` (FIX-MGMT-012 D-1). */
+export function UsersOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={USER_READ_PERMISSION}>{children}</RequirePermission>;
 }

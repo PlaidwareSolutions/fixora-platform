@@ -316,6 +316,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) Rollback is a new governed change that restores the earlier values (for policy, a new version authored from the earlier one through the full lifecycle and PE-19); no history is edited and no new command is added. (B) A dedicated "reactivate the previous version" command (a Trust & Risk amendment and ADR-0010 note). (C) No rollback screen.
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** C: the screens show history; restoring is done by authoring a change by hand.
+- **Built (FIX-MGMT-014, `docs/implementation/FIX-MGMT-014-plan.md`, D-5 to D-7).** Policy: "Start a new draft from <version>" fills the draft form with that version's values and scope; it is sent as a new draft (`createPolicyVersion`) and goes through validation, approval and activation. Coverage: the list a replace took away is offered back as a new replace (gap G-MGMT-014-1: no read returns an older list). Roles: revoke. No command was added and no history is edited.
 
 ### OD-W8-23 Trade and skill retirement (product mechanics; carried G-SUP-006-1, FIX-DIAG-010 H-3)
 
@@ -487,6 +488,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 ### OD-PLAT-009-01 Free-text reasons and change summaries in the audit read (founder; privacy; links OD-W8-06, OD-W8-08, OD-W8-12)
 
 **2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
+**2026-12-01: built by FIX-MGMT-013** (`docs/implementation/FIX-MGMT-013-plan.md`, D-4): `revealAuditEvent`, permission `audit-event.reveal` (`platform_admin` only), each reveal audited without the text; a reason and a recent sign-in (OD-MGMT-013-01, section 20).
 
 - **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
 - **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
@@ -820,7 +823,34 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
 - **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.
 
-## 19. Raised at planning: FIX-OPSW-010 (case workspace)
+## 19. Raised at planning: FIX-MGMT-012 (access and role administration)
+
+### G-MGMT-012-1 The waiting staff role changes are read one page at a time, first page only (lead; raised by `docs/implementation/FIX-MGMT-012-plan.md`, D-5)
+
+- **Gap.** The accounts page shows the first page of proposed staff role changes (`listRoleChangeRequests`, 50 a page); a further page is not read. Day-1 staff numbers do not reach it.
+- **What would close it.** A "show more" on the waiting changes, as the account list has.
+- **Placeholder (as built).** The first 50 waiting changes, oldest identifier first.
+
+## 20. Raised at planning: FIX-MGMT-013 (audit and change history)
+
+### OD-MGMT-013-01 The audit reveal is a power action with a reason (process; ADR-0014 list; raised by `docs/implementation/FIX-MGMT-013-plan.md`, D-5)
+
+- **Adopted by the lead at the recommended option (A)** under the owner's standing rule (2026-11-03, restated 2026-12-01); reported to the founder.
+- **Question.** Founder round 31 (OD-PLAT-009-01 A) says a `platform_admin` reveals one audit row's reason and summaries and that every reveal is itself audited. Does the reveal also need a reason and a sign-in within 15 minutes?
+- **Options.** (A) Yes, as the founder set for the contact reveal in round 33 (OD-ID-009-02 point 2): a reason kept in the reveal's audit row only, and a power action. (B) A reason only. (C) Neither.
+- **Engineering recommendation.** A (fail closed: the same rule as the other reveal of personal detail).
+- **As built.** A: `revealAuditEvent` takes `{ reason }` (`PLATFORM_RECORD_REASON_REQUIRED`) and is in `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`).
+
+## 21. Raised at planning: FIX-MGMT-014 (rollback and confirmation UX)
+
+### G-MGMT-014-1 No read returns an earlier ZIP coverage list (lead; raised by `docs/implementation/FIX-MGMT-014-plan.md`, D-6)
+
+- **Gap.** OD-W8-22 A asks that coverage be rolled back by re-applying an earlier list. `updateServiceRegionCoverage` answers only the new list, and its audit row's summaries record counts, not codes, so no read returns a list from before the current one.
+- **Placeholder (as built).** The Management markets screen keeps the list a replace took away for the rest of the visit, in memory as drafts are, and offers it back as an ordinary replace. After a reload an earlier list is typed by hand.
+- **What would close it.** A Home Intelligence read of a region's coverage versions (or codes in the coverage audit summaries), then a Management row.
+- **Also decided in FIX-MGMT-014 (D-4).** G-MGMT-002-1, G-MGMT-003-1 and G-MGMT-004-1 stay open: the shared confirmation now says on every screen that those commands record no reason, and no reason field is offered that would be discarded.
+
+## 22. Raised at planning: FIX-OPSW-010 (case workspace)
 
 ### G-OPSW-010-1 Start, wait and resume cannot be recorded on a case (lead; raised by `docs/implementation/FIX-OPSW-010-plan.md`, D-3)
 
@@ -828,7 +858,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** An additive Operations server row: StartCaseWork, AwaitCase (external or customer) and ResumeCaseWork commands and routes, each with the version and a key, under the existing case keys or new ones the plan of that row decides; the workspace then offers them as it offers the others.
 - **Placeholder (as built).** Not offered. The workspace shows the state the server answered and says, in the states those moves would apply to, that they cannot be recorded yet. A case still resolves from ASSIGNED, IN_PROGRESS, ESCALATED and both WAITING states.
 
-## 20. Raised at planning: FIX-OPSW-011 (authorized manual actions)
+## 23. Raised at planning: FIX-OPSW-011 (authorized manual actions)
 
 ### G-OPSW-011-1 The rejection-path confirm has no closed reason list (owner; raised by `docs/implementation/FIX-OPSW-011-plan.md`, D-2)
 

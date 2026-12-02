@@ -51,6 +51,7 @@ import {
 import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 import { type EventRedeliveryRoutesOptions, eventRedeliveryRoutes } from './event-redeliveries.js';
+import { type GrowthRoutesOptions, growthRoutes } from './growth.js';
 
 /**
  * The domain modules the API composes routes for, each through its composition-root entry
@@ -120,6 +121,8 @@ export interface ApiDomains {
   readonly eventRedeliveries: EventRedeliveryRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
+  /** FIX-GROW-002: the Growth campaign, segment and status routes under `/api/v1/manage/growth`. */
+  readonly growth: GrowthRoutesOptions;
   /**
    * FIX-ECO-002: the Ecosystem staff routes under `/api/v1/manage/partners` and
    * `/api/v1/manage/integrations` (no partner adapter composed on `main`, plan D-17).
@@ -265,6 +268,7 @@ export function apiRoutes(
       MANUAL_ACTION_OWNING_PERMISSIONS,
       operationalSearch(domains),
     ),
+    ...growthRoutes(domains.growth),
     ...ecosystemRoutes(domains.ecosystem),
   ];
 }

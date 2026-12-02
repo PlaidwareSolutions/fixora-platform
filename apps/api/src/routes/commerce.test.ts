@@ -40,6 +40,10 @@ const OPERATIONS = [
   'evaluatePayoutEligibility',
   'releasePayout',
   'getPayoutAsStaff',
+  // FIX-TECH-013 (plan D-3): the technician's own earnings
+  'getMyEarnings',
+  // FIX-CON-010 (plan D-3): the company's payout report
+  'listContractorPayouts',
 ];
 
 function operation(id: string): Schema {
@@ -95,7 +99,7 @@ const CARD_DATA =
   /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
-  test('the routes are exactly the fourteen published operations', () => {
+  test('the routes are exactly the fifteen published operations', () => {
     expect(
       commerceRoutes(stubCommerceRoutes())
         .map((r) => r.operationId)
@@ -331,5 +335,126 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
         request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
       ),
     ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+  });
+});
+
+describe('FIX-TECH-013: the earnings route (plan D-2 to D-4)', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000c1';
+  const USER = '00000000-0000-4000-8000-0000000000a1';
+  const asked: unknown[][] = [];
+  const known = new Set([COMPANY]);
+  const application = {
+    commands: {},
+    queries: {
+      getTechnicianEarnings: (...args: unknown[]) => {
+        asked.push(args);
+        return Promise.resolve({ contractor_id: COMPANY, as_of: 'x', has_more: false, jobs: [] });
+      },
+    },
+    providerCalls: {},
+    payoutCalls: {},
+  } as never;
+  const route = commerceRoutes({
+    application,
+    contractorExists: (id) => Promise.resolve(known.has(id)),
+  }).find((r) => r.operationId === 'getMyEarnings');
+  if (route === undefined) throw new Error('getMyEarnings is not mounted');
+  const request = (contractorId: string) =>
+    ({ params: { contractorId }, actor: { kind: 'user', id: USER } }) as never;
+
+  test('a GET on its own technician key, the technician session age, decided in the path company', async () => {
+    expect(route.method).toBe('GET');
+    expect(route.path).toBe('/api/v1/technician/contractors/:contractorId/earnings');
+    expect(route.access?.permission.key).toBe('technician.self.earnings.read');
+    expect(route.access?.sessionAge).toBe('technician');
+    expect(route.access?.recentAuthentication ?? false).toBe(false);
+    const organization = route.access?.organization;
+    expect(await organization?.(request(COMPANY))).toBe(COMPANY);
+    // an unknown company is the organization of nobody (the Authorizer denies)
+    expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
+    // no Supply composed: nobody's company
+    const bare = commerceRoutes({ application }).find((r) => r.operationId === 'getMyEarnings');
+    expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
+  });
+
+  test('the query is asked for the authenticated caller and the path company only', async () => {
+    await route.handle(request(COMPANY));
+    expect(asked.at(-1)).toEqual([{ userId: USER }, COMPANY]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+    });
+  });
+
+  test('the published answer names no amount, fee, share, currency, payment or reference (OD-W6-20 A)', () => {
+    const names = responseSchemas(operation('getMyEarnings')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(
+      names.filter((name) =>
+        /amount|minor|currency|fee|share|payment|payee|reference|payout_id/i.test(name),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000c1';
+  const asked: unknown[][] = [];
+  const known = new Set([COMPANY]);
+  const application = {
+    commands: {},
+    queries: {
+      getContractorPayouts: (...args: unknown[]) => {
+        asked.push(args);
+        return Promise.resolve({
+          contractor_id: COMPANY,
+          as_of: 'x',
+          has_more: false,
+          payouts: [],
+        });
+      },
+    },
+    providerCalls: {},
+    payoutCalls: {},
+  } as never;
+  const route = commerceRoutes({
+    application,
+    contractorExists: (id) => Promise.resolve(known.has(id)),
+  }).find((r) => r.operationId === 'listContractorPayouts');
+  if (route === undefined) throw new Error('listContractorPayouts is not mounted');
+  const request = (contractorId: string) =>
+    ({ params: { contractorId }, actor: { kind: 'user', id: COMPANY } }) as never;
+
+  test('a GET on the administrator key, decided in the path company, ordinary session rules', async () => {
+    expect(route.method).toBe('GET');
+    expect(route.path).toBe('/api/v1/contractors/:contractorId/payouts');
+    expect(route.access?.permission.key).toBe('contractor.payout-report.read');
+    expect(route.access?.sessionAge).toBeUndefined();
+    expect(route.access?.recentAuthentication ?? false).toBe(false);
+    const organization = route.access?.organization;
+    expect(await organization?.(request(COMPANY))).toBe(COMPANY);
+    expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
+    const bare = commerceRoutes({ application }).find(
+      (r) => r.operationId === 'listContractorPayouts',
+    );
+    expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
+  });
+
+  test('the query is asked for the path company only', async () => {
+    await route.handle(request(COMPANY));
+    expect(asked.at(-1)).toEqual([COMPANY]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+    });
+  });
+
+  test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
+    const names = responseSchemas(operation('listContractorPayouts')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(names).toContain('amount_minor');
+    expect(
+      names.filter((name) => /fee|share|payment|payee|provider|reference/i.test(name)),
+    ).toEqual([]);
   });
 });

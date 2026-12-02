@@ -313,6 +313,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** FIX-GROW-002 (the approval command). Not FIX-GROW-001.
 - **Placeholder (fails closed).** No drafter or approver column exists in `growth`; FIX-GROW-002 adds them, or an approval record, by expand migration with the approval design. Until then no campaign can be approved (no permission is seeded, the OD-W9-06 placeholder).
 - **FIX-GROW-003 (2026-12-01).** The approval step is `ScheduleCampaign` itself (`VALIDATED -> SCHEDULED`, no new state): the pure rule takes the version's drafters and the approver as inputs and refuses an approver who drafted (`GROWTH_APPROVER_IS_DRAFTER`), and the run must run the approved version (`docs/implementation/FIX-GROW-003-plan.md` D-4). No column was needed for the rule; recording drafter and approver stays FIX-GROW-002's.
+- **FIX-GROW-002 (2026-12-01): recorded.** The expand migration `0126_growth-campaign-approval.sql` (number provisional) adds `created_by_user_id` to campaigns, versions, audience definitions and segments, and the validator and the approver to `growth.campaigns`, each written once; the commands always write them. `ScheduleCampaign` refuses an approver who drafted any part of the version or validated it (`GROWTH_APPROVER_IS_DRAFTER`), and a version with a part whose drafter is unknown (`GROWTH_DRAFTER_UNKNOWN`); the schema checks the approver is not the validator again (`docs/implementation/FIX-GROW-002-plan.md` D-4, D-5). The four permissions are seeded to `platform_admin` only (D-9).
 
 ### G-GROW-001-2 Which Engagement message a campaign version uses (lead item; raised by the FIX-GROW-001 plan, section 5)
 
@@ -332,6 +333,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** Invariant 2 checks consent, preference and suppression "immediately before" a promotional send. How old may the live read be when the send is requested, and which governed policy or configuration holds that bound? No source names it.
 - **Blocks.** Any send request (FIX-GROW-002 `RequestCampaignSend`). Not FIX-GROW-003, which takes the bound as an input.
 - **Placeholder (fails closed).** No bound is passed, so no send is requested: the send request is refused (`GROWTH_SEND_NOT_PERMITTED`, `CONSENT_FRESHNESS_UNDECIDED`) and the recipient stays `ELIGIBLE` (review m-4). No number is proposed.
+- **FIX-GROW-002 (2026-12-01, review m-3, m-7).** With no bound, `RequestCampaignSend` is refused before any port is read. Once a bound is named, the send request share-locks the campaign row before its port reads, so no pause or completion commits between the read and the decision, and the read age is measured against the clock read inside the transaction after the reads.
 
 ### G-GROW-003-2 Resuming a paused campaign (lead item; raised by the FIX-GROW-003 review, M-2)
 
@@ -345,6 +347,49 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** The approval must be tied to the content validated: `approveCampaign` refuses a version of another campaign (`VERSION_NOT_OF_CAMPAIGN`) or any version but the validated one (`VERSION_NOT_VALIDATED`), and `startCampaignRun` refuses a run of another campaign (`RUN_NOT_OF_CAMPAIGN`) or of any version but the approved one (`RUN_VERSION_NOT_APPROVED`). The rules take the validated and the approved version ids as inputs, but `growth.campaigns` has no column that remembers them, and a version stays editable between validation and the first run.
 - **Blocks.** FIX-GROW-002 `ValidateCampaign`, `ScheduleCampaign`, `StartCampaignRun`. Not FIX-GROW-003.
 - **Placeholder (fails closed).** FIX-GROW-002 records the validated version id at validation and the approved version id (with the approver, G-GROW-001-1) at approval, by expand migration with its commands, and freezes the content from validation: either a version guard that refuses edits once validated, or the run created at approval so the FIX-GROW-001 `*_run_started` guards freeze it then. Until recorded, no campaign can be validated or scheduled through a command (no permission is seeded, OD-W9-06).
+- **FIX-GROW-002 (2026-12-01): recorded, the first option.** `ValidateCampaign` records the validated version, the validator and the instant; `ScheduleCampaign` records the approved version and the approver and creates the run of that version. A validated version is frozen from validation by the `*_validated` guards (no trigger, eligibility or suppression rule, no version row update), and the run then freezes it again (`docs/implementation/FIX-GROW-002-plan.md` D-5, D-6).
+
+### G-GROW-002-1 The channel a campaign's consent and preference are read on (lead item; raised by the FIX-GROW-002 plan, section 5)
+
+- **Question.** Customer & Identity answers consent and preference per channel and topic (`GetContactFacts`, FD-14 statement 1). Which channel does a campaign read? A campaign version names no channel or message (invariant 1; G-GROW-001-2).
+- **Blocks.** A recipient whose audience has no communication preference segment. Not FIX-GROW-002's other rules.
+- **Placeholder (fails closed).** The channels are the audience's `COMMUNICATION_PREFERENCE` segment values (`IN_APP` reads `in_app`, topic `marketing`); every one must be consented the same and `ENABLED` (`NOT_SET` is off, OD-W7-12). An audience with no such segment has no readable preference, so its recipients are `SUPPRESSED` (`CONSENT_UNKNOWN`). Resolved with G-GROW-001-2, when a version names its Engagement message and so its channel.
+
+### G-GROW-002-2 Two new staff power actions (lead item; raised by the FIX-GROW-002 plan, section 5)
+
+- **Question.** The requirement names scheduling and starting a run high-impact (ADR-0014). The route table's power actions are pinned and each new one is reported to the owner (OD-W8-24 A, lead-adopted).
+- **Decision taken (lead-adopted rule, owner told).** `scheduleCampaign` and `startCampaignRun` require a sign-in within 15 minutes and two factors, as `approveRoleChange` and `executeManualAction` do; pause and complete do not (they stop sending). Pinned in `apps/api/src/staff-routes.test.ts`. Recorded here for the owner's report.
+
+### G-GROW-002-3 The promotional frequency policy and the system actor that evaluates it (lead item; raised by the FIX-GROW-002 plan, section 5)
+
+- **Question.** OD-W9-05 is deferred: no Trust & Risk definition `growth.promotional-frequency` is declared, and the Growth job actor that will evaluate it (FIX-GROW-004) is not in Trust & Risk's `EVALUATE_SYSTEM_ACTOR_KEYS`.
+- **Blocks.** Any `ELIGIBLE` recipient. Not FIX-GROW-002.
+- **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 declares the definition (no values) and registers its actor key; the founder's values arrive as an active version.
+
+### G-GROW-002-4 A validated campaign that cannot be approved (lead item; raised by the FIX-GROW-002 review, m-6)
+
+- **Question.** A `VALIDATED` campaign whose approval keeps failing (no eligible second person, the proposer lost `campaign.draft`, a drafter unknown) has no way out: section 5 has no `VALIDATED -> DRAFT` or `VALIDATED -> CANCELLED` arrow, and a validated version is frozen (G-GROW-003-3). Should staff be able to send it back to draft or cancel it, and who may?
+- **Blocks.** Nothing in FIX-GROW-002; the Management screen (FIX-MGMT-010) will show such a campaign with no action.
+- **Placeholder (fails closed).** The campaign stays `VALIDATED` and sends nothing; staff create a new campaign. An edge needs a dated amendment of section 5 and a command.
+
+### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
+
+- **Question.** Some candidate metrics of OD-W9-13 (the business plan's "repeat rate", "referral rate") count distinct households or people, not events. A distinct count needs a stable key per household in `intelligence`, which OD-W9-15 and section 18 ("minimize PII") argue against, and the key would be person-linked (erasure, OD-W9-21).
+- **Blocks.** FIX-INT-002 and FIX-INT-004 for those metrics only. Not FIX-INT-001.
+- **Placeholder (fails closed).** No household, property or person column exists on facts or metric values; a metric is a count of events (or a ratio of two counts) per market or service region. A metric that needs distinct households is not defined until a decision names how a household is keyed (for example, a key held by the source domain and read through its port) and counsel's OD-W9-22 answer covers it.
+
+### G-INT-001-2 Which variants an experiment offers (lead item; raised by the FIX-INT-001 plan, section 5)
+
+- **Question.** Intelligence owns experiments and deterministic assignment (outline A-4); Growth's `ExperimentVariant` was not built (FIX-GROW-001 D-4). Where is the list of an experiment's variants, and their split, recorded?
+- **Blocks.** FIX-INT-003 (the deterministic assignment rule) and the first founder-approved experiment (OD-W9-11). Not FIX-INT-001.
+- **Placeholder (fails closed).** An assignment stores an opaque variant code; no variant list or split is stored, and no experiment can run (OD-W9-11 A). FIX-INT-003's pure rule takes the variant list as its input; the storage of that list arrives by expand migration with the first approved experiment.
+- **Status (2026-12-01, FIX-INT-003).** Applied as the placeholder says: `assignmentFor` takes the variant list and split as an input and refuses `INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED` without one (plan D-9). When the list is stored, it is fixed per experiment version (a changed list is a new version), or the assignment of a subject could change within one version.
+
+### G-INT-003-1 How an experiment ends other than by pause (lead item; raised by the FIX-INT-003 plan, section 6)
+
+- **Question.** Section 5 draws `DRAFT -> RUNNING -> PAUSED -> COMPLETED` only. May a paused experiment resume, may a running one complete without a pause, and may a draft that will never run be closed? Likewise for projections: the only way out of `PENDING` is `completeBuild` (no abandoning or rebuilding a projection that never completed its first build).
+- **Blocks.** Nothing while OD-W9-11 A stands (no experiment can run). The first founder-approved experiment.
+- **Placeholder (fails closed).** The chain as drawn: a pause is final and leads only to `COMPLETED`; a draft stays `DRAFT`. No edge is added by engineering (the FIX-GROW-003 review M-2 lesson).
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 

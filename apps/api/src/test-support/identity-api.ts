@@ -92,6 +92,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { composeGrowthPorts } from '../composition/growth.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
@@ -145,7 +146,10 @@ import {
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
+import {
+  createServiceExecutionCompletedWork,
+  createServiceExecutionFacade,
+} from '@fixora/domain-service-execution';
 import {
   type ServiceApplicationDeps,
   composeServiceApplication,
@@ -162,6 +166,7 @@ import {
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { type GrowthPorts, composeGrowthApplication } from '@fixora/domain-growth/application';
 import { MANUAL_ACTION_REASONS, createManualActionPorts } from '../bootstrap.js';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
@@ -171,6 +176,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 
@@ -415,6 +421,14 @@ export interface IdentityApi {
   /** FIX-ECO-002: the Ecosystem application the staff routes run (the suite's ports, if any). */
   readonly ecosystem: { readonly application: EcosystemApplication };
   /**
+   * FIX-VS-008 Part 1 (plan D-2): the Service Execution application the routes run, so a suite can
+   * run a staff command no route reaches yet (`RecordServiceOutcome`: OD-SVC-002-03 placeholder B)
+   * as its own staff actor, over the same outbox. Test-only; no deployable exposes it.
+   */
+  readonly serviceExecution: {
+    readonly application: ReturnType<typeof composeServiceApplication>;
+  };
+  /**
    * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
    * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
    */
@@ -530,6 +544,11 @@ export interface StartIdentityApiOptions {
   readonly operationsManualActionPorts?: ManualActionPorts;
   /** FIX-OPS-005 D-9: the manual-action port timeout; the bootstrap's 10 seconds when absent. */
   readonly operationsManualActionPortTimeoutMs?: number;
+  /**
+   * FIX-GROW-002: the Growth ports; the real adapters over the harness's Customer & Identity,
+   * Home Intelligence and Trust & Risk on the decision pool by default, as the bootstrap.
+   */
+  readonly growthPorts?: GrowthPorts;
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
   /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
@@ -1166,6 +1185,8 @@ export async function startIdentityApi(
     database: faults,
     logger,
     outbox,
+    // FIX-ECO-005: its command counter reaches `metrics`, so the secret battery can scan it
+    telemetry: riskTelemetry,
     ...options.ecosystem,
   });
   // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
@@ -1200,7 +1221,13 @@ export async function startIdentityApi(
                 decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
               }),
             ),
+            // FIX-TECH-013: the technician's own completed work, as the bootstrap composes it
+            technicianWork: createTechnicianWorkAdapter({
+              supply: createMarketplaceSupplyFacade({ database: decision }),
+              completedWork: createServiceExecutionCompletedWork({ database: decision }),
+            }),
           }),
+          contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
         };
   // FIX-OPS-005 D-9: each composed port, replaceable per kind and counted
   const portOverrides = new Map<string, ManualActionPort>();
@@ -1263,6 +1290,31 @@ export async function startIdentityApi(
             manualActionReasons: MANUAL_ACTION_REASONS,
             // FIX-OPS-004 D-12: the case events through the harness's outbox
             outbox,
+          }),
+        },
+        // FIX-GROW-002: the Growth routes over the harness's database; no freshness bound and no
+        // attribution rule, as the bootstrap (G-GROW-003-1, OD-W9-10)
+        growth: {
+          application: composeGrowthApplication({
+            database: faults,
+            logger,
+            ports:
+              options.growthPorts ??
+              composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeFacade.listServiceRegions(),
+                },
+                policy: createTrustRiskFacade({
+                  database: decision,
+                  declared,
+                  logger,
+                  telemetry: riskTelemetry,
+                  serviceVersion: 'test',
+                }),
+                staffGrants: application.staffGrants,
+              }),
           }),
         },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
@@ -1416,6 +1468,7 @@ export async function startIdentityApi(
     diagnosis,
     engagement,
     ecosystem: { application: ecosystemApplication },
+    serviceExecution: { application: serviceExecution.application },
     jobReport: {
       fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
         jobReportFailure[source] = error;

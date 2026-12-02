@@ -1,6 +1,6 @@
 # FIX-ECO-005 - Ecosystem Platform: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 06 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Before any screen uses the routes.
 **Priority:** P0

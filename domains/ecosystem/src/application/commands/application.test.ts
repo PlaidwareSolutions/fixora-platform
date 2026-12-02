@@ -252,8 +252,10 @@ describe('the errors, permissions and composition defaults', () => {
     }
   });
 
-  test('seven platform permission keys, none resource-typed', () => {
+  test('nine platform permission keys, none resource-typed', () => {
     expect(ECOSYSTEM_PERMISSIONS.map((p) => p.permission.key).sort()).toEqual([
+      'ecosystem.attention-item.read',
+      'ecosystem.attention-item.resolve',
       'ecosystem.entitlement.change',
       'ecosystem.external-identifier.map',
       'ecosystem.integration.configure',
@@ -262,7 +264,7 @@ describe('the errors, permissions and composition defaults', () => {
       'ecosystem.partner.create',
       'ecosystem.partner.read',
     ]);
-    expect(ECOSYSTEM_PERMISSIONS.map((p) => p.resourceType)).toEqual(Array(7).fill(null));
+    expect(ECOSYSTEM_PERMISSIONS.map((p) => p.resourceType)).toEqual(Array(9).fill(null));
   });
 
   test('FIX-ECO-004 D-1: the composition writes through the outbox and refuses to compose without one; the event map names only section 9 events', () => {

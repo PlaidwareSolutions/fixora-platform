@@ -75,6 +75,20 @@ export const POLICY_VERSION_CREATE_PERMISSION = 'policy-version.create';
 export const POLICY_DECISION_READ_PERMISSION = 'policy-decision.read';
 export const POLICY_PREVIEW_PERMISSION = 'policy.preview';
 
+/**
+ * The access screens' key (FIX-MGMT-012 D-1): `user.read` (`listUsers`, `getUser`), held by
+ * `platform_admin` (and by `ops_agent`, who is not admitted to this shell). Each command and the other
+ * reads check their own keys (`src/lib/users/rules.ts`); each route authorises again.
+ */
+export const USER_READ_PERMISSION = 'user.read';
+
+/**
+ * The audit history's key (FIX-MGMT-013 D-1; FIX-PLAT-009): `audit-event.read` (`listAuditEvents`),
+ * held by `platform_admin` only (OD-W8-08 A). The reveal checks its own key
+ * (`src/lib/audit/rules.ts`); each route authorises again.
+ */
+export const AUDIT_READ_PERMISSION = 'audit-event.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -95,6 +109,16 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Trades and skills',
     path: '/manage/trades',
     permission: TRADE_MANAGE_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Accounts and access',
+    path: '/manage/access',
+    permission: USER_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Audit history',
+    path: '/manage/audit',
+    permission: AUDIT_READ_PERMISSION,
   }),
 ]);
 

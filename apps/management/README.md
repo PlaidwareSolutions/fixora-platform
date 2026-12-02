@@ -142,6 +142,47 @@ back-dated start before sending), retire an active one or abandon one never acti
 version in force answers and records nothing; it cannot evaluate a draft (G-RISK-014-1), and its
 context is typed as JSON (G-MGMT-005-1). Record: `docs/implementation/FIX-MGMT-005-plan.md`.
 
+## The access screens (FIX-MGMT-012)
+
+`/manage/access` (gate and navigation: `user.read`) finds an account by exact email
+(`findUsersByEmail`, the address in the body only), lists accounts by status and role a page at a time
+(`listUsers`), and shows the staff role changes waiting for a second person (`listRoleChangeRequests`)
+with approve and decline. `/manage/access/{userId}` shows one account by identifier, status and roles
+(`getUser`), its role history (`listRoleAssignments`) and, for the holder of each key: give a role, only
+from the roles the server's catalog lists (`listRoles`, added by this requirement), take one away,
+suspend, reinstate, close (at the version read), and the logged reveal of the contact addresses. A
+staff role is never changed by one person: it is proposed (`proposeRoleChange`) and applied by another
+administrator's approval (`approveRoleChange`, OD-W8-04 B). Every command but a decline is a power
+action with a reason. No name or address is shown except in the answer of a reveal, which is kept
+nowhere. Record: `docs/implementation/FIX-MGMT-012-plan.md`.
+
+## The audit history (FIX-MGMT-013)
+
+`/manage/audit` (gate and navigation: `audit-event.read`, `platform_admin` only) lists the
+administrative changes the server recorded (`listAuditEvents`), newest first and a page at a time,
+filtered by area (a resource type: accounts, role assignments, staff role changes, markets, trades,
+skills, policy versions, audit reveals), by the account that acted and by a time window. Each entry
+shows its action, time, actor and record, links to where the record is managed, and says whether a
+reason and before and after summaries were recorded. Their text is shown only on a per-entry reveal
+(`revealAuditEvent`, `audit-event.reveal`, added by this requirement; founder round 31,
+OD-PLAT-009-01 A): a power action with a reason, recorded by the server without the text, and shown
+once and kept nowhere. Every read and every reveal writes its own audit row. Record:
+`docs/implementation/FIX-MGMT-013-plan.md`.
+
+## One confirmation and rollback (FIX-MGMT-014)
+
+Every mutation on every screen goes through `Command` (`src/components/common/command.tsx`), which
+requires the contract operation it sends and the reason it records (`null` when the command takes
+none). Under each statement the confirmation says the same things everywhere
+(`ConfirmationFacts`): the reason recorded, or that the command records none; the sign-in rule when
+the server makes the operation a power action (`src/lib/commands/power-actions.ts`, held equal to
+the server's list pinned in `apps/api/src/pins/power-actions.txt`); and that the change is a new
+entry in the audit history, never an edit of one. The server still enforces the sign-in on the
+command. Rollback is a new governed change (OD-W8-22 A): "Start a new draft from <version>" fills
+the draft form from an earlier policy version, which then goes through the whole lifecycle; after a
+coverage replace, the list it took away can be put back as a new replace; a role is revoked. Record:
+`docs/implementation/FIX-MGMT-014-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with

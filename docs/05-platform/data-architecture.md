@@ -589,3 +589,17 @@ Recorded under the owner's standing delegation for specification amendments (202
   - No payload column exists, and no column is `json`, `jsonb` or `bytea` (G-ECO-DEL-1).
 - **`ecosystem.attention_items`, a twelfth table (OD-W10-14 A).** Each row is an item needing a person: closed kinds and reason codes, and ids only. There is at most one open row per kind, subject and reason (one item per subject and reason), and the table is append only. It is INTERNAL, under the deferred retention class `ecosystem-attention-item`.
 - **Closed lists.** `WEBHOOK_TEST` is added to the entitlement-key and delivery event-type checks. Each check was dropped and re-added as a superset of the old one.
+
+# Amendment 2026-12-01: the resolution of `ecosystem.attention_items` (FIX-ECO-005)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-005 plan (`docs/implementation/FIX-ECO-005-plan.md`, decisions D-3 to D-7). The text above is unchanged and reads together with this note; it narrows "append only" in the FIX-ECO-004 amendment. Migrations `0122_ecosystem-attention-resolution.sql` and `0123_identity-ecosystem-attention-permissions.sql` are expand only; their numbers are placeholders that the lead allots at merge.
+
+- **One resolution update.** `attention_items` gains `resolved_at`, `resolved_by` (the staff user, by reference) and `resolution_code` (an opaque upper-case code), all three or none. A guard trigger admits exactly one UPDATE per row, from unresolved to resolved with every other column unchanged (`attention_items_resolved_once`). A second resolution, any other change, DELETE and TRUNCATE stay refused.
+- **The open key is partial.** `attention_items_open_key` is unique on `(kind, subject_id, reason_code)` `WHERE resolved_at IS NULL`: at most one open item per kind, subject and reason, and a resolved item can be raised again. The raise uses an unnamed `ON CONFLICT DO NOTHING`, which matches the full key of 0121 and the partial key of 0122 alike.
+- **The list index.** `attention_items_open_list_idx` on `(created_at, id)` `WHERE resolved_at IS NULL` serves the staff list of open items, keyset paged.
+
+# Amendment 2026-12-01: FIX-MGMT-013 (a second read of the audit table)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under founder round 31 (OD-PLAT-009-01 option A). The text above, including the FIX-PLAT-009 amendment, is unchanged and reads together with this note (`docs/implementation/FIX-MGMT-013-plan.md`, D-2, D-4).
+
+- **Section 14, reading the audit table.** `platform.audit_events` has a second production read, `revealAuditEventText` of `@fixora/platform-audit`: one row's `reason`, `before_summary` and `after_summary` by its id, for the per-row reveal of a `platform_admin` (`audit-event.reveal`). Each reveal writes one audit row naming the row, the revealer, the reason given and which fields were shown, never their text. The list read may now be narrowed by a resource type alone (the existing `audit_events_resource_idx` leads with it). The table stays append-only; neither read changes a row.

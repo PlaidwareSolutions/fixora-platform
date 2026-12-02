@@ -1,5 +1,6 @@
 contractor_admin contractor.agreement.accept
 contractor_admin contractor.job-report.read
+contractor_admin contractor.payout-report.read
 contractor_admin contractor.read
 contractor_admin contractor.update
 contractor_admin credential.evidence.upload
@@ -70,7 +71,12 @@ ops_agent technician.read
 ops_agent user.contact.reveal
 ops_agent user.read
 platform_admin audit-event.read
+platform_admin audit-event.reveal
 platform_admin background-check.record
+platform_admin campaign.approve
+platform_admin campaign.draft
+platform_admin campaign.read
+platform_admin campaign.run
 platform_admin contractor.create
 platform_admin contractor.read
 platform_admin contractor.update
@@ -87,6 +93,8 @@ platform_admin dispatch.assign
 platform_admin dispatch.escalate
 platform_admin dispatch.exception.read
 platform_admin dispatch.match
+platform_admin ecosystem.attention-item.read
+platform_admin ecosystem.attention-item.resolve
 platform_admin ecosystem.entitlement.change
 platform_admin ecosystem.external-identifier.map
 platform_admin ecosystem.integration.configure
@@ -214,6 +222,7 @@ technician technician.location.update
 technician technician.self.availability.read
 technician technician.self.availability.set
 technician technician.self.credentials.read
+technician technician.self.earnings.read
 technician technician.self.profile.create
 technician technician.self.profile.submit
 technician technician.self.read

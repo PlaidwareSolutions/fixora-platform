@@ -1,6 +1,6 @@
 # FIX-COM-005 - Commerce: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 09 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before any screen (the Wave 4 and 5 convention).
 **Priority:** P0
@@ -106,3 +106,6 @@ As the Wave 3 to Wave 5 domain requirement files: plan approved, independent rev
 
 - [ ] **Who may confirm (ADR-0019 PC-5a option B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are FIX-COM-002's to call and this requirement's to prove in its authorization matrix and audit tests. The persisted audit row and transition record store `confirmedByUserId`.
 
+## Part 1 and Part 2 (lead scope decision, 2026-12-01)
+
+Part 1 is built on the scope that exists on `main` (plan `docs/implementation/FIX-COM-005-plan.md`, section 0, a recorded deviation: FIX-COM-002 and FIX-COM-004 are still IN PROGRESS, waiting on OD-W6-17, OD-W6-05 and OD-COM-003-03). Part 2 adds the cases of payout creation (G-COM-002-6), `RecordPayoutStatus`, `PAYOUT_PAID` and the payout sweep (G-COM-002-8), `RetryFailedPayout` (OD-COM-003-03) and dispute events and resolution (G-COM-004-7) when they land. This requirement stays IN PROGRESS until Part 2.

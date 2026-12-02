@@ -40,12 +40,15 @@ const PLAN: readonly (readonly [string, string, boolean])[] = [
   ['rotateIntegrationCredential', CONFIGURE, true],
   ['syncExternalCatalog', CONFIGURE, false],
   ['getWebhookDelivery', INTEGRATION_READ, false],
+  // FIX-ECO-005 plan section 4 (OD-W10-14 A): the attention list and the resolution
+  ['listAttentionItems', 'ecosystem.attention-item.read', false],
+  ['resolveAttentionItem', 'ecosystem.attention-item.resolve', false],
 ];
 
 describe('the Ecosystem route table (plan section 6)', () => {
   const routes = ecosystemRoutes(stubEcosystemRoutes());
 
-  test('each of the 23 routes authorises exactly the key plan section 6 names', () => {
+  test('each of the 25 routes authorises exactly the key plan section 6 names', () => {
     expect(routes.map((r) => [r.operationId, r.access?.permission.key])).toEqual(
       PLAN.map(([operationId, key]) => [operationId, key]),
     );

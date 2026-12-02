@@ -276,6 +276,7 @@ const TABLE: readonly Row[] = [
     false,
     false,
   ],
+  ['GET', '/api/v1/manage/roles', 'listRoles', 'role-assignment.read', false, false, false],
   [
     'GET',
     '/api/v1/manage/role-change-requests',
@@ -417,6 +418,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'listHouseholdMembers',
       'listRoleAssignments',
       'listRoleChangeRequests',
+      // FIX-MGMT-012
+      'listRoles',
       'listUsers',
     ]);
     for (const route of reads) {

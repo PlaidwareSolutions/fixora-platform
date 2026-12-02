@@ -1,0 +1,282 @@
+import { readFileSync } from 'node:fs';
+
+import type { Page, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  CONTRACTOR_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  mintPrincipal,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-CON-010: the states of the payout report that the real server cannot be driven to on demand
+ * (no payout is created in any environment yet, G-COM-002-6): every payout state with its amount, a
+ * failed re-read after a good answer (stale, export withdrawn), offline then reconnect, a refusal,
+ * an answer out of contract, the export's file, a technician-role member, 360 px. Every 2xx body
+ * served is held to the published contract by the E2E control server (`checkMockedAnswer`). The
+ * journey itself runs UNMOCKED in `con-010-payouts.spec.ts`.
+ */
+test.use({ baseURL: CONTRACTOR_ORIGIN });
+
+const CORS = {
+  'access-control-allow-origin': CONTRACTOR_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id',
+};
+const ORG = '33333333-3333-4333-8333-333333333333';
+const USER = '55555555-5555-4555-8555-555555555555';
+const PAYOUTS_PATH = `/contractors/${ORG}/payouts`;
+const STATES = [
+  'NOT_ELIGIBLE',
+  'ELIGIBLE',
+  'HOLD',
+  'RELEASE_PENDING',
+  'RELEASED',
+  'PAID',
+  'FAILED',
+] as const;
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, []);
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const failure = (code: string) => ({
+  error: { code, message: 'x', retryable: false, details: {} },
+});
+
+const id = (n: number, prefix: string) =>
+  `${prefix.repeat(8)}-${prefix.repeat(4)}-4${prefix.repeat(3)}-8${prefix.repeat(3)}-${String(n).padStart(12, '0')}`;
+const payout = (n: number, status: string, minor: number) => ({
+  payout_id: id(n, '4'),
+  work_order_id: id(n, '6'),
+  status,
+  status_changed_at: '2026-11-30T10:00:00.000Z',
+  recorded_at: '2026-11-29T09:00:00.000Z',
+  amount: { amount_minor: minor, currency: 'USD' },
+});
+const report = (payouts: unknown[], over: Record<string, unknown> = {}) => ({
+  data: {
+    contractor_id: ORG,
+    as_of: '2026-12-01T14:05:09.000Z',
+    has_more: false,
+    payouts,
+    ...over,
+  },
+});
+const EVERY = report(STATES.map((state, index) => payout(index + 1, state, 8_200 + index)));
+
+type Handler = (route: Route) => Promise<void>;
+
+/** One dispatcher over the API origin: the context reads, and the payouts as the test says. */
+async function mock(page: Page, role: string, onPayouts: Handler, seen: string[] = []) {
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.continue();
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: USER,
+          memberships: [
+            {
+              organization_membership_id: '77777777-7777-4777-8777-777777777777',
+              organization_id: ORG,
+              started_at: '2026-11-01T00:00:00.000Z',
+              role_keys: [role],
+            },
+          ],
+        },
+      });
+    }
+    if (path === `/contractors/${ORG}`) {
+      return answer(route, 200, { data: { id: ORG, legal_name: 'Acme Plumbing LLC', version: 1 } });
+    }
+    if (path === PAYOUTS_PATH) {
+      seen.push(request.method());
+      return onPayouts(route);
+    }
+    return answer(route, 404, failure('NOT_FOUND'));
+  });
+}
+
+async function signIn(page: Page): Promise<void> {
+  const principal = await mintPrincipal('homeowner');
+  await page.goto('/sign-in');
+  await page.getByLabel('Test sign-in token (development only)').fill(principal.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/dashboard$/);
+}
+
+const rows = (page: Page) => page.getByTestId('payout-row');
+
+test('AC: every payout state in words with the amount paid out; the screen derives nothing', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, EVERY));
+  await signIn(page);
+  await page.getByRole('link', { name: 'Payouts' }).click();
+  await expect(page).toHaveURL(/\/payouts$/);
+  await expect(rows(page)).toHaveCount(7);
+  await expect(page.getByTestId('payout-words')).toHaveText([
+    'Not ready for payout yet',
+    'Waiting for Fixora to release it',
+    'Waiting for Fixora to release it',
+    'Being sent to your company',
+    'Sent to your company',
+    'Paid to your company',
+    'The payout did not go through. Contact Fixora support',
+  ]);
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payouts-current')).toContainText('2026-12-01, 14:05 UTC');
+  await expect(page.locator('main')).not.toContainText(/total|fee|share|%/i);
+  await checkAccessibility();
+});
+
+test('AC: the export is a CSV of exactly the rows on screen, every cell quoted', async ({
+  page,
+}) => {
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, EVERY));
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(rows(page)).toHaveCount(7);
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export CSV' }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe('fixora-payouts-2026-12-01.csv');
+  const path = await file.path();
+  const text = readFileSync(path, 'utf8');
+  const lines = text.trimEnd().split('\r\n');
+  expect(lines).toHaveLength(9);
+  expect(lines[0]).toBe('"Report as of (UTC)","2026-12-01T14:05:09.000Z"');
+  expect(lines[2]).toBe(
+    `"${id(1, '4')}","${id(1, '6')}","Not ready for payout yet","NOT_ELIGIBLE","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
+  );
+  for (const line of lines) expect(line.startsWith('"')).toBe(true);
+});
+
+test('AC: none recorded yet is a plain line, with nothing to export', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, report([])));
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(page.getByTestId('payouts-empty')).toHaveText('No payout recorded yet.');
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
+  await checkAccessibility();
+});
+
+test('AC: a failed re-read keeps the report marked "Not current" and withdraws the export; a good one restores it', async ({
+  page,
+  checkAccessibility,
+}) => {
+  let calls = 0;
+  await mock(page, 'contractor_admin', (route) => {
+    calls += 1;
+    return calls === 2
+      ? answer(route, 503, failure('DATABASE_UNAVAILABLE'))
+      : answer(route, 200, EVERY);
+  });
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(rows(page)).toHaveCount(7);
+  await page.getByRole('button', { name: 'Check with Fixora again' }).click();
+  const stale = page.getByTestId('payouts-stale');
+  await expect(stale).toHaveAttribute('data-reason', 'read_failed');
+  await expect(stale).toContainText('Not current.');
+  await expect(stale).toContainText('2026-12-01, 14:05 UTC');
+  await expect(rows(page)).toHaveCount(7);
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
+  await expect(page.getByTestId('payouts-live')).toHaveText('The report is not current.');
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Check with Fixora again' }).click();
+  await expect(page.getByTestId('payouts-current')).toBeVisible();
+  await expect(stale).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+  expect(calls).toBe(3);
+});
+
+test('AC: offline marks the report stale without a read; reconnecting reads again', async ({
+  page,
+  context,
+}) => {
+  let calls = 0;
+  await mock(page, 'contractor_admin', (route) => {
+    calls += 1;
+    return answer(route, 200, EVERY);
+  });
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(rows(page)).toHaveCount(7);
+  await context.setOffline(true);
+  await expect(page.getByTestId('payouts-stale')).toHaveAttribute('data-reason', 'offline');
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(page.getByTestId('payouts-current')).toBeVisible();
+  await expect.poll(() => calls).toBe(2);
+});
+
+test('AC: a server refusal shows the report is not available, and no amount', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mock(page, 'contractor_admin', (route) => answer(route, 403, failure('AUTH_FORBIDDEN')));
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(page.locator('main [data-state="forbidden"]')).toContainText(
+    'The payout report is not available',
+  );
+  await expect(page.locator('main')).not.toContainText('USD');
+  await checkAccessibility();
+});
+
+test('AC: an answer out of contract shows the error, nothing of it', async ({ page }) => {
+  servesMalformedOnPurpose();
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([payout(1, 'HOLD', 100)], { contractor_id: USER })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+});
+
+test('AC: a technician-role member has no Payouts entry, sees the report is not available, and nothing is requested', async ({
+  page,
+}) => {
+  const seen: string[] = [];
+  await mock(page, 'technician', (route) => answer(route, 200, EVERY), seen);
+  await signIn(page);
+  await expect(page.getByTestId('shell-role')).toHaveText('Technician');
+  await expect(page.getByRole('link', { name: 'Payouts' })).toHaveCount(0);
+  await page.goto('/payouts');
+  await expect(page.locator('main [data-state="forbidden"]')).toBeVisible();
+  expect(seen).toEqual([]);
+});
+
+test('AC: at 360 px the report fits without page scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, EVERY));
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(rows(page)).toHaveCount(7);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});

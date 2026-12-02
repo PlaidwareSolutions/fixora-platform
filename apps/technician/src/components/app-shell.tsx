@@ -62,6 +62,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             ) : null}
             {signedIn ? (
               <li>
+                <Link href={ROUTES.earnings}>Earnings</Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li>
                 <SyncNavLink />
               </li>
             ) : null}

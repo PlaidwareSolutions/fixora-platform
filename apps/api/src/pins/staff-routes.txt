@@ -18,12 +18,15 @@ closeServiceRegion
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
+completeCampaign
 completeHumanReview
 concludeHeldCaseWithResult
 configureIntegration
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRejectionPath
+createCampaign
+createCampaignVersion
 createContractor
 createEligibilityBlock
 createIntegration
@@ -31,6 +34,7 @@ createMessageTemplateVersion
 createOpsCase
 createPartner
 createPolicyVersion
+createSegment
 createSkill
 createSuppression
 createTrade
@@ -47,6 +51,10 @@ executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
 getAITrace
+getCampaign
+getCampaignAttributions
+getCampaignRecipientStatus
+getCampaignRun
 getCatalogReference
 getClaim
 getComplaint
@@ -57,6 +65,7 @@ getEventRedelivery
 getFraudSignals
 getIncident
 getIntegrationStatus
+getLifecycleState
 getMatchCandidates
 getNotificationDeliveryStatus
 getOpsCase
@@ -72,12 +81,14 @@ getPolicyDecision
 getPolicyVersion
 getRejectionPath
 getRetentionHolds
+getSegment
 getUser
 getWaitlistDemand
 getWebhookDelivery
 getWorkOrderAsStaff
 grantPartnerEntitlement
 grantPropertyAccess
+listAttentionItems
 listAuditEvents
 listClaims
 listComplaints
@@ -102,6 +113,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listRoles
 listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths
@@ -115,6 +127,7 @@ openIncident
 openServiceRegion
 overrideEligibilityBlock
 overrideTechnicianAvailability
+pauseCampaign
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
@@ -136,6 +149,7 @@ releaseRetentionHold
 renameCommunity
 renameServiceRegion
 requestEventRedelivery
+resolveAttentionItem
 resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase
@@ -144,13 +158,16 @@ retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills
 revokePartnerEntitlement
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
+scheduleCampaign
 searchOperationalEntities
+startCampaignRun
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification
@@ -165,6 +182,7 @@ testIntegration
 triageComplaint
 updateMarket
 updateServiceRegionCoverage
+validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim

@@ -71,6 +71,28 @@ export interface PayoutRiskPort {
 }
 
 /**
+ * FIX-TECH-013 (plan D-5 to D-7): the caller's own completed work in one contractor company, for
+ * `GetTechnicianEarnings`. Marketplace Supply names the caller's `ACTIVE` technician rows in that
+ * company and Service Execution lists the work orders those rows completed (its technician
+ * completion record), newest completion first, at most `limit`. `null` when the caller has no
+ * `ACTIVE` technician row in the company (never an empty list: "not a technician here" is a
+ * refusal, not "no jobs"). The reads run on the decision pool, each in its own transaction (ADR-0011
+ * T2, P1); a rejection is unavailable (S6).
+ */
+export interface TechnicianCompletedWork {
+  readonly workOrderId: string;
+  readonly completedAt: Date;
+}
+
+export interface TechnicianWorkPort {
+  completedWorkOf(
+    userId: string,
+    contractorId: string,
+    limit: number,
+  ): Promise<readonly TechnicianCompletedWork[] | null>;
+}
+
+/**
  * Trust & Risk's `EvaluatePolicy` (S3) and `GetPolicyVersion` (the decided values of the version a
  * decision named; allowlisted by the composition), the FIX-SVC-002 review M4 adapter shape. A
  * rejection with `POLICY_UNRESOLVED` and the basis `NO_ACTIVE_VERSION` means no active version.

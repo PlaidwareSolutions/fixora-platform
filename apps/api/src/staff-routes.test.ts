@@ -128,6 +128,8 @@ const POWER_ACTIONS = [
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
   // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
   'requestEventRedelivery',
+  // FIX-ECO-005 plan section 4 (as FIX-ECO-002 D-3, OD-W10-13 A): an Ecosystem staff mutation
+  'resolveAttentionItem',
   // FIX-COM-002 Part 2 (P2-D3; OD-W6-08 option A, as reconcilePayment)
   'resolveReconciliationItem',
   'retirePolicyVersion',
@@ -137,6 +139,10 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
+  // row's reason and summaries follows the contact reveal's rule below (a reason and a sign-in within
+  // 15 minutes); the founder is told
+  'revealAuditEvent',
   // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
   // sign-in within 15 minutes, for every holder of user.contact.reveal
   'revealUserContactDetails',
@@ -146,6 +152,11 @@ const POWER_ACTIONS = [
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
+  // FIX-GROW-002 D-9 (OD-W8-24 A, lead-adopted; the founder is told, lead item G-GROW-002-2):
+  // approving a campaign and starting its run each let a promotional send to real people begin
+  // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
+  'scheduleCampaign',
+  'startCampaignRun',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',
@@ -169,6 +180,8 @@ const TECHNICIAN_SELF_ROUTES = [
   'getMyAvailability',
   // FIX-TECH-014: the technician's own credential status (technician.self.credentials.read)
   'getMyCredentialStatus',
+  // FIX-TECH-013: the technician's own earnings (technician.self.earnings.read)
+  'getMyEarnings',
   'getMyTechnician',
   'listClaimableTechnicians',
   'setMyAvailability',
@@ -204,6 +217,12 @@ describe('the staff-route declaration (AC-01)', () => {
       .map((route) => route.operationId)
       .sort();
     expect(recent).toEqual(POWER_ACTIONS);
+    // Pinned by name (src/pins/power-actions.txt): the Management client's copy of the rule
+    // (FIX-MGMT-014 D-2, apps/management/src/lib/commands/power-actions.ts) is held equal to it
+    const file = new URL('./pins/power-actions.txt', import.meta.url);
+    expect(sortedNames(recent), pinMessage(file, recent, UPDATE_PINS)).toEqual(
+      pinnedNames(file, recent),
+    );
     for (const operationId of POWER_ACTIONS) {
       const route = ROUTES.find((candidate) => candidate.operationId === operationId);
       expect(route !== undefined && isStaff(route.path), operationId).toBe(true);
