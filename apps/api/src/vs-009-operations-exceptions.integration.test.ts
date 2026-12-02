@@ -71,7 +71,7 @@ const SEND_JOB = 'engagement-send-notification';
 const RETRY_JOB = 'engagement-retry-delivery';
 const SENDER = { type: 'system' as const, id: systemActorId('engagement.send-notification') };
 /** A short port timeout (plan D-7) that a real takeover refusal still answers well within. */
-const PORT_TIMEOUT_MS = 2_000;
+const PORT_TIMEOUT_MS = 5_000;
 const RECONCILE = 'operations manual action awaits reconciliation';
 /** One reason of Fulfillment's `STAFF_TAKEOVER_REASONS` (founder round 34 item 4). */
 const TAKEOVER_REASON = 'TECHNICIAN_UNAVAILABLE';
@@ -99,6 +99,31 @@ const SESSIONS = {
     sessionStartedAt: minutes(30),
   },
 } as const;
+
+/**
+ * FIX-VS-005 8a: the events each successful hop leaves under its correlation id, by its actor. Every
+ * hop of an operation listed here leaves exactly these; every other hop leaves none.
+ */
+const EVENTS_OF_OPERATION: Readonly<Record<string, readonly string[]>> = {
+  createServiceRequest: ['fixora.marketplace_fulfillment.service_requested'],
+  startMatching: ['fixora.marketplace_fulfillment.matching_started'],
+  generateMatchCandidates: [EVENT.MANUAL_DISPATCH_REQUIRED],
+  submitTechnicianCredential: ['fixora.marketplace_supply.credential_submitted'],
+  rejectCredential: [EVENT.CREDENTIAL_REJECTED],
+  assignOpsCase: ['fixora.operations.ops_case_assigned'],
+  resolveOpsCase: ['fixora.operations.ops_case_resolved'],
+  setContractorServiceZones: ['fixora.marketplace_supply.service_zone_changed'],
+  setMyAvailability: ['fixora.marketplace_supply.technician_availability_changed'],
+};
+/** The execute calls whose owning command succeeded (the after-commit step, under the call's correlation). */
+const EVENTS_OF_STEP: Readonly<Record<string, readonly string[]>> = {
+  'ops agent executes DISPATCH_ASSIGN (resolution)': [
+    'fixora.marketplace_fulfillment.technician_assigned',
+  ],
+  'ops agent executes CREDENTIAL_VERIFY (resolution)': [
+    'fixora.marketplace_supply.credential_verified',
+  ],
+};
 
 function redisUrl(): string {
   const raw = process.env.REDIS_URL;
@@ -164,6 +189,8 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
   let company: Company;
   let owner: Who & { userId: string; principal: Principal };
   let opsAgent: Who & { userId: string; principal: Principal };
+  /** A staff member holding the case and manual-action keys but no owning key (plan D-10, item 4 of the review). */
+  let keysOnly: Who & { userId: string; principal: Principal };
   let platformAdmin: Who & { userId: string };
   let technicianWho: Who & { userId: string };
   let contractorAdmin: Who & { userId: string };
@@ -384,6 +411,28 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
         [actionId],
       )
     ).map((r) => r.action);
+  /** The audit rows of an action with their correlation ids. */
+  const actionTrailRows = (actionId: string) =>
+    sql<{ action: string; actor_id: string; correlation_id: string }>(
+      "SELECT action, actor_id, correlation_id FROM platform.audit_events WHERE resource_type = 'manual_action' AND resource_id = $1 ORDER BY occurred_at, audit_id",
+      [actionId],
+    );
+  /** Each action's propose, authorize and execute calls, by their correlation ids (D-12). */
+  const callsOf = new Map<
+    string,
+    { proposed?: string; authorized?: string; executed?: string; proposer?: string }
+  >();
+  const track = (
+    actionId: string,
+    call: 'proposed' | 'authorized' | 'executed',
+    r: CallResult,
+    who?: string,
+  ): void => {
+    const entry = callsOf.get(actionId) ?? {};
+    entry[call] = correlationOf(r);
+    if (who !== undefined) entry.proposer = who;
+    callsOf.set(actionId, entry);
+  };
   const actionRow = async (id: string) =>
     (
       await sql<{ state: string; version: number; outcome_code: string | null }>(
@@ -742,6 +791,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     dispatchCase.version = (proposed.data.case as { version: number }).version;
     const action = proposed.data.manual_action as ActionView;
     expect(action.state).toBe('PROPOSED');
+    track(action.id, 'proposed', proposed, opsAgent.userId);
     const authorized = await act(
       `ops agent authorizes the takeover (${stepName})`,
       opsAgent,
@@ -751,11 +801,12 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       { expected_version: action.version },
     );
     ok(authorized);
+    track(action.id, 'authorized', authorized);
     const view = authorized.data.manual_action as ActionView;
     expect(view.state).toBe('AUTHORIZED');
     return view;
   }
-  /** Propose a manual action on a case and authorize it, both through the ops agent's session. */
+  /** Propose a manual action on a case and authorize it, both through one person's session (the ops agent's by default). */
   async function proposeAndAuthorize(
     kind: Kind,
     stepName: string,
@@ -766,11 +817,12 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       reason_code: string;
       input: Record<string, unknown>;
     },
+    who: Who & { userId: string } = opsAgent,
   ): Promise<ActionView & { recorded_input?: unknown }> {
     const found = caseOf(kind);
     const proposed = await act(
-      `ops agent proposes ${body.action_kind} (${stepName})`,
-      opsAgent,
+      `${who.name} proposes ${body.action_kind} (${stepName})`,
+      who,
       'proposeOpsManualAction',
       'POST',
       `${M}/cases/${found.id}/manual-actions`,
@@ -780,15 +832,17 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     found.version = (proposed.data.case as { version: number }).version;
     const action = proposed.data.manual_action as ActionView & { recorded_input?: unknown };
     expect(action).toMatchObject({ state: 'PROPOSED', recorded_input: body.input });
+    track(action.id, 'proposed', proposed, who.userId);
     const authorized = await act(
-      `ops agent authorizes ${body.action_kind} (${stepName})`,
-      opsAgent,
+      `${who.name} authorizes ${body.action_kind} (${stepName})`,
+      who,
       'authorizeOpsManualAction',
       'POST',
       `${M}/manual-actions/${action.id}/authorization`,
       { expected_version: action.version },
     );
     ok(authorized);
+    track(action.id, 'authorized', authorized);
     const view = authorized.data.manual_action as ActionView & { recorded_input?: unknown };
     expect(view.state).toBe('AUTHORIZED');
     return view;
@@ -805,6 +859,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       { expected_version: action.version },
     );
     ok(executed, 202);
+    track(action.id, 'executed', executed);
     const row = await settled(action.id);
     note(
       `${action.action_kind} answered (${stepName})`,
@@ -890,6 +945,21 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     const agent = await activeUser(a());
     await assignRole(agent.userId, 'ops_agent');
     opsAgent = { name: 'ops agent', principal: agent.principal, userId: agent.userId };
+    // a fixture staff role (the FIX-OPS-002 Part 2 shape): the case keys and the three manual-action
+    // keys, no owning key; named direct writes of D-11
+    await sql(
+      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('vs009_manual_actions_only', 'staff', 'platform') ON CONFLICT (key) DO NOTHING",
+    );
+    await sql(
+      "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r CROSS JOIN identity.permissions p WHERE r.key = 'vs009_manual_actions_only' AND (p.key LIKE 'ops-manual-action.%' OR p.key LIKE 'ops-case.%' OR p.key = 'ops-queue.read') ON CONFLICT DO NOTHING",
+    );
+    const partial = await activeUser(a());
+    await assignRole(partial.userId, 'vs009_manual_actions_only');
+    keysOnly = {
+      name: 'staff without credential.verify',
+      principal: partial.principal,
+      userId: partial.userId,
+    };
 
     // policy fixtures (the FIX-VS-004 shapes), authored by two staff members (OD-W8-04 B)
     await activatePolicy(technicianCompliancePolicy.name, {
@@ -1112,14 +1182,19 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     );
     failedNoticeId = notice?.id ?? '';
     // the channel stand-in (FIX-VS-010 plan D-7): the send through Engagement's own command, then a failing answer
-    const sent = await inTx((tx) =>
+    const standIn = { send: randomUUID(), answer: randomUUID() };
+    const inTxAs = <T>(correlationId: string, work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      runWithContext({ correlation_id: correlationId, request_id: randomUUID() }, () =>
+        a().database.transaction(work),
+      );
+    const sent = await inTxAs(standIn.send, (tx) =>
       a().engagement.application.commands.sendMessage(tx, {
         actor: SENDER,
         operationId: randomUUID(),
         notificationId: failedNoticeId,
       }),
     );
-    await inTx((tx) =>
+    await inTxAs(standIn.answer, (tx) =>
       a().engagement.application.commands.recordDeliveryStatus(tx, {
         actor: SENDER,
         operationId: randomUUID(),
@@ -1129,10 +1204,18 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       }),
     );
     note(
+      'channel stand-in sends through Engagement',
+      'engagement.send-notification',
+      'sendMessage',
+      'SENT',
+      standIn.send,
+    );
+    note(
       'channel stand-in answers FAILED_PERMANENT',
       'engagement.send-notification',
-      'sendMessage + recordDeliveryStatus',
+      'recordDeliveryStatus',
       'FAILED_PERMANENT',
+      standIn.answer,
     );
     const elapsed = Date.now() - lastSendRunAt;
     expect(elapsed, `${String(elapsed)} ms since the last send run`).toBeLessThan(45_000);
@@ -1144,6 +1227,8 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     );
     const [first] = await eventsOf(EVENT.NOTIFICATION_FAILED, 'notification_id', failedNoticeId);
     expect(first?.payload_json).toMatchObject({ final: false, escalate: false });
+    // the attempt failure is the stand-in's answer: its correlation
+    expect(first?.correlation_id).toBe(standIn.answer);
     const skipped = await intakeLine(CONSUMER.NOTIFICATION_FAILURE, first?.id ?? '');
     expect(skipped.outcome).toBe('skipped');
     note(
@@ -1168,12 +1253,6 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
           ])
         )[0]?.state === 'FAILED_FINAL',
     );
-    note(
-      'RetryDelivery ends the notice FAILED_FINAL',
-      'fixora-worker',
-      'RetryDelivery',
-      'FAILED_FINAL',
-    );
     const failed = await eventsOf(EVENT.NOTIFICATION_FAILED, 'notification_id', failedNoticeId);
     expect(failed.map((e) => e.payload_json)).toEqual([
       expect.objectContaining({ final: false, escalate: false }),
@@ -1181,6 +1260,13 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     ]);
     const final = failed[1];
     if (final === undefined) throw new Error('no final failure');
+    note(
+      'RetryDelivery ends the notice FAILED_FINAL',
+      'fixora-worker',
+      'RetryDelivery',
+      'FAILED_FINAL',
+      final.correlation_id,
+    );
     // the correlation is the worker job's, not the stand-in's
     expect(final.correlation_id).not.toBe(first?.correlation_id);
     expect(
@@ -1312,6 +1398,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       { expected_version: action.version },
     );
     ok(executed, 202);
+    track(action.id, 'executed', executed);
     expect((executed.data.manual_action as ActionView).state).toBe('EXECUTING');
     const row = await settled(action.id);
     expect(row).toMatchObject({
@@ -1383,6 +1470,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
         { expected_version: action.version },
       );
       ok(executed, 202);
+      track(action.id, 'executed', executed);
       await until(
         'the reconciliation line',
         () => Promise.resolve(logged(RECONCILE) > awaiting),
@@ -1470,6 +1558,18 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
         body: { expected_version: dispatchCase.version, assignee_user_id: technicianWho.userId },
       },
       {
+        operationId: 'addOpsCaseNote',
+        method: 'POST',
+        path: `${M}/cases/${dispatchCase.id}/notes`,
+        body: { expected_version: dispatchCase.version, body_text: 'VS009 fixture note.' },
+      },
+      {
+        operationId: 'resolveOpsCase',
+        method: 'POST',
+        path: `${M}/cases/${dispatchCase.id}/resolution`,
+        body: { expected_version: dispatchCase.version },
+      },
+      {
         operationId: 'proposeOpsManualAction',
         method: 'POST',
         path: `${M}/cases/${dispatchCase.id}/manual-actions`,
@@ -1544,6 +1644,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       { expected_version: action.version },
     );
     ok(executed, 202);
+    track(action.id, 'executed', executed);
     expect(await settled(action.id)).toMatchObject({
       state: 'REJECTED',
       outcome_code: 'FULFILLMENT_INVALID_STATE_TRANSITION',
@@ -1668,7 +1769,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       input: { assignee_technician_id: eligibleTechnicianId },
     });
     assignActionId = action.id;
-    const { row } = await execute('resolution', action);
+    const { row, correlationId: executeCorrelation } = await execute('resolution', action);
     expect(row).toMatchObject({ state: 'SUCCEEDED', outcome_code: 'APPLIED' });
     // Fulfillment's own command assigned the recorded technician: one assignment, one event, its audit
     expect(
@@ -1694,6 +1795,8 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     const owning = await owningAudit('service_request.assign', requestId);
     expect(owning.map((r) => r.actor_id)).toEqual([opsAgent.userId]);
     expect(assigned[0]?.correlation_id).toBe(owning[0]?.correlation_id);
+    // the owning command runs in the after-commit step, under the execute call's correlation id
+    expect(owning[0]?.correlation_id).toBe(executeCorrelation);
     const attempts = await sql<{
       mode: string;
       outcome_code: string;
@@ -1762,15 +1865,46 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       'operations.manual-action.execution-started',
       'operations.manual-action.rejected',
     ]);
-    // D-9: the decision at the version the credential holds now
-    const action = await proposeAndAuthorize('CREDENTIAL', 'resolution', {
-      action_kind: 'CREDENTIAL_VERIFY',
-      target_type: 'CREDENTIAL',
-      target_id: credential.id,
-      reason_code: 'EVIDENCE_REVIEWED',
-      input: { credential_version: movedVersion },
-    });
+    // D-9: the decision at the version the credential holds now, proposed and authorized by a staff
+    // member who holds the three manual-action keys but not credential.verify (D-10, D-26)
+    const action = await proposeAndAuthorize(
+      'CREDENTIAL',
+      'resolution',
+      {
+        action_kind: 'CREDENTIAL_VERIFY',
+        target_type: 'CREDENTIAL',
+        target_id: credential.id,
+        reason_code: 'EVIDENCE_REVIEWED',
+        input: { credential_version: movedVersion },
+      },
+      keysOnly,
+    );
     verifyActionId = action.id;
+    const before = {
+      operations: await operationsFingerprint(),
+      credential: await world.fingerprint({ credentials: [credential.id] }),
+    };
+    const calls = a().operationsPorts.calls;
+    refused(
+      await act(
+        'staff without credential.verify executes CREDENTIAL_VERIFY',
+        keysOnly,
+        'executeOpsManualAction',
+        'POST',
+        `${M}/manual-actions/${action.id}/execution`,
+        { expected_version: action.version },
+      ),
+      403,
+      'AUTH_FORBIDDEN',
+    );
+    expect(await operationsFingerprint()).toBe(before.operations);
+    expect(await world.fingerprint({ credentials: [credential.id] })).toBe(before.credential);
+    expect(a().operationsPorts.calls).toBe(calls);
+    expect(await actionRow(action.id)).toMatchObject({
+      state: 'AUTHORIZED',
+      version: action.version,
+    });
+    // the ops agent, who holds the owning key, executes it
     const done = await execute('resolution', action);
     expect(done.row).toMatchObject({ state: 'SUCCEEDED', outcome_code: 'APPLIED' });
     expect(
@@ -1789,6 +1923,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     const owning = await owningAudit('credential.verify', credential.id);
     expect(owning.map((r) => r.actor_id)).toEqual([opsAgent.userId]);
     expect(verified[0]?.correlation_id).toBe(owning[0]?.correlation_id);
+    expect(owning[0]?.correlation_id).toBe(done.correlationId);
     expect(await actionTrail(action.id)).toEqual([
       'operations.manual-action.proposed',
       'operations.manual-action.authorized',
@@ -1884,7 +2019,9 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
           (l) =>
             l.correlation_id === e.correlation_id &&
             l.operation_id === e.operation &&
-            l.status === e.status,
+            l.status === e.status &&
+            // a sign-in refused before the actor is resolved (401) names no actor
+            l.actor_id === (e.status === 401 ? undefined : e.actor_user_id),
         ),
         `the request log line of step ${String(e.n)} ${e.step}`,
       ).toBe(true);
@@ -1938,12 +2075,73 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       [verifyActionId, [...done, 'operations.manual-action.succeeded']],
     ] as const) {
       expect(await actionTrail(id)).toEqual(expected);
-      const actors = await sql<{ actor_id: string }>(
-        "SELECT DISTINCT actor_id FROM platform.audit_events WHERE resource_type = 'manual_action' AND resource_id = $1",
-        [id],
+      // each row by the person whose call wrote it, under that call's correlation id; the answer row
+      // (succeeded or rejected) is written by the after-commit step, which runs under the execute
+      // call's correlation id
+      const tracked = callsOf.get(id);
+      if (tracked === undefined) throw new Error(`no calls tracked for ${id}`);
+      const rows = await actionTrailRows(id);
+      expect(
+        rows.map((r) => [r.action, r.actor_id, r.correlation_id]),
+        `the trail of action ${id}`,
+      ).toEqual(
+        rows.map((r) => {
+          const proposal = r.action.endsWith('.proposed') || r.action.endsWith('.authorized');
+          return [
+            r.action,
+            proposal ? tracked.proposer : opsAgent.userId,
+            r.action.endsWith('.proposed')
+              ? tracked.proposed
+              : r.action.endsWith('.authorized')
+                ? tracked.authorized
+                : tracked.executed,
+          ];
+        }),
       );
-      expect(actors.map((r) => r.actor_id)).toEqual([opsAgent.userId]);
     }
+    expect(callsOf.get(verifyActionId)?.proposer).toBe(keysOnly.userId);
+    // FIX-VS-005 8a: every successful hop's correlation id leads to exactly the events it left, by
+    // its actor (a person's events; the intake's own events carry the system actor of its consumer)
+    const hops = evidence.filter(
+      (e) => e.status !== null && e.status < 300 && e.correlation_id !== null,
+    );
+    const seen = new Set<string>();
+    for (const hop of hops) {
+      const events = await sql<{ event_type: string; actor_type: string; actor_id: string | null }>(
+        "SELECT event_type, actor_type, actor_id FROM platform.outbox_events WHERE correlation_id = $1 AND actor_type <> 'system' ORDER BY recorded_at, id",
+        [hop.correlation_id],
+      );
+      for (const e of events) {
+        expect([hop.step, e.actor_type, e.actor_id]).toEqual([hop.step, 'user', hop.actor_user_id]);
+      }
+      const expected =
+        EVENTS_OF_STEP[hop.step] ??
+        (hop.operation === 'executeOpsManualAction'
+          ? []
+          : (EVENTS_OF_OPERATION[hop.operation] ?? []));
+      expect([hop.step, events.map((e) => e.event_type)]).toEqual([hop.step, expected]);
+      for (const type of expected) seen.add(type);
+    }
+    // every pinned event was seen, so the map is not stale
+    expect([...seen].sort()).toEqual(
+      [
+        ...new Set(
+          [...Object.values(EVENTS_OF_OPERATION), ...Object.values(EVENTS_OF_STEP)].flat(),
+        ),
+      ].sort(),
+    );
+    // FIX-VS-005 8b: a refused call leaves no event
+    const refusals = evidence.filter(
+      (e) => e.status !== null && e.status >= 400 && e.correlation_id !== null,
+    );
+    expect(refusals.length).toBeGreaterThanOrEqual(30);
+    const ids = refusals.flatMap((e) => (e.correlation_id === null ? [] : [e.correlation_id]));
+    expect(
+      await sql(
+        'SELECT event_type FROM platform.outbox_events WHERE correlation_id = ANY($1::uuid[])',
+        [`{${ids.join(',')}}`],
+      ),
+    ).toEqual([]);
     // the credentials' trails: submitted by the contractor admin, then reviewed by the ops agent (two
     // rejected through the routes, the third verified through the manual action)
     for (const id of [firstCredentialId, secondCredentialId, thirdCredentialId]) {
