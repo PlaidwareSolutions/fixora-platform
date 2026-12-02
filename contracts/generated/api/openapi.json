@@ -41826,7 +41826,7 @@
       "post": {
         "operationId": "rebuildAnalyticsProjection",
         "summary": "Start the rebuild of an analytics projection (privileged)",
-        "description": "RebuildProjection (FIX-INT-002 D-5; FIX-INT-003): under the version read, moves a CURRENT projection to STALE and then to REBUILDING, or a STALE one to REBUILDING, and in the same transaction deletes every analytics fact and metric value computed from it, so nothing of the old content is served while it is re-derived from the canonical events (the worker re-derives it: FIX-INT-004). A PENDING or REBUILDING projection is refused 409 INTELLIGENCE_INVALID_STATE_TRANSITION; a stale expected_version is VERSION_CONFLICT (409, details.current_version); an unknown key is 404. The reason is kept in the audit row only. Staff route: two factors and the staff session. Permission analytics-projection.rebuild (platform_admin only).",
+        "description": "RebuildProjection (FIX-INT-002 D-5; FIX-INT-003): under the version read, moves a CURRENT projection to STALE and then to REBUILDING, or a STALE one to REBUILDING, and in the same transaction deletes every analytics fact and metric value computed from it, so nothing of the old content is served while it is re-derived from the canonical events (the worker re-derives it: FIX-INT-004). A PENDING or REBUILDING projection is refused 409 INTELLIGENCE_INVALID_STATE_TRANSITION; a stale expected_version is VERSION_CONFLICT (409, details.current_version); an unknown key is 404. The reason is kept in the audit row only. A power action (OD-W8-24 A, G-INT-005-3: the rebuild deletes content the event source may no longer hold): two factors, the staff session and a sign-in within 15 minutes. Permission analytics-projection.rebuild (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -41921,6 +41921,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "DATABASE_COMMIT_UNKNOWN",

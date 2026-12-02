@@ -28,9 +28,11 @@ import { staffAccess } from '../http/staff-access.js';
  * route under `/api/v1/manage/analytics` with the staff session rules (two factor kinds, the staff
  * session age), authorised on its own platform key before any transaction opens; the keys are held
  * by `platform_admin` only (OD-W9-06 shape). No homeowner, technician, contractor or partner route
- * exists. `DefineMetric` is a staff power action (OD-W8-24 A, registered as OD-INT-002-01: a
- * definition version changes what every later value means, as a message template version does);
- * `RebuildProjection` is not (it re-derives the same content from canonical events). Both POSTs
+ * exists. Both commands are staff power actions (OD-W8-24 A). `DefineMetric` since FIX-INT-002
+ * (OD-INT-002-01: a definition version changes what every later value means, as a message template
+ * version does). `RebuildProjection` since FIX-INT-005 (G-INT-005-3): a rebuild deletes every fact
+ * and value and re-derives only what the canonical event source still holds, so history older than
+ * the source keeps (30 days, G-INT-004-1) is gone for good. Both POSTs
  * are idempotent (FIX-API-003) with the bounded serialization retry; the rebuild carries
  * `expected_version` (FIX-API-004), and the definition its optional `expected_version` in the body
  * (absent for a first version). The reads are read-only for every domain (invariant 1): every
@@ -137,7 +139,7 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
     readonly operationId: string;
     readonly permission: IntelligencePermission;
     readonly versioned?: boolean;
-    /** OD-W8-24 A: a sign-in within 15 minutes (DefineMetric only; OD-INT-002-01). */
+    /** OD-W8-24 A: a sign-in within 15 minutes (OD-INT-002-01, G-INT-005-3). */
     readonly power?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
@@ -236,6 +238,7 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
       operationId: 'rebuildAnalyticsProjection',
       permission: ANALYTICS_PROJECTION_REBUILD,
       versioned: true,
+      power: true,
       errors: [
         REQUEST_INVALID,
         PROJECTION_NOT_FOUND,
