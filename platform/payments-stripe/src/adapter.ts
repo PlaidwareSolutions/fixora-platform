@@ -56,16 +56,13 @@ import {
  * `commerce.platform-fee` version (SC-3 item 3), and Stripe returns its own card fee.
  *
  * **Port shape.** The port requires `payeeReference` on `createCustomerReference` (SC-3 item 1,
- * G-COM-002-1); the adapter still refuses a malformed one before any send. The port lacks two of
- * SC-3's inputs (P2-D3, a follow-up). The adapter reads each as an optional extension of the port
- * input and **refuses the call before anything is sent** (`PROVIDER_REJECTED`, nothing applied)
- * while it is absent:
- *
- * - `capture` needs `platformFee` (SC-3 item 3; the Commerce row that passes it is a hand-off);
- * - a status read by operation id needs `accountReference` (SC-7; its port shape is the plan's).
- *
- * Answers carry `processingFee` on a capture, which the port does not read yet; the port's
- * validators copy only the fields they know, so it is dropped until P2-D3 lands.
+ * G-COM-002-1) and `platformFee` on `capture` (SC-3 item 3, P2-D3); the adapter still refuses a
+ * malformed one before any send. A capture's answer carries Stripe's card fee (`processingFee`),
+ * which the port reads. A refund's answer carries no `platformFeeReturned` yet: Stripe reports the
+ * returned share on the platform's application fee, not on the refund (a follow-up read). The port
+ * still lacks SC-7's read inputs: a status read by operation id reads `accountReference`,
+ * `notBefore` and `paymentReference` as optional extensions and **refuses the read before anything
+ * is sent** (`PROVIDER_REJECTED`) while `accountReference` is absent.
  *
  * **Withheld (fail closed):**
  * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
@@ -73,9 +70,6 @@ import {
  * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
  * - No method submits, updates or closes a dispute (SC-11, OD-W6-13); a source scan holds it.
  */
-
-/** SC-3 item 3: the platform fee Commerce computed from the active fee policy version. */
-export type StripeCaptureInput = CaptureInput & { readonly platformFee?: Money };
 
 /**
  * SC-7: what a read by operation id needs beyond the port on `main` (each a hand-off to Commerce):
@@ -527,15 +521,12 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       return holdAnswer(sent.value, hold.account, operation, answeredAt(sent.value, clock));
     },
 
-    async capture(
-      input: StripeCaptureInput,
-      context: ProviderCallContext,
-    ): Promise<MoneyCallAnswer> {
+    async capture(input: CaptureInput, context: ProviderCallContext): Promise<MoneyCallAnswer> {
       const operation = 'capture';
       const key = keyFor(operation, input.operationId);
       const hold = parseComposite(input.authorizationReference, PAYMENT_INTENT);
       const amount = toStripeAmount(input.amount);
-      // SC-3 item 3: without the platform fee of the active policy version nothing is captured
+      // SC-3 item 3: the port requires the platform fee (P2-D3); a malformed one still sends nothing
       const fee = isMoney(input.platformFee) ? toStripeFee(input.platformFee, input.amount) : null;
       if (hold === null || amount === null || fee === null) {
         throw failure('PROVIDER_REJECTED', operation);
@@ -562,7 +553,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         fromStripeAmount(intent.amount_received, intent.currency),
         operation,
       );
-      // SC-3 item 4: Stripe's card fee, read by Commerce once the port carries it (G-COM-002-6)
+      // SC-3 item 4: Stripe's card fee, read by the port (P2-D3); Commerce records it (G-COM-002-6)
       return Object.freeze({
         ...moneyAnswer('SUCCEEDED', reference, received, at),
         processingFee: processingFeeOf(intent),
