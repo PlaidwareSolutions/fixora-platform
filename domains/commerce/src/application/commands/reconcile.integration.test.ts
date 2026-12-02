@@ -8,7 +8,7 @@ import {
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
-import { runWithContext } from '@fixora/platform-observability';
+import { createTelemetry, runWithContext } from '@fixora/platform-observability';
 import { readPaymentCall, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
@@ -68,7 +68,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   /** A payment whose authorization call timed out: AUTHORIZATION_PENDING with an open item. */
   async function timedOut(job: Job): Promise<{ paymentId: string; operationId: string }> {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -219,7 +219,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test('an authorization the provider did not take (PROVIDER_UNAVAILABLE) is never sent again from the record, which keeps no payment method (G-COM-002-2)', async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -262,7 +262,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test('an authorization whose call was never recorded (the after-commit step was lost) is never sent from the record', async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -290,7 +290,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   /** An asked authorization whose call timed out at the provider, with no Commerce step applied. */
   async function askedUnknown(job: Job) {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -315,6 +315,18 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
    * deterministic (CI run 46230548152 flaked on the order "the READ after the call's unclear
    * answer"): the call is held in flight by a gate until the test releases it.
    */
+  const metrics: Readonly<Record<string, string>>[] = [];
+  const recordingTelemetry = createTelemetry({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    exporter: {
+      export: (record) => {
+        if (record.kind === 'metric' && record.name === 'commerce.commands') {
+          metrics.push(record.labels);
+        }
+      },
+    },
+  });
+
   async function askedUnknownHeld(job: Job) {
     let open: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -340,8 +352,9 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       handle.db(),
       world,
       registerPaymentProviders({ gateway: gateway, payouts: fake.payouts }),
+      { telemetry: recordingTelemetry },
     );
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       held.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -387,6 +400,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
           scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
         );
       }
+      metrics.length = 0;
       const outcome = await held.providerCalls.advance(followUpOf(readAsk), {
         resolverUserId: STAFF,
       });
@@ -396,6 +410,14 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
         resolved: false,
       });
       await exactlyOneItem(paymentId);
+      // G-COM-002-5 (FIX-COM-006 Part 2, P2-D13): the unsettled read is counted by its error code
+      const unsettled = metrics.filter(
+        (labels) => labels.operation === 'ReconcilePaymentRead' && labels.result === 'unsettled',
+      );
+      expect(unsettled, read_).toHaveLength(1);
+      if (read_ === 'unavailable') {
+        expect(unsettled[0]?.error_code).toBe('PROVIDER_UNAVAILABLE');
+      }
     }
   });
 
@@ -470,7 +492,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test("review round 2, B1: a READ ahead of the first call's claim, then that call's answer: one item, and the answer is applied", async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),

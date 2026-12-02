@@ -5,7 +5,7 @@ import { COMMERCE_ERRORS } from './commerce-errors.js';
 import { COMMERCE_RULE_ERRORS } from './commerce-rule-errors.js';
 
 describe('the stable application errors (FIX-COM-002 D-19)', () => {
-  test('ten codes, owned, fixed text, unique across the three Commerce lists', () => {
+  test('twelve codes, owned, fixed text, unique across the three Commerce lists', () => {
     const codes = [...COMMERCE_ERRORS, ...COMMERCE_RULE_ERRORS, ...COMMERCE_APPLICATION_ERRORS].map(
       (error) => error.code,
     );
@@ -15,6 +15,9 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       'COMMERCE_IDEMPOTENCY_MISMATCH',
       'COMMERCE_INTENT_NOT_FOUND',
       'COMMERCE_PARTIES_UNAVAILABLE',
+      // G-COM-002-1 (plan D-10): the card entry's two refusals
+      'COMMERCE_PAYMENT_ENTRY_HELD',
+      'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
       'COMMERCE_PAYMENT_METHOD_NOT_READY',
       'COMMERCE_POLICY_NOT_CONFIGURED',
       'COMMERCE_PORT_UNAVAILABLE',
@@ -28,9 +31,11 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       // a provider failure code never reaches a client (plan D-4)
       expect(error.code).not.toMatch(/^PROVIDER_/);
     }
-    // only the port error is worth a retry; a missing provider or policy is not
+    // only the port error and a card entry the provider did not take are worth a retry; a missing
+    // provider or policy is not, and neither is an entry held for a person
     expect(COMMERCE_APPLICATION_ERRORS.filter((e) => e.retryable).map((e) => e.code)).toEqual([
       'COMMERCE_PORT_UNAVAILABLE',
+      'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
     ]);
   });
 });

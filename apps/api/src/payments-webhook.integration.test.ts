@@ -65,6 +65,7 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
   let server: ApiServer | undefined;
   let base = '';
   const delivered: PaymentWebhookFact[] = [];
+  const acknowledged: unknown[] = [];
   const adm = (): DatabaseTestAdmin => {
     if (admin === undefined) throw new Error('admin not initialised');
     return admin;
@@ -98,6 +99,8 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database,
+          // G-COM-006-3: observed after the receipt commits, by type and id only
+          acknowledged: (event) => acknowledged.push(event),
           // the owning domain's record, in the receipt's transaction (FIX-COM-004 builds Commerce's)
           recorder: {
             record: async (transaction, delivery) => {
@@ -211,6 +214,36 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
     const resent = await deliver(body('evt_malformed', capture));
     expect(await resent.json()).toMatchObject({ data: { duplicate: false } });
     expect(await rows('evt_malformed')).toHaveLength(1);
+  });
+
+  test('an acknowledged-only event is marked received and answered 2xx, with nothing recorded or applied (G-COM-006-3)', async () => {
+    const text = body('evt_ack_1', { acknowledged_only: 'PAYOUT_NOT_ASKED' });
+    const first = await deliver(text);
+    expect(first.status).toBe(202);
+    expect(await first.json()).toMatchObject({
+      data: { event_id: 'evt_ack_1', duplicate: false },
+    });
+    // the receipt is marked, so a redelivery is a duplicate and the provider stops retrying
+    expect(await receipts('evt_ack_1')).toHaveLength(1);
+    const again = await deliver(text);
+    expect(again.status).toBe(202);
+    expect(await again.json()).toMatchObject({ data: { duplicate: true } });
+    // no business record, no fact, one observation of the event's labels only
+    expect(await rows('evt_ack_1')).toEqual([]);
+    expect(delivered.filter((d) => d.eventId === 'evt_ack_1')).toEqual([]);
+    expect(acknowledged).toEqual([
+      {
+        provider: 'acme',
+        eventId: 'evt_ack_1',
+        eventType: 'charge.captured',
+        reason: 'PAYOUT_NOT_ASKED',
+      },
+    ]);
+    // a payload that is not exactly the acknowledged shape is still refused
+    const malformed = await deliver(
+      body('evt_ack_bad', { acknowledged_only: 'PAYOUT_NOT_ASKED', subject: 'CAPTURE' }),
+    );
+    expect(malformed.status).toBe(400);
   });
 
   test('a confirmed payload without the amount reaches the record as an UNKNOWN fact', async () => {

@@ -111,6 +111,33 @@ export const COMMERCE_RECONCILIATION_NOT_APPLICABLE = defineError({
     'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear) or INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment).',
 });
 
+/**
+ * G-COM-002-1 (plan D-10): the provider could not be reached, did not take the call, or the
+ * outcome of the payment entry is unclear. Nothing was recorded that a retry would repeat: a retry
+ * asks for a new entry (an unused one expires at the provider).
+ */
+export const COMMERCE_PAYMENT_ENTRY_UNAVAILABLE = defineError({
+  code: 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: true,
+  message: 'The payment entry could not be prepared now; try again.',
+  owner: OWNER,
+});
+
+/**
+ * G-COM-002-1 (plan D-3, D-9; ADR-0019 PC-5): an earlier request to set up the payer at the
+ * provider has an unclear outcome. Nothing is sent again until a person settles it.
+ */
+export const COMMERCE_PAYMENT_ENTRY_HELD = defineError({
+  code: 'COMMERCE_PAYMENT_ENTRY_HELD',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The payment entry is waiting for a person to check an earlier request.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
@@ -122,4 +149,6 @@ export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_PAYMENT_METHOD_NOT_READY,
   COMMERCE_INTENT_NOT_FOUND,
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
+  COMMERCE_PAYMENT_ENTRY_UNAVAILABLE,
+  COMMERCE_PAYMENT_ENTRY_HELD,
 ]);

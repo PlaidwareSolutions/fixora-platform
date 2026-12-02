@@ -119,7 +119,7 @@ export interface Notification {
   readonly staleFlaggedAt: Date | null;
   /** FIX-ENG-007 D-2: the notice's class, equal to its template's (written once). */
   readonly messageClass: MessageClass;
-  /** FIX-ENG-007 D-6: why it ended `FAILED_FINAL`, written with that move (null before 0134). */
+  /** FIX-ENG-007 D-6: why it ended `FAILED_FINAL`, written with that move (null before 0135). */
   readonly finalReason: FinalReason | null;
   readonly version: number;
   readonly createdAt: Date;

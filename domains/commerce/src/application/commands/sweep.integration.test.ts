@@ -99,7 +99,7 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
     )[0] as { resolution: string | null; reconciliation_item_id: string | null } | undefined;
 
   async function created(job: Job): Promise<PaymentCommandData> {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     return (
       await inTx((tx) =>
         app.commands.createPayment(tx, {
