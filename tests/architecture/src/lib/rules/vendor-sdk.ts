@@ -60,6 +60,15 @@ export const GOVERNED_VENDOR_SDKS: readonly GovernedVendorSdk[] = Object.freeze(
       'apps/management/src/lib/settings.ts',
     ]),
   }),
+  // FIX-COM-006 Part 2 (ADR-0021 SC-1, plan P2-D1): the Stripe server SDK, imported only by the
+  // client module of the payments adapter package; no web client names the vendor until the
+  // payment entry (FIX-HO-013) adds its composition module here
+  Object.freeze({
+    vendor: 'stripe',
+    modulePrefix: 'stripe',
+    adapterModule: 'platform/payments-stripe/src/transport.ts',
+    allowedModules: Object.freeze([]),
+  }),
 ]);
 
 export function vendorSdkSingleModuleRule(
