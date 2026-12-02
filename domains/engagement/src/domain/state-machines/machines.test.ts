@@ -201,7 +201,8 @@ const driveNotification: Record<NotificationOperation, (s: NotificationState) =>
     }),
   resendNotification: (s) => resendNotification(notification(s), send(['FAILED_TRANSIENT', null])),
   abandonRetry: (s) => abandonRetry(notification(s), { facts: ineligibleFacts() }),
-  refusePromotional: (s) => refusePromotional(promotionalNotification(s), { facts: { mode: 'OFF' } }),
+  refusePromotional: (s) =>
+    refusePromotional(promotionalNotification(s), { facts: { mode: 'OFF' } }),
   failNotification: (s) =>
     failNotification(notification(s), {
       attempts: attempts('FAILED_PERMANENT'),

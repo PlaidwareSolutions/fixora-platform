@@ -247,7 +247,8 @@ export function finalFailureEvent(
   if (record.finalReason === undefined || typeof record.escalate !== 'boolean') {
     refuse(NOTIFICATION_FAILED, 'a final failure carries its reason and its escalation');
   }
-  const promotionalRefusal = n.messageClass === 'PROMOTIONAL' && record.finalReason === 'NOT_ELIGIBLE';
+  const promotionalRefusal =
+    n.messageClass === 'PROMOTIONAL' && record.finalReason === 'NOT_ELIGIBLE';
   if (record.escalate === promotionalRefusal) {
     refuse(
       NOTIFICATION_FAILED,

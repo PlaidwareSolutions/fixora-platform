@@ -25,10 +25,7 @@
     },
     "channel": {
       "type": "string",
-      "enum": [
-        "IN_APP",
-        "EMAIL"
-      ]
+      "enum": ["IN_APP", "EMAIL"]
     },
     "delivered_at": {
       "type": "string",
@@ -36,27 +33,15 @@
     },
     "message_class": {
       "type": "string",
-      "enum": [
-        "TRANSACTIONAL",
-        "PROMOTIONAL"
-      ]
+      "enum": ["TRANSACTIONAL", "PROMOTIONAL"]
     },
     "campaign_recipient_id": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "uuid"
     },
     "campaign_send_outcome": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "DELIVERED",
-        null
-      ]
+      "type": ["string", "null"],
+      "enum": ["DELIVERED", null]
     }
   },
   "allOf": [

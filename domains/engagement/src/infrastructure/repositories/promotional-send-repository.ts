@@ -160,7 +160,8 @@ export function createPromotionalSendRepository(): PromotionalSendRepository {
       assertThat(isDate(input.settledAt), operation, 'settledAt', 'a valid Date');
       const row = (await write<SendRow>(tx, SETTLE_SQL, [id, input.settledAt, input.outcome]))
         .rows[0];
-      if (row === undefined) throw new Error(`${operation}: the send is unknown or already settled`);
+      if (row === undefined)
+        throw new Error(`${operation}: the send is unknown or already settled`);
       return toSend(row);
     },
   });

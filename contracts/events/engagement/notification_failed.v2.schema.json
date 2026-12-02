@@ -24,38 +24,22 @@
       "format": "uuid"
     },
     "delivery_attempt_id": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "uuid"
     },
     "channel": {
       "type": "string",
-      "enum": [
-        "IN_APP",
-        "EMAIL"
-      ]
+      "enum": ["IN_APP", "EMAIL"]
     },
     "final": {
       "type": "boolean"
     },
     "outcome_code": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "FAILED_TRANSIENT",
-        "FAILED_PERMANENT",
-        null
-      ]
+      "type": ["string", "null"],
+      "enum": ["FAILED_TRANSIENT", "FAILED_PERMANENT", null]
     },
     "final_reason": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "enum": [
         "FAILURE_PERMANENT",
         "RETRY_POLICY_UNCONFIGURED",
@@ -73,28 +57,15 @@
     },
     "message_class": {
       "type": "string",
-      "enum": [
-        "TRANSACTIONAL",
-        "PROMOTIONAL"
-      ]
+      "enum": ["TRANSACTIONAL", "PROMOTIONAL"]
     },
     "campaign_recipient_id": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "uuid"
     },
     "campaign_send_outcome": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "REFUSED",
-        "FAILED",
-        null
-      ]
+      "type": ["string", "null"],
+      "enum": ["REFUSED", "FAILED", null]
     }
   },
   "allOf": [
@@ -158,11 +129,7 @@
             "const": "NOT_ELIGIBLE"
           }
         },
-        "required": [
-          "final",
-          "message_class",
-          "final_reason"
-        ]
+        "required": ["final", "message_class", "final_reason"]
       },
       "then": {
         "properties": {

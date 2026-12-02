@@ -434,7 +434,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     ) as EventEnvelope[];
     const v2 = (index: number, subjectId: string): EventEnvelope => {
       const example = examples[index];
-      if (example === undefined) throw new Error(`no v2 example ${index}`);
+      if (example === undefined) throw new Error(`no v2 example ${String(index)}`);
       const event: EventEnvelope = {
         ...example,
         event_id: newId(),

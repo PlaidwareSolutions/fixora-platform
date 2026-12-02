@@ -24,7 +24,7 @@ const SECTION = 'engagement_promotional';
  * switch of this deployment, not a business value: whom a campaign may contact is consent, the
  * preference and the promotional policy, rechecked at delivery.
  */
-export const engagementPromotionalSection = defineSection(SECTION, {
+export const engagementPromotionalSection = defineSection('engagement_promotional', {
   ENGAGEMENT_PROMOTIONAL_DELIVERY: field
     .enum(['off', 'test', 'live'] as const, {
       description:

@@ -138,7 +138,8 @@ export function createNotificationCommand(
     const related = input.relatedRecordId ?? null;
     if (related !== null && !isUuid(related)) invalid.push('related_record_id');
     // FIX-ENG-007 D-2: a promotional notice is always about its campaign recipient
-    if (entry?.messageClass === 'PROMOTIONAL' && related === null) invalid.push('related_record_id');
+    if (entry?.messageClass === 'PROMOTIONAL' && related === null)
+      invalid.push('related_record_id');
     if (!isUuid(input.sourceEventId)) invalid.push('source_event_id');
     if (invalid.length > 0 || entry === undefined || !isDeliveryChannel(input.channel)) {
       throw requestInvalid(invalid);

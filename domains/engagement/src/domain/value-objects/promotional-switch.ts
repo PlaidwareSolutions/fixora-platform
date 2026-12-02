@@ -45,7 +45,9 @@ export function promotionalDeliveryModeFrom(
     throw new TypeError('ENGAGEMENT_PROMOTIONAL_DELIVERY must be off, test or live');
   }
   if (mode === 'TEST' && context.production) {
-    throw new TypeError('ENGAGEMENT_PROMOTIONAL_DELIVERY=test is refused in production (FIX-ENG-007 D-12)');
+    throw new TypeError(
+      'ENGAGEMENT_PROMOTIONAL_DELIVERY=test is refused in production (FIX-ENG-007 D-12)',
+    );
   }
   if (mode === 'LIVE') {
     const at = context.switchOn === null ? Number.NaN : Date.parse(context.switchOn.switchedOnAt);

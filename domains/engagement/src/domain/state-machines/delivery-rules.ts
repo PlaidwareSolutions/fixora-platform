@@ -353,7 +353,8 @@ export function promotionalEligibility(
     'facts.mode',
     'OFF, TEST or LIVE',
   );
-  if (f.mode === 'OFF') return Object.freeze({ eligible: false, reason: 'PROMOTIONAL_DELIVERY_OFF' });
+  if (f.mode === 'OFF')
+    return Object.freeze({ eligible: false, reason: 'PROMOTIONAL_DELIVERY_OFF' });
   assertThat(f.policy !== undefined, operation, 'facts.policy', 'the policy answer (null allowed)');
   assertContactFacts(f, notification, operation);
   const suppressions = suppressionsOf(f.suppressions, notification, operation);
