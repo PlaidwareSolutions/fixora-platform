@@ -78,6 +78,8 @@ export function createPrivacyExportConsumer(
             communication_preferences: records.preferences,
             suppressions: records.suppressions,
             review_requests: records.reviewRequests,
+            // FIX-ENG-007 D-14
+            promotional_sends: records.promotionalSends,
           },
           null,
           2,

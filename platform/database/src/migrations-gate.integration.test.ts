@@ -716,7 +716,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(await snapshot()).toEqual(stored);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
-      // engagement.email_send_claims)
+      // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends)
       expect(
         await ta().rows<{ tables: string; rows: string }>(
           `SELECT count(*)::text AS tables,
@@ -725,7 +725,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM engagement.reviews))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'engagement'`,
         ),
-      ).toEqual([{ tables: '10', rows: '0' }]);
+      ).toEqual([{ tables: '11', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -793,7 +793,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           [ids.warranty],
         ),
         message_templates: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM engagement.message_templates t WHERE id = $1',
+          // FIX-ENG-007 D-2: a later migration adds message_class (a stored template becomes
+          // TRANSACTIONAL, asserted below); every other column is unchanged
+          "SELECT to_jsonb(t) - 'message_class' AS row FROM engagement.message_templates t WHERE id = $1",
           [ids.template],
         ),
       });
@@ -808,6 +810,13 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      // FIX-ENG-007 D-2: the template stored before the class existed is TRANSACTIONAL
+      expect(
+        await ta().rows<{ message_class: string }>(
+          'SELECT message_class FROM engagement.message_templates WHERE id = $1',
+          [ids.template],
+        ),
+      ).toEqual([{ message_class: 'TRANSACTIONAL' }]);
       // the ecosystem schema is created empty: nothing is seeded, backfilled or copied from a home (12
       // tables at the newest migration: FIX-ECO-004 adds attention_items)
       expect(

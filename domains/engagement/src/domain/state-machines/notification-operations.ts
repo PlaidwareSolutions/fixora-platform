@@ -1,7 +1,10 @@
 import { AppError } from '@fixora/platform-errors';
 
 import type { DeliveryAttempt, Notification, NotificationChange } from '../aggregates/model.js';
-import { ENGAGEMENT_DELIVERY_NOT_PERMITTED } from '../errors/engagement-rule-errors.js';
+import {
+  ENGAGEMENT_DELIVERY_NOT_PERMITTED,
+  ENGAGEMENT_INVALID_STATE_TRANSITION,
+} from '../errors/engagement-rule-errors.js';
 import type { NotificationState } from '../value-objects/vocabulary.js';
 import { mintChange } from './changes.js';
 import {
@@ -18,7 +21,7 @@ import {
   type Eligibility,
   type FailureStep,
   classifyOutcome,
-  deliveryEligibility,
+  eligibilityOf,
   failureStepOf,
   isRetryableOutcome,
   latestAttempt,
@@ -59,7 +62,17 @@ function result(
   extra: Parameters<typeof record>[5] = {},
 ): NotificationResult {
   return Object.freeze({
-    change: mintChange({ id: notification.id, state: to, version: notification.version }),
+    // FIX-ENG-007 D-6: the final reason is saved with the move into FAILED_FINAL
+    change: mintChange(
+      extra.finalReason === undefined
+        ? { id: notification.id, state: to, version: notification.version }
+        : {
+            id: notification.id,
+            state: to,
+            version: notification.version,
+            finalReason: extra.finalReason,
+          },
+    ),
     transition: record(
       NOTIFICATION_MACHINE,
       operation,
@@ -121,10 +134,38 @@ export function dispatchNotification(
   const attempt = openAttempt(attempts);
   if (attempts.length !== 1) throw precondition('NOT_FIRST_ATTEMPT');
   requireOwnTemplateVersion(n, input.templateVersion, operation);
-  requireEligible(deliveryEligibility(n, input.facts, operation));
+  requireEligible(eligibilityOf(n, input.facts, operation));
   return result(n, operation, to, {
     deliveryAttemptId: attempt.id,
     consentBasis: basisOf(input.facts),
+  });
+}
+
+// QUEUED -> FAILED_FINAL: a promotional notice the recheck refused (FIX-ENG-007 D-7, D-8) --------
+
+/**
+ * A promotional notice the recheck refuses ends `FAILED_FINAL` with `NOT_ELIGIBLE` and the reason,
+ * NOT escalated (D-8: a person said no, the policy is undecided or the channel is off, none of which
+ * is a communication failure). A transactional notice is refused with the state-transition error:
+ * it keeps the withheld mark of FIX-ENG-004 D-8 and is never ended here.
+ */
+export function refusePromotional(
+  notification: Notification,
+  input: { readonly facts: unknown },
+): NotificationResult {
+  const operation = 'refusePromotional';
+  const { n, to } = begin(notification, operation);
+  if (n.messageClass !== 'PROMOTIONAL') {
+    throw new AppError(ENGAGEMENT_INVALID_STATE_TRANSITION, {
+      details: { aggregate: 'Notification', from: n.state, operation },
+    });
+  }
+  const eligibility = eligibilityOf(n, input.facts, operation);
+  if (eligibility.eligible) throw precondition('STILL_ELIGIBLE');
+  return result(n, operation, to, {
+    finalReason: 'NOT_ELIGIBLE',
+    eligibilityReason: eligibility.reason,
+    escalate: false,
   });
 }
 
@@ -257,7 +298,7 @@ export function retryStep(
   facts: unknown,
 ): 'resendNotification' | 'abandonRetry' {
   assertNotification(notification, 'retryStep');
-  return deliveryEligibility(notification, facts, 'retryStep').eligible
+  return eligibilityOf(notification, facts, 'retryStep').eligible
     ? 'resendNotification'
     : 'abandonRetry';
 }
@@ -285,7 +326,7 @@ export function resendNotification(
   if (policy === null) throw precondition('RETRY_POLICY_UNCONFIGURED');
   if (attempts.length > policy.maxAttempts) throw precondition('RETRY_BUDGET_EXHAUSTED');
   requireOwnTemplateVersion(n, input.templateVersion, operation);
-  requireEligible(deliveryEligibility(n, input.facts, operation));
+  requireEligible(eligibilityOf(n, input.facts, operation));
   return result(n, operation, to, {
     deliveryAttemptId: attempt.id,
     consentBasis: basisOf(input.facts),
@@ -298,11 +339,12 @@ export function abandonRetry(
 ): NotificationResult {
   const operation = 'abandonRetry';
   const { n, to } = begin(notification, operation);
-  const eligibility = deliveryEligibility(n, input.facts, operation);
+  const eligibility = eligibilityOf(n, input.facts, operation);
   if (eligibility.eligible) throw precondition('STILL_ELIGIBLE');
   return result(n, operation, to, {
     finalReason: 'NOT_ELIGIBLE',
     eligibilityReason: eligibility.reason,
-    escalate: true,
+    // FIX-ENG-007 D-8: a promotional refusal is not a communication failure
+    escalate: n.messageClass !== 'PROMOTIONAL',
   });
 }

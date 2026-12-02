@@ -57536,6 +57536,7 @@
         "required": [
           "id",
           "notification_type",
+          "message_class",
           "topic",
           "related_record",
           "subject",
@@ -57554,6 +57555,14 @@
           "notification_type": {
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "message_class": {
+            "description": "TRANSACTIONAL, or PROMOTIONAL for a Growth campaign notice, which the inbox marks (FIX-ENG-007 D-16).",
+            "type": "string",
+            "enum": [
+              "TRANSACTIONAL",
+              "PROMOTIONAL"
+            ]
           },
           "topic": {
             "type": [
