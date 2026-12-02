@@ -768,6 +768,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 
 ### G-OPS-002-4 The manual-action kinds that need more than the record and the reason (lead; product mechanics; raised by the FIX-OPS-002 Part 2 plan, D-21)
 
+**Decided 2026-12-02: option A** under the owner's standing rule (`docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`); built as the new row FIX-OPS-006, before FIX-VS-009.
+
 - **Gap.** OD-W8-17 A lists the dispatch assign (it names a technician), the credential decisions (a decision body) and the eligibility override (its scope and reason text) among the first kinds. `operations.manual_actions` records the kind, the record, the reason and the steps only, so a proposal cannot fix what those commands also need, and an authorizer could not see it.
 - **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
