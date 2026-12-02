@@ -196,7 +196,8 @@ const OUTCOME_KINDS = Object.freeze({
  * One settling event (FIX-ENG-007 I-2). In order:
  * 1. an event that names no recipient (every transactional notice, every non-settling event, and
  *    every version 1 event) is not an outcome: skipped;
- * 2. an outcome code this consumer's event cannot carry is ambiguous: nothing moves (section 17);
+ * 2. a notice that is not promotional, a failed attempt that is not final, and an outcome code this
+ *    consumer's event cannot carry are ambiguous: nothing moves (section 17);
  * 3. a recipient Growth does not hold (erased since, or never Growth's) is skipped: no later
  *    delivery could find it either, so a retry would never end;
  * 4. a recipient no longer `SEND_REQUESTED` is skipped: a redelivery past the marker, and there is
@@ -214,6 +215,10 @@ async function onSendOutcome(
   if (!isRecord(payload)) throw new TypeError(`${name}: the payload is not an object`);
   const reference = payload.campaign_recipient_id;
   if (reference === undefined || reference === null) return 'skipped';
+  // the schema already holds these pairings; read again here so that a contract regression can
+  // never turn a transactional notice or a failed attempt into an outcome (review m-3)
+  if (payload.message_class !== 'PROMOTIONAL') return 'skipped';
+  if (name === SEND_OUTCOME_CONSUMERS.failed && payload.final !== true) return 'skipped';
   const recipientId = uuidOf(payload, 'campaign_recipient_id', name);
   const code = payload.campaign_send_outcome;
   const kinds: Readonly<Record<string, string>> = OUTCOME_KINDS[name];

@@ -232,7 +232,29 @@ describe('FIX-GROW-004 Part B: the send-outcome consumers', () => {
     const before = await audits();
     const v1 = (eventType: string, payload: Record<string, unknown>) =>
       envelope(eventType, payload);
+    const withFields = (event: ReturnType<typeof envelope>, fields: Record<string, unknown>) => ({
+      ...event,
+      payload: { ...event.payload, ...fields },
+    });
+    // The first four are events Engagement really publishes. The rest are not valid against the
+    // registered schema and the runner refuses them before any consumer; they are fed to the handler
+    // here to prove it does not rely on that (defence in depth, review m-3 and m-4).
     const cases: [string, ReturnType<typeof delivered>, ReturnType<typeof envelope>][] = [
+      [
+        'a transactional delivery that names a recipient',
+        delivered(),
+        withFields(deliveredEvent(id), { message_class: 'TRANSACTIONAL' }),
+      ],
+      [
+        'a failed attempt, not final, that names a recipient',
+        failed(),
+        withFields(failedEvent(id), { final: false }),
+      ],
+      [
+        'a failure with no message class',
+        failed(),
+        withFields(failedEvent(id), { message_class: undefined }),
+      ],
       ['a failed attempt (timeout), not final', failed(), attemptFailedEvent()],
       ['a final failure that names no recipient', failed(), failedEvent(null)],
       ['a transactional delivery', delivered(), deliveredEvent(null)],
@@ -292,18 +314,34 @@ describe('FIX-GROW-004 Part B: the send-outcome consumers', () => {
     expect((await status(id)).state).toBe('SEND_REQUESTED');
   });
 
-  test('a delivery and a failure racing for one recipient settle it once, and the loser changes nothing', async () => {
+  test('a delivery and a failure racing for one recipient settle it once; the loser is skipped or loses the compare-and-set, and its redelivery changes nothing', async () => {
     const { id } = await requested();
-    const results = await Promise.allSettled([
-      deliver(handle.db(), delivered(), deliveredEvent(id)),
-      deliver(handle.db(), failed(), failedEvent(id)),
-    ]);
+    const contenders = [
+      { consumer: delivered(), event: deliveredEvent(id) },
+      { consumer: failed(), event: failedEvent(id) },
+    ];
+    const results = await Promise.allSettled(
+      contenders.map((c) => deliver(handle.db(), c.consumer, c.event)),
+    );
+    const applied = results.filter(
+      (r) => r.status === 'fulfilled' && 'result' in r.value && r.value.result === 'applied',
+    );
+    expect(applied).toHaveLength(1);
     const state = (await status(id)).state;
-    expect(['SENT', 'FAILED']).toContain(state);
-    // whichever lost is redelivered by the runner and finds the recipient settled
-    for (const result of results) {
-      if (result.status === 'fulfilled') continue;
-      expect(await deliver(handle.db(), failed(), failedEvent(id))).toEqual(SKIPPED);
+    const winner = results.findIndex((r) => applied.includes(r));
+    expect(state).toBe(winner === 0 ? 'SENT' : 'FAILED');
+    for (const [index, result] of results.entries()) {
+      if (applied.includes(result)) continue;
+      const loser = contenders[index];
+      if (loser === undefined) throw new Error('no contender');
+      if (result.status === 'rejected') {
+        // the compare-and-set lost: the transaction, marker included, rolled back; the runner retries
+        expect((result.reason as { code?: string }).code).toBe('GROWTH_WRITE_CONFLICT');
+        expect(await deliver(handle.db(), loser.consumer, loser.event)).toEqual(SKIPPED);
+      } else {
+        expect(result.value).toEqual(SKIPPED);
+        expect((await deliver(handle.db(), loser.consumer, loser.event)).outcome).toBe('duplicate');
+      }
     }
     expect((await status(id)).state).toBe(state);
     const rows = [

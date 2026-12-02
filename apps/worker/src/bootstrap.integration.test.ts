@@ -326,6 +326,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
         'engagement.deletion-vetoed',
+        // FIX-GROW-004 Part B: the two consumers of Engagement's settling events
+        'growth.notification-delivered',
+        'growth.notification-failed',
         // G-OPS-001-1 (reporting half): the Operations held report of the ADR-0017 run
         'operations.erasure-held-report',
         // FIX-OPS-004 Part A2 (plan D-20): the timeline consumers, one per source event type
