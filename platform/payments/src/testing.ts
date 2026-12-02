@@ -44,6 +44,7 @@ import {
   type MarketplacePayoutProvider,
   PAYMENT_GATEWAY_METHODS,
   PAYOUT_PROVIDER_METHODS,
+  type PaymentDisputeDetail,
   type PaymentFactSubject,
   type PaymentGateway,
   type PaymentGatewayMethod,
@@ -192,6 +193,8 @@ export function paymentWebhookData(input: {
   readonly amount?: Money | null;
   readonly occurredAt: Date;
   readonly operationId?: string | null;
+  /** P2-D3: a dispute's stage and disputed charge, when the provider stated them. */
+  readonly dispute?: PaymentDisputeDetail;
 }): JsonObject {
   return {
     subject: input.subject,
@@ -201,6 +204,12 @@ export function paymentWebhookData(input: {
       input.amount === undefined || input.amount === null ? null : { ...toWire(input.amount) },
     occurred_at: input.occurredAt.toISOString(),
     operation_id: input.operationId ?? null,
+    ...(input.dispute === undefined
+      ? {}
+      : {
+          dispute_stage: input.dispute.stage,
+          disputed_reference: input.dispute.disputedReference,
+        }),
   };
 }
 

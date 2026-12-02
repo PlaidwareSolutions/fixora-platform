@@ -430,6 +430,14 @@ Items 1 to 3 were made on the continuation branch with #613 merged in (2026-12-0
 - **Adapter.** `StripeCaptureInput` is gone. The capture's refusal of a missing or malformed fee stays as a defensive check before any send.
 - **Still open.** No capture can happen until the owner activates a fee version (P2-O5). The refund answer carries no `platformFeeReturned` yet, because Stripe reports the returned share on the platform's application fee, not on the refund (a platform-account read, a follow-up). Commerce does not record `processingFee` or the returned fee yet (G-COM-002-6, a schema change). Part 2 covers SC-7's read inputs on a status query (`accountReference`, `notBefore`, the payment reference) and the dispute stage.
 
+### P2-D3 part 2: the read inputs and the dispute stage (2026-12-02)
+
+- **Reads by operation id (SC-7).** `StatusQuery` by operation id may carry `accountReference`, `paymentReference` and `notBefore`. `resolvePaymentCall` takes the caller's recorded scope and adds `notBefore` itself, from the call record's own claim time (`created_at`), so no caller can widen the window. `readBoundStatus` refuses a malformed scope (`TypeError`) before the provider is asked. A read by provider reference carries none of them.
+- **Commerce.** `statusReadScopeOf` builds the scope from recorded rows only: the payee's `payee_provider_references` row for the payment's payee and provider, and, for a refund, the captured payment's provider reference. Both read paths pass it: a person's READ (`advance.ts`) and the sweep of unknown calls (`provider-sweep.ts`, read in its own transaction before the provider is read, so the guard `outsideAnyTransaction` still stands next to the call). With no payee row the scope is empty, the Stripe adapter refuses the read before any send, and the call stays with a person (PC-5), as before.
+- **Dispute stage (SC-3 item 6).** The port owns `PAYMENT_DISPUTE_STAGES`. `readPaymentWebhook` reads `dispute_stage` and `disputed_reference` on a `DISPUTE` payload into `fact.dispute`; an unknown stage, a disputed reference with no stage, or either field on another subject is `WEBHOOK_PAYLOAD_INVALID`. The fact has no `dispute` property when the provider stated none. The Stripe verifier uses the port's stages.
+- **Adapter.** `StripeReadExtensions`, `StripeStatusQuery`, `DISPUTE_STAGES` and `DisputeStage` are gone: the adapter has no type beyond the port's.
+- **Still open.** Commerce records the provider event of a dispute as before and does not yet store the stage or the disputed charge (a schema change, with the dispute rules of OD-W6-13). The refund's `platformFeeReturned` read and the recording of both fees (G-COM-002-6) stay as in part 1.
+
 ### Review (tier HIGH, self-review for money correctness, 2026-12-02)
 
 | Check | Finding | Result |
