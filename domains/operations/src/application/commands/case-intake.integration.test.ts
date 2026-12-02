@@ -95,6 +95,17 @@ function signalFor(
     case 'operations.safety-escalated':
       payload.diagnostic_case_id = subjectId;
       break;
+    // Part B (D-21)
+    case 'operations.payment-capture-failed':
+      payload.payment_id = subjectId;
+      payload.reconciliation_item_id = newId();
+      break;
+    case 'operations.payout-failed':
+      payload.payout_id = subjectId;
+      break;
+    case 'operations.claim-opened':
+      payload.claim_id = subjectId;
+      break;
     default:
       throw new Error(definition.consumer);
   }
@@ -160,7 +171,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     inTx((tx) => opsCaseRepository.listCasesBySubject(tx, subjectType, subjectId));
   const signalsOf = (caseId: string) => inTx((tx) => opsCaseRepository.listSignals(tx, caseId));
 
-  test('intake consumers exist for exactly the five signals, each with its registered actor', () => {
+  test('intake consumers exist for exactly the eight signals (Part A1 and Part B), each with its registered actor', () => {
     expect(intake.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual(
       CASE_SIGNALS.map((d) => [d.consumer, d.eventType, d.versions]),
     );

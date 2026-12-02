@@ -8,7 +8,7 @@
  * `MANUAL_ACTION_FAILED` and `SLA_AT_RISK` stay pending (G-OPS-004-2).
  *
  * Consumed: the held report of the ADR-0017 account-deletion run consumes `ACCOUNT_ERASURE_REQUESTED`
- * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2.
+ * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2 (Part A1) and D-21 (Part B).
  *
  * Types and constants only: no runtime dependency, no `Transaction`.
  */
@@ -19,6 +19,10 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   CREDENTIAL_EXPIRED: 'fixora.marketplace_supply.credential_expired',
   NOTIFICATION_FAILED: 'fixora.engagement.notification_failed',
   SAFETY_ESCALATED: 'fixora.diagnosis_ai.safety_escalated',
+  // FIX-OPS-004 Part B (plan D-21): Commerce's money failures and Trust & Risk's claims
+  PAYMENT_CAPTURE_FAILED: 'fixora.commerce.payment_capture_failed',
+  PAYOUT_FAILED: 'fixora.commerce.payout_failed',
+  CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
 } as const);
 
 /** The identity of a registered event: its catalog constant, type and payload version. */

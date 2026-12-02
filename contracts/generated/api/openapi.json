@@ -58536,7 +58536,8 @@
               "SERVICE_RECOVERY",
               "NOTIFICATION_FAILURE",
               "SAFETY",
-              "COMPLAINT_CLAIM"
+              "COMPLAINT_CLAIM",
+              "PAYMENT"
             ]
           },
           "subject_type": {
@@ -58544,8 +58545,11 @@
             "enum": [
               "CLAIM",
               "COMPLAINT",
+              "CONTRACTOR",
               "DIAGNOSTIC_CASE",
               "NOTIFICATION",
+              "PAYMENT",
+              "PAYOUT",
               "SERVICE_REQUEST",
               "TECHNICIAN",
               "WORK_ORDER"
