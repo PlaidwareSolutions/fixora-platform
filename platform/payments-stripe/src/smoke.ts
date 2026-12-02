@@ -1,0 +1,315 @@
+import { createHmac, randomUUID } from 'node:crypto';
+
+import { money } from '@fixora/money';
+import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { SecretValue } from '@fixora/platform-config';
+import type { MoneyCallAnswer } from '@fixora/platform-payments';
+
+import { type StripePayeeOnboarding, createStripePaymentProviders } from './adapter.js';
+import { STRIPE_API_VERSION, createStripeClient } from './transport.js';
+import { createStripeWebhookVerifier } from './verifier.js';
+
+/**
+ * The sandbox smoke run (FIX-COM-006 Part 2, plan P2-3 item 5). Manual and gated: never part of the
+ * required gate, and no workflow reads its variables (P2-4). Run as
+ * `pnpm --filter @fixora/platform-payments-stripe smoke [--require-credentials]` after a build.
+ *
+ * - `STRIPE_SMOKE_SECRET_KEY` and `STRIPE_SMOKE_WEBHOOK_SECRET` are read from the owner's own shell
+ *   only (P2-O2). When either is absent the run prints `SKIPPED` and is reported as skipped, never as
+ *   passed; with `--require-credentials` (the owner-cued form) absence is a failure.
+ * - A live-mode key is refused before anything is sent.
+ * - Optional: `STRIPE_SMOKE_CONNECTED_ACCOUNT`, a test connected account the owner has already
+ *   onboarded in the Dashboard. A new account cannot take a charge until a person completes its
+ *   hosted onboarding (OD-W6-21 A), so without it the payment steps are recorded as skipped.
+ *
+ * The journey: a test connected account and its onboarding link; a customer; a payment entry
+ * confirmed with Stripe's test card; an authorization; a raise (or its refusal, recorded); a partial
+ * capture with an application fee; a refund (and the application fee Stripe returned); a read by
+ * operation id after the search delay; the events of the journey through the real verifier. Payouts
+ * are not run: they are withheld until G-COM-002-8, and the manual payout schedule waits on the
+ * account configuration (P2-O4).
+ *
+ * The record printed at the end holds step names, outcomes and timings: no id, key, secret or URL.
+ * It is the source of ADR-0021's "(verify)" items. Every amount below is a smoke value only, never
+ * a policy value: the fee is whatever the run passes, not Fixora's rate.
+ */
+
+const SECRET_VAR = 'STRIPE_SMOKE_SECRET_KEY';
+const WEBHOOK_VAR = 'STRIPE_SMOKE_WEBHOOK_SECRET';
+const ACCOUNT_VAR = 'STRIPE_SMOKE_CONNECTED_ACCOUNT';
+const LIVE = /^(sk|rk|pk)_live_/;
+
+/** Smoke-only account settings (test mode): NOT the decision P2-O4 waits for. */
+const SMOKE_ONBOARDING: StripePayeeOnboarding = Object.freeze({
+  controller: Object.freeze({ stripe_dashboard: Object.freeze({ type: 'express' }) }),
+  country: 'US',
+  refreshUrl: 'https://example.com/fixora-smoke/refresh',
+  returnUrl: 'https://example.com/fixora-smoke/return',
+});
+
+interface Step {
+  readonly step: string;
+  readonly outcome: string;
+  readonly ms: number;
+}
+
+const record: Step[] = [];
+const CONTEXT = { correlationId: 'stripe-smoke', cancellation: NEVER_CANCELLED };
+
+async function step<T>(
+  name: string,
+  run: () => Promise<T>,
+  describe: (value: T) => string,
+): Promise<T> {
+  const started = Date.now();
+  try {
+    const value = await run();
+    record.push({ step: name, outcome: describe(value), ms: Date.now() - started });
+    return value;
+  } catch (error) {
+    const outcome = isProviderFailure(error) ? `failed ${error.code}` : 'failed (unexpected)';
+    record.push({ step: name, outcome, ms: Date.now() - started });
+    throw error;
+  }
+}
+
+function skip(name: string, reason: string): void {
+  record.push({ step: name, outcome: `skipped: ${reason}`, ms: 0 });
+}
+
+const moneyOutcome = (answer: MoneyCallAnswer): string =>
+  `${answer.status}${answer.amount === null ? '' : ` ${String(answer.amount.amountMinor)} ${answer.amount.currency}`}`;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function print(status: 'PASSED' | 'FAILED'): void {
+  process.stdout.write(
+    `${JSON.stringify({ run: 'stripe-sandbox-smoke', apiVersion: STRIPE_API_VERSION, status, steps: record }, null, 2)}\n`,
+  );
+}
+
+export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
+  const require = argv.includes('--require-credentials');
+  const key = env[SECRET_VAR];
+  const webhookSecret = env[WEBHOOK_VAR];
+  if (key === undefined || key === '' || webhookSecret === undefined || webhookSecret === '') {
+    const message = `SKIPPED: no Stripe test-mode credentials (set ${SECRET_VAR} and ${WEBHOOK_VAR})`;
+    if (require) {
+      process.stderr.write(`FAILED: credentials required. ${message}\n`);
+      return 1;
+    }
+    process.stdout.write(`${message}\n`);
+    return 0;
+  }
+  if (LIVE.test(key) || !/^(sk|rk)_test_/.test(key) || !webhookSecret.startsWith('whsec_')) {
+    process.stderr.write(
+      `FAILED: ${SECRET_VAR} must be a test-mode key and ${WEBHOOK_VAR} a signing secret; live keys are refused (OD-W6-09)\n`,
+    );
+    return 1;
+  }
+  const { gateway, payouts } = createStripePaymentProviders({
+    secretKey: key,
+    fetch: (url, init) => fetch(url, init),
+    payeeOnboarding: SMOKE_ONBOARDING,
+    payouts: 'withheld',
+  });
+  // test-only steps the ports do not offer (confirming the entry with a test card; reading events)
+  const stripe = createStripeClient(key, (url, init) => fetch(url, init));
+  try {
+    await step(
+      'onboardPayee (a new test connected account and its hosted link)',
+      () =>
+        payouts.onboardPayee(
+          { operationId: randomUUID(), payeeOrganizationId: randomUUID() },
+          CONTEXT,
+        ),
+      (answer) => (answer.onboarding === null ? 'account, no link' : 'account and link'),
+    );
+    const account = env[ACCOUNT_VAR];
+    if (account === undefined || !/^acct_[A-Za-z0-9]+$/.test(account)) {
+      skip('payment journey', `no onboarded test account (set ${ACCOUNT_VAR})`);
+      print('PASSED');
+      return 0;
+    }
+    await step(
+      'getPayeeStatus',
+      () => payouts.getPayeeStatus({ payeeReference: account }, CONTEXT),
+      (answer) => answer.status,
+    );
+    const customer = await step(
+      'createCustomerReference (on the connected account)',
+      () =>
+        gateway.createCustomerReference(
+          { operationId: randomUUID(), customerId: randomUUID(), payeeReference: account } as never,
+          CONTEXT,
+        ),
+      () => 'created',
+    );
+    const entry = await step(
+      'createPaymentEntry (SetupIntent)',
+      () =>
+        gateway.createPaymentEntry(
+          {
+            operationId: randomUUID(),
+            customerReference: customer.customerReference,
+            currency: 'USD',
+          },
+          CONTEXT,
+        ),
+      (answer) => answer.kind,
+    );
+    const setupIntentId = entry.entryReference.split('/')[1] ?? '';
+    const confirmed = await step(
+      'confirm the entry with the test card (test only)',
+      () =>
+        stripe.setupIntents.confirm(
+          setupIntentId,
+          { payment_method: 'pm_card_visa' },
+          { stripeAccount: account },
+        ),
+      (intent) => intent.status,
+    );
+    const method =
+      typeof confirmed.payment_method === 'string'
+        ? confirmed.payment_method
+        : (confirmed.payment_method?.id ?? '');
+    const USD = (minor: bigint) => money(minor, 'USD');
+    const authorizeId = randomUUID();
+    const hold = await step(
+      'authorize 5000',
+      () =>
+        gateway.authorize(
+          {
+            operationId: authorizeId,
+            customerReference: customer.customerReference,
+            paymentMethodReference: method,
+            amount: USD(5_000n),
+          },
+          CONTEXT,
+        ),
+      moneyOutcome,
+    );
+    const reference = hold.providerReference ?? '';
+    try {
+      await step(
+        'adjustAuthorization to 6000 (incremental authorization)',
+        () =>
+          gateway.adjustAuthorization(
+            { operationId: randomUUID(), authorizationReference: reference, amount: USD(6_000n) },
+            CONTEXT,
+          ),
+        moneyOutcome,
+      );
+    } catch {
+      // recorded: incremental authorization not offered on this account (a vendor confirmation)
+    }
+    await step(
+      'capture 5500 with an application fee of 500 (smoke values)',
+      () =>
+        gateway.capture(
+          {
+            operationId: randomUUID(),
+            authorizationReference: reference,
+            amount: USD(5_500n),
+            platformFee: USD(500n),
+          } as never,
+          CONTEXT,
+        ),
+      (answer) =>
+        `${moneyOutcome(answer)}; card fee ${(answer as { processingFee?: unknown }).processingFee === null ? 'not yet readable' : 'read'}`,
+    );
+    await step(
+      'refund 1100 with the application fee returned in proportion',
+      () =>
+        gateway.refund(
+          { operationId: randomUUID(), captureReference: reference, amount: USD(1_100n) },
+          CONTEXT,
+        ),
+      moneyOutcome,
+    );
+    const intentId = reference.split('/')[1] ?? '';
+    await step(
+      'the application fee Stripe returned (expected 100 of 500 for 1100 of 5500)',
+      async () => {
+        const intent = await stripe.paymentIntents.retrieve(
+          intentId,
+          {},
+          { stripeAccount: account },
+        );
+        const charge = typeof intent.latest_charge === 'string' ? intent.latest_charge : '';
+        const fees = await stripe.applicationFees.list({ charge, limit: 1 });
+        return fees.data[0]?.amount_refunded ?? null;
+      },
+      (refunded) =>
+        refunded === null ? 'no application fee found' : `returned ${String(refunded)}`,
+    );
+    skip(
+      'createPayout',
+      'payouts withheld (G-COM-002-8) and the payout schedule undecided (P2-O4)',
+    );
+    await step(
+      'getPaymentStatus by operation id (Search, after its delay)',
+      async () => {
+        for (let attempt = 0; attempt < 12; attempt += 1) {
+          const answer = await gateway.getPaymentStatus(
+            {
+              subject: 'AUTHORIZATION',
+              operationId: authorizeId,
+              accountReference: account,
+            } as never,
+            CONTEXT,
+          );
+          if (answer.found) return `found after about ${String(attempt * 10)} s`;
+          await sleep(10_000);
+        }
+        return 'not found within two minutes';
+      },
+      (outcome) => outcome,
+    );
+    const verifier = createStripeWebhookVerifier({ secret: new SecretValue(webhookSecret) });
+    await step(
+      "the journey's events through the verifier (signed locally with the endpoint secret)",
+      async () => {
+        const events = await stripe.events.list({ limit: 30 }, { stripeAccount: account });
+        const outcomes = new Map<string, number>();
+        for (const event of events.data) {
+          const body = JSON.stringify({ ...event, account });
+          const t = Math.floor(Date.now() / 1000);
+          const signature = createHmac('sha256', webhookSecret)
+            .update(`${String(t)}.${body}`)
+            .digest('hex');
+          let outcome: string;
+          try {
+            await verifier.verify(
+              {
+                rawBody: new TextEncoder().encode(body),
+                header: (name) =>
+                  name === 'stripe-signature' ? `t=${String(t)},v1=${signature}` : undefined,
+              },
+              CONTEXT,
+            );
+            outcome = `${event.type} mapped`;
+          } catch {
+            outcome = `${event.type} refused`;
+          }
+          outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+        }
+        return [...outcomes.entries()]
+          .map(([name, count]) => `${name} x${String(count)}`)
+          .join('; ');
+      },
+      (summary) => summary,
+    );
+    print('PASSED');
+    return 0;
+  } catch {
+    print('FAILED');
+    return 1;
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  void main(process.argv.slice(2), process.env).then((code) => {
+    process.exitCode = code;
+  });
+}

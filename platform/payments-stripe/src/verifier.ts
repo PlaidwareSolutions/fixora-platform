@@ -1,0 +1,342 @@
+import { type Money, toWire } from '@fixora/money';
+import { SecretValue } from '@fixora/platform-config';
+import { AppError } from '@fixora/platform-errors';
+import type { PaymentFactSubject } from '@fixora/platform-payments';
+import {
+  type VerifiedWebhook,
+  type WebhookDelivery,
+  type WebhookVerifier,
+  WEBHOOK_EVENT_ID_PATTERN,
+  WEBHOOK_PAYLOAD_INVALID,
+  WEBHOOK_SIGNATURE_INVALID,
+  hmacSha256,
+  signaturesEqual,
+} from '@fixora/platform-webhooks';
+import { isRecord } from '@fixora/shared-types';
+
+import { fromStripeAmount } from './amounts.js';
+import { composite, isAccountId, parseEchoedKey, parseObjectId } from './references.js';
+import { STRIPE_API_VERSION } from './transport.js';
+
+/**
+ * The Stripe webhook verifier (ADR-0021 SC-5, SC-6; plan P2-D6, P2-D7), the `WebhookVerifier` of
+ * `/webhooks/payments/stripe`. Fixora code, not the SDK's `constructEvent`, so the Constitution's
+ * rule holds: the signature is compared with `signaturesEqual`.
+ *
+ * 1. `Stripe-Signature` is parsed: `t=<unix seconds>` once, one or more `v1=<hex>`; other schemes
+ *    (`v0`) are ignored; a header without `t` or without `v1` is refused.
+ * 2. HMAC-SHA256 of `<t>.<raw body>` under the endpoint's signing secret (`hmacSha256`).
+ * 3. Accepted if any `v1` equals it under `signaturesEqual` (several occur while a secret rolls);
+ *    every value is compared, so the time taken does not say which matched.
+ * 4. `t` more than `STRIPE_SIGNATURE_TOLERANCE_SECONDS` from Fixora's clock, either way, is refused.
+ * 5. Every failure above is the one `WEBHOOK_SIGNATURE_INVALID`, which never says which check failed.
+ *
+ * It runs before any statement (the pipeline verifies before it opens the receipt's transaction), and
+ * it reads nothing but the delivery. Only after the signature holds is the body parsed. Then:
+ *
+ * - `livemode: true` is refused in every environment (SC-10, OD-W6-09);
+ * - the event must be of the pinned API version, from a connected account (`account`), with an id;
+ * - only the event types of SC-6 are normalised, into the payload `readPaymentWebhook` reads; any
+ *   other type, or a mapped type whose object cannot be read exactly, is `WEBHOOK_PAYLOAD_INVALID`
+ *   (never a no-op the receipt would swallow). The type appears in the event, never the content.
+ *
+ * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
+ * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
+ * dispute it also carries `dispute_stage` and `disputed_reference` (SC-3 item 6), which the port on
+ * `main` does not read yet. Nothing of the card, the person or Stripe's free text crosses.
+ */
+
+/** SC-5 step 4: Stripe's libraries' default tolerance; an engineering constant. */
+export const STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300;
+export const STRIPE_SIGNATURE_HEADER = 'stripe-signature';
+
+const WEBHOOK_SECRET_PREFIX = 'whsec_';
+const TIMESTAMP = /^\d{1,12}$/;
+const HEX_SIGNATURE = /^[0-9a-f]{64}$/;
+
+/** The dispute stages of SC-3 item 6. */
+export const DISPUTE_STAGES = Object.freeze([
+  'OPENED',
+  'UPDATED',
+  'FUNDS_WITHDRAWN',
+  'FUNDS_REINSTATED',
+  'CLOSED_WON',
+  'CLOSED_LOST',
+  'CLOSED_OTHER',
+] as const);
+export type DisputeStage = (typeof DISPUTE_STAGES)[number];
+
+/** The event types the endpoint subscribes to (SC-6), and only these. */
+export const STRIPE_MAPPED_EVENT_TYPES = Object.freeze([
+  'payment_intent.amount_capturable_updated',
+  'payment_intent.payment_failed',
+  'payment_intent.succeeded',
+  'refund.created',
+  'refund.updated',
+  'refund.failed',
+  'charge.dispute.created',
+  'charge.dispute.updated',
+  'charge.dispute.funds_withdrawn',
+  'charge.dispute.funds_reinstated',
+  'charge.dispute.closed',
+  'payout.created',
+  'payout.paid',
+  'payout.failed',
+  'payout.canceled',
+] as const);
+
+export interface StripeWebhookVerifierOptions {
+  /** The endpoint's signing secret (`whsec_…`), a sealed variable the owner creates. */
+  readonly secret: SecretValue;
+  /** Test seam: the current instant. */
+  readonly clock?: () => Date;
+}
+
+const refused = (): AppError => new AppError(WEBHOOK_SIGNATURE_INVALID);
+const invalid = (): AppError => new AppError(WEBHOOK_PAYLOAD_INVALID);
+
+interface ParsedHeader {
+  readonly timestamp: string;
+  readonly signatures: readonly string[];
+}
+
+function parseHeader(value: string | undefined): ParsedHeader | null {
+  if (value === undefined || value.length > 4096) return null;
+  let timestamp: string | null = null;
+  const signatures: string[] = [];
+  for (const part of value.split(',')) {
+    const equals = part.indexOf('=');
+    if (equals < 0) continue;
+    const name = part.slice(0, equals).trim();
+    const item = part.slice(equals + 1).trim();
+    if (name === 't') {
+      // a second timestamp is ambiguous: refused rather than one of them chosen
+      if (timestamp !== null) return null;
+      timestamp = item;
+    } else if (name === 'v1') {
+      signatures.push(item);
+    }
+  }
+  if (timestamp === null || !TIMESTAMP.test(timestamp) || signatures.length === 0) return null;
+  return { timestamp, signatures };
+}
+
+type Normalised = Readonly<
+  Record<string, string | null | Readonly<Record<string, string | number>>>
+>;
+
+function wire(amount: Money | null): Readonly<Record<string, string | number>> | null {
+  return amount === null ? null : { ...toWire(amount) };
+}
+
+function stringOf(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, DisputeStage>> = Object.freeze({
+  'charge.dispute.created': 'OPENED',
+  'charge.dispute.updated': 'UPDATED',
+  'charge.dispute.funds_withdrawn': 'FUNDS_WITHDRAWN',
+  'charge.dispute.funds_reinstated': 'FUNDS_REINSTATED',
+});
+
+function closedStage(status: unknown): DisputeStage {
+  if (status === 'won') return 'CLOSED_WON';
+  if (status === 'lost') return 'CLOSED_LOST';
+  return 'CLOSED_OTHER';
+}
+
+/** SC-6: the event's payload in the shape `readPaymentWebhook` reads, or a refusal. */
+function normalise(event: Record<string, unknown>, account: string): Normalised {
+  const type = event.type;
+  const data = event.data;
+  const object = isRecord(data) ? data.object : undefined;
+  if (!isRecord(object)) throw invalid();
+  const request = event.request;
+  const echoed = parseEchoedKey(isRecord(request) ? request.idempotency_key : null);
+  if (echoed === undefined) throw invalid();
+  const occurredAt = new Date((event.created as number) * 1000).toISOString();
+  const id = stringOf(object.id);
+  const reference = (kinds: readonly string[]): string => {
+    const objectId = parseObjectId(id, kinds);
+    if (objectId === null) throw invalid();
+    return composite(account, objectId);
+  };
+  const fact = (
+    subject: PaymentFactSubject,
+    outcome: 'CONFIRMED' | 'DECLINED',
+    providerReference: string,
+    amount: Money | null,
+    operationId: string | null,
+  ): Normalised => ({
+    subject,
+    outcome,
+    provider_reference: providerReference,
+    amount: wire(amount),
+    occurred_at: occurredAt,
+    operation_id: operationId,
+  });
+  /** The echoed operation id, when the key names `operation` (or names none, for `allowNone`). */
+  const echoOf = (operations: readonly string[], allowNone: boolean): string | null => {
+    if (echoed === null) {
+      if (allowNone) return null;
+      throw invalid();
+    }
+    if (!operations.includes(echoed.operation)) throw invalid();
+    return echoed.operationId;
+  };
+  const amountOf = (key: string): Money | null => fromStripeAmount(object[key], object.currency);
+
+  switch (type) {
+    case 'payment_intent.amount_capturable_updated': {
+      // SC-6 rows 1 and 2: the subject comes from the echoed key's operation, so a raise can never
+      // read as a first hold; a hold no Fixora call asked for (no key) is an authorization
+      const raise = echoed?.operation === 'adjustAuthorization';
+      const operationId = echoOf(['authorize', 'adjustAuthorization'], true);
+      return fact(
+        raise ? 'AUTHORIZATION_ADJUSTMENT' : 'AUTHORIZATION',
+        'CONFIRMED',
+        reference(['pi']),
+        amountOf('amount_capturable'),
+        operationId,
+      );
+    }
+    case 'payment_intent.payment_failed':
+      return fact(
+        'AUTHORIZATION',
+        'DECLINED',
+        reference(['pi']),
+        null,
+        echoOf(['authorize'], true),
+      );
+    case 'payment_intent.succeeded':
+      return fact(
+        'CAPTURE',
+        'CONFIRMED',
+        reference(['pi']),
+        amountOf('amount_received'),
+        echoOf(['capture'], true),
+      );
+    case 'refund.created':
+    case 'refund.updated':
+    case 'refund.failed': {
+      const status = object.status;
+      const outcome =
+        status === 'succeeded'
+          ? 'CONFIRMED'
+          : status === 'failed' || status === 'canceled'
+            ? 'DECLINED'
+            : null;
+      // a pending refund is no fact yet: refused, so it is not recorded as settled (open item
+      // G-COM-006-3: an acknowledged-but-pending path); the event of its final status settles it
+      if (outcome === null) throw invalid();
+      return fact(
+        'REFUND',
+        outcome,
+        reference(['re']),
+        amountOf('amount'),
+        echoOf(['refund'], true),
+      );
+    }
+    case 'charge.dispute.created':
+    case 'charge.dispute.updated':
+    case 'charge.dispute.funds_withdrawn':
+    case 'charge.dispute.funds_reinstated':
+    case 'charge.dispute.closed': {
+      const charge = parseObjectId(stringOf(object.charge) ?? stringOf(object.payment_intent), [
+        'ch',
+        'pi',
+      ]);
+      if (charge === null) throw invalid();
+      return {
+        ...fact('DISPUTE', 'CONFIRMED', reference(['dp', 'du']), amountOf('amount'), null),
+        dispute_stage: DISPUTE_STAGE_OF_TYPE[type] ?? closedStage(object.status),
+        disputed_reference: composite(account, charge),
+      };
+    }
+    case 'payout.created':
+      return fact(
+        'PAYOUT_RELEASE',
+        'CONFIRMED',
+        reference(['po']),
+        amountOf('amount'),
+        echoOf(['createPayout'], false),
+      );
+    case 'payout.paid':
+    case 'payout.failed':
+    case 'payout.canceled':
+      // joined by the payout's reference (ADR-0019 PC-7 allows it for payouts)
+      return fact(
+        'PAYOUT_PAID',
+        type === 'payout.paid' ? 'CONFIRMED' : 'DECLINED',
+        reference(['po']),
+        amountOf('amount'),
+        echoed?.operation === 'createPayout' ? echoed.operationId : null,
+      );
+    default:
+      throw invalid();
+  }
+}
+
+export function createStripeWebhookVerifier(
+  options: StripeWebhookVerifierOptions,
+): WebhookVerifier {
+  if (!isRecord(options) || !(options.secret instanceof SecretValue)) {
+    throw new TypeError('createStripeWebhookVerifier: options.secret must be a SecretValue');
+  }
+  const secret = options.secret.reveal();
+  if (!secret.startsWith(WEBHOOK_SECRET_PREFIX) || secret.length <= WEBHOOK_SECRET_PREFIX.length) {
+    throw new TypeError('createStripeWebhookVerifier: the signing secret must start with whsec_');
+  }
+  const clock = options.clock ?? (() => new Date());
+
+  // the context is not needed: verification reads the delivery and the clock only
+  function verify(delivery: WebhookDelivery): Promise<VerifiedWebhook> {
+    const header = parseHeader(delivery.header(STRIPE_SIGNATURE_HEADER));
+    if (header === null) return Promise.reject(refused());
+    const skew = Math.abs(clock().getTime() / 1000 - Number(header.timestamp));
+    if (!(skew <= STRIPE_SIGNATURE_TOLERANCE_SECONDS)) return Promise.reject(refused());
+    // Stripe signs with the whole `whsec_…` string as the key, over `<t>.<raw body>`
+    const expected = hmacSha256(
+      secret,
+      Buffer.concat([Buffer.from(`${header.timestamp}.`, 'utf8'), Buffer.from(delivery.rawBody)]),
+    ).toString('hex');
+    let matched = false;
+    for (const presented of header.signatures) {
+      const candidate = HEX_SIGNATURE.test(presented) ? presented : '';
+      if (signaturesEqual(expected, candidate)) matched = true;
+    }
+    if (!matched) return Promise.reject(refused());
+    // the signature holds: only now is the body read
+    let event: unknown;
+    try {
+      event = JSON.parse(Buffer.from(delivery.rawBody).toString('utf8'));
+    } catch {
+      return Promise.reject(invalid());
+    }
+    try {
+      if (
+        !isRecord(event) ||
+        event.object !== 'event' ||
+        typeof event.id !== 'string' ||
+        !WEBHOOK_EVENT_ID_PATTERN.test(event.id) ||
+        typeof event.type !== 'string' ||
+        // SC-10: no live-mode event is accepted anywhere until live keys are allowed
+        event.livemode !== false ||
+        event.api_version !== STRIPE_API_VERSION ||
+        typeof event.created !== 'number' ||
+        !Number.isSafeInteger(event.created) ||
+        event.created <= 0 ||
+        !isAccountId(event.account)
+      ) {
+        throw invalid();
+      }
+      const payload = normalise(event, event.account);
+      return Promise.resolve({ eventId: event.id, eventType: event.type, payload: { ...payload } });
+    } catch (error) {
+      return Promise.reject(error instanceof AppError ? error : invalid());
+    }
+  }
+
+  return Object.freeze({ verify });
+}

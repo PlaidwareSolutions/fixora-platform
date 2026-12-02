@@ -1,0 +1,428 @@
+import { createHmac, randomBytes } from 'node:crypto';
+
+import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { SecretValue } from '@fixora/platform-config';
+import { isAppError } from '@fixora/platform-errors';
+import { readPaymentWebhook } from '@fixora/platform-payments';
+import { verifyDelivery } from '@fixora/platform-webhooks';
+import { describe, expect, test } from 'vitest';
+
+import { object } from './recorder.test-support.js';
+import { STRIPE_API_VERSION } from './transport.js';
+import {
+  STRIPE_MAPPED_EVENT_TYPES,
+  STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+  createStripeWebhookVerifier,
+} from './verifier.js';
+
+/**
+ * FIX-COM-006 Part 2 (plan P2-3 item 2; ADR-0021 SC-5, SC-6): Stripe's signature scheme with a
+ * signing secret made in the test, and every mapped event type through the real verifier and
+ * `verifyDelivery`. No Stripe call, no real secret.
+ */
+
+const SECRET = `whsec_${randomBytes(24).toString('base64')}`;
+const NOW = new Date('2026-12-01T12:00:00.000Z');
+const T = Math.floor(NOW.getTime() / 1000);
+const ACCOUNT = 'acct_Fx0000000001';
+const OP = '00000000-0000-4000-8000-00000000000a';
+const CONTEXT = { correlationId: 'test-correlation', cancellation: NEVER_CANCELLED };
+const verifier = createStripeWebhookVerifier({ secret: new SecretValue(SECRET), clock: () => NOW });
+
+function sign(body: string, t: number = T, secret: string = SECRET): string {
+  return createHmac('sha256', secret)
+    .update(`${String(t)}.${body}`)
+    .digest('hex');
+}
+
+function event(
+  type: string,
+  dataObject: Record<string, unknown>,
+  changes: Record<string, unknown> = {},
+  key: string | null = null,
+): string {
+  return JSON.stringify({
+    id: 'evt_Fx0000000001',
+    object: 'event',
+    api_version: STRIPE_API_VERSION,
+    account: ACCOUNT,
+    created: 1764590400,
+    livemode: false,
+    type,
+    data: { object: dataObject },
+    request: { id: key === null ? null : 'req_Fx0000000001', idempotency_key: key },
+    ...changes,
+  });
+}
+
+function delivery(body: string, header: string | undefined) {
+  const bytes = new TextEncoder().encode(body);
+  return {
+    rawBody: bytes,
+    header: (name: string) => (name === 'stripe-signature' ? header : undefined),
+  };
+}
+
+async function codeOf(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (caught) {
+    if (isAppError(caught)) return caught.code;
+    throw caught;
+  }
+  throw new Error('expected a refusal');
+}
+
+const verified = (body: string, header = `t=${String(T)},v1=${sign(body)}`) =>
+  verifyDelivery(verifier, delivery(body, header), CONTEXT);
+
+describe('the signature (SC-5)', () => {
+  const body = event('payment_intent.succeeded', object('payment_intent_captured'));
+
+  test('a good signature is accepted; several v1 values with one good (a rolling secret)', async () => {
+    expect((await verified(body)).eventId).toBe('evt_Fx0000000001');
+    const other = sign(body, T, `whsec_${randomBytes(24).toString('base64')}`);
+    expect(
+      (await verified(body, `t=${String(T)},v1=${other},v0=abc,v1=${sign(body)}`)).eventId,
+    ).toBe('evt_Fx0000000001');
+  });
+
+  test('a bad signature, a missing header, a header with no v1 or no t is WEBHOOK_SIGNATURE_INVALID', async () => {
+    const bad = sign(body, T, `whsec_${randomBytes(24).toString('base64')}`);
+    for (const header of [
+      `t=${String(T)},v1=${bad}`,
+      undefined,
+      `t=${String(T)}`,
+      `t=${String(T)},v0=${sign(body)}`,
+      `v1=${sign(body)}`,
+      `t=${String(T)},t=${String(T)},v1=${sign(body)}`,
+      `t=${String(T)},v1=${sign(body).toUpperCase()}`,
+      '',
+    ]) {
+      expect(await codeOf(verifier.verify(delivery(body, header), CONTEXT)), String(header)).toBe(
+        'WEBHOOK_SIGNATURE_INVALID',
+      );
+    }
+  });
+
+  test('the signed content is exactly "<t>.<raw body>": a changed byte fails', async () => {
+    const header = `t=${String(T)},v1=${sign(body)}`;
+    expect(await codeOf(verifier.verify(delivery(`${body} `, header), CONTEXT))).toBe(
+      'WEBHOOK_SIGNATURE_INVALID',
+    );
+  });
+
+  test(`a timestamp ${String(STRIPE_SIGNATURE_TOLERANCE_SECONDS + 1)} s stale or ahead is refused; ${String(STRIPE_SIGNATURE_TOLERANCE_SECONDS)} s is accepted`, async () => {
+    for (const t of [
+      T - STRIPE_SIGNATURE_TOLERANCE_SECONDS - 1,
+      T + STRIPE_SIGNATURE_TOLERANCE_SECONDS + 1,
+    ]) {
+      expect(
+        await codeOf(
+          verifier.verify(delivery(body, `t=${String(t)},v1=${sign(body, t)}`), CONTEXT),
+        ),
+      ).toBe('WEBHOOK_SIGNATURE_INVALID');
+    }
+    for (const t of [
+      T - STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+      T + STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+    ]) {
+      const accepted = await verifier.verify(
+        delivery(body, `t=${String(t)},v1=${sign(body, t)}`),
+        CONTEXT,
+      );
+      expect(accepted.eventId).toBe('evt_Fx0000000001');
+    }
+  });
+
+  test('the verifier refuses a secret that is not a signing secret', () => {
+    expect(() => createStripeWebhookVerifier({ secret: new SecretValue('sk_test_x') })).toThrow(
+      TypeError,
+    );
+  });
+});
+
+describe('after the signature (SC-5, SC-10)', () => {
+  const refusedPayload = async (body: string) => codeOf(verified(body));
+
+  test('a live-mode event is refused in every environment', async () => {
+    expect(
+      await refusedPayload(
+        event('payment_intent.succeeded', object('payment_intent_captured'), { livemode: true }),
+      ),
+    ).toBe('WEBHOOK_PAYLOAD_INVALID');
+  });
+
+  test('an unmapped type, another API version, no account or a body that is not JSON is refused', async () => {
+    for (const body of [
+      event('payment_intent.canceled', object('payment_intent_requires_capture')),
+      event('account.updated', object('account')),
+      event('payment_intent.succeeded', object('payment_intent_captured'), {
+        api_version: '2020-08-27',
+      }),
+      event('payment_intent.succeeded', object('payment_intent_captured'), { account: undefined }),
+      'not json',
+    ]) {
+      expect(await refusedPayload(body)).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
+  });
+});
+
+describe('the mapping (SC-6)', () => {
+  const payloadOf = async (body: string) => (await verified(body)).payload;
+  const AT = new Date(1764590400 * 1000).toISOString();
+  const pi = `${ACCOUNT}/pi_Fx0000000001`;
+
+  test('a hold: the subject comes from the echoed key; no key reads as a first hold', async () => {
+    const hold = object('payment_intent_requires_capture');
+    expect(
+      await payloadOf(
+        event('payment_intent.amount_capturable_updated', hold, {}, `fixora.v1.authorize.${OP}`),
+      ),
+    ).toEqual({
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      provider_reference: pi,
+      amount: { amount_minor: 12550, currency: 'USD' },
+      occurred_at: AT,
+      operation_id: OP,
+    });
+    expect(
+      await payloadOf(
+        event(
+          'payment_intent.amount_capturable_updated',
+          object('payment_intent_incremented'),
+          {},
+          `fixora.v1.adjustAuthorization.${OP}`,
+        ),
+      ),
+    ).toMatchObject({
+      subject: 'AUTHORIZATION_ADJUSTMENT',
+      amount: { amount_minor: 15000, currency: 'USD' },
+      operation_id: OP,
+    });
+    expect(await payloadOf(event('payment_intent.amount_capturable_updated', hold))).toMatchObject({
+      subject: 'AUTHORIZATION',
+      operation_id: null,
+    });
+  });
+
+  test("an echoed key of another operation, or Fixora's prefix malformed, is refused, never guessed", async () => {
+    for (const key of [`fixora.v1.capture.${OP}`, 'fixora.v1.authorize.not-a-uuid', 'fixora.v1.']) {
+      expect(
+        await codeOf(
+          verified(
+            event(
+              'payment_intent.amount_capturable_updated',
+              object('payment_intent_requires_capture'),
+              {},
+              key,
+            ),
+          ),
+        ),
+        key,
+      ).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
+    // a key of the Dashboard or another client is no echo of Fixora's
+    expect(
+      await payloadOf(
+        event(
+          'payment_intent.amount_capturable_updated',
+          object('payment_intent_requires_capture'),
+          {},
+          'dashboard-key-1',
+        ),
+      ),
+    ).toMatchObject({ subject: 'AUTHORIZATION', operation_id: null });
+  });
+
+  test('a failed hold is DECLINED; a capture CONFIRMED with the amount received', async () => {
+    expect(
+      await payloadOf(
+        event(
+          'payment_intent.payment_failed',
+          object('payment_intent_requires_action', { status: 'requires_payment_method' }),
+          {},
+          `fixora.v1.authorize.${OP}`,
+        ),
+      ),
+    ).toMatchObject({ subject: 'AUTHORIZATION', outcome: 'DECLINED', amount: null });
+    expect(
+      await payloadOf(
+        event(
+          'payment_intent.succeeded',
+          object('payment_intent_captured'),
+          {},
+          `fixora.v1.capture.${OP}`,
+        ),
+      ),
+    ).toEqual({
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      provider_reference: pi,
+      amount: { amount_minor: 14000, currency: 'USD' },
+      occurred_at: AT,
+      operation_id: OP,
+    });
+  });
+
+  test('refunds: succeeded CONFIRMED, failed or canceled DECLINED, pending refused (no fact yet)', async () => {
+    for (const type of ['refund.created', 'refund.updated']) {
+      expect(
+        await payloadOf(event(type, object('refund_succeeded'), {}, `fixora.v1.refund.${OP}`)),
+      ).toEqual({
+        subject: 'REFUND',
+        outcome: 'CONFIRMED',
+        provider_reference: `${ACCOUNT}/re_Fx0000000001`,
+        amount: { amount_minor: 4000, currency: 'USD' },
+        occurred_at: AT,
+        operation_id: OP,
+      });
+    }
+    expect(
+      await payloadOf(event('refund.failed', object('refund_succeeded', { status: 'failed' }))),
+    ).toMatchObject({ subject: 'REFUND', outcome: 'DECLINED' });
+    expect(await codeOf(verified(event('refund.created', object('refund_pending'))))).toBe(
+      'WEBHOOK_PAYLOAD_INVALID',
+    );
+  });
+
+  test('disputes carry the stage and the disputed charge (SC-3 item 6)', async () => {
+    const dispute = {
+      id: 'dp_Fx0000000001',
+      object: 'dispute',
+      amount: 14000,
+      currency: 'usd',
+      charge: 'ch_Fx0000000001',
+      payment_intent: 'pi_Fx0000000001',
+      status: 'needs_response',
+    };
+    const stages: readonly [string, Record<string, unknown>, string][] = [
+      ['charge.dispute.created', {}, 'OPENED'],
+      ['charge.dispute.updated', {}, 'UPDATED'],
+      ['charge.dispute.funds_withdrawn', {}, 'FUNDS_WITHDRAWN'],
+      ['charge.dispute.funds_reinstated', {}, 'FUNDS_REINSTATED'],
+      ['charge.dispute.closed', { status: 'won' }, 'CLOSED_WON'],
+      ['charge.dispute.closed', { status: 'lost' }, 'CLOSED_LOST'],
+      ['charge.dispute.closed', { status: 'warning_closed' }, 'CLOSED_OTHER'],
+    ];
+    for (const [type, changes, stage] of stages) {
+      expect(await payloadOf(event(type, { ...dispute, ...changes })), type).toEqual({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        provider_reference: `${ACCOUNT}/dp_Fx0000000001`,
+        amount: { amount_minor: 14000, currency: 'USD' },
+        occurred_at: AT,
+        operation_id: null,
+        dispute_stage: stage,
+        disputed_reference: `${ACCOUNT}/ch_Fx0000000001`,
+      });
+    }
+  });
+
+  test('payouts: created is the release (with its key), paid/failed/canceled the outcome', async () => {
+    const payout = object('payout_pending');
+    expect(
+      await payloadOf(event('payout.created', payout, {}, `fixora.v1.createPayout.${OP}`)),
+    ).toMatchObject({ subject: 'PAYOUT_RELEASE', outcome: 'CONFIRMED', operation_id: OP });
+    expect(await codeOf(verified(event('payout.created', payout)))).toBe('WEBHOOK_PAYLOAD_INVALID');
+    expect(await payloadOf(event('payout.paid', payout))).toMatchObject({
+      subject: 'PAYOUT_PAID',
+      outcome: 'CONFIRMED',
+      provider_reference: `${ACCOUNT}/po_Fx0000000001`,
+      operation_id: null,
+    });
+    for (const type of ['payout.failed', 'payout.canceled']) {
+      expect(await payloadOf(event(type, payout))).toMatchObject({ outcome: 'DECLINED' });
+    }
+  });
+
+  test('every subscribed type is mapped by a test above', () => {
+    expect([...STRIPE_MAPPED_EVENT_TYPES].sort()).toEqual(
+      [
+        'charge.dispute.closed',
+        'charge.dispute.created',
+        'charge.dispute.funds_reinstated',
+        'charge.dispute.funds_withdrawn',
+        'charge.dispute.updated',
+        'payment_intent.amount_capturable_updated',
+        'payment_intent.payment_failed',
+        'payment_intent.succeeded',
+        'payout.canceled',
+        'payout.created',
+        'payout.failed',
+        'payout.paid',
+        'refund.created',
+        'refund.failed',
+        'refund.updated',
+      ].sort(),
+    );
+  });
+});
+
+describe('through readPaymentWebhook (plan P2-3: the real verifier and the port normalisation)', () => {
+  // a receipt transaction with no provider-call record: every fact Fixora asked for is HELD
+  const tx = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as never;
+
+  test('each mapped payload becomes a provider fact of its subject and outcome', async () => {
+    const cases: readonly [string, Record<string, unknown>, string | null, string, string][] = [
+      [
+        'payment_intent.amount_capturable_updated',
+        object('payment_intent_requires_capture'),
+        `fixora.v1.authorize.${OP}`,
+        'AUTHORIZATION',
+        'CONFIRMED',
+      ],
+      [
+        'payment_intent.amount_capturable_updated',
+        object('payment_intent_incremented'),
+        `fixora.v1.adjustAuthorization.${OP}`,
+        'AUTHORIZATION_ADJUSTMENT',
+        'CONFIRMED',
+      ],
+      [
+        'payment_intent.payment_failed',
+        object('payment_intent_requires_action'),
+        null,
+        'AUTHORIZATION',
+        'DECLINED',
+      ],
+      [
+        'payment_intent.succeeded',
+        object('payment_intent_captured'),
+        `fixora.v1.capture.${OP}`,
+        'CAPTURE',
+        'CONFIRMED',
+      ],
+      ['refund.updated', object('refund_succeeded'), null, 'REFUND', 'CONFIRMED'],
+      [
+        'charge.dispute.created',
+        { id: 'dp_Fx0000000001', amount: 14000, currency: 'usd', charge: 'ch_Fx0000000001' },
+        null,
+        'DISPUTE',
+        'CONFIRMED',
+      ],
+      [
+        'payout.paid',
+        object('payout_pending', { status: 'paid' }),
+        null,
+        'PAYOUT_PAID',
+        'CONFIRMED',
+      ],
+    ];
+    for (const [type, data, key, subject, outcome] of cases) {
+      const delivered = await readPaymentWebhook(
+        tx,
+        await verified(event(type, data, {}, key)),
+        'stripe',
+      );
+      expect(delivered.eventId).toBe('evt_Fx0000000001');
+      expect(delivered.fact, type).toMatchObject({
+        subject,
+        outcome,
+        origin: { kind: 'PROVIDER_EVENT', source: 'payments.stripe', eventId: 'evt_Fx0000000001' },
+      });
+      expect(delivered.fact.providerReference?.startsWith(`${ACCOUNT}/`)).toBe(true);
+    }
+  });
+});
