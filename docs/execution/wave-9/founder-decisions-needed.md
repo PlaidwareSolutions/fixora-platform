@@ -539,3 +539,19 @@ Raised by `docs/implementation/FIX-MGMT-006-plan.md`. No founder value is set.
 - **Question.** The requirement asks to show exposure "where FIX-OBS-002 telemetry provides it" (FIX-PLAT-007 F-12). No read of flag exposure exists: `resolveFlag` returns a `FlagResolution` a caller may record, but nothing records or serves it.
 - **Blocks.** Nothing. The screen says exposure is not shown yet.
 - **Placeholder (fails closed).** No number is shown or inferred. Closing it: a server read of recorded resolutions per flag (a later requirement), then a column on the screen.
+
+## 9. Raised at planning: FIX-MGMT-007 (AI/model rollout management)
+
+Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
+
+### G-MGMT-007-1 Evaluation and cost evidence are not shown (lead item; plan D-7)
+
+- **Question.** The requirement asks for evaluation evidence from Intelligence and the AI worker's cost against the monthly ceiling beside a candidate version. No evaluation can be recorded or computed (FIX-INT-004 is not built), every count is withheld until the minimum group size is named (OD-W9-15), and no route reads the AI worker's cost record.
+- **Blocks.** FIX-MGMT-007 Part 2, so the requirement stays IN PROGRESS.
+- **Placeholder (fails closed).** No figure is shown or inferred. A proposal carries an evidence reference the server records and does not check; the approver reads the evidence where it is kept. Closing it: FIX-INT-004, a server read of the cost record, then the figures on the screen.
+
+### G-MGMT-007-2 The first version set and a model switch cannot be proposed from the screen (plan D-6)
+
+- **Question.** None new: OD-DIAG-011-01 was decided in founder round 34 (the approver cites the owner's recorded decision). The mechanism is not built, so the server refuses every model version switch, the first rollout of an environment included.
+- **Blocks.** Activating any version set through Management in an environment that has none.
+- **Placeholder (fails closed).** The screen offers no model choice and says why. Closing it: the server mechanism (hand-off H-2 of the FIX-DIAG-011 plan), then a model choice and the owner decision reference on the proposal form.

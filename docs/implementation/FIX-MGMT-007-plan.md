@@ -1,0 +1,91 @@
+# FIX-MGMT-007 - Plan (AI/model rollout management)
+
+**Requirement:** `docs/requirements/wave-9/FIX-MGMT-007.md` (Wave 9, sequence 14, P1; owner platform; client Management).
+**State of this plan:** written before build on 2026-12-02, on `main` at `3a43e44a` with FIX-MGMT-006 (pull request #636) underneath, whose shared pieces this screen follows.
+**Review tier:** HIGH (the requirement: AI behaviour for customers).
+**Decision rule:** recommended options adopted (owner's standing rule). No founder, legal or commercial value is set. OD-W9-17 is as decided in founder round 27.
+**Delivery in two parts.** Part 1 (this plan): the screen over the eight FIX-DIAG-011 routes, client only. Part 2: the evaluation and cost evidence, which waits for FIX-INT-004 (READY, not built) and a read of the AI worker's cost record (no route exists). **The requirement goes IN PROGRESS with Part 1 and is DONE only with Part 2.**
+
+## 1. What exists on `main` (verified)
+
+- Eight staff routes (FIX-DIAG-011): `listAiVersions`, `registerModelVersion`, `registerPromptVersion`, `registerRuleVersion`, `listAiRollouts`, `proposeAiRollout`, `approveAiRollout`, `declineAiRollout`. Keys `ai-rollout.read`, `ai-version.register`, `ai-rollout.propose`, `ai-rollout.decide`, all `platform_admin` only (migration 0132).
+- One version set (model, prompt, rule) is live per environment. The server answers its own environment only; there is no cross-environment read.
+- The server refuses, at proposal and again at approval: a provider change (`DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT`, ADR-0016), no change, and **every model version switch** (`DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED`): the owner's approval has no mechanism yet (OD-DIAG-011-01, decided in founder round 34: the approver cites the owner's recorded decision; not built, hand-off H-2 of the FIX-DIAG-011 plan). With no active set, every proposal is a model switch, so the first set of an environment cannot be proposed here.
+- What can be proposed today: a prompt change, a rule change, or both, with the model unchanged; and a rollback to an earlier superseded rollout. A second staff member approves, never the proposer.
+- A proposal names the active rollout the proposer read (`expected_active_rollout_id`); a decision names the proposal's version (`expected_version`).
+- Register, propose and approve are staff power actions (the server pin); decline is not.
+- `getModelEvaluation` exists (FIX-INT-002) but no evaluation can be recorded or computed (FIX-INT-004), and every count is withheld until the minimum group size is named (OD-W9-15).
+
+## 2. Decisions
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-1 | Route and gate | `/manage/ai`, navigation "AI versions", gate `ai-rollout.read`. Each form is shown only to a holder of its own key; every route authorises again | A tab on the flags screen (outline A-6 keeps them apart) |
+| D-2 | Calls | The eight routes through the shared command layer (`src/lib/ai/ai-api.ts`). The screen reads the rollouts and the registered versions together; either failing fails the read | A new backend route |
+| D-3 | Environments | The screen shows the environment the server names and says the others are not visible from here. AC-1's "per environment" is met per deployment: each environment's Management shows its own | Inventing a cross-environment read |
+| D-4 | Version names | A version is shown by what the server holds: provider, model key and label; prompt or rule key, number and the first 12 characters of the checksum. An id not among the 100 newest registered is shown as its short id and said to be so. Content is never shown: the server holds none | Showing prompt text |
+| D-5 | Proposing a rollout | The prompt and the rule are chosen from the registered versions; the model is shown, not chosen: it is the active one. With no active set the form is not offered and the screen says why. The statement before "Confirm" names what changes and what stays, the evidence reference and the second-person rule | Offering a model picker the server always refuses |
+| D-6 | Model switch | Not offered. The screen says a model change needs the owner's approval, which cannot be recorded yet (OD-DIAG-011-01), and that the provider is not changed here (ADR-0016). The refusal codes are still mapped, because the server is the authority | A disabled control |
+| D-7 | Evidence reference | A required field, the server's pattern (a document or ticket id, no spaces), said to be recorded and not checked. No evaluation figures are shown (Part 2; gap G-MGMT-007-1) | Free text; showing withheld zeros |
+| D-8 | Rollback | A new proposal naming an earlier superseded rollout among those read (the 50 newest). The statement shows the set it returns to against the active set. A target whose model differs from the active one is not offered (the server refuses the switch) | Editing history |
+| D-9 | Decision | Approve (never offered to the proposer) or decline (the proposer's decline reads "Withdraw"), with a reason, at the version read. A proposal made against a set that is no longer active cannot be approved: the screen says so and offers only the decline | |
+| D-10 | Registering a version | Three forms. Prompt and rule: key, number, SHA-256 checksum, reason. Model: model key and label, with the provider fixed to the active model's and shown, never typed; with no active set the model form is not offered. A registration changes nothing that runs | A provider field (AC-3) |
+| D-11 | Refusals | Every `DIAGNOSIS_AI_*` code of the eight routes mapped to closed copy (`src/lib/ai/refusals.ts`), held to the contract by a test. No server prose reaches the screen | |
+| D-12 | Switch-off | No control names `DIAGNOSIS_AI_PROVIDER`. The screen says the switch-off is configuration and is not controlled here (AC-3), and a browser test asserts no control for the provider or the switch-off exists | |
+| D-13 | Safety statement | A fixed notice: a rollout never removes human review or the deterministic safety rules (Constitution section 11 rules 4 and 8) | |
+| D-14 | Analytics | `ai_opened`, `ai_load_failed`, `ai_rollout_changed` (section 15's started and rolled back, as closed action names; "expanded" has no meaning with one set per environment), `ai_rollout_action`; README catalogue rows (FIX-MGMT-015) | Per-version analytics |
+| D-15 | Real data | Rule R-1 holds until FIX-SEC-005's live proof: the screen is proven on stubs and carries the not-for-real-data notice | |
+
+## 3. Acceptance criteria and tests
+
+| AC | Proof |
+| --- | --- |
+| AC-1 live versions as the server reports them | Browser: the active set and its environment; an unresolved id; no active set |
+| AC-2 a rollout and a rollback complete in the browser tests with the approval OD-W9-17 decides | Browser, on a stateful stub that applies the server's rules: propose a prompt change, a second person approves, the active set moves; propose a rollback, approve, it returns; the proposer is not offered approve and the server's refusal is shown if forced |
+| AC-3 no control changes the provider or the switch-off | Browser: no provider input, no model picker, no switch-off control; unit: the model registration body takes the provider from the active set |
+| AC-4 accessibility | The axe baseline covers the screen in its ready, empty and failed states |
+
+Unit tests: the version labels, the change statement, the proposal and registration checks, the rollback targets, who may decide, and the refusal table against the contract.
+
+**Broken by hand (each must fail its named test):** B1 approve offered to the proposer; B2 the model made choosable; B3 a proposal sent without the active rollout read; B4 a stale proposal still offered for approval; B5 a refusal code unmapped; B6 the provider typed in the model form.
+
+## 4. Gaps registered
+
+- **G-MGMT-007-1** evaluation and cost evidence are not shown: FIX-INT-004 is not built, no read of the AI worker's cost record exists, and counts are withheld until OD-W9-15 names N. The screen says so. Closing it is Part 2.
+- **G-MGMT-007-2** the first version set of an environment, and any model switch, cannot be proposed from the screen: the server refuses both until the owner's approval mechanism decided in founder round 34 (OD-DIAG-011-01 A) is built. The screen says so. Closing it: the server change, then a model choice and the owner decision reference on the proposal form.
+
+## 5. Implementation record (Part 1)
+
+Built on 2026-12-02 as planned; client only, no contract, migration or server change.
+
+Client (`apps/management`): `src/lib/ai/versions.ts`, `ai-api.ts`, `refusals.ts` (each with tests); `src/components/ai/ai-forms.tsx` (propose a change, propose a rollback, approve and decline, the three registrations), `ai-screen.tsx`; `src/app/manage/ai/page.tsx`; `src/lib/access.ts` (`AI_ROLLOUT_READ_PERMISSION`, the navigation entry), `require-permission.tsx` (`AiOnly`), the home link; `forwarded-operations.ts` (eight operations); `power-actions.ts` (five); the source scan; the README (screen section, four catalogue rows, seven action names); `e2e/ai-stub.ts`, `e2e/specs/ai.spec.ts`, `baseline.spec.ts`.
+
+**Deviations from the plan.**
+
+- D-8a: a rollback target must also differ from the active set in its prompt or rule (the server answers `DIAGNOSIS_AI_ROLLOUT_NO_CHANGE` otherwise), so a rollout identical to what runs is not offered.
+- D-10a: with an active set whose model is not among the 100 newest registered, the model form is not offered either (the provider is then unknown and is never typed). The screen says so.
+- D-14a: the "started" and "rolled back" events of section 15 are one report name, `ai_rollout_changed`, with the action as its state (`propose_ai_rollout:ok`, `propose_ai_rollback:ok`, `approve_ai_rollout:ok`), as the flag screen does.
+
+**Acceptance criteria.**
+
+| AC | Proof |
+| --- | --- |
+| AC-1 | `ai.spec.ts` "shows the version set the server reports ...", "with no version set ...", "an id that is not among the registered versions read ..." |
+| AC-2 | `ai.spec.ts` "a prompt change is proposed by one administrator, approved by another, and rolled back as a new rollout", "the proposer may withdraw; the server's second-person refusal is shown if an approval is forced", "a set that moved since it was read ..." |
+| AC-3 | `ai.spec.ts` first test: the closed list of every control on the screen, no label or button naming a provider or a switch-off; `ai-api.test.ts` "a registration sends the checksum ... the model's provider is the one passed from the active set"; `versions.test.ts` "the proposed set always carries the model that runs" |
+| AC-4 | axe in `ai.spec.ts` (ready, the confirmation, a waiting proposal, the moved proposal, no version set) and in `baseline.spec.ts` (ready, failed read, refused page, offline) |
+
+**Break by hand (each run, then reverted):**
+
+| # | Broken | Failed |
+| --- | --- | --- |
+| B1 | `decisionsFor` lets the proposer approve | `versions.test.ts` "the proposer may withdraw and never approve ..." |
+| B2 | a model picker added to the proposal form | `ai.spec.ts` "shows the version set ... no provider, model or switch-off control exists" |
+| B3 | `expected_active_rollout_id` not sent | `ai-api.test.ts` "a proposal always names the active rollout read ..." |
+| B4 | `stillCurrent` always true | `versions.test.ts` "a proposal made against a set that is no longer active cannot be approved" |
+| B5 | `DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID` unmapped | `refusals.test.ts` "maps every Diagnosis code the eight routes declare ..." |
+| B6 | a provider input added to the model form | `ai.spec.ts` "shows the version set ... no provider, model or switch-off control exists" |
+
+Local evidence: Management typecheck and lint clean, unit 433 (20 new), browser `ai.spec.ts` 9, `baseline.spec.ts`, `shell.spec.ts` and `flags.spec.ts` 36.
+
+**Not done (Part 2, so the requirement stays IN PROGRESS):** the evaluation and cost evidence (G-MGMT-007-1), after FIX-INT-004 and a read of the AI worker's cost record.
