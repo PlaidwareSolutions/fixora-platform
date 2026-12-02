@@ -520,9 +520,9 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### G-INT-006-1 Related figures of one agreement answer (part of OD-W9-15; raised by the FIX-INT-006 record, section 5)
 
-- **Question.** `GetModelEvaluationAgreement` answers three figures of one version set. Each is withheld below the minimum group size, and the agreement also when the disagreeing remainder is. The evaluations minus the reviewed is the number not yet reviewed, which can be small while both figures are shown. Does the minimum group size apply to such differences inside one answer?
+- **Question.** `GetModelEvaluationAgreement` answers three figures of one version set. Each is withheld below the minimum group size, and the agreement also when the disagreeing remainder is. Two differences remain. Inside one answer: the evaluations minus the reviewed (not yet reviewed) and the evaluations minus the technician-confirmed (not confirmed) can be small while the figures are shown. Over time: the counts are live and the read is not audited, so the same set read before and after one review or one withdrawal differs by one household. Does the minimum group size apply to such differences?
 - **Blocks.** Nothing in the build: no figure is shown until OD-W9-15 names a size.
-- **Placeholder (fails closed).** Every figure withheld (`MINIMUM_GROUP_SIZE_UNDECIDED`). Recommended when the size is named: withhold a figure whenever a difference it allows is below the size, the same answer the metric reads need for a market total against its regions.
+- **Placeholder (fails closed).** Every figure withheld (`MINIMUM_GROUP_SIZE_UNDECIDED`). Recommended when the size is named: withhold a figure whenever a difference it allows inside the answer is below the size (the same answer the metric reads need for a market total against its regions), and serve figures bucketed by period or rounded so that two reads cannot isolate one household.
 
 
 

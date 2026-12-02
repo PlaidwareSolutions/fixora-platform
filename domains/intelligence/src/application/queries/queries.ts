@@ -381,7 +381,9 @@ export interface AgreementQuery {
  * gone), each a `DisplayedValue` under the composed minimum (OD-W9-15; `null` on main, so every
  * figure is withheld). Not audited as a person-linked read: it returns no person, case, evaluation
  * or event identifier, and a set with no evaluation is indistinguishable from any small group.
- * Only the exact set is read, so two answers never overlap (no differencing between reads).
+ * Only the exact set is read, so the groups of two reads at one instant never overlap. The counts
+ * are live: the same set read at two instants can differ by one household (G-INT-006-1, part of
+ * OD-W9-15, as are the differences between the figures of one answer).
  */
 export async function getModelEvaluationAgreement(
   runtime: IntelligenceRuntime,
@@ -394,13 +396,12 @@ export async function getModelEvaluationAgreement(
     { type: 'ModelEvaluation', id: () => undefined },
     async () => {
       const { modelVersionId, promptVersionId, ruleVersionId } = query;
-      const invalid = [
-        ...(isUuid(modelVersionId) ? [] : ['model_version_id']),
-        ...(isUuid(promptVersionId) ? [] : ['prompt_version_id']),
-        ...(isUuid(ruleVersionId) ? [] : ['rule_version_id']),
-      ];
       if (!isUuid(modelVersionId) || !isUuid(promptVersionId) || !isUuid(ruleVersionId)) {
-        throw requestInvalid(invalid);
+        throw requestInvalid([
+          ...(isUuid(modelVersionId) ? [] : ['model_version_id']),
+          ...(isUuid(promptVersionId) ? [] : ['prompt_version_id']),
+          ...(isUuid(ruleVersionId) ? [] : ['rule_version_id']),
+        ]);
       }
       const counts = await runtime.evaluations.countAgreement(tx, {
         modelVersionId,

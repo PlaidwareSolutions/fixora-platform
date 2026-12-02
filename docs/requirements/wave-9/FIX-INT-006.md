@@ -34,7 +34,7 @@ Staff holding an Intelligence analytics permission (`platform_admin` only, OD-W9
 
 - The read returns no person, no case, no evaluation id and no source event id.
 - A version set with no evaluation answers the same shape as any other small group: it is not revealed as empty.
-- Only the exact set is read, so two answers cannot be subtracted to reveal a smaller group.
+- Only the exact set is read, so the answers of two sets at one instant cannot be subtracted to reveal a smaller group. (The same set read at two instants: G-INT-006-1.)
 - The read is not used by any transactional decision (Intelligence invariant 1).
 - Withdrawn or erased evaluations are not counted: the read counts what is stored now.
 
@@ -44,11 +44,11 @@ None.
 
 ## Authorization
 
-Server-side. Which existing Intelligence key authorizes it is set by the plan. Cross-role refusals are negative-tested.
+Server-side: `analytics.read` (plan D-4), with the staff session rules. Cross-role refusals are negative-tested.
 
 ## API Contracts
 
-One additive staff read. Set by the plan; contract and generated client updated with it.
+One additive staff read: `GET /api/v1/manage/analytics/model-evaluation-agreement` (`getModelEvaluationAgreement`, plan D-6); contract and generated client updated with it.
 
 ## Events Published
 
@@ -68,7 +68,7 @@ None expected (an index if the plan finds the read needs one).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan.
+A read: nothing to make idempotent. No audit row (plan D-5: the answer holds no person); observed as the other queries are.
 
 ## Acceptance Criteria
 
@@ -80,7 +80,7 @@ Set by the plan.
 
 ## Tests
 
-Set by the plan: the query on seeded evaluations, the suppression boundaries, the authorization matrix.
+The query on seeded evaluations, the suppression boundaries at unit and HTTP level, the authorization matrix (plan section 4).
 
 ## Out of Scope
 

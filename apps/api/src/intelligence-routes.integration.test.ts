@@ -600,7 +600,9 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
     const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
     const count = (numerator: number) => ({ status: 'SHOWN', numerator, denominator: null });
 
-    // 6 agreed, 5 disagreed, 1 not reviewed; 5 of them technician-confirmed
+    // 6 agreed, 5 disagreed, 1 not reviewed; 5 of them technician-confirmed. Provisional: 12 beside
+    // 6 of 11 says one household is not yet reviewed; whether such a difference inside one answer is
+    // withheld is OD-W9-15's (G-INT-006-1), and this expectation changes with that answer
     const shown = randomUUID();
     await evaluations(a(), { model: shown }, 5, { review: 'RESULT_READY', technician: true });
     await evaluations(a(), { model: shown }, 1, { review: 'RESULT_READY' });

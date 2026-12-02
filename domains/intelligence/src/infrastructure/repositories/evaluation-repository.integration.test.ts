@@ -284,7 +284,9 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     const record = async (
       outcome: string,
       stages: { readonly review?: string; readonly technician?: boolean } = {},
-      overrides: Partial<typeof set> & { readonly subjectUserId?: string } = {},
+      overrides: Partial<Record<keyof typeof set, string | null>> & {
+        readonly subjectUserId?: string;
+      } = {},
     ) => {
       const { subjectUserId, ...versions } = overrides;
       const base = newPrediction(subjectUserId === undefined ? {} : { subjectUserId });
@@ -327,6 +329,8 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: newId() });
     await record('RESULT_READY', { review: 'RESULT_READY' }, { promptVersionId: newId() });
     await record('RESULT_READY', { review: 'RESULT_READY' }, { ruleVersionId: newId() });
+    await record('RESULT_READY', { review: 'RESULT_READY' }, { ruleVersionId: null });
+    await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: null });
     expect(await counts()).toEqual({
       evaluations: 5,
       reviewed: 3,
