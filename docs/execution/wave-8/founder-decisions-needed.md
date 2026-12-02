@@ -895,3 +895,12 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** The search route is gated on `ops-case.read` rather than a search key, so every holder of case read may search (each kind still needs its own read key).
 - **Engineering recommendation.** Keep it until a role should search without reading cases; then seed `ops-search.read`.
 - **Placeholder (as built).** `ops-case.read`.
+
+## 25. Raised at planning: FIX-OPSW-004 (customer/property/service timeline)
+
+### G-OPSW-004-1 No read answers one timeline entry's detail (lead; raised by `docs/implementation/FIX-OPSW-004-plan.md`, F3)
+
+- **Gap.** The requirement's primary flow asks for an entry's detail on request from the owning domain's existing staff read. The owning domains' staff reads are by record, not by event, and every entry's subject is the case's own subject, which the workspace already shows.
+- **What would close it.** A staff read of one event's detail in each owning domain, under OD-W8-06 A (anything personal only on an explicit logged reveal).
+- **Placeholder (as built).** Each entry shows its kind, version, producing domain, time and identifiers only.
+
