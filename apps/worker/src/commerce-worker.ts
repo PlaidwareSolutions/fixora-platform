@@ -35,6 +35,9 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  *   repeated trigger adds nothing); the payments runner (concurrency 1, one attempt) runs the sweep
  *   within its bound. With no provider composed, the sweep's pass over unknown calls is skipped and
  *   reported; an exhausted job is logged and the next slot runs again.
+ * - G-COM-002-6 (FIX-COM-002 Part 4): the same job then runs `CreateCapturePayouts`, which reads the
+ *   provider's fee of each confirmed capture and creates its payout `NOT_ELIGIBLE`. With no provider
+ *   composed it reads nothing and reports so.
  */
 export const RECONCILE_PAYMENTS_JOB_NAME = 'commerce-reconcile-payments';
 
@@ -189,6 +192,19 @@ export function createCommerceWorker(deps: {
         provider_composed: summary.providerComposed,
         interrupted: summary.interrupted,
         ...summary.outcomes,
+      });
+      // G-COM-002-6 (FIX-COM-002 Part 4): in the same slot and within the same bound, the fee of
+      // each confirmed capture is recorded and its payout created NOT_ELIGIBLE; nothing is released
+      const payouts = await commerce.jobs.createCapturePayouts({
+        shouldStop: () =>
+          deps.signal?.aborted === true ||
+          Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+      });
+      deps.logger.info('commerce create-capture-payouts run', {
+        captures: payouts.captures,
+        provider_composed: payouts.providerComposed,
+        interrupted: payouts.interrupted,
+        ...payouts.outcomes,
       });
     },
     onExhausted(job: EventJob, error: unknown): Promise<void> {

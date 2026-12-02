@@ -1,3 +1,4 @@
+import type { Money } from '@fixora/money';
 import {
   PROVIDER_OUTCOME_UNKNOWN,
   type ProviderCallContext,
@@ -118,6 +119,49 @@ export function readBoundStatus(
       ),
     (value) => readStatusAnswer(value, [subject]),
   );
+}
+
+/** What the provider's record shows of a succeeded capture's fees (G-COM-002-6). */
+export interface CaptureFeeReading {
+  /** The amount captured, as the provider's record shows it now. */
+  readonly amount: Money;
+  /** The provider's own card processing fee of that capture. */
+  readonly processingFee: Money;
+}
+
+/**
+ * G-COM-002-6 (ADR-0021 SC-3 item 4): the provider's card processing fee of a capture Fixora already
+ * recorded, read by the capture's provider reference. It moves no money, settles no call record and
+ * mints no fact: the fee is the provider's number, which the owning domain records beside a capture
+ * it has applied. `null` when the record is absent, not a succeeded capture of that reference, or
+ * does not show the fee yet; the caller reads again later. A provider failure throws, as any read.
+ */
+export async function readCaptureProcessingFee(
+  providers: RegisteredPaymentProviders,
+  query: { readonly providerReference: string },
+  context: ProviderCallContext,
+): Promise<CaptureFeeReading | null> {
+  assertRegistered(providers, 'readCaptureProcessingFee');
+  if (!isRecord(query) || !isProviderReference(query.providerReference)) {
+    throw new TypeError('readCaptureProcessingFee: query needs the capture provider reference');
+  }
+  const answer = await readBoundStatus(
+    providers,
+    'CAPTURE',
+    { providerReference: query.providerReference },
+    context,
+  );
+  if (
+    !answer.found ||
+    answer.status !== 'SUCCEEDED' ||
+    answer.providerReference !== query.providerReference ||
+    answer.amount === null ||
+    answer.processingFee === null ||
+    answer.processingFee === undefined
+  ) {
+    return null;
+  }
+  return Object.freeze({ amount: answer.amount, processingFee: answer.processingFee });
 }
 
 /** Reads a payee's onboarding status (`getPayeeStatus`); not a money fact. */

@@ -97,7 +97,13 @@ export type {
   PaymentCallState,
   ResolveOutcome,
 } from './calls.js';
-export { observeProviderFact, readPayeeStatus, rejoinPaymentFact } from './reads.js';
+export {
+  observeProviderFact,
+  readCaptureProcessingFee,
+  readPayeeStatus,
+  rejoinPaymentFact,
+} from './reads.js';
+export type { CaptureFeeReading } from './reads.js';
 export {
   PAYMENT_WEBHOOK_OUTCOMES,
   heldOperationIdOf,
