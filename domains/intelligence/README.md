@@ -29,7 +29,9 @@ importable only from `apps/`). The metric catalogue (OD-W9-13 A) is five event-c
 `src/domain/value-objects/metric-catalog.ts`, values only. Every count is withheld until the owner
 names the minimum group size (`MINIMUM_GROUP_SIZE` is `null`, OD-W9-15), and every evaluation write
 is refused until a consent reader is composed (OD-W9-14). `apps/api` serves six staff routes under
-`/api/v1/manage/analytics`, held by `platform_admin` only. No event, consumer or job (FIX-INT-004).
+`/api/v1/manage/analytics`, held by `platform_admin` only, and one staff list added for the Management
+screen (FIX-MGMT-011 D-2: `listAnalyticsCatalog`, `analytics.read`; the metric list and the known
+projection with their recorded state, and no count). No event, consumer or job (FIX-INT-004).
 The plan is `docs/implementation/FIX-INT-002-plan.md`.
 
 **FIX-INT-004 (events, consumers and jobs).** Migration `_intelligence-evaluation-links-and-erasure.sql`

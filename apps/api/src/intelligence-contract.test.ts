@@ -17,6 +17,7 @@ const contract = loadApiContract({ repositoryRoot, baseline: false });
 const document = contract.document as Record<string, unknown>;
 
 const OPERATIONS = [
+  ['get', '/api/v1/manage/analytics/catalog', '200'],
   ['get', '/api/v1/manage/analytics/metrics/{metricKey}', '200'],
   ['get', '/api/v1/manage/analytics/metrics/{metricKey}/geo-density', '200'],
   ['post', '/api/v1/manage/analytics/metrics/{metricKey}/versions', '201'],
