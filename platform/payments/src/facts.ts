@@ -1,6 +1,10 @@
 import type { Money } from '@fixora/money';
 
-import { type PaymentFactSubject, isFixoraInitiatedSubject } from './ports.js';
+import {
+  type PaymentDisputeDetail,
+  type PaymentFactSubject,
+  isFixoraInitiatedSubject,
+} from './ports.js';
 
 /**
  * Provider facts (FIX-COM-006 plan D-6; ADR-0019 PC-7). A fact is the provider's statement about one
@@ -66,6 +70,11 @@ export interface PaymentProviderFact {
    * settlement). The owning domain applies it only with a person's confirmation.
    */
   readonly needsConfirmation: boolean;
+  /**
+   * ADR-0021 SC-3 item 6 (FIX-COM-006 P2-D3): on a `DISPUTE` fact whose provider stated it, the
+   * dispute's stage and the disputed charge. Absent on every other fact.
+   */
+  readonly dispute?: PaymentDisputeDetail;
 }
 
 const MINTED = new WeakSet<object>();
@@ -82,6 +91,9 @@ export function mintPaymentFact(fact: PaymentProviderFact): PaymentProviderFact 
   if (isFixoraInitiatedSubject(fact.subject) === (fact.ask.kind === 'NONE')) {
     throw new TypeError('mintPaymentFact: the ask does not fit the subject');
   }
+  if (fact.dispute !== undefined && fact.subject !== 'DISPUTE') {
+    throw new TypeError('mintPaymentFact: only a dispute fact carries a dispute stage');
+  }
   // a Date is mutable even when the object holding it is frozen: each read gets a fresh copy
   const time = fact.occurredAt === null ? null : fact.occurredAt.getTime();
   const frozen: PaymentProviderFact = Object.freeze(
@@ -95,6 +107,7 @@ export function mintPaymentFact(fact: PaymentProviderFact): PaymentProviderFact 
         origin: Object.freeze({ ...fact.origin }),
         // a read is never applied without a person (PC-5a option B), whatever the caller says
         needsConfirmation: fact.needsConfirmation || fact.origin.kind === 'PROVIDER_READ',
+        ...(fact.dispute === undefined ? {} : { dispute: Object.freeze({ ...fact.dispute }) }),
       },
       {
         occurredAt: {

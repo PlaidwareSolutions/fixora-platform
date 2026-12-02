@@ -446,6 +446,12 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         origin: { kind: 'PROVIDER_EVENT', source: 'payments.stripe', eventId: 'evt_Fx0000000001' },
       });
       expect(delivered.fact.providerReference?.startsWith(`${ACCOUNT}/`)).toBe(true);
+      // P2-D3 (SC-3 item 6): the port reads the dispute's stage and disputed charge, and only there
+      expect(delivered.fact.dispute, type).toEqual(
+        subject === 'DISPUTE'
+          ? { stage: 'OPENED', disputedReference: `${ACCOUNT}/ch_Fx0000000001` }
+          : undefined,
+      );
     }
   });
 });

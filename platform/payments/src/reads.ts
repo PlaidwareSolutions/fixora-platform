@@ -11,6 +11,7 @@ import {
   InvalidAnswer,
   invalidResponse,
   isProviderReference,
+  isValidInstant,
   readPayeeStatusAnswer,
   readStatusAnswer,
 } from './answers.js';
@@ -74,6 +75,15 @@ function checkQuery(query: unknown, where: string): StatusQuery {
     )
   ) {
     throw new TypeError(`${where}: a read is bound to an operation id or a provider reference`);
+  }
+  // FIX-COM-006 P2-D3: what narrows a read by operation id is a recorded reference or instant
+  for (const key of ['accountReference', 'paymentReference'] as const) {
+    if (query[key] !== undefined && !isProviderReference(query[key])) {
+      throw new TypeError(`${where}: ${key} must be a provider reference`);
+    }
+  }
+  if (query.notBefore !== undefined && !isValidInstant(query.notBefore)) {
+    throw new TypeError(`${where}: notBefore must be a valid Date`);
   }
   return query as unknown as StatusQuery;
 }

@@ -34,6 +34,7 @@ import {
   newWorld,
   person,
   seedJob,
+  seedPayeeReference,
   seedProfile,
   usd,
 } from './application.test-support.js';
@@ -134,6 +135,8 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     const job = seedJob(world);
     const { paymentId, operationId } = await timedOut(job);
     expect((await staffView(paymentId)).state).toBe('AUTHORIZATION_PENDING');
+    // FIX-COM-006 P2-D3: the payee's recorded account narrows the read by operation id
+    await inTx((tx) => seedPayeeReference(tx, job, fake.providers.provider));
 
     // a confirmation before the read has nothing established to confirm
     const early = await appRejection(confirm(paymentId, operationId));
@@ -151,9 +154,16 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       reconciliationKind: 'CONFIRMATION_REQUIRED',
       resolved: false,
     });
-    expect(fake.sentInputs('getPaymentStatus')).toEqual([
-      expect.objectContaining({ operationId, subject: 'AUTHORIZATION' }),
-    ]);
+    // P2-D3 (ADR-0021 SC-7): bound to the operation id, on the payee's recorded account, from the
+    // call record's claim time; an authorization read names no payment
+    const sentRead = fake.sentInputs('getPaymentStatus')[0] as Record<string, unknown>;
+    expect(fake.sentInputs('getPaymentStatus')).toHaveLength(1);
+    expect(sentRead).toEqual({
+      operationId,
+      subject: 'AUTHORIZATION',
+      accountReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      notBefore: expect.any(Date) as unknown,
+    });
     // never sent again (PC-5)
     expect(fake.scripts.authorize.callCount).toBe(1);
     expect((await staffView(paymentId)).state).toBe('AUTHORIZATION_PENDING');

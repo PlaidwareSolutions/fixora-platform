@@ -49,6 +49,59 @@ describe('readPaymentWebhook', () => {
       origin: { kind: 'PROVIDER_EVENT', source: 'payments.acme', eventId: 'evt_1' },
     });
     expect(fact.occurredAt).toEqual(AT);
+    // P2-D3: a dispute whose provider stated no stage carries none
+    expect('dispute' in fact).toBe(false);
+  });
+
+  test('FIX-COM-006 P2-D3: a dispute carries its stage and the disputed charge; nothing else may', async () => {
+    const dispute = (
+      extra: Record<string, unknown>,
+      subject: 'DISPUTE' | 'CAPTURE' = 'DISPUTE',
+    ) => ({
+      ...paymentWebhookData({
+        subject,
+        outcome: 'CONFIRMED',
+        providerReference: subject === 'DISPUTE' ? 'acct_1/dp_1' : 'ch_none',
+        amount: money(12_550n, 'USD'),
+        occurredAt: AT,
+      }),
+      ...extra,
+    });
+    let n = 0;
+    const read = async (data: unknown) =>
+      readPaymentWebhook(
+        empty,
+        await verifiedPaymentWebhook(`evt_d${String((n += 1))}`, data),
+        'acme',
+      );
+    const { fact } = await read(
+      paymentWebhookData({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: 'acct_1/dp_1',
+        amount: money(12_550n, 'USD'),
+        occurredAt: AT,
+        dispute: { stage: 'FUNDS_WITHDRAWN', disputedReference: 'acct_1/ch_1' },
+      }),
+    );
+    expect(fact.dispute).toEqual({ stage: 'FUNDS_WITHDRAWN', disputedReference: 'acct_1/ch_1' });
+    expect(Object.isFrozen(fact.dispute)).toBe(true);
+    expect((await read(dispute({ dispute_stage: 'CLOSED_LOST' }))).fact.dispute).toEqual({
+      stage: 'CLOSED_LOST',
+      disputedReference: null,
+    });
+    for (const bad of [
+      dispute({ dispute_stage: 'WON' }),
+      dispute({ dispute_stage: 7 }),
+      dispute({ dispute_stage: 'OPENED', disputed_reference: 'ch 1' }),
+      // a disputed charge with no stage states nothing readable
+      dispute({ disputed_reference: 'acct_1/ch_1' }),
+      // no other subject carries either
+      dispute({ dispute_stage: 'OPENED' }, 'CAPTURE'),
+      dispute({ disputed_reference: 'acct_1/ch_1' }, 'CAPTURE'),
+    ]) {
+      expect(await code(() => read(bad))).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
   });
 
   test('a fact about an object Fixora asked for that joins no record is HELD (second review M3)', async () => {
