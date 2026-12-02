@@ -40,7 +40,7 @@ export const paymentsSection = defineSection('payments', {
   PAYMENT_PROVIDER_SECRET: field
     .string({
       description:
-        "The provider's server API key of this environment's test-mode account (a restricted key, rk_test_)",
+        "The provider's server API key of this environment's test-mode account (a secret key sk_test_ or a restricted key rk_test_)",
       owner: OWNER,
     })
     .secret()

@@ -59,6 +59,17 @@ describe('composePayments', () => {
     expect(load({ ...runtime, PAYMENT_PROVIDER: 'unselected' })).toBeUndefined();
   });
 
+  test("PAYMENT_PROVIDER unset with sk_test_ and pk_test_ present and no webhook secret boots and composes nothing (the owner's Railway state, 2026-12-02)", () => {
+    const keys = {
+      ...runtime,
+      PAYMENT_PROVIDER_SECRET: key('sk', 'test'),
+      PAYMENT_PUBLISHABLE_KEY: key('pk', 'test'),
+    };
+    expect(load(keys)).toBeUndefined();
+    // and with stripe before the endpoint exists, start-up is refused naming the webhook secret
+    expect(() => load({ ...keys, PAYMENT_PROVIDER: 'stripe' })).toThrow(/PAYMENT_WEBHOOK_SECRET/);
+  });
+
   test('stripe composes the registered ports, the publishable key and /webhooks/payments/stripe', () => {
     const payments = load(stripe);
     expect(payments).toBeDefined();

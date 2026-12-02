@@ -272,8 +272,8 @@ export const SEALED_SELECTORS = Object.freeze([
     names: Object.freeze(['EMAIL_PROVIDER_SECRET', 'EMAIL_PROVIDER_WEBHOOK_SECRET']),
   }),
   // FIX-COM-006 Part 2 (plan P2-D9): with PAYMENT_PROVIDER=stripe the API seals the server key, the
-  // webhook secret and the publishable key, the worker the server key only; with unselected (every
-  // manifest, OD-W6-09) they may be absent
+  // webhook secret and the publishable key, the worker the server key and the publishable key (set
+  // there by the owner; the worker reads only the server key); with unselected they may be absent
   Object.freeze({
     key: 'PAYMENT_PROVIDER',
     value: 'stripe',

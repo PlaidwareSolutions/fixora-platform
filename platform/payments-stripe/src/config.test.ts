@@ -87,6 +87,24 @@ describe('the payments section (P2-D9)', () => {
     ).toBe('stripe');
   });
 
+  test("the owner's Railway state of 2026-12-02: sk_test_ and pk_test_ set, no webhook secret, provider unset", () => {
+    // PAYMENT_PROVIDER unset (its default, unselected): the keys are present and never read
+    const unset = config({
+      PAYMENT_PROVIDER: 'unselected',
+      PAYMENT_PROVIDER_SECRET: new SecretValue(key('sk', 'test')),
+      PAYMENT_WEBHOOK_SECRET: undefined,
+    });
+    expect(paymentApiSettingsFrom(unset, 'development')).toEqual({ provider: 'unselected' });
+    expect(paymentWorkerSettingsFrom(unset, 'staging')).toEqual({ provider: 'unselected' });
+    // switched to stripe before the endpoint exists: the worker composes with the sk_test_ key, and
+    // the API refuses to start, naming PAYMENT_WEBHOOK_SECRET only (never a value)
+    const stripe = { ...unset, PAYMENT_PROVIDER: 'stripe' } as PaymentsConfig;
+    expect(paymentWorkerSettingsFrom(stripe, 'staging').provider).toBe('stripe');
+    expect(findings(() => paymentApiSettingsFrom(stripe, 'staging'))).toEqual([
+      expect.objectContaining({ key: 'PAYMENT_WEBHOOK_SECRET', code: 'CONFIG_MISSING' }),
+    ]);
+  });
+
   test('stripe without the keys refuses the start, naming each missing key', () => {
     const empty = config({
       PAYMENT_PROVIDER_SECRET: undefined,

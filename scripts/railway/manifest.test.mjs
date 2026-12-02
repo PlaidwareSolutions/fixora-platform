@@ -2742,8 +2742,10 @@ describe('verify', () => {
           assert.ok(shippedApi.sealedVariables.includes(name), `${file} api seals ${name}`);
           assert.equal(Object.hasOwn(shippedApi.variables, name), false, `${file} ${name}`);
         }
-        // the worker seals only the server key: it receives no webhook and opens no entry
+        // the worker seals the server key and the publishable key the owner set on it (2026-12-02),
+        // never the webhook secret: it receives no webhook
         assert.ok(shippedWorker.sealedVariables.includes('PAYMENT_PROVIDER_SECRET'), file);
+        assert.ok(shippedWorker.sealedVariables.includes('PAYMENT_PUBLISHABLE_KEY'), file);
         assert.equal(shippedWorker.sealedVariables.includes('PAYMENT_WEBHOOK_SECRET'), false);
       }
       const KEY = 'PAYMENT_WEBHOOK_SECRET';
