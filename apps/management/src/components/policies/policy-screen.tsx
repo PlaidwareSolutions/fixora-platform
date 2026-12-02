@@ -19,6 +19,7 @@ import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
 import { scopeText } from '../../lib/policies/scope';
+import { seedFromVersion } from '../../lib/policies/seed';
 import {
   type VersionSummary,
   authorableParameters,
@@ -34,7 +35,7 @@ import { RefusalNotice } from '../common/refusal-notice';
 import { OutcomeView } from './outcome-view';
 import { LifecycleStepForm } from './lifecycle-forms';
 import { PreviewPanel } from './preview-panel';
-import { type FormContext, type ScopeOptions, VersionForm } from './version-form';
+import { type FormContext, type ScopeOptions, VersionForm, seedVersionDraft } from './version-form';
 
 /**
  * `/manage/policies/{policyName}` (FIX-MGMT-004): the policy's versions in every state with scope and
@@ -96,7 +97,16 @@ function useScopeOptions(canRead: boolean, attempt: number): ScopeOptions {
   return canRead ? options : { ...options, markets_state: 'not_permitted' };
 }
 
-function VersionValues({ versionId }: { readonly versionId: string }) {
+/** Fills the draft form from a version read here (FIX-MGMT-014 D-5); absent when no draft may be made. */
+type StartFrom = (detail: PolicyVersionDetailResponse) => void;
+
+function VersionValues({
+  versionId,
+  onStartFrom,
+}: {
+  readonly versionId: string;
+  readonly onStartFrom?: StartFrom | undefined;
+}) {
   const deps = useCommandDeps();
   const [answer, setAnswer] = useState<
     | { readonly ok: true; readonly data: PolicyVersionDetailResponse }
@@ -125,36 +135,53 @@ function VersionValues({ versionId }: { readonly versionId: string }) {
   }
   const entries = Object.entries(answer.data.values);
   return (
-    <dl data-testid={`values-${versionId}`}>
-      {entries.length === 0 ? (
-        <div>
-          <dt>Values</dt>
-          <dd>none</dd>
-        </div>
-      ) : (
-        entries.map(([name, value]) => (
-          <div key={name}>
-            <dt>
-              <code>{name}</code>
-            </dt>
-            <dd>{valueText(value)}</dd>
+    <>
+      <dl data-testid={`values-${versionId}`}>
+        {entries.length === 0 ? (
+          <div>
+            <dt>Values</dt>
+            <dd>none</dd>
           </div>
-        ))
+        ) : (
+          entries.map(([name, value]) => (
+            <div key={name}>
+              <dt>
+                <code>{name}</code>
+              </dt>
+              <dd>{valueText(value)}</dd>
+            </div>
+          ))
+        )}
+        <dt>Created</dt>
+        <dd>{instantText(answer.data.created_at)}</dd>
+        <dt>Approved</dt>
+        <dd>{instantText(answer.data.approved_at, 'not approved')}</dd>
+      </dl>
+      {onStartFrom === undefined ? null : (
+        <p>
+          <button
+            type="button"
+            data-testid={`start-from-${versionId}`}
+            onClick={() => {
+              onStartFrom(answer.data);
+            }}
+          >
+            Start a new draft from {answer.data.policy_version}
+          </button>
+        </p>
       )}
-      <dt>Created</dt>
-      <dd>{instantText(answer.data.created_at)}</dd>
-      <dt>Approved</dt>
-      <dd>{instantText(answer.data.approved_at, 'not approved')}</dd>
-    </dl>
+    </>
   );
 }
 
 function VersionRow({
   version,
   names,
+  onStartFrom,
 }: {
   readonly version: VersionSummary;
   readonly names: ReadonlyMap<string, string>;
+  readonly onStartFrom?: StartFrom | undefined;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -176,7 +203,9 @@ function VersionRow({
         >
           {open ? 'Hide' : 'Show'} the values of {version.policy_version}
         </button>
-        {open ? <VersionValues versionId={version.policy_version_id} /> : null}
+        {open ? (
+          <VersionValues versionId={version.policy_version_id} onStartFrom={onStartFrom} />
+        ) : null}
       </td>
     </tr>
   );
@@ -243,8 +272,12 @@ function LifecycleSection({
 export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const deps = useCommandDeps();
   const shell = useShell();
-  const { reporter } = useServices();
+  const { reporter, drafts } = useServices();
   const { state, refresh, reading } = usePolicy(policyName);
+  // each fill from an earlier version mounts the draft form again, so it reads the drafts written
+  const [seeded, setSeeded] = useState(0);
+  // the source notice takes focus once, after the fill, not on a later remount (offline and back)
+  const [focusSeed, setFocusSeed] = useState(false);
   const [outcome, setOutcome] = useState<Outcome<PolicyRefusal> | undefined>(undefined);
   const [blocked, setBlocked] = useState<PolicyRefusal | undefined>(undefined);
   const [marketsAttempt, setMarketsAttempt] = useState(0);
@@ -300,6 +333,26 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           onBlock: setBlocked,
         };
   const canCreate = holds(shell.permissions, POLICY_VERSION_CREATE_PERMISSION);
+  // a rollback is a new draft authored from an earlier version (FIX-MGMT-014 D-5; OD-W8-22 A)
+  const startFrom: StartFrom | undefined =
+    // not while the screen is stale or reading (the draft form's own request may be in flight)
+    canCreate && context !== undefined && context.blocked === undefined && parameters !== undefined
+      ? (detail) => {
+          const offered = {
+            markets: new Set((options.markets ?? []).map((market) => market.id)),
+            regions: new Set((options.regions ?? []).map((region) => region.id)),
+          };
+          seedVersionDraft(
+            drafts,
+            policyName,
+            detail.policy_version,
+            seedFromVersion(parameters, detail, offered),
+          );
+          setOutcome(undefined);
+          setSeeded((n) => n + 1);
+          setFocusSeed(true);
+        }
+      : undefined;
 
   return (
     <>
@@ -373,6 +426,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
                     key={version.policy_version_id}
                     version={version}
                     names={options.names}
+                    onStartFrom={startFrom}
                   />
                 ))}
               </tbody>
@@ -399,6 +453,11 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
             </p>
           ) : canCreate && context !== undefined ? (
             <VersionForm
+              key={seeded}
+              focusSource={focusSeed}
+              onSourceFocused={() => {
+                setFocusSeed(false);
+              }}
               context={context}
               policyName={policyName}
               parameters={parameters}
