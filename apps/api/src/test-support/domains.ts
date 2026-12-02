@@ -13,6 +13,10 @@ import {
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
+import {
+  MINIMUM_GROUP_SIZE,
+  composeIntelligenceApplication,
+} from '@fixora/domain-intelligence/application';
 import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   PENDING_TRANSITION_SINK,
@@ -186,6 +190,21 @@ export function stubOperationsRoutes(): ApiDomains['operations'] {
   });
 }
 
+/** FIX-INT-002: the Intelligence routes over a refusing database, no minimum group size (OD-W9-15). */
+export function stubIntelligenceRoutes(): ApiDomains['intelligence'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  return Object.freeze({
+    application: composeIntelligenceApplication({
+      logger,
+      database: NO_DATABASE,
+      minimumGroupSize: MINIMUM_GROUP_SIZE,
+    }),
+  });
+}
+
 /** FIX-GROW-002: the Growth routes over a refusing database and ports that answer nothing. */
 export function stubGrowthRoutes(): ApiDomains['growth'] {
   const logger = createLogger({
@@ -251,6 +270,7 @@ export function stubApiDomains(): ApiDomains {
     }),
     commerce: stubCommerceRoutes(),
     operations: stubOperationsRoutes(),
+    intelligence: stubIntelligenceRoutes(),
     growth: stubGrowthRoutes(),
     // FIX-PLAT-010: the route-table stub reads and writes no flag
     featureFlags: Object.freeze({

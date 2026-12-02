@@ -121,6 +121,8 @@ import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-ex
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
+import { composeIntelligenceRoutes } from '../composition/intelligence.js';
+import { composeIntelligenceApplication } from '@fixora/domain-intelligence/application';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
@@ -537,6 +539,11 @@ export interface StartIdentityApiOptions {
   readonly flagDefinitions?: readonly FlagDefinition[];
   /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
   readonly operationsEscalationReasons?: readonly string[];
+  /**
+   * FIX-INT-002 (OD-W9-15): the minimum group size a suite composes to prove the boundary; absent,
+   * the bootstrap's composition (`null`: every count withheld).
+   */
+  readonly intelligenceMinimumGroupSize?: number;
   /**
    * FIX-OPS-002 Part 2: the Operations manual-action ports; the real adapters over the harness's
    * Fulfillment and Service Execution applications by default, as the bootstrap.
@@ -1292,6 +1299,18 @@ export async function startIdentityApi(
             outbox,
           }),
         },
+        // FIX-INT-002: the Intelligence staff routes over the harness's database, as the bootstrap
+        // unless the suite names a minimum group size
+        intelligence:
+          options.intelligenceMinimumGroupSize === undefined
+            ? composeIntelligenceRoutes({ database: faults, logger })
+            : {
+                application: composeIntelligenceApplication({
+                  database: faults,
+                  logger,
+                  minimumGroupSize: options.intelligenceMinimumGroupSize,
+                }),
+              },
         // FIX-GROW-002: the Growth routes over the harness's database; no freshness bound and no
         // attribution rule, as the bootstrap (G-GROW-003-1, OD-W9-10)
         growth: {
