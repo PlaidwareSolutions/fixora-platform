@@ -35,6 +35,8 @@ Staff holding the `dispatch.*` permissions (today `platform_admin`; `ops_agent` 
 4. Read the request's work orders (`listWorkOrdersForServiceRequestAsStaff`).
 5. Once FIX-OPS-002 exists: open or link the `OpsCase` for the exception and record the action as a `ManualAction` (a later part; the plan decides whether it is one pull request or two).
 
+> **Note (Part 2, 2026-12-02).** Built: the workbench opens or finds the request's dispatch case (`docs/implementation/FIX-OPSW-006-plan.md` section 11). Not built as written: an action done on the workbench is not recorded as a `ManualAction`; only a takeover proposed in the case is. This is gap G-OPSW-006-5 and is decided before the row is set DONE.
+
 ## Business Rules / Invariants
 
 - "Ops uses owning-domain operations, never direct DB updates" (journey 2).

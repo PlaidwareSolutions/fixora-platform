@@ -194,7 +194,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [blocked, setBlocked] = useState<DispatchRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
-  // the case the server named on this screen (Part 2, P2-3): kept across re-reads of the request
+  // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const scope = dispatchScope(requestId);
 
@@ -258,6 +258,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           disabled={busy}
           onClick={() => {
             shell.retryAccess?.();
+            // the case shown is what the server last answered here; Refresh asks it again (P2-3)
+            setCaseLink(undefined);
             refresh();
           }}
         >

@@ -617,12 +617,21 @@ test('the case link: nothing is sent until Confirm, the case is opened once abou
     subject_id: requestId(1),
   });
   expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
-  // the request itself was not touched, and a re-read keeps the link
+  // the request itself was not touched
   expect(posts(ds)).toHaveLength(1);
   expect(ds.find(requestId(1))?.version).toBe(5);
-  await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(linked).toBeVisible();
   await axe(page);
+  // Refresh drops what was shown and asks again: the server now names the working case, with a
+  // new key, and opens nothing
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(linked).toHaveCount(0);
+  expectConsoleErrors(REFUSED_STATUS);
+  await confirm(page, 'open-case');
+  await expect(linked).toHaveAttribute('data-how', 'existing');
+  await expect(page.getByTestId('case-link')).toHaveAttribute('href', `/ops/cases/${caseId(1)}`);
+  expect(casePosts(ds)).toHaveLength(2);
+  expect(casePosts(ds)[1]?.key).not.toBe(sent[0]?.key);
+  expect(ds.cases.size).toBe(1);
   expect(ds.violations).toEqual([]);
 });
 

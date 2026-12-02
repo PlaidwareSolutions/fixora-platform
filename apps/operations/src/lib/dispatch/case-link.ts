@@ -54,25 +54,33 @@ export async function openDispatchCase(
   requestId: string,
 ): Promise<DispatchResult<DispatchCaseLink>> {
   const body = dispatchCaseBody(requestId);
+  const key = `${scope}:open-case`;
   let existing: string | undefined;
+  let reference = '';
   const answer = await submitCommand<OpsCaseCommandResponse, DispatchRefusal>(
     deps,
-    `${scope}:open-case`,
+    key,
     body,
-    (intent) => deps.api.call('createOpsCase', { body, ...keyed(intent) }),
+    (intent) => {
+      reference = intent.correlationId;
+      return deps.api.call('createOpsCase', { body, ...keyed(intent) });
+    },
     (failure) => {
       existing = existingCaseOf(failure);
       return dispatchRefusalOf(failure);
     },
   );
   if (answer.ok) {
-    return {
-      ok: true,
-      data: { how: 'opened', caseId: answer.data.case.id },
-      replayed: answer.replayed,
-    };
+    // the client does not check a success body: a case that is not an identifier is no link
+    const opened = (answer.data as { case?: { id?: unknown } } | null | undefined)?.case?.id;
+    if (typeof opened !== 'string' || !UUID.test(opened)) {
+      return { ok: false, refusal: { id: 'case_not_opened', effect: 'keep', reference } };
+    }
+    return { ok: true, data: { how: 'opened', caseId: opened }, replayed: answer.replayed };
   }
   if (existing !== undefined) {
+    // an answer, so this submission is over: the next click is a new one with its own key
+    deps.drafts.forgetIntent(key);
     return { ok: true, data: { how: 'existing', caseId: existing }, replayed: false };
   }
   return answer;

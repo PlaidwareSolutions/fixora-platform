@@ -720,11 +720,11 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **What would close it.** An Operations staff read of the working cases of a subject (a contract change of the Operations domain).
 - **Placeholder (as built).** One command, "Open or find the case": it opens the case or shows the one the server's duplicate refusal names. Nothing is looked up before the person asks.
 
-### G-OPSW-006-5 Most dispatch actions are not manual-action kinds (lead; raised by the FIX-OPSW-006 plan, Part 2, P2-F3; FIX-OPS-006)
+### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (owner and lead; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
 
-- **Gap.** Of the dispatch commands only the takeover is a `ManualAction` kind. Start matching, generate, offer, escalate and assign done from the workbench are audited by Fulfillment but are not records of the case.
-- **What would close it.** FIX-OPS-006 (manual actions with recorded input) adds dispatch assign; the others need their own kinds or a decision that they are not manual actions.
-- **Placeholder (as built).** The case section says a takeover through the case is proposed in the case and needs a second person; the workbench's own commands are unchanged.
+- **Gap.** The requirement's step 5 says to "record the action as a `ManualAction`". Start matching, generate, offer, escalate and assign are not manual-action kinds. The takeover is one (`DISPATCH_TAKEOVER`), but the workbench's direct takeover (the FIX-FUL-008 power action) writes none, also when a case is linked; only a takeover proposed in the case, with a second person, is recorded. Fulfillment audits every one of these commands either way.
+- **What would close it.** A decision: the workbench's takeover goes through the case (propose, second person, execute) once a case is linked, or the direct path stays and step 5 is narrowed to the case link. For the other actions, new kinds: a row for manual actions with recorded input, dispatch assign among them, is proposed as FIX-OPS-006 in pull request #645.
+- **Placeholder (as built).** The case section says a takeover through the case is proposed in the case and needs a second person, and that a takeover done on the workbench is not recorded in the case. The workbench's own commands are unchanged. FIX-OPSW-006 is not set DONE on this.
 
 ## 12. Raised at planning: FIX-OPS-004 (Operations canonical events and consumers, Part A1)
 

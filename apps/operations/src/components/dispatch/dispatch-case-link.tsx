@@ -9,15 +9,11 @@ import {
   openDispatchCase,
 } from '../../lib/dispatch/case-link';
 import type { DispatchRefusal } from '../../lib/dispatch/refusals';
-import { useAction } from '../../lib/review/use-action';
+import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
 import { ActionPanel } from '../review/action-panel';
 import { shortRef } from '../review/labels';
-import {
-  DISPATCH_REPORTS,
-  type DispatchContext,
-  useDispatchRefusalHandler,
-} from './dispatch-forms';
+import { type DispatchContext, useDispatchRefusalHandler } from './dispatch-forms';
 
 /**
  * The request's Operations case (FIX-OPSW-006 Part 2, P2-1 to P2-5). One command opens the
@@ -27,9 +23,20 @@ import {
  * no `ops-case.create`, no control; no `ops-case.read`, the reference without a link. Nothing here
  * changes the request, and nothing is reported but the closed action name.
  */
+/**
+ * The case command's reports (review item 5): never `dispatch_override_completed`, which counts
+ * dispatch overrides (specification section 15). Section 15 names no event for a case link, so the
+ * screen's own closed action name is used for both outcomes; the state is `open-case:<outcome>`.
+ */
+export const CASE_LINK_REPORTS: ActionReportNames = Object.freeze({
+  ok: 'dispatch_action',
+  failed: 'dispatch_action',
+  route: '/ops/dispatch',
+});
+
 export function DispatchCaseLinkSection({ context }: { readonly context: DispatchContext }) {
   const { permissions = [] } = useShell();
-  const action = useAction<DispatchRefusal>(DISPATCH_REPORTS);
+  const action = useAction<DispatchRefusal>(CASE_LINK_REPORTS);
   const onRefusal = useDispatchRefusalHandler(context);
   const link: DispatchCaseLink | undefined = context.caseLink;
   const mayOpen = permissions.includes(OPS_CASE_CREATE_PERMISSION);

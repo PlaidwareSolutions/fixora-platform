@@ -28,22 +28,25 @@ const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const problem = (status: number, code: string, details: Record<string, unknown> = {}): Response =>
   json(status, { error: { code, message: 'SERVER PROSE', retryable: false, details } });
-const opened = (): Response =>
-  json(201, {
-    data: {
-      case: {
-        id: CASE_ID,
-        case_kind: 'DISPATCH',
-        subject_type: 'SERVICE_REQUEST',
-        subject_id: REQUEST_ID,
-        queue_key: 'dispatch',
-        state: 'OPEN',
-        opened_at: '2026-12-01T09:00:00.000Z',
-        version: 1,
+const opened = (id: unknown = CASE_ID, headers: Record<string, string> = {}): Response =>
+  new Response(
+    JSON.stringify({
+      data: {
+        case: {
+          id,
+          case_kind: 'DISPATCH',
+          subject_type: 'SERVICE_REQUEST',
+          subject_id: REQUEST_ID,
+          queue_key: 'dispatch',
+          state: 'OPEN',
+          opened_at: '2026-12-01T09:00:00.000Z',
+          version: 1,
+        },
       },
-    },
-    meta: META,
-  });
+      meta: META,
+    }),
+    { status: 201, headers: { 'content-type': 'application/json', ...headers } },
+  );
 
 async function setup(responses: Response[]) {
   const parts = testServices(scriptedProvider());
@@ -124,8 +127,8 @@ describe('openDispatchCase (P2-1, P2-2)', () => {
   });
 
   it.each([
-    [409, 'OPERATIONS_CASE_KIND_UNKNOWN', 'case_not_opened', 'keep'],
-    [409, 'OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED', 'case_not_opened', 'keep'],
+    [400, 'OPERATIONS_CASE_KIND_UNKNOWN', 'case_not_opened', 'keep'],
+    [400, 'OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED', 'case_not_opened', 'keep'],
     [400, 'OPERATIONS_REQUEST_INVALID', 'case_not_opened', 'keep'],
     [409, 'OPERATIONS_WRITE_REJECTED', 'case_not_opened', 'keep'],
     [409, 'OPERATIONS_WRITE_CONFLICT', 'case_not_opened', 'keep'],
@@ -137,6 +140,52 @@ describe('openDispatchCase (P2-1, P2-2)', () => {
     const result = await openDispatchCase(deps, SCOPE, REQUEST_ID);
     if (result.ok) throw new Error('expected a refusal');
     expect(result.refusal).toMatchObject({ id, effect });
+  });
+});
+
+describe('keys and malformed answers (review items 3, 4)', () => {
+  it('a replayed 201 is the opened case, marked as applied before', async () => {
+    const { deps } = await setup([opened(CASE_ID, { 'idempotency-replayed': 'true' })]);
+    expect(await openDispatchCase(deps, SCOPE, REQUEST_ID)).toEqual({
+      ok: true,
+      data: { how: 'opened', caseId: CASE_ID },
+      replayed: true,
+    });
+  });
+
+  it.each([
+    ['not an identifier', 'javascript:alert(1)'],
+    ['null', null],
+    ['not text', 7],
+  ])(
+    "a 201 whose case id is %s links nothing and is refused in the screen's words",
+    async (_n, id) => {
+      const { deps } = await setup([opened(id)]);
+      const result = await openDispatchCase(deps, SCOPE, REQUEST_ID);
+      if (result.ok) throw new Error('expected a refusal');
+      expect(result.refusal).toMatchObject({ id: 'case_not_opened', effect: 'keep' });
+      expect(result.refusal.reference).toMatch(/^[0-9a-f-]{36}$/);
+    },
+  );
+
+  it('a 201 with no case at all is refused, never thrown', async () => {
+    const { deps } = await setup([json(201, { data: {}, meta: META })]);
+    const result = await openDispatchCase(deps, SCOPE, REQUEST_ID);
+    expect(result.ok).toBe(false);
+  });
+
+  it('the key is kept after a refusal, and a new one follows a duplicate answer and a success', async () => {
+    const { deps, seen } = await setup([
+      problem(409, 'OPERATIONS_WRITE_CONFLICT'),
+      problem(409, 'OPERATIONS_CASE_DUPLICATE', { case_id: CASE_ID }),
+      opened(),
+      opened(),
+    ]);
+    for (let i = 0; i < 4; i += 1) await openDispatchCase(deps, SCOPE, REQUEST_ID);
+    const keys = seen.map((s) => s.headers['idempotency-key']);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(keys[3]).not.toBe(keys[2]);
   });
 });
 

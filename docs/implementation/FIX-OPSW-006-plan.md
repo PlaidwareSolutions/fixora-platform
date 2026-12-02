@@ -201,14 +201,14 @@ Base `main` at `4bed50a8`. Client only: no route, operation, permission, table, 
 | --- | --- | --- | --- |
 | P2-1 | The command | One panel "Open or find the case" on the workbench sends `createOpsCase` with `DISPATCH`, `SERVICE_REQUEST` and the request id, through the existing confirmation step, idempotency key and renewal mechanics (`src/lib/dispatch/case-link.ts`). Shown only to a holder of `ops-case.create` (presentation; the server decides). It is offered whatever the request's state, also for a request the exception list does not show | A case opened by itself on every exception (a write nobody asked for) |
 | P2-2 | "Open or link" | The server's duplicate refusal is the link: when it names a case that is a lower-case uuid, that case is shown as the existing one and nothing is resent. A duplicate that names nothing usable, and a case id in the details of any other code, link nothing | A lookup before the command (no read exists, P2-F2); using the audited search for it |
-| P2-3 | What is shown | "case `<short ref>`" as a link to `/ops/cases/{id}` for a holder of `ops-case.read`, else the reference without a link; the panel is gone once a case is known. The link is held in the workbench's state and survives re-reads of the request; it is not stored and a reload asks the server again |  A link built from anything but the server's answer |
+| P2-3 | What is shown | "case `<short ref>`" as a link to `/ops/cases/{id}` for a holder of `ops-case.read`, else the reference without a link; the panel is gone once a case is known. The link is held in the workbench's state until Refresh or a reload, which ask the server again (a case resolved since is then not shown as working); it is not stored |  A link built from anything but the server's answer |
 | P2-4 | Refusals | The Operations codes of the route map to one closed id, `case_not_opened` (keep); staff and generic codes keep the review mapping (second factor, forbidden, retry). No server prose | Per-code texts for codes a person cannot act on differently |
-| P2-5 | "Record the action as a ManualAction" | Done in the case workspace (FIX-OPSW-011): the case section says a takeover through the case is proposed there and needs a second person. The workbench does not propose, authorize or execute. The workbench's direct takeover (FIX-FUL-008 power action) stays as Part 1 built it | A second propose form on the workbench (a second path to the same server command, with its own drift) |
+| P2-5 | "Record the action as a ManualAction" | Done in the case workspace (FIX-OPSW-011): the case section says a takeover through the case is proposed there and needs a second person. The workbench does not propose, authorize or execute. The workbench's direct takeover (FIX-FUL-008 power action) stays as Part 1 built it and writes no `ManualAction`, also when a case is linked; the section says so. Step 5 of the primary flow is therefore met for the case link and only partly for the record (G-OPSW-006-5; the requirement carries the note) | A second propose form on the workbench (a second path to the same server command, with its own drift) |
 
 ### 11.3 Gaps (registered in `docs/execution/wave-8/founder-decisions-needed.md`, section 11)
 
 - **G-OPSW-006-4 (lead).** No read finds a case by its subject, so the workbench learns an existing case only by asking to open one.
-- **G-OPSW-006-5 (lead; FIX-OPS-006).** Start matching, generate, offer, escalate and assign are not manual-action kinds, so done from the workbench they are audited by Fulfillment but are not `ManualAction` records of the case. FIX-OPS-006 (manual actions with recorded input) is the row that adds dispatch assign.
+- **G-OPSW-006-5 (owner and lead).** A dispatch action done on the workbench is audited by Fulfillment but is not a `ManualAction` of the case: start matching, generate, offer, escalate and assign are not manual-action kinds, and the takeover, which is one (`DISPATCH_TAKEOVER`), is recorded only when it is proposed in the case. A row for manual actions with recorded input, dispatch assign among them, is proposed as FIX-OPS-006 in pull request #645 (not on `main` when this was written).
 
 ### 11.4 What was built
 
@@ -217,8 +217,8 @@ Base `main` at `4bed50a8`. Client only: no route, operation, permission, table, 
 
 ### 11.5 Tests
 
-- Unit (Operations app 596): `case-link.test.ts` 14 (what is sent, the opened case, the duplicate as the link, four unusable duplicates, seven other refusals that link nothing); `dispatch-workbench.test.tsx` (the panel for a holder, off when degraded, stale or reading, no control without the key, the link for both outcomes, the reference without `ops-case.read`); `seed.contract.test.ts` (the key is declared once, held by staff roles only, the operation states it and the duplicate code, the catalogue admits the subject); the call inventory.
-- Browser (`dispatch.spec.ts` 20, three new): nothing sent until Confirm, one POST with the body and key, the request untouched, the link kept across a re-read, axe; an existing case shown from the duplicate with nothing opened; no key no control, a refusal with a hostile case id links nothing and shows no server prose, the reference without a link.
+- Unit (Operations app 603): `case-link.test.ts` 20 (what is sent, the opened case, the duplicate as the link, four unusable duplicates, seven other refusals that link nothing, a replayed 201, a 201 without a usable case id, the key kept after a refusal and new after an answer); `dispatch-workbench.test.tsx` (the panel for a holder, off when degraded, stale or reading, no control without the key, the link for both outcomes, the reference without `ops-case.read`); `seed.contract.test.ts` (the key is declared once, held by staff roles only, the operation states it and the duplicate code, the catalogue admits the subject); the call inventory.
+- Browser (`dispatch.spec.ts` 20, three new): nothing sent until Confirm, one POST with the body and key, the request untouched, axe, and after Refresh the command again with a new key finding the same case; an existing case shown from the duplicate with nothing opened; no key no control, a refusal with a hostile case id links nothing and shows no server prose, the reference without a link.
 
 ### 11.6 Hand breaks (all caught, then restored)
 
@@ -227,4 +227,15 @@ Base `main` at `4bed50a8`. Client only: no route, operation, permission, table, 
 ### 11.7 Status
 
 FIX-OPSW-006 stays IN PROGRESS: Part 3 (the live proof on Staging, the staff-script legs moved to the screen, the "not for real data" notice removed) waits on FIX-SEC-005 Part 3 and the OD-W8-13 owner actions.
+
+### 11.8 Independent review (HIGH, fresh context, 2026-12-02): approve with fixes
+
+1. G-OPSW-006-5 named FIX-OPS-006 as if it were on `main`: it now says the row is proposed in pull request #645.
+2. Step 5's "record the action as a `ManualAction`" is only partly met: the direct takeover writes none. Stated in P2-5, in G-OPSW-006-5, on the screen and in a note on the requirement; the row stays IN PROGRESS and the owner decides before DONE.
+3. The opened case's id was not checked and a 201 without a case would have thrown inside the action: the id must be a lower-case uuid, else `case_not_opened` with the call's reference. Tests added.
+4. The idempotency intent survived a duplicate answer: it is forgotten, so the next click has its own key. Test added.
+5. The command was reported as `dispatch_override_completed`: it now reports the screen's own `dispatch_action` with the state `open-case:<outcome>`. Test added.
+6. The stub answered two Operations codes with 409 where the server answers 400, and took a loose subject id: both corrected.
+7. A link shown from an earlier answer could outlive the case: Refresh now drops it and the command asks again (browser test).
+- Not changed: tests of a timeout followed by a duplicate, a renewed credential and the aborted path are `submitCommand`'s own, covered by `dispatch-api.test.ts` for every command that uses it.
 

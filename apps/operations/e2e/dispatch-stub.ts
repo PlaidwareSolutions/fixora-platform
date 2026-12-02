@@ -117,6 +117,7 @@ const ok = (data: unknown, status = 200): ApiAnswer => ({
 });
 
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BODY_FIELDS: Record<string, readonly string[]> = {
   'start-matching': [],
   'generate-candidates': [],
@@ -313,12 +314,12 @@ export class DispatchStub {
   /** CreateOpsCase: one working DISPATCH case per service request (OD-W8-14 A). */
   private openCase(body: unknown): ApiAnswer {
     const sent = body as { case_kind?: unknown; subject_type?: unknown; subject_id?: unknown };
-    if (sent.case_kind !== 'DISPATCH') return err(409, 'OPERATIONS_CASE_KIND_UNKNOWN');
+    if (sent.case_kind !== 'DISPATCH') return err(400, 'OPERATIONS_CASE_KIND_UNKNOWN');
     if (sent.subject_type !== 'SERVICE_REQUEST') {
-      return err(409, 'OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED');
+      return err(400, 'OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED');
     }
     const subject = typeof sent.subject_id === 'string' ? sent.subject_id : '';
-    if (!/^[0-9a-f-]{36}$/.test(subject)) return err(400, 'OPERATIONS_REQUEST_INVALID');
+    if (!UUID.test(subject)) return err(400, 'OPERATIONS_REQUEST_INVALID');
     const working = this.cases.get(subject);
     if (working !== undefined) return err(409, 'OPERATIONS_CASE_DUPLICATE', { case_id: working });
     const id = caseId(this.cases.size + 1);

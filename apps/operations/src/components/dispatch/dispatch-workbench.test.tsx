@@ -17,6 +17,8 @@ import type { DispatchRefusal } from '../../lib/dispatch/refusals';
 import type { DispatchWorkbenchData } from '../../lib/dispatch/use-dispatch-data';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import { CASE_LINK_REPORTS } from './dispatch-case-link';
+import { DISPATCH_REPORTS } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { DispatchWorkbench, DispatchWorkbenchBody } from './dispatch-workbench';
 
@@ -303,6 +305,15 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     const off = caseSection(body(dispatchWorkbench(), { ...options, permissions: CASE_KEYS }));
     expect(off).toContain('data-action="open-case"');
     expect(enabledConfirms(off)).toBe(0);
+  });
+
+  it('the case command is never reported as a dispatch override (review item 5)', () => {
+    expect(CASE_LINK_REPORTS.ok).not.toBe(DISPATCH_REPORTS.ok);
+    expect(CASE_LINK_REPORTS).toEqual({
+      ok: 'dispatch_action',
+      failed: 'dispatch_action',
+      route: '/ops/dispatch',
+    });
   });
 
   it('without ops-case.create the case section holds no control', () => {
