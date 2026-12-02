@@ -11,7 +11,7 @@
 | Part | Holds | Blocked by |
 | --- | --- | --- |
 | **1 (this branch)** | `/ops/dispatch` (the open exceptions) and `/ops/dispatch/{requestId}` (one request's workbench): candidates, start matching, generate candidates, offer, escalate, assign, the takeover with its fresh sign-in, the request's work orders, on stubs | nothing |
-| 2 | Open or link the `OpsCase` of an exception and record the action as a `ManualAction` (primary flow step 5) | FIX-OPS-002 (lane A, not merged). Part 1 leaves a fail-closed seam (`src/lib/dispatch/case-link.ts`, D-11): the screen says no case can be linked yet and calls nothing |
+| 2 (built 2026-12-02, section 11) | Open or link the `OpsCase` of an exception and record the action as a `ManualAction` (primary flow step 5) | Was FIX-OPS-002 (DONE, #547). Part 1 leaves a fail-closed seam (`src/lib/dispatch/case-link.ts`, D-11): the screen says no case can be linked yet and calls nothing |
 | 3 | Live use: the live proof on Staging, the move of the staff-script dispatch legs to the screen (OD-W8-27 A), the "not for real data" notice removed | FIX-SEC-005 Part 3 (edge binding, AC-14 live proof), OD-W8-13 owner actions |
 
 ## 2. Facts verified in the code (base `e7d97821`)
@@ -183,3 +183,48 @@ HIGH, as the requirement states: staff authority over who serves a homeowner's r
 ## 10. Changes at stacking (train 4, 2026-12-01)
 
 Merged onto `main` after train 3 and FIX-ID-009 (`docs/implementation/train-4.md`). Founder round 32 had added a page gate per Operations surface and an entry rule of two review keys after this branch was built, so: the two dispatch pages mount only inside `DispatchExceptionsOnly` (`dispatch.exception.read`); the shell entry is not widened to the dispatch key (`ops_agent` and `platform_admin` hold `credential.review.read`); the AI review entry keeps `diagnostic.review.read`; the home links the dispatch exceptions only for a holder of the dispatch key. The seed test admits the four dispatch keys 0102 grants to `ops_agent` (OD-W8-03 B). The register section of this plan moved from 8 to 11.
+
+## 11. Part 2: the dispatch case link (plan and record, 2026-12-02)
+
+Base `main` at `4bed50a8`. Client only: no route, operation, permission, table, event or configuration key is added, and no count pin moves. Review tier HIGH, as Part 1. Rule R-1 still applies (stubs only).
+
+### 11.1 Facts verified in the code
+
+- P2-F1: `createOpsCase` (`POST /api/v1/manage/ops/cases`, `ops-case.create`, not a power action) takes `{case_kind, subject_type, subject_id}`; the kind `DISPATCH` admits the subject `SERVICE_REQUEST` only (`domains/operations/src/domain/value-objects/catalogue.ts`). One working case per subject and kind (OD-W8-14 A): another is refused 409 `OPERATIONS_CASE_DUPLICATE` with `details.case_id` naming the working case (`case-commands.ts`).
+- P2-F2: no staff read answers "the case about this subject". The search (`searchOperationalEntities`) answers records whose own identifier was typed, writes an audit row per search, and does not list a service request's cases.
+- P2-F3: a `ManualAction` exists only through `proposeOpsManualAction` on a working case, with a second person (FIX-OPS-002 Part 2, FIX-OPSW-011). Of the dispatch commands only the takeover is a manual-action kind (`DISPATCH_TAKEOVER`); the server calls the owning command at execution.
+- P2-F4: `ops-case.create` and `ops-case.read` are seeded to `platform_admin` and `ops_agent` (migrations 0100, 0102), in no household role cell.
+
+### 11.2 Decisions (each the recommended option)
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P2-1 | The command | One panel "Open or find the case" on the workbench sends `createOpsCase` with `DISPATCH`, `SERVICE_REQUEST` and the request id, through the existing confirmation step, idempotency key and renewal mechanics (`src/lib/dispatch/case-link.ts`). Shown only to a holder of `ops-case.create` (presentation; the server decides). It is offered whatever the request's state, also for a request the exception list does not show | A case opened by itself on every exception (a write nobody asked for) |
+| P2-2 | "Open or link" | The server's duplicate refusal is the link: when it names a case that is a lower-case uuid, that case is shown as the existing one and nothing is resent. A duplicate that names nothing usable, and a case id in the details of any other code, link nothing | A lookup before the command (no read exists, P2-F2); using the audited search for it |
+| P2-3 | What is shown | "case `<short ref>`" as a link to `/ops/cases/{id}` for a holder of `ops-case.read`, else the reference without a link; the panel is gone once a case is known. The link is held in the workbench's state and survives re-reads of the request; it is not stored and a reload asks the server again |  A link built from anything but the server's answer |
+| P2-4 | Refusals | The Operations codes of the route map to one closed id, `case_not_opened` (keep); staff and generic codes keep the review mapping (second factor, forbidden, retry). No server prose | Per-code texts for codes a person cannot act on differently |
+| P2-5 | "Record the action as a ManualAction" | Done in the case workspace (FIX-OPSW-011): the case section says a takeover through the case is proposed there and needs a second person. The workbench does not propose, authorize or execute. The workbench's direct takeover (FIX-FUL-008 power action) stays as Part 1 built it | A second propose form on the workbench (a second path to the same server command, with its own drift) |
+
+### 11.3 Gaps (registered in `docs/execution/wave-8/founder-decisions-needed.md`, section 11)
+
+- **G-OPSW-006-4 (lead).** No read finds a case by its subject, so the workbench learns an existing case only by asking to open one.
+- **G-OPSW-006-5 (lead; FIX-OPS-006).** Start matching, generate, offer, escalate and assign are not manual-action kinds, so done from the workbench they are audited by Fulfillment but are not `ManualAction` records of the case. FIX-OPS-006 (manual actions with recorded input) is the row that adds dispatch assign.
+
+### 11.4 What was built
+
+- `src/lib/dispatch/case-link.ts` (replaces the seam): `openDispatchCase`, `existingCaseOf`, `dispatchCaseBody`, `OPS_CASE_CREATE_PERMISSION`. `src/components/dispatch/dispatch-case-link.tsx`: `DispatchCaseLinkSection`, mounted as the workbench's last section. `DispatchContext` gains `caseLink` and `onCaseLink`. `refusals.ts`: `case_not_opened`. The forwarder and the call inventory gain `createOpsCase`.
+- Browser stub: `DispatchStub` answers `createOpsCase` (one working case per request, the duplicate with its case id, the closed body fields and the key checked).
+
+### 11.5 Tests
+
+- Unit (Operations app 596): `case-link.test.ts` 14 (what is sent, the opened case, the duplicate as the link, four unusable duplicates, seven other refusals that link nothing); `dispatch-workbench.test.tsx` (the panel for a holder, off when degraded, stale or reading, no control without the key, the link for both outcomes, the reference without `ops-case.read`); `seed.contract.test.ts` (the key is declared once, held by staff roles only, the operation states it and the duplicate code, the catalogue admits the subject); the call inventory.
+- Browser (`dispatch.spec.ts` 20, three new): nothing sent until Confirm, one POST with the body and key, the request untouched, the link kept across a re-read, axe; an existing case shown from the duplicate with nothing opened; no key no control, a refusal with a hostile case id links nothing and shows no server prose, the reference without a link.
+
+### 11.6 Hand breaks (all caught, then restored)
+
+1. A case id read from any refusal: 8 tests fail. 2. The identifier check removed: 2 fail. 3. The panel shown without `ops-case.create`: 4 fail. 4. A link without `ops-case.read`: 1 fails.
+
+### 11.7 Status
+
+FIX-OPSW-006 stays IN PROGRESS: Part 3 (the live proof on Staging, the staff-script legs moved to the screen, the "not for real data" notice removed) waits on FIX-SEC-005 Part 3 and the OD-W8-13 owner actions.
+

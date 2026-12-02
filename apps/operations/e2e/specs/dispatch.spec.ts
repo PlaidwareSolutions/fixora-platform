@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
   DISPATCHER_ME,
   DispatchStub,
+  caseId,
+  meWith,
   requestId,
   serviceRequest,
   stubCandidate,
@@ -23,10 +25,15 @@ import {
 
 const REFUSED_STATUS = /Failed to load resource/;
 
-async function enter(page: Page, ds: DispatchStub, path: string): Promise<{ logs: string[] }> {
+async function enter(
+  page: Page,
+  ds: DispatchStub,
+  path: string,
+  me: MeAnswer = DISPATCHER_ME,
+): Promise<{ logs: string[] }> {
   const logs: string[] = [];
   page.on('console', (message) => logs.push(message.text()));
-  const stubs = await stub(page, DISPATCHER_ME);
+  const stubs = await stub(page, me);
   stubs.handler = ds.handler;
   await page.goto(path);
   await signInWithEmailCode(page);
@@ -575,4 +582,100 @@ test('review M7: a refusal that re-reads drops the server’s earlier answer', a
   await expect(page.getByTestId('not-listed')).toBeVisible();
   await expect(panel(page, 'generate-candidates')).toHaveCount(0);
   noViolations(ds);
+});
+
+// FIX-OPSW-006 Part 2 (P2-1 to P2-5): the request's Operations case -------------------------------
+
+const CASE_KEYS = ['ops-case.create', 'ops-case.read'];
+const caseSection = (page: Page): Locator => page.locator('[data-section="case-link"]');
+const casePosts = (ds: DispatchStub) => ds.requestsTo(/^POST \/api\/v1\/manage\/ops\/cases$/);
+
+test('the case link: nothing is sent until Confirm, the case is opened once about the request, and the link leads to its workspace', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, workbench(1), meWith(CASE_KEYS));
+  await expect(panel(page, 'open-case')).toBeVisible();
+  await panel(page, 'open-case').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('open-case-statement')).toContainText(
+    'Nothing changes on the request.',
+  );
+  expect(casePosts(ds)).toHaveLength(0);
+  await panel(page, 'open-case')
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  const linked = page.getByTestId('case-linked');
+  await expect(linked).toHaveAttribute('data-how', 'opened');
+  await expect(page.getByTestId('case-link')).toHaveAttribute('href', `/ops/cases/${caseId(1)}`);
+  await expect(panel(page, 'open-case')).toHaveCount(0);
+  const sent = casePosts(ds);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.body).toEqual({
+    case_kind: 'DISPATCH',
+    subject_type: 'SERVICE_REQUEST',
+    subject_id: requestId(1),
+  });
+  expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+  // the request itself was not touched, and a re-read keeps the link
+  expect(posts(ds)).toHaveLength(1);
+  expect(ds.find(requestId(1))?.version).toBe(5);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(linked).toBeVisible();
+  await axe(page);
+  expect(ds.violations).toEqual([]);
+});
+
+test('a working case already exists: the server’s duplicate names it, it is shown as the link and nothing is opened or resent', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.cases.set(requestId(1), caseId(7));
+  await enter(page, ds, workbench(1), meWith(CASE_KEYS));
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'existing');
+  await expect(page.getByTestId('case-linked')).toContainText('none was opened');
+  await expect(page.getByTestId('case-link')).toHaveAttribute('href', `/ops/cases/${caseId(7)}`);
+  expect(casePosts(ds)).toHaveLength(1);
+  expect(ds.cases.size).toBe(1);
+  await expect(refusal(page)).toHaveCount(0);
+});
+
+test('the case link follows the server’s keys and refusals: no key, no control; a refusal opens nothing and shows no server prose', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, workbench(1));
+  await expect(page.getByTestId('case-link-not-permitted')).toBeVisible();
+  await expect(caseSection(page).getByRole('button')).toHaveCount(0);
+  // a holder of the create key alone: the refusal, then the case as a reference without a link
+  const holder = new DispatchStub();
+  holder.serviceRequests = [serviceRequest(1)];
+  holder.failNext = {
+    match: /^\/api\/v1\/manage\/ops\/cases$/,
+    answer: {
+      status: 409,
+      body: {
+        error: {
+          code: 'OPERATIONS_CASE_DUPLICATE',
+          message: 'SERVER PROSE THAT MUST NOT BE SHOWN',
+          retryable: false,
+          details: { case_id: 'javascript:alert(1)' },
+        },
+      },
+    },
+  };
+  await enter(page, holder, workbench(1), meWith(['ops-case.create']));
+  await confirm(page, 'open-case');
+  await expect(page.locator('[data-refusal="case_not_opened"]')).toBeVisible();
+  await expect(page.getByTestId('case-linked')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('SERVER PROSE');
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-reference')).toBeVisible();
+  await expect(caseSection(page).getByRole('link')).toHaveCount(0);
+  expect(holder.cases.size).toBe(1);
 });

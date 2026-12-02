@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { OPS_CASE_READ_PERMISSION } from '../../lib/access';
+import { type DispatchCaseLink, OPS_CASE_CREATE_PERMISSION } from '../../lib/dispatch/case-link';
 import type { DispatchDeps } from '../../lib/dispatch/dispatch-api';
 import {
   ME,
@@ -24,6 +26,8 @@ import { DispatchWorkbench, DispatchWorkbenchBody } from './dispatch-workbench';
  * proved in the browser suite (`e2e/specs/dispatch.spec.ts`).
  */
 const noop = (): void => undefined;
+const CASE_ID = '00000801-0000-4000-8000-000000000000';
+const CASE_KEYS: readonly string[] = [OPS_CASE_CREATE_PERMISSION, OPS_CASE_READ_PERMISSION];
 
 function body(
   data: DispatchWorkbenchData,
@@ -33,6 +37,8 @@ function body(
     reading?: boolean;
     notice?: DispatchRefusal;
     answered?: { state: string; version: number };
+    permissions?: readonly string[];
+    caseLink?: DispatchCaseLink;
   } = {},
 ): string {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
@@ -45,6 +51,7 @@ function body(
         degraded: options.degraded === true ? 'unavailable' : undefined,
         staleLists: options.stale,
         readingAgain: options.reading,
+        permissions: options.permissions ?? [],
       }}
     >
       <DispatchWorkbenchBody
@@ -57,6 +64,8 @@ function body(
           onRefetch: noop,
           onBlock: noop,
           onNotice: noop,
+          caseLink: options.caseLink,
+          onCaseLink: noop,
         }}
         notice={options.notice}
         answered={options.answered}
@@ -65,6 +74,12 @@ function body(
   );
 }
 
+/** The markup of the case section alone (the last section of the body). */
+const caseSection = (markup: string): string => {
+  const from = markup.indexOf('data-section="case-link"');
+  expect(from).toBeGreaterThan(-1);
+  return markup.slice(from);
+};
 const has = (markup: string, action: string): boolean => markup.includes(`data-action="${action}"`);
 const ACTIONS = [
   'start-matching',
@@ -269,11 +284,61 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     }
   });
 
-  it('the case link is not available and offers no control', () => {
-    const markup = body(dispatchWorkbench());
-    expect(markup).toContain('data-testid="case-link-unavailable"');
-    expect(markup).toContain('data-available="false"');
-    expect(markup).toContain('FIX-OPS-002');
+  it('the case section offers the one case command to a holder of ops-case.create, whatever the request', () => {
+    for (const data of [dispatchWorkbench(), dispatchWorkbench({ entry: undefined })]) {
+      const markup = caseSection(body(data, { permissions: CASE_KEYS }));
+      expect(markup).toContain('data-action="open-case"');
+      expect(markup).toContain('Open or find the case');
+      expect(markup).not.toContain('data-testid="case-linked"');
+    }
+  });
+
+  it.each([
+    ['degraded', { degraded: true }],
+    ['stale', { stale: true }],
+    ['a read in flight', { reading: true }],
+  ] as const)('the case command is switched off when %s', (_name, options) => {
+    const on = caseSection(body(dispatchWorkbench(), { permissions: CASE_KEYS }));
+    expect(enabledConfirms(on)).toBe(1);
+    const off = caseSection(body(dispatchWorkbench(), { ...options, permissions: CASE_KEYS }));
+    expect(off).toContain('data-action="open-case"');
+    expect(enabledConfirms(off)).toBe(0);
+  });
+
+  it('without ops-case.create the case section holds no control', () => {
+    const markup = caseSection(
+      body(dispatchWorkbench(), { permissions: [OPS_CASE_READ_PERMISSION] }),
+    );
+    expect(markup).toContain('data-testid="case-link-not-permitted"');
+    expect(markup).not.toMatch(/<button|<form|<a |<input/);
+  });
+
+  it.each([
+    ['opened', 'was opened'],
+    ['existing', 'already exists'],
+  ] as const)(
+    'a case the server %s is a link to its workspace and the command is gone',
+    (how, words) => {
+      const markup = caseSection(
+        body(dispatchWorkbench(), { permissions: CASE_KEYS, caseLink: { how, caseId: CASE_ID } }),
+      );
+      expect(markup).toContain(`data-how="${how}"`);
+      expect(markup).toContain(words);
+      expect(markup).toContain(`href="/ops/cases/${CASE_ID}"`);
+      expect(markup).not.toContain('data-action="open-case"');
+      expect(markup).not.toContain('<button');
+    },
+  );
+
+  it('without ops-case.read the linked case is a reference, never a link', () => {
+    const markup = caseSection(
+      body(dispatchWorkbench(), {
+        permissions: [OPS_CASE_CREATE_PERMISSION],
+        caseLink: { how: 'opened', caseId: CASE_ID },
+      }),
+    );
+    expect(markup).toContain('data-testid="case-reference"');
+    expect(markup).not.toContain('href=');
   });
 
   it('the work orders are listed as the server read them', () => {

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
-import { DISPATCH_CASE_LINK } from '../../lib/dispatch/case-link';
+import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
 import { type DispatchDeps, dispatchScope } from '../../lib/dispatch/dispatch-api';
 import {
   type KeptAnswer,
@@ -23,6 +23,7 @@ import {
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { DispatchCaseLinkSection } from './dispatch-case-link';
 import { type AnsweredRequest, type DispatchContext, DispatchDecision } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { requestStateLabel } from './labels';
@@ -169,17 +170,7 @@ export function DispatchWorkbenchBody({
           </ul>
         )}
       </section>
-      <section aria-labelledby="dispatch-case-title" data-section="case-link">
-        <h2 id="dispatch-case-title">Operations case</h2>
-        {/* Part 2 (D-11): the seam is unavailable by type; nothing here opens or changes a case */}
-        <p
-          data-testid="case-link-unavailable"
-          data-available={String(DISPATCH_CASE_LINK.available)}
-        >
-          Linking this exception to an operations case is not available yet (
-          {DISPATCH_CASE_LINK.waitsFor}). Nothing here opens or changes a case.
-        </p>
-      </section>
+      <DispatchCaseLinkSection context={context} />
     </>
   );
 }
@@ -203,6 +194,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [blocked, setBlocked] = useState<DispatchRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  // the case the server named on this screen (Part 2, P2-3): kept across re-reads of the request
+  const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const scope = dispatchScope(requestId);
 
   useEffect(() => {
@@ -248,6 +241,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
           },
+          caseLink,
+          onCaseLink: setCaseLink,
         };
   // actions wait for a failed re-read, a lost connection and a read in flight (D-3)
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;

@@ -36,6 +36,15 @@ export const DISPATCHER_ME: MeAnswer = {
   },
 };
 
+/** A dispatcher who also holds the case keys (FIX-OPSW-006 Part 2). */
+export const meWith = (extra: readonly string[]): MeAnswer => {
+  const data = (DISPATCHER_ME.body as { data: { permissions: string[] } }).data;
+  return {
+    status: 200,
+    body: { data: { ...data, permissions: [...data.permissions, ...extra] }, meta: {} },
+  };
+};
+
 const uuid = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 export const requestId = (n: number): string => uuid(300 + n);
 export const technicianId = (n: number): string => uuid(500 + n);
@@ -44,6 +53,7 @@ const assignmentId = (n: number): string => uuid(900 + n);
 const offerId = (n: number): string => uuid(1000 + n);
 const visitId = (n: number): string => uuid(1100 + n);
 export const workOrderId = (n: number): string => uuid(600 + n);
+export const caseId = (n: number): string => uuid(800 + n);
 
 type State =
   | 'CREATED'
@@ -114,6 +124,7 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   escalate: ['reason_code'],
   assign: ['assignee_technician_id'],
   'take-over': ['expected_version', 'reason_code'],
+  'open-case': ['case_kind', 'subject_id', 'subject_type'],
 };
 
 export function serviceRequest(n: number, overrides: Partial<StubRequest> = {}): StubRequest {
@@ -158,6 +169,8 @@ export class DispatchStub {
   selfTechnicianId: string | undefined;
   /** Work orders per request id. */
   workOrders = new Map<string, { id: string; state: string; version: number }[]>();
+  /** The working dispatch case per service request id (FIX-OPSW-006 Part 2). */
+  cases = new Map<string, string>();
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   /** The session's sign-in is within the 15 minutes of a power action. */
@@ -282,6 +295,9 @@ export class DispatchStub {
   // writes ------------------------------------------------------------------------------------------
 
   private write(request: ApiRequestView, key: string | undefined): ApiAnswer | undefined {
+    if (request.path === '/api/v1/manage/ops/cases') {
+      return this.command('open-case', request, key, () => this.openCase(request.body));
+    }
     const m =
       /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(start-matching|generate-candidates|offer|escalate|assign|take-over)$/.exec(
         request.path,
@@ -292,6 +308,36 @@ export class DispatchStub {
     // the pipeline checks the fresh sign-in before the key is read: nothing is stored
     if (name === 'take-over' && !this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
     return this.command(name, request, key, () => this.run(name, id, request.body));
+  }
+
+  /** CreateOpsCase: one working DISPATCH case per service request (OD-W8-14 A). */
+  private openCase(body: unknown): ApiAnswer {
+    const sent = body as { case_kind?: unknown; subject_type?: unknown; subject_id?: unknown };
+    if (sent.case_kind !== 'DISPATCH') return err(409, 'OPERATIONS_CASE_KIND_UNKNOWN');
+    if (sent.subject_type !== 'SERVICE_REQUEST') {
+      return err(409, 'OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED');
+    }
+    const subject = typeof sent.subject_id === 'string' ? sent.subject_id : '';
+    if (!/^[0-9a-f-]{36}$/.test(subject)) return err(400, 'OPERATIONS_REQUEST_INVALID');
+    const working = this.cases.get(subject);
+    if (working !== undefined) return err(409, 'OPERATIONS_CASE_DUPLICATE', { case_id: working });
+    const id = caseId(this.cases.size + 1);
+    this.cases.set(subject, id);
+    return ok(
+      {
+        case: {
+          id,
+          case_kind: 'DISPATCH',
+          subject_type: 'SERVICE_REQUEST',
+          subject_id: subject,
+          queue_key: 'dispatch',
+          state: 'OPEN',
+          opened_at: '2026-12-01T09:00:00.000Z',
+          version: 1,
+        },
+      },
+      201,
+    );
   }
 
   private command(

@@ -714,6 +714,18 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Gap.** No staff route states who is assigned to a request, its open offer or whether a visit is under way, so the screen cannot say before a takeover whom it affects or that it will be refused.
 - **Placeholder.** The takeover's statement says it is refused while a visit is under way; the server's `VISIT_UNDER_WAY` refusal is shown with the runbook's instruction (OD-FUL-008-01 is the founder item for that case).
 
+### G-OPSW-006-4 No read finds an Operations case by its subject (lead; raised by the FIX-OPSW-006 plan, Part 2, P2-F2)
+
+- **Gap.** No staff route answers "the working case about this service request". The dispatch workbench therefore cannot show an existing case when it opens; it learns one only from the duplicate refusal of `createOpsCase`.
+- **What would close it.** An Operations staff read of the working cases of a subject (a contract change of the Operations domain).
+- **Placeholder (as built).** One command, "Open or find the case": it opens the case or shows the one the server's duplicate refusal names. Nothing is looked up before the person asks.
+
+### G-OPSW-006-5 Most dispatch actions are not manual-action kinds (lead; raised by the FIX-OPSW-006 plan, Part 2, P2-F3; FIX-OPS-006)
+
+- **Gap.** Of the dispatch commands only the takeover is a `ManualAction` kind. Start matching, generate, offer, escalate and assign done from the workbench are audited by Fulfillment but are not records of the case.
+- **What would close it.** FIX-OPS-006 (manual actions with recorded input) adds dispatch assign; the others need their own kinds or a decision that they are not manual actions.
+- **Placeholder (as built).** The case section says a takeover through the case is proposed in the case and needs a second person; the workbench's own commands are unchanged.
+
 ## 12. Raised at planning: FIX-OPS-004 (Operations canonical events and consumers, Part A1)
 
 Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, legal or commercial value is registered or named.
