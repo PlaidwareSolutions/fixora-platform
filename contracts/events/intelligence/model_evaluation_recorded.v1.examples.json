@@ -1,0 +1,54 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000009401",
+    "event_type": "fixora.intelligence.model_evaluation_recorded",
+    "event_version": 1,
+    "aggregate_type": "ModelEvaluation",
+    "aggregate_id": "4c1f0a2e-8b3d-4e5f-9a60-000000009401",
+    "occurred_at": "2026-12-08T09:30:00.000Z",
+    "recorded_at": "2026-12-08T09:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "18a9db02-1002-4d1c-ab11-139e804723ee",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000009401",
+    "causation_id": "5b2c4d6e-1f3a-4b5c-9d7e-000000009401",
+    "payload": {
+      "model_evaluation_id": "4c1f0a2e-8b3d-4e5f-9a60-000000009401",
+      "stage": "AI_PREDICTION",
+      "model_version_id": "2d4f6a80-1c3e-4a5b-8c7d-000000009411",
+      "prompt_version_id": "2d4f6a80-1c3e-4a5b-8c7d-000000009412",
+      "rule_version_id": "2d4f6a80-1c3e-4a5b-8c7d-000000009413",
+      "recorded_at": "2026-12-08T09:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "intelligence",
+      "schema": "fixora.intelligence.model_evaluation_recorded.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000009402",
+    "event_type": "fixora.intelligence.model_evaluation_recorded",
+    "event_version": 1,
+    "aggregate_type": "ModelEvaluation",
+    "aggregate_id": "4c1f0a2e-8b3d-4e5f-9a60-000000009401",
+    "occurred_at": "2026-12-08T09:30:00.000Z",
+    "recorded_at": "2026-12-08T09:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "45902651-b21c-4c04-a1a9-aad575bfb081",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000009402",
+    "causation_id": "5b2c4d6e-1f3a-4b5c-9d7e-000000009402",
+    "payload": {
+      "model_evaluation_id": "4c1f0a2e-8b3d-4e5f-9a60-000000009401",
+      "stage": "FINAL_OUTCOME",
+      "model_version_id": "2d4f6a80-1c3e-4a5b-8c7d-000000009411",
+      "prompt_version_id": null,
+      "rule_version_id": null,
+      "recorded_at": "2026-12-08T09:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "intelligence",
+      "schema": "fixora.intelligence.model_evaluation_recorded.v1"
+    }
+  }
+]

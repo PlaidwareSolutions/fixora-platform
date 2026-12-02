@@ -404,3 +404,78 @@ ADR-0011 T1 is unchanged: the check reads and locks Commerce's own row and write
 - the read-only check removed: the narrowed-handle test fails.
 
 No requirement status changes.
+
+---
+
+# Part 4: payout creation after a confirmed capture (G-COM-002-6; 2026-12-02)
+
+## P4-1. Check before building (facts read on `origin/main` at `767a8bd8`, with FIX-COM-006 P2-D3 parts 1 and 2 stacked)
+
+- **What exists.** `commerce.processing_fees` (one per capture, `processing_fees_capture_key`) and `commerce.payouts` (one per payee share, `amount = share - fee`, never zero or negative) since migration 0055; `recordProcessingFee` and `createPayout` in the repositories; the capture's fee split (`recordFeeSplit`) written with `confirmCapture`. Nothing calls `recordProcessingFee` or `createPayout` outside tests.
+- **Where the fee comes from.** ADR-0021 SC-3 item 4: Stripe's card fee of a direct charge is on the charge's balance transaction (`stripe_fee`). The capture's own answer carries it since P2-D3 part 1, but a capture is applied on four paths (the call's answer, a webhook, the provider sweep's read, a person's confirmation) and three of them never see that answer; the balance transaction can also lag the capture.
+- **No migration is needed.** No new table, column or constraint.
+
+## P4-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P4-D1 | **One path for every capture** | A sweep finds each capture that has a provider reference and no processing fee, reads the provider's record by that reference, records the fee and creates the payout. It serves all four capture paths and a lagging fee alike | A hook on the capture's own answer (misses three paths; a second code path beside the sweep that would still be needed) |
+| P4-D2 | **The fee read is a port read** | `readCaptureProcessingFee(providers, { providerReference }, context)` in `@fixora/platform-payments`: a bound `CAPTURE` status read by reference whose answer may carry `processingFee` (0 to the captured amount, same currency, only on a succeeded capture). It answers `null` unless the record is a succeeded capture of that reference showing its amount and fee. It moves no money, settles no call record and mints no fact. The Stripe adapter asks for `latest_charge.balance_transaction` on the by-reference capture read only | A new port method (the existing read carries it); a provider-specific type crossing the port |
+| P4-D3 | **What is recorded, in one transaction** | Only when the provider's record shows exactly the amount Commerce recorded for the capture: the processing fee (the provider's number, never computed), then the payout from the capture's recorded payee share, `NOT_ELIGIBLE`, with an audit row `payout.create` under the system actor. A stale payment version rolls the transaction back; the next run reads again | Recording a fee from a record that shows another amount |
+| P4-D4 | **Fail closed, to a person** | One reconciliation item of the new kind `PAYOUT_NOT_CREATED` per payment, and no payout, when: the provider's record shows another amount or currency (difference: provider less Fixora; no fee recorded); the payee share does not exceed the fee (the fee is recorded, it is a fact; difference: share less fee; who carries that loss is FD-11 follow-up F-6, open); the fee is still unreadable, or the read still fails, 24 hours after the capture (engineering constant). A payment holding such an item is not read again | Paying out zero or a negative amount; charging anyone the shortfall (F-6 is the owner's); reading a stuck capture every five minutes for good |
+| P4-D5 | **Where it runs** | `jobs.createCapturePayouts` on the application; `fixora-worker`'s payments runner calls it in the same `commerce.reconcile-provider-facts` job, after the provider sweep, within the same bound and under the same registered system actor (`commerce.reconcile-provider-facts`). At most 100 captures a run, oldest first. With no provider composed it reads nothing and reports so | A new queue job, trigger and system-actor registry entry for one more pass of the same provider-reading job |
+| P4-D6 | **Nothing becomes eligible or is released here** | The payout is created `NOT_ELIGIBLE`. `EvaluatePayoutEligibility` and `ReleasePayout` stay a person's (OD-W6-07 A). No payout event exists for a creation, so none is published | Evaluating in the same step (the `EvaluatePayouts` job, P3-D12, is the next part) |
+| P4-D7 | **Contract change** | `PAYOUT_NOT_CREATED` joins the `kind` enum of `RECONCILIATION_EXCEPTION_CREATED` v1 and `RECONCILIATION_KINDS`, held equal by the existing contract test (as `WORK_ORDER_NOT_CHARGEABLE` was added) | A kind in code only (refused at the outbox) |
+
+## P4-3. Acceptance mapped to tests
+
+| Behaviour | Test |
+| --- | --- |
+| The fee is recorded and the payout created `NOT_ELIGIBLE` once; a bound read by reference; no call sent; audit under the system actor; a second run reads nothing | Commerce `payout-creation.integration.test.ts` |
+| Fee not shown yet: nothing written, read again; past the margin one item, then never read again | the same file |
+| Another amount: nothing recorded, one item with the difference | the same file |
+| Share equal to or below the fee: fee recorded, no payout, one item (F-6) | the same file |
+| Provider failure: nothing written, counted, retried; past the margin one item | the same file |
+| No reference, another provider's capture, no provider composed, stop signal, batch bound | the same file |
+| The answer's fee is read exactly: 0 to the amount, Money, only a succeeded capture's | payments `answers.test.ts` |
+| `readCaptureProcessingFee`: the reading, the four "not known yet" answers, a failure is a failure, refused before any call | payments `testing.test.ts` |
+| Stripe: the by-reference capture read expands the balance transaction and returns `stripe_fee`; no fee when it is not ready; a hold's read asks for none | adapter `adapter.test.ts` |
+| The read never runs inside a transaction and only the sweep names it | Commerce `sources.test.ts` |
+| The worker's payments job runs the sweep and logs counts only | worker `commerce-worker.integration.test.ts` |
+
+## P4-4. Still open
+
+- **F-6** (who carries the loss when the share does not exceed the fee): such a capture has its fee recorded, no payout and one item.
+- **A `PAYOUT_NOT_CREATED` item has no retry command.** A person resolves it by hand; a capture handed over as unreadable is not read again. A retry is a follow-up with G-COM-002-8.
+- **Not reachable in any environment yet:** no provider is composed (`PAYMENT_PROVIDER` unset) and no fee version is active (P2-O5), so no capture exists.
+- **Next:** `RecordPayoutStatus`, the payout half of the sweep and `PAYOUT_PAID` (G-COM-002-8); the `EvaluatePayouts` job (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 5: a payout fact from a webhook is applied (G-COM-002-8, first half; 2026-12-02)
+
+## P5-1. Check before building (Part 4 stacked under this)
+
+- **The release's own answer is `PENDING`.** ADR-0021 SC-7: `createPayout` answers `PENDING` with the payout's reference; `payout.created` (`PAYOUT_RELEASE`, with the echoed key) and `payout.paid`, `payout.failed` or `payout.canceled` (`PAYOUT_PAID`, joined by the payout's reference) settle it. So with Stripe the after-commit advance always leaves the release intent open, and only a webhook can move the payout on.
+- **What happened to those facts before.** The webhook recorder looked for a payment intent under the fact's operation id, found none (a release intent is another table) and kept the fact. Nothing applied it; no payout could reach `RELEASED` or `PAID` from a webhook.
+- **The rules exist.** `confirmPayoutRelease`, `failPayoutRelease` and `confirmPayoutPaid` (FIX-COM-003) take a fact with a `PROVIDER_EVENT` source; `PAYOUT_PAID` was catalogued and pending.
+
+## P5-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P5-D1 | **Where** | The webhook recorder (`ProcessProviderWebhook`), in the receipt's transaction: a payout fact with a recorded ask locks the release intent under that operation id, as a payment fact locks its payment intent. `applyPayoutFact` in `payout-facts.ts` decides | A second route or recorder |
+| P5-D2 | **Open intent** | `PAYOUT_RELEASE` is applied as the advance applies the call's answer: confirmed `RELEASED` (the reference written once), declined `FAILED`; the intent resolves `APPLIED`; audited `payout.provider-answer.apply` under the webhook's system actor. A fact that contradicts the call's own recorded answer is never applied (`PROVIDER_ANSWER_CONFLICT`) | A webhook overruling the call's answer (PC-9) |
+| P5-D3 | **Applied intent** | `PAYOUT_PAID` confirmed moves the `RELEASED` payout to `PAID`. The same fact again changes nothing. A release fact is compared and never applied | |
+| P5-D4 | **Everything else reaches a person, and nothing moves** | One reconciliation item naming the payout, the event and the operation: an unknown fact or one that needs confirmation (the open intent stays open with it); a rule refusal (`PROVIDER_FACT_REFUSED`); a paid or failed report about a payout whose release is not applied yet (`PROVIDER_FACT_REFUSED`, `PROVIDER_DECLINED`; the intent is handed over); a failure reported after the release (`PROVIDER_DECLINED`: `RELEASED` has no exit to `FAILED`, OD-COM-003-03); any disagreement with what was applied (`PROVIDER_ANSWER_CONFLICT`). An intent already with a person keeps a later fact with its open item, or opens an item of its own once that item is resolved | Applying a paid report to a payout not yet `RELEASED` in one step; inventing a `RELEASED -> FAILED` move |
+| P5-D5 | **`PAYOUT_PAID` version 1 is registered** | The same five fields as the other payout events (`payout_state: PAID`); the sink's row for `confirmPayoutPaid` announces it | |
+
+## P5-3. Acceptance mapped to tests
+
+Commerce `payouts.integration.test.ts`, "Part 5": created then paid (`RELEASE_PENDING -> RELEASED -> PAID`, both moves and audit rows under the webhook actor, repeats change nothing); a declined release (`FAILED`); a paid report with another amount (one conflict item, still `RELEASED`); a failure after release (one `PROVIDER_DECLINED` item); a paid report before the release is applied (handed over; the later created report is kept with that item); a created report with another amount (refused, handed over). `outbox-sink.test.ts`: `confirmPayoutPaid` announces `PAYOUT_PAID`. `events:validate`: 155 registered contracts.
+
+## P5-4. Still open (the rest of G-COM-002-8)
+
+- **A held payout fact** (a webhook that arrived before its call was recorded) is re-joined by the provider sweep to payment intents only; a held payout fact is handed to a person by that sweep.
+- **No sweep of unresolved release intents**, and **no person's `READ` or `CONFIRM` for a payout item**: an item opened here is closed with `ResolveReconciliationItem` only.
+- These stay a precondition of composing a payout provider (`PAYMENT_PROVIDER=stripe`), with the `EvaluatePayouts` job (P3-D12). FIX-COM-002 stays IN PROGRESS.

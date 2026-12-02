@@ -26,11 +26,32 @@ function sources(dir: string): string[] {
   });
 }
 const files = [...roots.flatMap(sources), resolve(SRC, 'lib/text-bound.ts')];
-const code = (f: string): string =>
-  readFileSync(f, 'utf8')
+/**
+ * FIX-HO-022 (owner decision 2026-12-02, gap G-P2a-2): the change page shows the prices of a scope
+ * change. This lane still reads, formats and words no money: it hands the approval status body to
+ * the money lane's reader and places the money lane's two elements. Exactly these import lines are
+ * the hand-off; they are taken out before the scans below, which hold for everything else unchanged.
+ */
+const MONEY_LANE_HANDOFF: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'lib/service-work/load.ts': [
+    "import { type ChangePrices, changePricesOf } from '../payment/change-price';",
+  ],
+  'components/service-work/scope-change-view.tsx': [
+    "import type { ChangePrices } from '../../lib/payment/change-price';",
+    "import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';",
+  ],
+});
+const raw = (f: string): string => readFileSync(f, 'utf8');
+const code = (f: string): string => {
+  let text = raw(f);
+  for (const line of MONEY_LANE_HANDOFF[f.replace(`${SRC}/`, '')] ?? []) {
+    text = text.replace(`${line}\n`, '');
+  }
+  return text
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/.*$/gm, '$1')
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+};
 
 describe('FIX-HO-011 source scans', () => {
   it('finds the modules it is meant to scan', () => {
@@ -45,6 +66,41 @@ describe('FIX-HO-011 source scans', () => {
       '/app/service/[requestId]/scope-change/page.tsx',
       '/app/service/[requestId]/scope/page.tsx',
     ]);
+  });
+
+  it('FIX-HO-022: the hand-off to the money lane is exactly its named import lines, each once; this lane passes the body and the three values on and reads none of them', () => {
+    for (const [name, lines] of Object.entries(MONEY_LANE_HANDOFF)) {
+      const text = raw(resolve(SRC, name));
+      for (const line of lines) expect(text.split(line), `${name}: ${line}`).toHaveLength(2);
+    }
+    // no other module of the lane reaches the money lane (after the hand-off lines are taken out)
+    for (const f of files) expect(/from '[^']*payment[^']*'/.test(code(f)), f).toBe(false);
+    const load = code(resolve(SRC, 'lib/service-work/load.ts'));
+    expect(load.match(/changePricesOf\(/g)).toHaveLength(1);
+    expect(load).toContain('changePricesOf(status.data, parsed.view.pending?.id ?? null)');
+    const view = code(resolve(SRC, 'components/service-work/scope-change-view.tsx'));
+    // the three values go whole to the money lane's elements; nothing else is read of them
+    expect(view.match(/changePrices\.\w+/g)?.sort()).toEqual([
+      'changePrices.base',
+      'changePrices.change',
+      'changePrices.change',
+      'changePrices.proposed',
+    ]);
+    expect(view.match(/<VersionPrice /g)).toHaveLength(2);
+    expect(view.match(/<ChangePriceStatement /g)).toHaveLength(2);
+    // review finding 1: no other way to the values: no optional chain, computed key, alias or
+    // destructure of the prices, and no amount field of the money type anywhere in the lane
+    for (const f of files) {
+      const t = code(f);
+      expect(/changePrices\s*(\?\.|\[)|=\s*changePrices\b|amountMinor/.test(t), f).toBe(false);
+    }
+    const screen = code(resolve(SRC, 'components/service-work/scope-change-screen.tsx'));
+    expect(screen.match(/changePrices/g)).toHaveLength(2);
+    expect(screen).toContain('changePrices={data.changePrices}');
+    for (const f of files) {
+      if (f.endsWith('scope-change-view.tsx')) continue;
+      expect(/changePrices\.\w|VersionPrice|ChangePriceStatement/.test(code(f)), f).toBe(false);
+    }
   });
 
   it('writes no price, amount, estimate or payment word and no currency sign, and formats no money', () => {

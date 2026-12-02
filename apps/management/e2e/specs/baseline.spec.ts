@@ -13,6 +13,8 @@ import {
   test,
 } from '../fixtures';
 import { EcosystemStub, NO_PARTNERS_ME, PARTNERS_ME } from '../ecosystem-stub';
+import { AI_ME, AiStub, NO_AI_ME } from '../ai-stub';
+import { FLAGS_ME, FlagsStub, NO_FLAGS_ME } from '../flags-stub';
 import { ADMIN_ME, GeographyStub, NO_GEOGRAPHY_ME } from '../geography-stub';
 import { POLICY_ADMIN_ME, PoliciesStub, VETO } from '../policies-stub';
 import { NO_TRADES_ME, TRADES_ME, TradesStub } from '../trades-stub';
@@ -89,6 +91,26 @@ const SCREENS: readonly Screen[] = [
     handler: () => new EcosystemStub().handler,
     read: /^\/api\/v1\/manage\/partners$/,
     failedReport: 'partners_load_failed',
+  },
+  {
+    name: 'flags',
+    path: '/manage/flags',
+    heading: 'Feature flags',
+    me: FLAGS_ME,
+    refusedMe: NO_FLAGS_ME,
+    handler: () => new FlagsStub().handler,
+    read: /^\/api\/v1\/manage\/feature-flags$/,
+    failedReport: 'flags_load_failed',
+  },
+  {
+    name: 'ai',
+    path: '/manage/ai',
+    heading: 'AI versions',
+    me: AI_ME,
+    refusedMe: NO_AI_ME,
+    handler: () => new AiStub().handler,
+    read: /^\/api\/v1\/manage\/ai-rollouts(\?|$)/,
+    failedReport: 'ai_load_failed',
   },
   {
     name: 'access',

@@ -492,3 +492,25 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Section 18.** The customer reference is `CONFIDENTIAL` and never answered, logged, audited or published; the client receives no key.
 - **Section 20 (retention).** One deferred class, `commerce-customer-reference-intent`, blocked by OD-W6-14 like every Commerce record.
 - **Not built (register G-COM-002-9, which blocks live keys).** An unknown customer call has no reconciliation item kind and no staff close; it stays in the provider-call record.
+
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Part 4 (payout creation after a confirmed capture; sections 7, 11, 14 and 15)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P4-D1 to P4-D7), ADR-0019 (PC-4, PC-5) and ADR-0021 (SC-3 item 4). The text above is unchanged; this amendment adds to it.
+
+- **Job `CreateCapturePayouts`.** A pass of the provider-reading job on the `payments` queue. For each capture with a provider reference and no processing fee, it reads the provider's record of that capture by its reference, outside any transaction. When the record shows exactly the captured amount, one transaction records the provider's card processing fee and creates the payout from the capture's recorded payee share, in `NOT_ELIGIBLE`. It sends no call, makes nothing eligible and releases nothing.
+- **Fail closed.** One reconciliation item of kind `PAYOUT_NOT_CREATED` and no payout when the provider's record shows another amount, when the payee share does not exceed the fee (the fee is recorded; who carries the loss is FD-11 follow-up F-6, open), or when the fee cannot be read within 24 hours of the capture. A payment holding such an item is not read again.
+- **Contract.** `PAYOUT_NOT_CREATED` joins the `kind` enum of `RECONCILIATION_EXCEPTION_CREATED` v1. No payout event is published for a creation.
+- **Audit.** `payout.create`, under the system actor `commerce.reconcile-provider-facts`, with the payout's state, version and payment id; no amount or provider reference.
+
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Part 5 (a payout fact from a webhook; sections 7, 9 and 15)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P5-D1 to P5-D5), ADR-0019 (PC-5a, PC-7, PC-9) and ADR-0021 (SC-6, SC-7). The text above is unchanged; this amendment adds to it.
+
+- **`ProcessProviderWebhook` and payouts.** A payout fact joined to the release's recorded call is applied under the release intent's lock: a confirmed release moves the payout to `RELEASED`, a declined one to `FAILED`, and a paid report moves a `RELEASED` payout to `PAID`. The same fact again changes nothing.
+- **To a person.** Any other payout fact opens one reconciliation item naming the payout, the event and the operation, and moves nothing: an unknown fact, one that needs confirmation, a rule refusal, a report about a payout not yet released, a failure reported after the release, or a disagreement with what was applied.
+- **Event.** `PAYOUT_PAID` version 1 is registered, with the five fields of the other payout events and `payout_state: PAID`.
+

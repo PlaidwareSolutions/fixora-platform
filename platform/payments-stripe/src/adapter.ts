@@ -60,9 +60,12 @@ import {
  * malformed one before any send. A capture's answer carries Stripe's card fee (`processingFee`),
  * which the port reads. A refund's answer carries no `platformFeeReturned` yet: Stripe reports the
  * returned share on the platform's application fee, not on the refund (a follow-up read). The port
- * still lacks SC-7's read inputs: a status read by operation id reads `accountReference`,
- * `notBefore` and `paymentReference` as optional extensions and **refuses the read before anything
- * is sent** (`PROVIDER_REJECTED`) while `accountReference` is absent.
+ * carries SC-7's read inputs on a status read by operation id (P2-D3): the connected account it is
+ * made on (`accountReference`), the time the call was claimed (`notBefore`; a list is narrowed to
+ * objects created from five minutes before it) and, for a refund, the payment it refunds
+ * (`paymentReference`, a `pi_` or `ch_` composite of the same account). Each is optional in the
+ * port, so the read is **refused before anything is sent** (`PROVIDER_REJECTED`) while the account,
+ * or the claim time a list needs, is absent.
  *
  * **Withheld (fail closed):**
  * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
@@ -70,19 +73,6 @@ import {
  * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
  * - No method submits, updates or closes a dispute (SC-11, OD-W6-13); a source scan holds it.
  */
-
-/**
- * SC-7: what a read by operation id needs beyond the port on `main` (each a hand-off to Commerce):
- * the connected account it is made on, the time the call was claimed (`notBefore`; the list is
- * narrowed to objects created from five minutes before it), and, for a refund, the payment it
- * refunds (`paymentReference`, a `pi_` or `ch_` composite of the same account), when known.
- */
-export interface StripeReadExtensions {
-  readonly accountReference?: string;
-  readonly notBefore?: Date;
-  readonly paymentReference?: string;
-}
-export type StripeStatusQuery = StatusQuery & StripeReadExtensions;
 
 /**
  * How a connected account is created and onboarded (SC-7, OD-W6-21 A). Not decided: the account's
@@ -596,7 +586,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     },
 
     async getPaymentStatus(
-      input: PaymentStatusQuery & StripeReadExtensions,
+      input: PaymentStatusQuery,
       context: ProviderCallContext,
     ): Promise<StatusAnswer> {
       const operation = 'getPaymentStatus';
@@ -624,7 +614,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         const intent = await attempt(
           operation,
           context,
-          () => stripe.paymentIntents.retrieve(ref.objectId, {}, { stripeAccount: ref.account }),
+          () =>
+            stripe.paymentIntents.retrieve(
+              ref.objectId,
+              // G-COM-002-6: a capture read by reference also shows Stripe's card fee (SC-3 item 4)
+              subject === 'CAPTURE' ? { expand: ['latest_charge.balance_transaction'] } : {},
+              { stripeAccount: ref.account },
+            ),
           notFoundIsAbsent(operation),
         );
         return intent.ok ? intentRead(subject, intent.value, ref.account) : intent.answer;
@@ -707,10 +703,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     if (subject === 'CAPTURE') {
       switch (intent.status) {
         case 'succeeded':
-          return read(
-            'SUCCEEDED',
-            positive(fromStripeAmount(intent.amount_received, currency), operation),
-          );
+          return Object.freeze({
+            ...read(
+              'SUCCEEDED',
+              positive(fromStripeAmount(intent.amount_received, currency), operation),
+            ),
+            processingFee: processingFeeOf(intent),
+          });
         case 'processing':
           return read('PENDING', null);
         case 'canceled':
@@ -899,10 +898,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       );
     },
 
-    async getPayoutStatus(
-      input: StripeStatusQuery,
-      context: ProviderCallContext,
-    ): Promise<StatusAnswer> {
+    async getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer> {
       const operation = 'getPayoutStatus';
       if (!payoutsEnabled) throw failure('PROVIDER_REJECTED', operation);
       if ('providerReference' in input) {

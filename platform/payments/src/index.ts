@@ -13,6 +13,7 @@ export {
   MONEY_OPERATION_SUBJECT,
   MUTATING_OPERATIONS,
   PAYEE_STATUSES,
+  PAYMENT_DISPUTE_STAGES,
   PAYMENT_FACT_SUBJECTS,
   PAYMENT_GATEWAY_METHODS,
   PAYOUT_PROVIDER_METHODS,
@@ -39,6 +40,8 @@ export type {
   PayeeStatus,
   PayeeStatusAnswer,
   PaymentEntry,
+  PaymentDisputeDetail,
+  PaymentDisputeStage,
   PaymentFactSubject,
   PaymentGateway,
   PaymentGatewayMethod,
@@ -49,6 +52,7 @@ export type {
   RefundInput,
   StatusAnswer,
   StatusQuery,
+  StatusReadScope,
 } from './ports.js';
 export {
   PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
@@ -93,7 +97,13 @@ export type {
   PaymentCallState,
   ResolveOutcome,
 } from './calls.js';
-export { observeProviderFact, readPayeeStatus, rejoinPaymentFact } from './reads.js';
+export {
+  observeProviderFact,
+  readCaptureProcessingFee,
+  readPayeeStatus,
+  rejoinPaymentFact,
+} from './reads.js';
+export type { CaptureFeeReading } from './reads.js';
 export {
   PAYMENT_WEBHOOK_OUTCOMES,
   heldOperationIdOf,

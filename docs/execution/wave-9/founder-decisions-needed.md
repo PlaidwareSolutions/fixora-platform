@@ -451,6 +451,74 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing while OD-W9-11 A stands (no experiment can run). The first founder-approved experiment.
 - **Placeholder (fails closed).** The chain as drawn: a pause is final and leads only to `COMPLETED`; a draft stays `DRAFT`. No edge is added by engineering (the FIX-GROW-003 review M-2 lesson).
 
+### G-INT-004-1 A rebuild re-derives only what the outbox still holds (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** `RebuildAnalyticsProjection` replays the recorded outbox rows, which the platform keeps 30 days after delivery (FD-14 statement 8). Is a durable canonical event source needed before analytics are relied on, and who owns it (OD-W9-12)?
+- **Blocks.** Nothing in FIX-INT-004. Any use of metric history older than 30 days after a rebuild.
+- **Placeholder (fails closed).** A staff rebuild needs its own platform key (`analytics-projection.rebuild`, held by `platform_admin` only) and the staff session rules, is a power action since FIX-INT-005 (G-INT-005-3; the route was not one when this entry was written), is audited with a reason, and deletes the old facts and values; history older than the outbox holds is not re-derived and is not shown as if it were. No outbox index serves the replay order; the read is bounded by its page size (a known limit while volumes are small).
+
+### G-INT-004-2 A case is evaluated only with consent at case creation and at every write (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** Should a person who grants the AI training and evaluation consent after creating a case have that earlier case evaluated? It would need a read of the case's person from Diagnosis & AI.
+- **Blocks.** Nothing. Fewer evaluation records until answered.
+- **Placeholder (fails closed).** No: the case link is written only when the consent is granted at `DIAGNOSTIC_CASE_CREATED`, and every later write reads it live again. Nothing about a person who has not consented is stored. A service request made for the case by another person (`requester_user_id` differs from the case's person) is not linked, so that case's technician and outcome stages are not recorded (review m-11).
+
+### G-INT-004-3 Metric values are per market only (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** Only one of the eight counted events names a service region. Which events must carry one for `GetGeoDensity` to mean anything?
+- **Blocks.** Per-region values and `GetGeoDensity` content. Not FIX-INT-004.
+- **Placeholder (fails closed).** Every fact and value has a market (or none) and no service region; `GetGeoDensity` lists nothing.
+
+### G-INT-004-4 No campaign, payment or notification metric (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** The reviewed metric list (OD-W9-13 A) counts Diagnosis & AI and Marketplace Fulfillment events only. Should the owner or lead extend it with Growth, Commerce or Engagement metrics?
+- **Blocks.** Consumption of those producers' events. Not FIX-INT-004.
+- **Placeholder (fails closed).** Those events are not consumed (`INTELLIGENCE_CONSUMERS_NOT_BUILT`, pinned by `deferred.test.ts`). A new metric is a new catalogue entry (a new definition version) and its consumer, by a reviewed change.
+
+### G-INT-004-5 The technician stage records only that a finding exists (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** `TECHNICIAN_FINDING_RECORDED` carries no coded content, so the evaluation cannot say whether the technician agreed with the AI. Should Service Execution add a coded agreement field (a new event version)?
+- **Blocks.** A meaningful AI-versus-technician comparison (FIX-MGMT-007 evidence). Not FIX-INT-004.
+- **Placeholder (fails closed).** The stage stores the contract's one value (`TECHNICIAN_CONFIRMED`), its event and instant. Nothing is inferred.
+
+### G-INT-004-6 Facts are not findable by person (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** A fact names a canonical event, not a person. Erasure and withdrawal delete the facts of the events a person's evaluation rows named; the other facts of that person (for example a job offer) stay until their outbox row expires and the reference no longer resolves. Is that acceptable to counsel (OD-W9-22)?
+- **Blocks.** Nothing in the build. The counsel annex.
+- **Placeholder.** Kept: facts hold no person, case or payload, only an event reference, a constant, an instant and a market, and every count is withheld (OD-W9-15).
+- **Two consequences found at review (M-1, m-10).** (i) Because nothing remembers which events were a person's once their rows are deleted, a projection consumer that delivers one of those events late, or a staff rebuild while the outbox still holds it (30 days), records that fact again; it is then one more fact of the kind described above, not a record of the person. A source-event suppression list would close it at the price of keeping a person-derived list after erasure; not built. (ii) The withdrawal's audit row names the `CONSENT_WITHDRAWN` event, whose outbox row names the person until it expires (30 days), so for that time the audit row is joinable to "this person had N evaluation records". Customer & Identity's own audit of the withdrawal is joinable in the same way.
+
+### G-INT-004-7 Erasure-pass limits inherited from the Engagement and Growth shape (lead item; raised by the FIX-INT-004 review, m-8)
+
+- **Question.** The Intelligence tombstone and pass are the FIX-ENG-004 and FIX-GROW-004 shape and carry the same four limits (G-GROW-004-5 to G-GROW-004-8). Should they be closed once, for the three domains together?
+- **The limits.** (a) The re-sweep reads one batch of the most recently erased people per pass, so with more erasures in the redelivery horizon than the batch size, the oldest are not re-swept. (b) A `USER_DELETION_DUE` that arrives after the tombstone is `DELETED` opens a second, `REQUESTED` tombstone that nothing clears. (c) A new account intent for a user whose open tombstone follows another intent fails as a contract fault until it is dead-lettered. (d) A person with any tombstone, a `VETOED` one included, is never evaluated again, even if the veto stands and the account stays.
+- **Blocks.** Nothing in the build; scheduling the pass (the runbook gate).
+- **Placeholder (fails closed).** As built: each limit keeps data out or retries, none deletes without a clearance or writes about a tombstoned person.
+
+
+### G-INT-005-1 A rebuild does not replay an event recorded behind its watermark (lead item; raised by the FIX-INT-005 record, section 7)
+
+- **Question.** The rebuild replays the canonical events forward from its watermark. An event whose producer commits after the replay has passed its instant is not replayed; the rebuild completes at the head one fact short. Is the event's own delivery enough, or should the rebuild re-read a margin behind the head before it completes?
+- **Blocks.** Nothing in the build.
+- **Placeholder (fails closed).** As built: the delivery every recorded event gets records the fact, and `ComputeMetrics` marks the projection `STALE` when the day was already computed, so it is not served until staff rebuild (proved in `rebuild-battery.integration.test.ts`). The fact stays missing only if that delivery is dead-lettered and never redelivered. Recommended: keep, and revisit with the real load; a settle margin on the replay is the engineering fix if it is ever seen.
+
+### G-INT-005-2 Nothing bounds a rebuild step that waits on its source (lead item; raised by the FIX-INT-005 record, section 7; corrected at its review, M-1)
+
+- **Question.** While a rebuild step waits on its source it holds its transaction and the `FOR UPDATE` lock on the projection. The run bound is checked only between steps, the scheduler sets no statement timeout for a job, and the database driver sets none. Should a job step carry `SET LOCAL statement_timeout` (or the scheduler set one for every job)?
+- **What waits.** No service path (proved in `isolation.integration.test.ts`). Intelligence's own projection consumers, a consent withdrawal and the erasure pass do: they lock the projection `SHARE`. The consumers run under the consumer runner's lock timeout, so they fail and are retried towards the failure record; a long enough stall is therefore the one way the "delivery never arrives" case of G-INT-005-1 is reached.
+- **Blocks.** Nothing in the build. Relying on the rebuild at volume (the replay order has no index, G-INT-004-1).
+- **Placeholder.** As built: unbounded. Recommended: a statement timeout on the job step as an engineering setting, set by the scheduler so every domain's jobs get it (FIX-DATA-007 owner).
+
+### G-INT-005-3 `RebuildProjection` is a staff power action (owner list, ADR-0014 decision 2; raised by the FIX-INT-005 review, M-2)
+
+- **Adopted by the lead under the owner's standing rule and OD-W8-24 option A (2026-12-02): yes. The owner is told, as the rule requires, and may overturn it.**
+- **Question.** Must a staff member have signed in within 15 minutes to rebuild an analytics projection?
+- **Why.** FIX-INT-002 (OD-INT-002-01, option A) made `DefineMetric` a power action and `RebuildProjection` not, because a rebuild re-derives the same content from the canonical events. That holds only while the event source still has them: after 30 days (G-INT-004-1) a rebuild deletes history that is not re-derived. A command that can delete for good is at least as governed as one that defines a version.
+- **Options.** (A) Both commands are power actions. (B) As FIX-INT-002 built it: only `DefineMetric`.
+- **Built (FIX-INT-005).** A: the route declares it, `POWER_ACTIONS` and the published contract name it (`AUTH_RECENT_SIGN_IN_REQUIRED` added to its answers), and the matrix pins it (10 allowed cells, 50 refused). This amends OD-INT-002-01's option A to B of that entry ("both").
+
+
+
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
 - OD-W7-05 (maintenance source) and FD-13 (option A decided, no computed state): no maintenance-due or warranty-expiring trigger exists (outline G-8).
@@ -501,6 +569,7 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Why.** OD-W8-24 A makes every new command that changes a governed value a power action, added to `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`) with the founder told. A metric definition version changes what every later value of that metric means (as a message template version does). Rebuilding a projection re-derives the same content from the canonical events and changes no definition, so it is not one.
 - **Options.** (A) DefineMetric is a power action; RebuildProjection is not. (B) Both. (C) Neither.
 - **Engineering recommendation.** A (built). **Placeholder:** A.
+- **Amended 2026-12-02 (FIX-INT-005, G-INT-005-3): B is built.** `RebuildProjection` is a power action too.
 
 ### OD-INT-002-02 Complement and secondary suppression before any count is shown (owner; privacy mechanics; ask, with OD-W9-15)
 
@@ -552,3 +621,29 @@ Registered by `docs/implementation/FIX-DIAG-011-plan.md` (section 4). None chang
 - **Adopted by the lead under OD-W8-24 option A (2026-12-01); the founder is told, as the rule requires.**
 - **What.** Registering a model, prompt or rule version, proposing an AI rollout and approving one need a sign-in within 15 minutes (`registerModelVersion`, `registerPromptVersion`, `registerRuleVersion`, `proposeAiRollout`, `approveAiRollout`); a decline, which changes nothing, does not.
 - **Engineering recommendation.** As built. **Placeholder:** as built (the stricter rule).
+
+## 8. Raised at planning: FIX-MGMT-006 (feature flag management)
+
+Raised by `docs/implementation/FIX-MGMT-006-plan.md`. No founder value is set.
+
+### G-MGMT-006-1 Flag exposure is not shown (lead item; raised by the FIX-MGMT-006 plan, D-11)
+
+- **Question.** The requirement asks to show exposure "where FIX-OBS-002 telemetry provides it" (FIX-PLAT-007 F-12). No read of flag exposure exists: `resolveFlag` returns a `FlagResolution` a caller may record, but nothing records or serves it.
+- **Blocks.** Nothing. The screen says exposure is not shown yet.
+- **Placeholder (fails closed).** No number is shown or inferred. Closing it: a server read of recorded resolutions per flag (a later requirement), then a column on the screen.
+
+## 9. Raised at planning: FIX-MGMT-007 (AI/model rollout management)
+
+Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
+
+### G-MGMT-007-1 Evaluation and cost evidence are not shown (lead item; plan D-7)
+
+- **Question.** The requirement asks for evaluation evidence from Intelligence and the AI worker's cost against the monthly ceiling beside a candidate version. No evaluation can be recorded or computed (FIX-INT-004 is not built), every count is withheld until the minimum group size is named (OD-W9-15), and no route reads the AI worker's cost record.
+- **Blocks.** FIX-MGMT-007 Part 2, so the requirement stays IN PROGRESS.
+- **Placeholder (fails closed).** No figure is shown or inferred. A proposal carries an evidence reference the server records and does not check; the approver reads the evidence where it is kept. Closing it: FIX-INT-004, a server read of the cost record, then the figures on the screen.
+
+### G-MGMT-007-2 The first version set and a model switch cannot be proposed from the screen (plan D-6)
+
+- **Question.** None new: OD-DIAG-011-01 was decided in founder round 34 (the approver cites the owner's recorded decision). The mechanism is not built, so the server refuses every model version switch, the first rollout of an environment included.
+- **Blocks.** Activating any version set through Management in an environment that has none.
+- **Placeholder (fails closed).** The screen offers no model choice and says why. Closing it: the server mechanism (hand-off H-2 of the FIX-DIAG-011 plan), then a model choice and the owner decision reference on the proposal form.

@@ -36,11 +36,13 @@ export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
 export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
 export const REFUND_COMPLETED = identity('REFUND_COMPLETED');
 export const RECONCILIATION_EXCEPTION_CREATED = identity('RECONCILIATION_EXCEPTION_CREATED');
-// FIX-COM-002 Part 3 (plan P3-D9): the payout events whose producers exist; PAYOUT_PAID stays pending
+// FIX-COM-002 Part 3 (plan P3-D9): the payout events whose producers exist; Part 5 (P5-D5) adds
+// PAYOUT_PAID, produced when a provider fact about a released payout is applied (G-COM-002-8)
 export const PAYOUT_ELIGIBLE = identity('PAYOUT_ELIGIBLE');
 export const PAYOUT_HELD = identity('PAYOUT_HELD');
 export const PAYOUT_RELEASED = identity('PAYOUT_RELEASED');
 export const PAYOUT_FAILED = identity('PAYOUT_FAILED');
+export const PAYOUT_PAID = identity('PAYOUT_PAID');
 
 /** The events Part 1 publishes, in specification section 9 order. */
 export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
@@ -55,6 +57,7 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYOUT_HELD,
   PAYOUT_RELEASED,
   PAYOUT_FAILED,
+  PAYOUT_PAID,
   RECONCILIATION_EXCEPTION_CREATED,
 ]);
 
@@ -138,6 +141,7 @@ export type PayoutEligiblePayloadV1 = PayoutEventPayloadV1<'ELIGIBLE'>;
 export type PayoutHeldPayloadV1 = PayoutEventPayloadV1<'HOLD'>;
 export type PayoutReleasedPayloadV1 = PayoutEventPayloadV1<'RELEASED'>;
 export type PayoutFailedPayloadV1 = PayoutEventPayloadV1<'FAILED'>;
+export type PayoutPaidPayloadV1 = PayoutEventPayloadV1<'PAID'>;
 
 /** The consumed event types (specification section 10), as `fixora.<owner>.<constant>`. */
 export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({
