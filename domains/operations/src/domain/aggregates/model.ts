@@ -266,6 +266,13 @@ export interface QueueOpenCases {
 
 // ManualAction aggregate (decision D-8) ----------------------------------------------------------
 
+/**
+ * The recorded input of a manual action (FIX-OPS-006 D-1, D-2): a closed, kind-specific object of
+ * identifiers and versions, checked against the kind's declaration at the proposal and never
+ * changed after it.
+ */
+export type RecordedInput = Readonly<Record<string, string | number>>;
+
 export interface ManualAction {
   readonly id: string;
   readonly opsCaseId: string | null;
@@ -273,6 +280,8 @@ export interface ManualAction {
   readonly targetType: string;
   readonly targetId: string;
   readonly reasonCode: string;
+  /** FIX-OPS-006 D-1: what the owning command is sent beyond the record and the reason; `{}` for none. */
+  readonly recordedInput: RecordedInput;
   readonly proposedByUserId: string;
   readonly proposedAt: Date;
   readonly state: ManualActionState;
@@ -297,6 +306,8 @@ export interface NewManualAction {
   readonly targetId: string;
   /** The recorded reason (invariant 3; OD-W8-04, OD-W8-17). */
   readonly reasonCode: string;
+  /** FIX-OPS-006 D-1: the kind's checked input; left out, `{}`. */
+  readonly recordedInput?: RecordedInput;
   readonly proposedByUserId: string;
   readonly proposedAt: Date;
 }
