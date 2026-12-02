@@ -24,6 +24,8 @@ import {
   type EngagementApplication,
   type EngagementWorker,
   type NoticeRecipientsPort,
+  type PromotionalContactPolicyPort,
+  type PromotionalDeliveryMode,
   composeEngagementApplication,
   createEngagementWorker,
   validateDeliverySettings,
@@ -76,7 +78,14 @@ export interface World {
 
 export function newWorld(
   database: () => Database,
-  options: { readonly outbox?: Outbox; readonly pageSize?: number } = {},
+  options: {
+    readonly outbox?: Outbox;
+    readonly pageSize?: number;
+    /** FIX-ENG-007 D-12: absent, `OFF`. */
+    readonly promotionalDelivery?: PromotionalDeliveryMode;
+    /** FIX-ENG-007 D-4 step 5: absent, the policy is undecided (`null`). */
+    readonly promotionalPolicy?: PromotionalContactPolicyPort;
+  } = {},
 ): World {
   const answers = new Map<string, ContactFactsAnswer | Error>();
   const owners = new Map<string, string | Error>();
@@ -110,6 +119,12 @@ export function newWorld(
       },
     },
     recipients,
+    ...(options.promotionalDelivery === undefined
+      ? {}
+      : { promotionalDelivery: options.promotionalDelivery }),
+    ...(options.promotionalPolicy === undefined
+      ? {}
+      : { promotionalPolicy: options.promotionalPolicy }),
   };
   Object.assign(world, {
     app: composeEngagementApplication({ ...deps, database: database() }),

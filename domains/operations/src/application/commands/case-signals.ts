@@ -21,7 +21,8 @@ export interface SignalSubject {
 export interface SignalDefinition {
   readonly consumer: string;
   readonly eventType: string;
-  readonly version: number;
+  /** The event versions the consumer reads (NOTIFICATION_FAILED: 1 and 2, FIX-ENG-007 D-6). */
+  readonly versions: readonly number[];
   readonly caseKind: string;
   /** The subject of the case, or `undefined` when the signal needs no person. */
   readonly subjectOf: (payload: unknown) => SignalSubject | undefined;
@@ -44,11 +45,12 @@ function define(
   eventType: string,
   caseKind: string,
   subjectOf: (consumer: string, payload: unknown) => SignalSubject | undefined,
+  versions: readonly number[] = [1],
 ): SignalDefinition {
   return Object.freeze({
     consumer,
     eventType,
-    version: 1,
+    versions: Object.freeze([...versions]),
     caseKind,
     subjectOf: (payload: unknown) => subjectOf(consumer, payload),
   });
@@ -95,6 +97,9 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
       }
       return p.escalate ? subject('NOTIFICATION', idOf(c, p, 'notification_id')) : undefined;
     },
+    // FIX-ENG-007 D-6: v2 adds the message class and the campaign settlement; `escalate` keeps its
+    // meaning (false for a promotional notice refused at the recheck: no person is needed)
+    [1, 2],
   ),
   // Diagnosis: a safety escalation was recorded on a diagnostic case
   define('operations.safety-escalated', CONSUMED_EVENT_TYPES.SAFETY_ESCALATED, 'SAFETY', (c, p) =>

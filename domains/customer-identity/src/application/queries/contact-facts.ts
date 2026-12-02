@@ -14,7 +14,9 @@ import { userAccountRepository } from '../../infrastructure/repositories/user-ac
  * transaction, nothing cached, for the Engagement `ContactFacts` port on the decision pool.
  *
  * Consent is this domain's to decide:
- * - topic `marketing`: the FD-14 marketing consent on the account scope (granted or not);
+ * - topic `marketing`: the FD-14 marketing consent on the account scope, `GRANTED` only for an
+ *   `ACTIVE` account and, on `in_app`, only with the permission to read its notifications
+ *   (otherwise `UNDECIDED`), as for a transactional topic (FIX-ENG-007 hand-off H-4 item 2);
  * - a transactional topic of the vocabulary on channel `in_app`: `NOT_REQUIRED`, never `GRANTED`
  *   (OD-ENG-002-01, lead-adopted 2026-11-25: no consent record is required or claimed; FD-14 has
  *   none for transactional messages; counsel's M-1 item 5 may require one). It is answered only
@@ -80,7 +82,14 @@ export async function getContactFacts(
         scope: ACCOUNT_CONSENT_SCOPE,
         householdId: null,
       });
-      consent = status === 'GRANTED' ? 'GRANTED' : 'NOT_GRANTED';
+      if (status !== 'GRANTED' || account.user.status !== 'ACTIVE') consent = 'NOT_GRANTED';
+      else if (request.channel !== IN_APP_CHANNEL_KEY) consent = 'GRANTED';
+      else {
+        // FIX-ENG-007 H-4 item 2: as for a transactional topic, never claimed for an in-app notice
+        // its person could not list
+        const permissions = await applicationRepository.listEffectivePermissionKeys(tx, id);
+        consent = permissions.includes(NOTIFICATION_READ_PERMISSION_KEY) ? 'GRANTED' : 'UNDECIDED';
+      }
     } else if (
       SWITCHED_ON_CHANNELS.includes(request.channel) &&
       COMMUNICATION_TOPICS.includes(request.topic)

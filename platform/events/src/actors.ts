@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 40,
+  version: 41,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1012,6 +1012,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 40,
       description:
         "The Growth erasure pass (FIX-GROW-004 D-7, D-8, ADR-0017 phase 3): for a cleared intent past its window, deletes the user's campaign recipients, their attributions and the user's lifecycle state and marks the intent DELETED; staff references, audit and outbox rows are kept. Exposed, not scheduled.",
+    }),
+    // FIX-ENG-007: version 41 (after FIX-GROW-004 40)
+    Object.freeze({
+      key: 'engagement.campaign-send-requested',
+      actor_id: '3e180c25-7dbf-45d0-804a-a0c9089b0a86',
+      kind: 'consumer',
+      owner: 'FIX-ENG-007',
+      since: 41,
+      description:
+        "The Engagement consumer of CAMPAIGN_SEND_REQUESTED v1 (FIX-ENG-007 plan D-3): in the runner's transaction, records one promotional send per campaign recipient and creates and queues one PROMOTIONAL notice per channel with a current promotional template version; reads no consent or preference at creation (every check is the delivery recheck, D-4) and writes only engagement rows, their audit rows and needs-person rows.",
     }),
   ]),
 });

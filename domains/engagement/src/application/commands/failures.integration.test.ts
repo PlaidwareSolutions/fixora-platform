@@ -23,6 +23,7 @@ import { preferenceProjectionRepository } from '../../infrastructure/repositorie
 import {
   NOTICE_CONSUMERS,
   PREFERENCE_CHANGED_CONSUMER,
+  CAMPAIGN_SEND_CONSUMER,
   REVIEW_REQUEST_CONSUMER,
 } from './consumers.js';
 import {
@@ -1146,6 +1147,34 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
               signed_off_at: '2026-11-25T12:00:00.000Z',
             }),
           };
+        case CAMPAIGN_SEND_CONSUMER:
+          // FIX-ENG-007 D-3: one promotional template version on IN_APP (once per database)
+          try {
+            await uow((tx) =>
+              app().commands.createTemplateVersion(tx, {
+                actor: STAFF,
+                operationId: newId(),
+                templateKey: 'PROMOTIONAL_SEASONAL_MAINTENANCE_REMINDER',
+                channel: 'IN_APP',
+                subject: 'A seasonal reminder',
+                body: 'A seasonal reminder from Fixora.',
+              }),
+            );
+          } catch {
+            // already created by an earlier scenario
+          }
+          return {
+            users: [user],
+            event: envelope(T.CAMPAIGN_SEND_REQUESTED, {
+              campaign_recipient_id: record,
+              campaign_id: newId(),
+              campaign_run_id: newId(),
+              recipient_user_id: user,
+              property_id: newId(),
+              campaign_type: 'SEASONAL_MAINTENANCE_REMINDER',
+              requested_at: '2026-12-08T09:02:00.000Z',
+            }),
+          };
         default:
           throw new Error(`no scenario for ${name}`);
       }
@@ -1155,17 +1184,18 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
       ...Object.values(NOTICE_CONSUMERS),
       PREFERENCE_CHANGED_CONSUMER,
       REVIEW_REQUEST_CONSUMER,
+      CAMPAIGN_SEND_CONSUMER,
       PRIVACY_EXPORT_CONSUMER,
       ...Object.values(ERASURE_CONSUMERS),
     ];
 
-    test('the battery covers every consumer the worker composes (13), and nothing else', () => {
+    test('the battery covers every consumer the worker composes (14), and nothing else', () => {
       expect([...CONSUMERS].sort()).toEqual(
         all()
           .map((c) => c.name)
           .sort(),
       );
-      expect(CONSUMERS).toHaveLength(13);
+      expect(CONSUMERS).toHaveLength(14);
     });
 
     test.each(CONSUMERS)(

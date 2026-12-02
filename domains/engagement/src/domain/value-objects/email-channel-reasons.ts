@@ -8,7 +8,8 @@
  * `MONTHLY_SEND_LIMIT_REACHED` (the spend guard: a person is told), `MESSAGE_MALFORMED` (an empty
  * subject or body, or one the adapter refuses as malformed: review m-1). The provider's answer:
  * `PROVIDER_REJECTED`, `PROVIDER_UNAVAILABLE`. A delivery fact: `PROVIDER_BOUNCED`,
- * `PROVIDER_FAILED`.
+ * `PROVIDER_FAILED`. FIX-ENG-007 D-1: `UNSUBSCRIBE_LINK_UNCONFIGURED` (a promotional email is never
+ * handed off before Part B gives it its unsubscribe link).
  */
 export const EMAIL_CHANNEL_REASONS = Object.freeze([
   'EMAIL_CHANNEL_OFF',
@@ -22,6 +23,7 @@ export const EMAIL_CHANNEL_REASONS = Object.freeze([
   'PROVIDER_UNAVAILABLE',
   'PROVIDER_BOUNCED',
   'PROVIDER_FAILED',
+  'UNSUBSCRIBE_LINK_UNCONFIGURED',
 ] as const);
 export type EmailChannelReason = (typeof EMAIL_CHANNEL_REASONS)[number];
 
