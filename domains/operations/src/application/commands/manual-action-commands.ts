@@ -26,6 +26,7 @@ import { checkRecordedInput } from '../../domain/state-machines/invariants.js';
 import { isCode, isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
 import { operationsLogContext } from '../../domain/value-objects/log-context.js';
 import type { ManualActionCall } from '../ports/manual-action-ports.js';
+import { manualActionFinishedEvent, manualActionProposedEvent } from './manual-action-events.js';
 import {
   type CommandResult,
   type OperationsRuntime,
@@ -250,6 +251,8 @@ export function proposeManualActionCommand(
         case_version: savedCase.version,
       },
     });
+    // FIX-OPS-004 Part C (D-26): in the same transaction, after the audit row
+    await runtime.outbox.append(tx, manualActionProposedEvent(action, actor, savedCase.version));
     return {
       outcome: 'created' as const,
       aggregateId: action.id,
@@ -515,6 +518,12 @@ export async function completeManualActionExecution(
           outcome_code: saved.outcomeCode,
         },
       });
+      // FIX-OPS-004 Part C (D-27): the finish and its event commit or roll back together; a failed
+      // append leaves the action EXECUTING for a person, as any unrecorded answer (G-OPS-003-3)
+      await runtime.outbox.append(
+        tx,
+        manualActionFinishedEvent(saved, { type: 'user', userId: call.actorUserId }),
+      );
       runtime.counter.add(1, { operation: 'ExecuteManualAction', result: saved.state });
       return saved.state as 'SUCCEEDED' | 'FAILED' | 'REJECTED';
     });

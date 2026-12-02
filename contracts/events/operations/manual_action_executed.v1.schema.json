@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:operations:manual_action_executed:v1",
+  "title": "fixora.operations.manual_action_executed payload, version 1",
+  "description": "The owning domain applied an authorized manual action (ExecuteManualAction; the recorded finish of the one owning-domain call). execution_operation_id is the operation id the owning command was sent (OD-W8-17 A); outcome_code is the owning domain's closed answer code. The actor is the staff member who executed it. Registered by FIX-OPS-004 Part C (plan D-26 to D-28; G-OPS-004-2). Appended by Operations in the transaction of the state change it announces; a refused or rolled-back command appends none. Identifiers, closed codes, a state and the action's version only: never the recorded input, a note, or anything of the target but its type and id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manual_action_id",
+    "ops_case_id",
+    "action_kind",
+    "target_type",
+    "target_id",
+    "state",
+    "execution_operation_id",
+    "outcome_code",
+    "action_version"
+  ],
+  "properties": {
+    "manual_action_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ops_case_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "action_kind": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "target_type": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "target_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "action_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "state": {
+      "type": "string",
+      "enum": ["SUCCEEDED"]
+    },
+    "execution_operation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outcome_code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    }
+  }
+}

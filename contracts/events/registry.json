@@ -1943,7 +1943,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/manual_action_proposed.v1.schema.json",
+      "examples": "operations/manual_action_proposed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MANUAL_ACTION_EXECUTED",
@@ -1951,7 +1955,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/manual_action_executed.v1.schema.json",
+      "examples": "operations/manual_action_executed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MANUAL_ACTION_FAILED",
@@ -1959,7 +1967,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/manual_action_failed.v1.schema.json",
+      "examples": "operations/manual_action_failed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SLA_AT_RISK",
