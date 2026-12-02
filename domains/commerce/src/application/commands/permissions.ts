@@ -9,7 +9,7 @@ import { DOMAIN } from './runtime.js';
  * caller's own user resource; every command narrows them to the request's creator (OD-W6-18
  * option A), so no household role carries payment authority (ADR-0012 R15);
  * staff keys are platform-typed and held by `platform_admin` for the audited fallback (OD-W6-08
- * option A). No technician or contractor key exists in Part 1; FIX-TECH-013 adds the technician's earnings read.
+ * option A). No technician or contractor key exists in Part 1; FIX-TECH-013 adds the technician's earnings read, FIX-CON-010 the company's payout report.
  */
 export interface CommercePermission {
   readonly permission: PermissionDefinition;
@@ -70,12 +70,20 @@ export const PAYOUT_RELEASE = declare({
   description: 'Release one eligible payout to the payee (staff; OD-W6-07 A: a person releases).',
 });
 
-// FIX-TECH-013 (plan D-4; migration `0125`): organization-typed, held by the `technician` role only;
+// FIX-TECH-013 (plan D-4; migration `0126`): organization-typed, held by the `technician` role only;
 // the query narrows it to the caller's own ACTIVE technician rows in the path's company
 export const TECHNICIAN_EARNINGS_READ = declare({
   key: 'technician.self.earnings.read',
   description:
     "Read the payout status of the caller's own completed jobs in a company (the technician; status only, never an amount).",
+});
+
+// FIX-CON-010 (plan D-2, D-4; migration `0126`): organization-typed, held by `contractor_admin`
+// only; the company's own payouts with the amount paid out (OD-W6-20 A)
+export const CONTRACTOR_PAYOUT_REPORT_READ = declare({
+  key: 'contractor.payout-report.read',
+  description:
+    "Read the company's own payouts with their amounts and statuses (the contractor administrator; OD-W6-20 A).",
 });
 
 export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze([
@@ -89,4 +97,5 @@ export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
   TECHNICIAN_EARNINGS_READ,
+  CONTRACTOR_PAYOUT_REPORT_READ,
 ]);

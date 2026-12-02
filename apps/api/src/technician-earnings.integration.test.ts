@@ -7,6 +7,10 @@ import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
 import { type IdentityApi, sessionAs, startIdentityApi } from './test-support/identity-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
+/** Masks UUIDs so a word check over a JSON body never matches random hex ("fee" is valid hex). */
+const withoutIds = (json: string): string =>
+  json.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>');
+
 /**
  * FIX-TECH-013 (plan D-3 to D-8; section 3) over the real HTTP pipeline, the real PostgreSQL with
  * the migrated seeds, the real Customer & Identity `Authorizer` and the real Supply and Service
@@ -119,7 +123,9 @@ describe('FIX-TECH-013: GET /api/v1/technician/contractors/{contractorId}/earnin
     expect(data.jobs.map((j) => j.work_order_id)).toEqual([newer, older]);
     expect(data.jobs.every((j) => j.payouts.length === 0)).toBe(true);
     // status only, never an amount (OD-W6-20 A)
-    expect(JSON.stringify(got.data)).not.toMatch(/amount|minor|currency|fee|share|payee|payment/i);
+    expect(withoutIds(JSON.stringify(got.data))).not.toMatch(
+      /amount|minor|currency|fee|share|payee|payment/i,
+    );
     expect(got.headers.get('cache-control')).toBe('no-store');
   });
 
