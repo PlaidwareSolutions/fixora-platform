@@ -196,3 +196,36 @@ export function bumpCampaign(
     notFound: GROWTH_CAMPAIGN_NOT_FOUND,
   });
 }
+
+/**
+ * FIX-GROW-004 review finding 4: the keyset of a state page. Rows are ordered by their state-change
+ * instant truncated to the millisecond (all a `Date` cursor holds) and their id, and the condition
+ * admits only the rows past the cursor; both bind values are null for the first page.
+ */
+export const STATE_KEYSET_ORDER = "date_trunc('milliseconds', state_changed_at), id";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The two bind values of a keyset (a `TypeError` for anything else than a keyset or nothing). */
+export function stateKeysetParams(
+  after: unknown,
+  operation: string,
+): readonly [Date | null, string | null] {
+  if (after === undefined) return [null, null];
+  if (
+    !isRecord(after) ||
+    !(after.stateChangedAt instanceof Date) ||
+    !Number.isFinite(after.stateChangedAt.getTime()) ||
+    typeof after.id !== 'string' ||
+    !UUID.test(after.id)
+  ) {
+    throw new TypeError(`${operation}: after must be a state keyset`);
+  }
+  return [after.stateChangedAt, after.id];
+}
+
+/** The keyset condition over the bind positions of the instant and the id. */
+export function stateKeysetCondition(at: number, id: number): string {
+  const instant = `$${String(at)}::timestamptz`;
+  return `(${instant} IS NULL OR (${STATE_KEYSET_ORDER}) > (${instant}, $${String(id)}::uuid))`;
+}

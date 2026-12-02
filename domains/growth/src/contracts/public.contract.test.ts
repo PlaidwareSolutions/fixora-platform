@@ -34,8 +34,24 @@ describe('FIX-GROW-001 public contract surface (AC-4, AC-5)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
-  test('the events entry exports nothing: events and consumers arrive with FIX-GROW-004', async () => {
+  test('the events entry exports the six registered identities and the deferred lists (FIX-GROW-004)', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(Object.keys(events).sort()).toEqual(
+      [
+        'CAMPAIGN_CREATED',
+        'CAMPAIGN_RECIPIENT_ELIGIBLE',
+        'CAMPAIGN_RECIPIENT_SUPPRESSED',
+        'CAMPAIGN_RUN_STARTED',
+        'CAMPAIGN_SCHEDULED',
+        'CAMPAIGN_SEND_REQUESTED',
+        'CONSUMED_EVENT_TYPES',
+        'GROWTH_CONSUMERS_NOT_BUILT',
+        'GROWTH_EVENTS',
+        'GROWTH_EVENTS_NOT_REGISTERED',
+        'GROWTH_EVENT_AGGREGATES',
+        'GROWTH_JOBS_NOT_BUILT',
+        'GROWTH_PRODUCER',
+      ].sort(),
+    );
   });
 });

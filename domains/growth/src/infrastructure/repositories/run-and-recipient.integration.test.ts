@@ -389,6 +389,55 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
     expect(missing.code).toBe('GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND');
   });
 
+  test('review finding 4: a state page is read by keyset: every row once, in order, past the cursor; a malformed cursor is refused', async () => {
+    // created in one transaction: one state-change instant, so the id orders them
+    const { run, ids } = await inTx(async (tx) => {
+      const { run: created } = await createRunContext(tx);
+      const made: string[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        const { recipient } = await recipients.createRecipient(tx, {
+          campaignRunId: created.id,
+          recipientUserId: newId(),
+          propertyId: null,
+        });
+        made.push(recipient.id);
+      }
+      return { run: created, ids: made };
+    });
+    const seen: string[] = [];
+    let after: { stateChangedAt: Date; id: string } | undefined;
+    for (let page = 0; page < 5; page += 1) {
+      const cursor = after;
+      const rows = await inTx((tx) =>
+        recipients.listRecipientsInState(tx, run.id, 'CANDIDATE', 2, cursor),
+      );
+      seen.push(...rows.map((r) => r.id));
+      const last = rows.at(-1);
+      if (last === undefined) break;
+      after = { stateChangedAt: last.stateChangedAt, id: last.id };
+    }
+    expect(seen).toEqual([...ids].sort());
+    await expect(
+      inTx((tx) =>
+        recipients.listRecipientsInState(tx, run.id, 'CANDIDATE', 2, {
+          stateChangedAt: new Date(Number.NaN),
+          id: newId(),
+        }),
+      ),
+    ).rejects.toThrow(TypeError);
+    // the campaigns by the same keyset: the cursor's own campaign is not read again
+    const first = await inTx((tx) => campaignRepository.listCampaignsInState(tx, 'DRAFT', 1));
+    const head = first[0];
+    if (head === undefined) throw new Error('no draft campaign');
+    const next = await inTx((tx) =>
+      campaignRepository.listCampaignsInState(tx, 'DRAFT', 500, {
+        stateChangedAt: head.stateChangedAt,
+        id: head.id,
+      }),
+    );
+    expect(next.map((c) => c.id)).not.toContain(head.id);
+  });
+
   test('two moves racing from one state: exactly one wins', async () => {
     const { run } = await inTx((tx) => createRunContext(tx));
     const { recipient } = await inTx((tx) =>

@@ -364,13 +364,61 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** OD-W9-05 is deferred: no Trust & Risk definition `growth.promotional-frequency` is declared, and the Growth job actor that will evaluate it (FIX-GROW-004) is not in Trust & Risk's `EVALUATE_SYSTEM_ACTOR_KEYS`.
 - **Blocks.** Any `ELIGIBLE` recipient. Not FIX-GROW-002.
-- **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 declares the definition (no values) and registers its actor key; the founder's values arrive as an active version.
+- **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 registers its actor keys; it does not declare the definition (G-GROW-004-1); the founder's values arrive with its declaration.
 
 ### G-GROW-002-4 A validated campaign that cannot be approved (lead item; raised by the FIX-GROW-002 review, m-6)
 
 - **Question.** A `VALIDATED` campaign whose approval keeps failing (no eligible second person, the proposer lost `campaign.draft`, a drafter unknown) has no way out: section 5 has no `VALIDATED -> DRAFT` or `VALIDATED -> CANCELLED` arrow, and a validated version is frozen (G-GROW-003-3). Should staff be able to send it back to draft or cancel it, and who may?
 - **Blocks.** Nothing in FIX-GROW-002; the Management screen (FIX-MGMT-010) will show such a campaign with no action.
 - **Placeholder (fails closed).** The campaign stays `VALIDATED` and sends nothing; staff create a new campaign. An edge needs a dated amendment of section 5 and a command.
+
+### G-GROW-004-1 Declaring the promotional frequency policy (lead item; raised by the FIX-GROW-004 Part A plan, D-11)
+
+- **Question.** G-GROW-002-3 expected FIX-GROW-004 to declare the Trust & Risk definition `growth.promotional-frequency` with no values. A declared definition is frozen from its first merge (`ARCH_POLICY_DEFINITION_SNAPSHOT`): its parameters, reasons and logic can never change. Its parameters are exactly OD-W9-05's open question (a cap per period, a quiet window, a gap after a visit). Should it be declared before OD-W9-05 is answered?
+- **Blocks.** Nothing in FIX-GROW-004 Part A. Any `ELIGIBLE` recipient, as today.
+- **Placeholder (fails closed).** Not declared. The adapter reads `POLICY_NOT_DECLARED` as undecided, so every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). The two Growth job actors are in `EVALUATE_SYSTEM_ACTOR_KEYS`. Recommended: the requirement that answers OD-W9-05 declares the definition with its parameters.
+
+### G-GROW-004-2 No source of campaign candidates (lead item; raised by the FIX-GROW-004 Part A plan, D-9)
+
+- **Question.** A campaign's audience is a service region (OD-W9-04 (i)), but no Home Intelligence operation lists the properties of a region with their owners. Growth declares the port `AudienceCandidates` in TypeScript only; it is not composed.
+- **Blocks.** Selecting anyone for a run. Not FIX-GROW-004 Part A's other rules.
+- **Placeholder (fails closed).** With no source, `growth-evaluate-campaign-audience` pauses a running campaign (`RUN_FAILED`, `AUDIENCE_SOURCE_UNAVAILABLE`) with one audit row; nothing is created or sent. Recommended: Home Intelligence adds a paged read of the active properties of a service region with their owners (plan hand-off H-3), by amendment and its own row.
+
+### G-GROW-004-3 The lifecycle derivation rule (lead item; raised by the FIX-GROW-004 Part A plan, section 2)
+
+- **Question.** OD-W9-26 A names lifecycle states but no rule that derives them from registered events. Without one, `LifecycleRecalculation` and `LIFECYCLE_STATE_CHANGED` cannot be built, though the requirement's primary flow step 3 lists the job.
+- **Blocks.** `LifecycleRecalculation`, `LIFECYCLE_STATE_CHANGED`, `UpdateLifecycleState`. Not the rest of Part A.
+- **Placeholder (fails closed).** No lifecycle state is written; the job is listed as not built with its reason (pinned by `deferred.test.ts`); the event stays `pending`. Recommended: the lead records the rule (each first qualifying event moves the state forward, never back) and a later row builds the job.
+
+### G-GROW-004-4 `AttributionProjection` moves to Part B (lead item; raised by the FIX-GROW-004 Part A plan, section 2)
+
+- **Question.** The requirement's step 3 lists `AttributionProjection` (facts only, OD-W9-10 placeholder) in Part A, but an attribution fact needs a `SENT` recipient, which only Part B (the send outcome from Engagement) produces; the `WORK_COMPLETED` consumer goes with it.
+- **Blocks.** Recording attribution facts. Not Part A's events, consumers or jobs.
+- **Placeholder (fails closed).** Not built; listed as not built with its reason (pinned by `deferred.test.ts`); no fact is recorded. Recommended: Part B builds the job and the `WORK_COMPLETED` consumer.
+
+### G-GROW-004-5 The erasure pass re-sweeps one batch a pass (lead item; raised by the FIX-GROW-004 Part A review, 2026-12-02)
+
+- **Question.** The re-sweep removes a row written for a person after their erasure (a delivery already running) for every `DELETED` tombstone inside the consumer redelivery horizon, but it reads at most `batchSize` of them a pass, newest first. With more erasures inside the horizon than one batch, the older ones are not re-swept by that pass, and while the newest batch stays inside the horizon never. Should the re-sweep page across the whole horizon?
+- **Blocks.** Nothing in Part A; the account-erasure path is switched off (`docs/runbooks/account-erasure.md`).
+- **Placeholder (fails closed).** Recorded, not changed. A late row stays until its person is re-swept; the person is never messaged (the tombstone suppresses, G-GROW-004-8). Recommended: page the re-sweep by keyset across the horizon.
+
+### G-GROW-004-6 A tombstone opened again after DELETED (lead item; inherited from FIX-ENG-004, recorded by the FIX-GROW-004 Part A review)
+
+- **Question.** `openIntent`'s conflict target covers only an open tombstone (`phase <> 'DELETED'`). A `USER_DELETION_DUE` redelivered after its marker expired, or an `ACCOUNT_ERASURE_REQUESTED` with an unseen intent id, for a person already `DELETED` opens a second, `REQUESTED` tombstone that no Trust & Risk decision may follow. Should a `DELETED` tombstone answer such an event instead?
+- **Blocks.** Nothing in Part A.
+- **Placeholder (fails closed).** Recorded, not changed (Engagement's copy behaves the same). The person stays suppressed; a stray `REQUESTED` row stays. Recommended: decide once for Engagement and Growth.
+
+### G-GROW-004-7 A new account intent after a vetoed one (lead item; inherited from FIX-ENG-004, recorded by the FIX-GROW-004 Part A review)
+
+- **Question.** `ACCOUNT_ERASURE_REQUESTED` with a new account intent id for a person whose open tombstone is `VETOED` under another intent is refused as a contract fault (`TypeError`), retried by the runner until dead-lettered, instead of re-opening or replacing the tombstone. May Customer & Identity open a new intent after a veto, and should the participants follow it?
+- **Blocks.** Nothing in Part A.
+- **Placeholder (fails closed).** Recorded, not changed. The person stays suppressed; the delivery needs an operator. Recommended: decide with Customer & Identity, then re-open under the new id in both participants.
+
+### G-GROW-004-8 A vetoed tombstone still excludes the person (lead item; inherited from FIX-ENG-004, recorded by the FIX-GROW-004 Part A review)
+
+- **Question.** `hasErasureIntent` counts every tombstone, a `VETOED` one included, so a person whose erasure was vetoed is never selected or sent to again (the audience job, and since the review `EvaluateRecipient` and `RequestCampaignSend`). Is that the intended reading?
+- **Blocks.** Nothing in Part A.
+- **Placeholder (fails closed).** The stricter reading: fewer messages, never more. Recommended: the lead confirms it, or narrows it to open, non-vetoed tombstones in both participants.
 
 ### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
 
@@ -455,3 +503,29 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Question.** OD-W9-15's minimum N is about groups of people (households). Every Intelligence value is a count of canonical events per market or service region (FIX-INT-001 D-6; G-INT-001-1): one household can raise several events, so an event count of N can be fewer than N households. When the owner names N, is it applied to event counts as they are, or does a metric need a distinct-household count first?
 - **Blocks.** Showing any count once N is named. Nothing now: N is not named, so every count is withheld.
 - **Placeholder (fails closed).** `MINIMUM_GROUP_SIZE` is `null` and every value of every read is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The row that records N changes that one constant; whether event counts qualify is asked with it, in the same round as OD-W9-15.
+
+## 7. Raised at planning: FIX-DIAG-011 (AI version registration and the AI rollout record)
+
+Registered by `docs/implementation/FIX-DIAG-011-plan.md` (section 4). None changes a decision above; OD-W9-17 stays as decided in founder round 27.
+
+### OD-DIAG-011-01 How the owner's approval of a model version switch is recorded (owner; governance, vendor, spend; ask)
+
+- **Decided, founder round 34 (2026-12-01): A** (`docs/01-business/founder-decisions/founder-round-34.md`). The approving staff member cites the owner's recorded decision on the rollout; a model version rollout cannot activate without it. The ADR-0016 dated note is accepted as written in the same round. **Building the citation is the follow-up of plan H-2**; until it lands the placeholder below stays in force.
+
+- **Question.** OD-W9-17 says the owner personally approves each model version switch. No owner role or owner-approval record exists. How is that approval recorded in the AI rollout record?
+- **Why it blocks.** The first rollout of an environment sets a model, so it is a model switch too. Until this is decided, **no rollout can become active**, and the real AI provider sends nothing (each case goes to a person).
+- **Options.** (A) **A second staff member's approval that must cite an owner decision record reference** (the id of a record under `docs/01-business/founder-decisions/`, for example a founder-round decision id), stored on the rollout and in the audit row. (B) An owner role in Customer & Identity that only the owner holds, required to approve a model switch. (C) The owner acts as a named `platform_admin` account and is the approver of every model switch.
+- **Engineering recommendation.** A: it uses the record and the second-person rule that already exist, keeps the owner's decision where the owner's decisions are kept, and adds no role. **Not built yet**: the refusal stays until the citation is built (plan H-2).
+- **Placeholder (fail closed).** Every model switch is refused (`DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED`), in the command and in the table.
+
+### OD-DIAG-011-02 What counts as the evaluation evidence (owner, with OD-W9-14; ask)
+
+- **Question.** OD-W9-17 asks for evaluation evidence to be attached to a rollout. No evaluation record exists (OD-W9-14; FIX-INT-004 later). What is attached, and must it be verified?
+- **Built.** A required `evidence_reference`: an opaque document or ticket id (no spaces, at most 200 characters), stored and shown to the approver, not resolved. It must hold document or ticket ids only, never free text or personal data.
+- **Engineering recommendation.** Keep the reference until FIX-INT-004 gives an evaluation record id, then require that id. **Placeholder:** as built.
+
+### OD-DIAG-011-03 Five new staff power actions (owner; process; told under OD-W8-24 A)
+
+- **Adopted by the lead under OD-W8-24 option A (2026-12-01); the founder is told, as the rule requires.**
+- **What.** Registering a model, prompt or rule version, proposing an AI rollout and approving one need a sign-in within 15 minutes (`registerModelVersion`, `registerPromptVersion`, `registerRuleVersion`, `proposeAiRollout`, `approveAiRollout`); a decline, which changes nothing, does not.
+- **Engineering recommendation.** As built. **Placeholder:** as built (the stricter rule).

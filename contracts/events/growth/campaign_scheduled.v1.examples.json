@@ -1,0 +1,28 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000009102",
+    "event_type": "fixora.growth.campaign_scheduled",
+    "event_version": 1,
+    "aggregate_type": "Campaign",
+    "aggregate_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000101",
+    "occurred_at": "2026-12-01T10:00:00.000Z",
+    "recorded_at": "2026-12-08T09:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000099",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000009102",
+    "causation_id": null,
+    "payload": {
+      "campaign_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000101",
+      "campaign_type": "SEASONAL_MAINTENANCE_REMINDER",
+      "campaign_version_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000102",
+      "campaign_run_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000103",
+      "scheduled_for": "2026-12-08T09:00:00.000Z",
+      "approved_at": "2026-12-01T10:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "growth",
+      "schema": "fixora.growth.campaign_scheduled.v1"
+    }
+  }
+]

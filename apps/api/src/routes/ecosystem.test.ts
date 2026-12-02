@@ -23,6 +23,10 @@ const PLAN: readonly (readonly [string, string, boolean])[] = [
   ['getPartnerEntitlements', READ, false],
   ['grantPartnerEntitlement', 'ecosystem.entitlement.change', false],
   ['revokePartnerEntitlement', 'ecosystem.entitlement.change', true],
+  // FIX-MGMT-009 Part 2 (P2-D2): the successors publishing WEBHOOK_TEST, under the same keys
+  ['getPartnerEntitlementsV2', READ, false],
+  ['grantPartnerEntitlementV2', 'ecosystem.entitlement.change', false],
+  ['revokePartnerEntitlementV2', 'ecosystem.entitlement.change', true],
   ['mapExternalIdentifier', 'ecosystem.external-identifier.map', false],
   ['resolveExternalIdentifier', READ, false],
   ['getCatalogReference', READ, false],
@@ -39,7 +43,10 @@ const PLAN: readonly (readonly [string, string, boolean])[] = [
   ['retireWebhookEndpoint', CONFIGURE, true],
   ['rotateIntegrationCredential', CONFIGURE, true],
   ['syncExternalCatalog', CONFIGURE, false],
+  // FIX-MGMT-009 Part 2 (FIX-ECO-004 D-5): the test delivery moves no integration version
+  ['sendTestDelivery', CONFIGURE, false],
   ['getWebhookDelivery', INTEGRATION_READ, false],
+  ['getWebhookDeliveryV2', INTEGRATION_READ, false],
   // FIX-ECO-005 plan section 4 (OD-W10-14 A): the attention list and the resolution
   ['listAttentionItems', 'ecosystem.attention-item.read', false],
   ['resolveAttentionItem', 'ecosystem.attention-item.resolve', false],
@@ -48,7 +55,7 @@ const PLAN: readonly (readonly [string, string, boolean])[] = [
 describe('the Ecosystem route table (plan section 6)', () => {
   const routes = ecosystemRoutes(stubEcosystemRoutes());
 
-  test('each of the 25 routes authorises exactly the key plan section 6 names', () => {
+  test('each of the 30 routes authorises exactly the key plan section 6 names', () => {
     expect(routes.map((r) => [r.operationId, r.access?.permission.key])).toEqual(
       PLAN.map(([operationId, key]) => [operationId, key]),
     );

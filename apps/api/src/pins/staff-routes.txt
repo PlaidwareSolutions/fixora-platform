@@ -2,6 +2,7 @@ activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
+approveAiRollout
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -40,6 +41,7 @@ createSuppression
 createTrade
 createWorkOrder
 decideClaim
+declineAiRollout
 declineFeatureFlagRollout
 declineRoleChange
 defineAnalyticsMetric
@@ -79,6 +81,7 @@ getOpsCaseSlaStatus
 getOverrideHistory
 getPartner
 getPartnerEntitlements
+getPartnerEntitlementsV2
 getPaymentAsStaff
 getPayoutAsStaff
 getPolicyDecision
@@ -89,9 +92,13 @@ getSegment
 getUser
 getWaitlistDemand
 getWebhookDelivery
+getWebhookDeliveryV2
 getWorkOrderAsStaff
 grantPartnerEntitlement
+grantPartnerEntitlementV2
 grantPropertyAccess
+listAiRollouts
+listAiVersions
 listAttentionItems
 listAuditEvents
 listClaims
@@ -134,6 +141,7 @@ overrideTechnicianAvailability
 pauseCampaign
 placeRetentionHold
 previewPolicy
+proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
@@ -145,6 +153,9 @@ recordClaimEvidence
 recordCustomerSignoff
 recoverIntegration
 refundPayment
+registerModelVersion
+registerPromptVersion
+registerRuleVersion
 registerWebhookEndpoint
 reinstateUser
 rejectCredential
@@ -167,10 +178,12 @@ revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills
 revokePartnerEntitlement
+revokePartnerEntitlementV2
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleCampaign
+sendTestDelivery
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation

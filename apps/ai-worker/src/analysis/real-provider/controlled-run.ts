@@ -9,7 +9,11 @@ import { isRecord } from '@fixora/shared-types';
 
 import type { AnalysisEvidence, AnalysisRequest } from '../ports.js';
 import { REAL_PROVIDER_KEY } from './anthropic.js';
-import { aiProviderSelectionFrom, diagnosisAiSection } from './config.js';
+import {
+  aiProviderSelectionFrom,
+  controlledRunVersionsFrom,
+  diagnosisAiSection,
+} from './config.js';
 import { REAL_PROVIDER_MODEL, createRealProvider } from './index.js';
 import { SYNTHETIC_CASE } from './synthetic-case.js';
 
@@ -178,6 +182,8 @@ export async function runControlledAnalysis(
   const { config } = loadServerConfig({ source, sections: [diagnosisAiSection] });
   const selection = aiProviderSelectionFrom(config.diagnosisAi, appEnv);
   if (selection.provider !== 'anthropic') throw new ConfigError([]);
+  // FIX-DIAG-011 D-17: the run names its versions itself (the queue analysis reads the rollout)
+  const versions = controlledRunVersionsFrom(config.diagnosisAi);
 
   const once = oneCallBoundary(seams.fetchImpl ?? fetch);
   const evidence: AnalysisEvidence[] =
@@ -197,6 +203,7 @@ export async function runControlledAnalysis(
     evidence,
     transcripts: [{ assetId: SYNTHETIC_CASE.assetId, text: SYNTHETIC_CASE.transcript }],
     intakeAnswers: SYNTHETIC_CASE.intakeAnswers,
+    versions,
   };
   const provider = createRealProvider(selection, { fetch: once.boundary });
   const answer = await provider.analyze(request, {
@@ -215,7 +222,7 @@ export async function runControlledAnalysis(
     provider: REAL_PROVIDER_KEY,
     registeredModel: REAL_PROVIDER_MODEL,
     servedModel: once.servedModel(),
-    versions: selection.versions,
+    versions,
     inferenceGeo: 'us',
     calls: 1,
     withImage: evidence.length > 0,
