@@ -45,6 +45,7 @@ import {
   type OrchestratorSettings,
   createOrchestrator,
 } from './orchestrator.js';
+import type { AnalysisVersionSource } from './ports.js';
 import {
   type CaseJobProcessor,
   CASE_SUBMITTED_EVENT_TYPE,
@@ -141,7 +142,11 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     readonly processor: CaseJobProcessor;
   }
   function rig(
-    options: { settings?: OrchestratorSettings; fallback?: 'valid' | 'none' } = {},
+    options: {
+      settings?: OrchestratorSettings;
+      fallback?: 'valid' | 'none';
+      versions?: AnalysisVersionSource;
+    } = {},
   ): Rig {
     const provider = createFakeProvider({
       kind: 'answer',
@@ -153,6 +158,7 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
       store,
       provider,
       settings: options.settings ?? SETTINGS,
+      ...(options.versions === undefined ? {} : { versions: options.versions }),
       logger,
       telemetry,
       sleep: () => Promise.resolve(),
@@ -864,7 +870,26 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
   test('a malformed answer is still counted as billed usage; the case goes to review', async () => {
     exporter.clear();
     const c = await submitted(ALLOW, { assets: 1 });
-    const r = rig();
+    const r = rig({
+      versions: {
+        read: () =>
+          Promise.resolve({
+            modelVersionId: versions.model,
+            promptVersionId: versions.prompt,
+            ruleVersionId: versions.rule,
+          }),
+      },
+    });
+    // FIX-DIAG-012: the billed answer is stored too (7 and 3 units, no price) with the versions the
+    // send ran as, and no case on it
+    const storedCalls = () =>
+      count(
+        `SELECT count(*)::text AS n FROM diagnosis.ai_provider_calls
+          WHERE input_units = 7 AND output_units = 3 AND cost_micro_usd IS NULL
+            AND model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3`,
+        [versions.model, versions.prompt, versions.rule],
+      );
+    const storedBefore = await storedCalls();
     r.provider.setFallback({
       kind: 'answer',
       answer: {
@@ -875,6 +900,7 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     });
     await r.processor.process(await jobFor(c));
     expect((await caseState(c.caseId)).status).toBe('REVIEW_REQUIRED');
+    expect(await storedCalls()).toBe(storedBefore + 1);
     const units = exporter.records
       .filter((x) => x.kind === 'metric' && x.name === 'diagnosis.ai_usage_units')
       .map((x) => (x.kind === 'metric' ? [x.labels.kind, x.value] : []));

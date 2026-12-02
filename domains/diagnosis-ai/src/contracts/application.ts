@@ -110,6 +110,16 @@ import {
 } from '../domain/value-objects/ai-rollout.js';
 import type { AiRolloutStaffGrants } from '../domain/aggregates/ai-rollout.js';
 import { aiRolloutRepository } from '../infrastructure/repositories/ai-rollout-repository.js';
+import {
+  type RecordAiProviderCallInput,
+  recordAiProviderCall,
+} from '../application/commands/ai-cost-commands.js';
+import {
+  type AiCostInput,
+  type AiCostResponse,
+  getAiCost,
+} from '../application/queries/ai-cost-queries.js';
+import { aiProviderCallRepository } from '../infrastructure/repositories/ai-provider-call-repository.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
   type EstimateInput,
@@ -389,6 +399,9 @@ export {
   type AiRolloutEnvironment,
 } from '../domain/value-objects/ai-rollout.js';
 export type { AiRolloutStaffGrants };
+// FIX-DIAG-012: the AI provider cost record and its staff read
+export { AI_MONTHLY_COST_CEILING_MICRO_USD } from '../domain/value-objects/ai-cost.js';
+export type { AiCostInput, AiCostResponse, RecordAiProviderCallInput };
 export type {
   ActiveAiRollout,
   ActiveAiRolloutInput,
@@ -488,6 +501,11 @@ export interface DiagnosisCommands {
   readonly startMediaProcessing: Command<PlainTransitionInput, CaseTransitionResponse>;
   readonly startAnalysis: Command<PlainTransitionInput, CaseTransitionResponse>;
   readonly recordAIAnalysis: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
+  /** FIX-DIAG-012: the AI worker's record of one billed provider answer (no case is touched). */
+  readonly recordAiProviderCall: (
+    tx: Transaction,
+    input: RecordAiProviderCallInput,
+  ) => Promise<{ readonly recorded: boolean }>;
   readonly requestMoreEvidence: Command<ReviewCommandInput, HumanReviewResponse>;
   readonly escalateSafety: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
   readonly requestHumanReview: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
@@ -557,6 +575,8 @@ export interface DiagnosisApplication {
     /** FIX-DIAG-011: the staff reads of the rollout record and versions (this environment). */
     readonly listAiRollouts: (input?: ListAiRolloutsInput) => Promise<AiRolloutListResponse>;
     readonly listAiVersions: () => Promise<AiVersionListResponse>;
+    /** FIX-DIAG-012: a calendar month's recorded AI provider cost beside the monthly ceiling. */
+    readonly getAiCost: (input?: AiCostInput) => Promise<AiCostResponse>;
     /** FIX-DIAG-011: what the AI worker runs as (the AI worker only); `null` when none is active. */
     readonly getActiveAiRollout: (input: ActiveAiRolloutInput) => Promise<ActiveAiRollout | null>;
   };
@@ -638,6 +658,7 @@ export function createDiagnosisApplication(
     versions: versionRecordRepository,
     registrations: versionRegistrations,
     rollouts: aiRolloutRepository,
+    providerCalls: aiProviderCallRepository,
     environment: options.environment,
     rolloutStaffGrants: options.rolloutStaffGrants,
     app: applicationRepository,
@@ -688,6 +709,7 @@ export function createDiagnosisApplication(
     startMediaProcessing: bind(startMediaProcessing),
     startAnalysis: bind(startAnalysis),
     recordAIAnalysis: bind(recordAIAnalysis),
+    recordAiProviderCall: bind(recordAiProviderCall),
     requestMoreEvidence: bind(requestMoreEvidence),
     escalateSafety: bind(escalateSafety),
     requestHumanReview: bind(requestHumanReview),
@@ -735,6 +757,7 @@ export function createDiagnosisApplication(
         getTechnicianBriefMedia(deps, options.objectStore, input),
       listAiRollouts: (input?: ListAiRolloutsInput) => listAiRollouts(runtime, database, input),
       listAiVersions: () => listAiVersions(runtime, database),
+      getAiCost: (input?: AiCostInput) => getAiCost(runtime, database, input),
       getActiveAiRollout: (input: ActiveAiRolloutInput) =>
         getActiveAiRollout(runtime, database, input),
     }),

@@ -1916,6 +1916,20 @@ export type RuleVersionRegistrationResponse = {
   readonly version: RuleVersionResponse;
 };
 
+/** GetAiCost (FIX-DIAG-012): the recorded AI provider cost of one calendar month (UTC) of this environment beside the monthly ceiling (OD-W2-12; monitored, never a hard stop). Sums only: no case, no person, no single call. */
+export type AiCostResponse = {
+  readonly month: string;
+  readonly period_start: string;
+  readonly period_end: string;
+  readonly currency: "USD";
+  readonly calls: number;
+  readonly unpriced_calls: number;
+  readonly input_units: number;
+  readonly output_units: number;
+  readonly cost_micro_usd: number;
+  readonly monthly_ceiling_micro_usd: number;
+};
+
 /** The newest registered versions of each kind. */
 export type AiVersionListResponse = {
   readonly models: readonly ModelVersionResponse[];
@@ -4876,6 +4890,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
+  };
+  readonly getAiCost: {
+    readonly params: undefined;
+    readonly query: { readonly month?: string; };
+    readonly body: undefined;
+    readonly data: AiCostResponse;
   };
   readonly listAiRollouts: {
     readonly params: undefined;
