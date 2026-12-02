@@ -220,7 +220,7 @@ describe('navigationFor (AC-07)', () => {
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1; FIX-MGMT-003 D-1; FIX-MGMT-004 D-1; FIX-MGMT-009 D-1; FIX-MGMT-006 D-1; FIX-MGMT-007 D-1; FIX-MGMT-010 D-1; FIX-MGMT-012 D-1; FIX-MGMT-013 D-1)', () => {
+  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1; FIX-MGMT-003 D-1; FIX-MGMT-004 D-1; FIX-MGMT-009 D-1; FIX-MGMT-006 D-1; FIX-MGMT-007 D-1; FIX-MGMT-010 D-1; FIX-MGMT-011 D-1; FIX-MGMT-012 D-1; FIX-MGMT-013 D-1)', () => {
     expect(NAVIGATION.map((e) => [e.path, e.permission])).toEqual([
       ['/manage', MANAGEMENT_ENTRY_PERMISSION],
       ['/manage/markets', 'geography.read'],
@@ -230,6 +230,7 @@ describe('navigationFor (AC-07)', () => {
       ['/manage/flags', 'feature-flag.read'],
       ['/manage/ai', 'ai-rollout.read'],
       ['/manage/campaigns', 'campaign.read'],
+      ['/manage/analytics', 'analytics.read'],
       ['/manage/access', 'user.read'],
       ['/manage/audit', 'audit-event.read'],
     ]);

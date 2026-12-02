@@ -11,6 +11,7 @@ import {
   METRIC_DEFINE_PERMISSION,
   at,
   kindWords,
+  metricKeyOf,
   metricWords,
   minimumText,
   nextVersion,
@@ -42,6 +43,22 @@ import {
 
 const ROUTE = '/manage/analytics';
 const REPORT = Object.freeze({ name: 'analytics_metric_load_failed', route: ROUTE });
+
+/** The path's key, or the words of a path that is not one. Keyed, so another metric starts fresh. */
+export function MetricRoute({ raw }: { readonly raw: string }) {
+  const metricKey = metricKeyOf(raw);
+  if (metricKey === undefined) {
+    return (
+      <>
+        <h1>That is not a metric link</h1>
+        <p>
+          <Link href={ROUTE}>All analytics</Link>
+        </p>
+      </>
+    );
+  }
+  return <MetricScreen key={metricKey} metricKey={metricKey} />;
+}
 
 export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
   const deps = useCommandDeps();

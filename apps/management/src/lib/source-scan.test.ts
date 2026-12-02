@@ -166,6 +166,13 @@ describe('source scans', () => {
         'lib/campaigns/campaigns-api.ts:completeCampaign',
         'lib/campaigns/campaigns-api.ts:getCampaignRun',
         'lib/campaigns/campaigns-api.ts:createSegment',
+        // FIX-MGMT-011: the analytics screens
+        'lib/analytics/analytics-api.ts:listAnalyticsCatalog',
+        'lib/analytics/analytics-api.ts:getAnalyticsDashboardProjection',
+        'lib/analytics/analytics-api.ts:getAnalyticsMetric',
+        'lib/analytics/analytics-api.ts:getAnalyticsGeoDensity',
+        'lib/analytics/analytics-api.ts:defineAnalyticsMetric',
+        'lib/analytics/analytics-api.ts:rebuildAnalyticsProjection',
         // FIX-MGMT-012: the access screens
         'lib/users/users-api.ts:listRoles',
         'lib/users/users-api.ts:listUsers',
