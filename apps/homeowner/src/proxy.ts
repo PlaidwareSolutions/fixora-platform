@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-import { keepsQuery } from './lib/routes';
+import { paymentEntryOrigins } from './lib/payment/entry';
+import { isPaymentPath, keepsQuery } from './lib/routes';
 import { securityHeaders } from './lib/security-headers';
 import { loadClientSettings } from './lib/server-settings';
 import { providerOrigins } from './lib/sign-in-provider';
@@ -24,6 +25,12 @@ const ROUTES_TOKEN = '/reset-password';
 export function proxy(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const settings = loadClientSettings();
+  const signIn = providerOrigins(settings.authProvider);
+  // FIX-HO-013 Part 2 (P2-7; ADR-0021): the card provider's origins on the payment page only, and
+  // never in production, where no card entry is offered
+  const card = isPaymentPath(request.nextUrl.pathname)
+    ? paymentEntryOrigins(settings.appEnv)
+    : undefined;
   const headers = securityHeaders({
     nonce,
     apiOrigin: settings.apiBaseUrl,
@@ -31,7 +38,14 @@ export function proxy(request: NextRequest): NextResponse {
     allowCapture: request.nextUrl.pathname === ROUTES_CAPTURE,
     carriesToken:
       request.nextUrl.pathname === ROUTES_TOKEN || !keepsQuery(request.nextUrl.pathname),
-    provider: providerOrigins(settings.authProvider),
+    provider:
+      card === undefined
+        ? signIn
+        : {
+            connect: [...signIn.connect, ...card.connect],
+            frame: [...signIn.frame, ...card.frame],
+            script: [...signIn.script, ...card.script],
+          },
     developmentRuntime: process.env.NODE_ENV === 'development',
   });
   const forwarded = new Headers(request.headers);

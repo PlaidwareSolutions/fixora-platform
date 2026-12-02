@@ -224,6 +224,10 @@ export type Notice =
     }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'returned' }
+  /** Part 2 (P2-2): the server has no card entry to open here (no provider, or one this app cannot open). */
+  | { readonly kind: 'entry_unavailable' }
+  /** Part 2 (P2-2): card entry could not be opened just now; nothing was authorized. */
+  | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;
 
 /** What the page says after an action, in its own polite region (never a payment result). */
@@ -247,17 +251,23 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
                     : COMMAND_WORDS.unsettledCreate
                   : notice.kind === 'cancelled'
                     ? COMMAND_WORDS.cancelled
-                    : RETURN_WORDS;
+                    : notice.kind === 'entry_unavailable'
+                      ? COMMAND_WORDS.entryUnavailable
+                      : notice.kind === 'entry_try_again'
+                        ? COMMAND_WORDS.entryTryAgain
+                        : RETURN_WORDS;
   return (
     <div aria-live="polite" data-testid="payment-notice-region">
       {words === undefined || notice === undefined ? null : (
         <p data-testid="payment-notice" data-notice={notice.kind}>
           {words}{' '}
-          {notice.kind === 'unsettled' && notice.reference !== undefined ? (
+          {(notice.kind === 'unsettled' || notice.kind === 'entry_try_again') &&
+          notice.reference !== undefined ? (
             <>Reference: {notice.reference}. </>
           ) : null}
           {notice.kind === 'not_available' ||
           notice.kind === 'refused' ||
+          notice.kind === 'entry_unavailable' ||
           notice.kind === 'unsettled' ? (
             <Support />
           ) : null}
@@ -271,20 +281,30 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
 export const RETURN_WORDS =
   'You came back from the card provider. This page shows only what Fixora confirms.';
 
-/** ADR-0014: the step-up, with the entered reference kept in memory to send again. */
+/**
+ * ADR-0014: the step-up. For the authorization, the entered reference is kept in memory to send
+ * again; for card entry (Part 2, P2-6) nothing was entered yet, and the person opens it again.
+ */
 export function StepUp({
   onResend,
   busy,
+  step = 'authorize',
 }: {
   readonly onResend: () => void;
   readonly busy: boolean;
+  readonly step?: 'authorize' | 'entry';
 }) {
   return (
-    <section data-testid="payment-step-up" role="alert" aria-labelledby="payment-step-up-heading">
+    <section
+      data-testid="payment-step-up"
+      data-step={step}
+      role="alert"
+      aria-labelledby="payment-step-up-heading"
+    >
       <h2 id="payment-step-up-heading">{COMMAND_WORDS.stepUpHeading}</h2>
-      <p>{COMMAND_WORDS.stepUp}</p>
+      <p>{step === 'entry' ? COMMAND_WORDS.entryStepUp : COMMAND_WORDS.stepUp}</p>
       <button type="button" data-testid="payment-resend" disabled={busy} onClick={onResend}>
-        {COMMAND_WORDS.resend}
+        {step === 'entry' ? COMMAND_WORDS.entryReopen : COMMAND_WORDS.resend}
       </button>
     </section>
   );

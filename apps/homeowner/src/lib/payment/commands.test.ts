@@ -11,6 +11,7 @@ import {
   type CommandDeps,
   attemptAuthorize,
   attemptCreate,
+  attemptEntry,
   authorizeBody,
   authorizePayload,
   authorizeStep,
@@ -266,5 +267,66 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     expect(stillUnsettled(data(view({})), create)).toBe(false);
     const again = { step: 'create', after: PAY } as const;
     expect(stillUnsettled(data(view({ state: 'AUTH_FAILED' })), again)).toBe(true);
+  });
+});
+
+describe('FIX-HO-013 Part 2, P2-2: the card-entry request', () => {
+  it('preparePaymentEntry is sent on the payment with an empty body and no Idempotency-Key', async () => {
+    const { deps, sent } = await book([
+      { ok: true, status: 201, data: { payment_id: PAY }, replayed: false, correlationId: C },
+    ]);
+    expect(await attemptEntry(deps, target)).toEqual({
+      kind: 'answered',
+      data: { payment_id: PAY },
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.operation).toBe('preparePaymentEntry');
+    expect(Object.keys(sent[0]?.input ?? {}).sort()).toEqual(['body', 'correlationId', 'params']);
+    expect(sent[0]?.input).toMatchObject({ params: { paymentId: PAY }, body: {} });
+    expect(validate(schema('PreparePaymentEntryRequest'), sent[0]?.input.body)).toEqual([]);
+  });
+
+  it('offline: nothing is sent', async () => {
+    const { deps, sent } = await book([]);
+    expect(await attemptEntry({ ...deps, online: () => false }, target)).toEqual({
+      kind: 'offline',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it("each of the server's answers is what it is: no provider, try again, held, stale sign-in, conflict, refused", async () => {
+    const cases: [number, string, string][] = [
+      [503, 'COMMERCE_PROVIDER_NOT_CONFIGURED', 'not_configured'],
+      [409, 'COMMERCE_PAYMENT_ENTRY_HELD', 'not_available'],
+      [409, 'COMMERCE_PAYMENT_METHOD_NOT_READY', 'not_available'],
+      [409, 'COMMERCE_PARTIES_UNAVAILABLE', 'not_available'],
+      [409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE', 'conflict'],
+      [403, 'AUTHZ_FORBIDDEN', 'refused'],
+      [401, 'AUTH_RECENT_SIGN_IN_REQUIRED', 'step_up'],
+    ];
+    for (const [status, code, kind] of cases) {
+      // a 503 is tried again by the command runner; every attempt gets the same answer here
+      const { deps } = await book(Array.from({ length: 8 }, () => failure(status, code)));
+      expect((await attemptEntry(deps, target)).kind, code).toBe(kind);
+    }
+    const { deps } = await book([
+      failure(503, 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
+      failure(503, 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
+      failure(503, 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
+      failure(503, 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
+    ]);
+    expect(await attemptEntry(deps, target)).toEqual({ kind: 'try_again', reference: C });
+  });
+
+  it('a lost answer is "try again", never a payment result: the request authorizes nothing', async () => {
+    const { deps } = await book([
+      { ok: false, failure: { kind: 'network', correlationId: C } },
+      { ok: false, failure: { kind: 'network', correlationId: C } },
+      { ok: false, failure: { kind: 'network', correlationId: C } },
+      { ok: false, failure: { kind: 'network', correlationId: C } },
+    ]);
+    expect((await attemptEntry(deps, target)).kind).toBe('try_again');
+    expect(COMMAND_WORDS.entryTryAgain).toMatch(/Nothing was authorized or charged/);
+    expect(COMMAND_WORDS.entryUnavailable).not.toMatch(/was sent|authorized\b(?! here)/);
   });
 });

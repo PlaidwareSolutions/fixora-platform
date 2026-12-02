@@ -24,7 +24,11 @@ import {
  * no deployable composes a payment provider (plan F1 to F3), so no unmocked journey exists yet
  * (hand-off H-3). Every 2xx body is held to the published contract by the control server; nothing
  * is served off contract. The stub plays the server: it decides every payment state; the page only
- * reads it. The card entry is the development fixture (plan D-6): no card field exists.
+ * reads it. The card entry is the development fixture (plan D-6) wherever the stub answers that no
+ * provider is configured (its default, as in every deployment today), and the provider's own fields
+ * (Part 2, P2-3) where it answers a card entry: those tests serve a STAND-IN for the provider's
+ * browser library from the provider's address, so no request leaves the test machine. No card field
+ * exists in either.
  */
 test.describe.configure({ timeout: 90_000 });
 test.use({ timezoneId: 'UTC' });
@@ -51,6 +55,11 @@ const PRICE = {
   ],
 };
 const PAGE = `/service/${REQUEST}/payment`;
+const ENTRY_HANDLE = 'seti_standin_secret_standin';
+const ENTRY_ACCOUNT = 'acct_standin';
+const ENTRY_KEY = 'pk_test_standin';
+const LIBRARY = 'https://js.stripe.com/v3/';
+const METHOD = 'pm_standin_1';
 /** A run of 13 to 19 digits (with spaces or hyphens between): the shape of a card number. */
 const CARD_SHAPED = /(?:\d[ -]?){13,19}/;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -76,6 +85,12 @@ interface Stub {
   statusAnswer: number;
   /** What the next create answers (after it, the created payment is the stub's). */
   create: Answer;
+  /**
+   * What the card-entry request answers, in turn (the last one repeats): a refusal, or `provider`
+   * (hosted fields, as the Stripe adapter answers) or `page` (a hosted page, which the app does not
+   * open). The default is "no provider configured", so the development fixture opens.
+   */
+  entry: (Answer | 'provider' | 'page')[];
   /** What each authorization answers, in turn (the last one repeats). */
   authorize: Answer[];
   /** What the payment moves to after an accepted authorization. */
@@ -159,6 +174,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     priced: true,
     statusAnswer: 200,
     create: { status: 201 },
+    entry: [{ status: 503, code: 'COMMERCE_PROVIDER_NOT_CONFIGURED' }],
     authorize: [{ status: 202 }],
     afterAuthorize: {},
     sent: [],
@@ -272,6 +288,50 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     stub.payment = created(stub.payment === null ? PAY : PAY2);
     await answer(route, 201, { data: { payment: paymentBody(stub.payment) } });
   });
+  await page.route(
+    new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+/payment-entry$`),
+    async (route) => {
+      record(route);
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: CORS });
+        return;
+      }
+      const next = stub.entry.length > 1 ? stub.entry.shift() : stub.entry[0];
+      if (next === undefined || next === 'abort') {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      const paymentId = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
+      if (next === 'provider' || next === 'page') {
+        await answer(route, 201, {
+          data: {
+            payment_id: paymentId,
+            provider: 'stripe',
+            entry:
+              next === 'provider'
+                ? {
+                    kind: 'PROVIDER_HOSTED_FIELDS',
+                    handle: ENTRY_HANDLE,
+                    provider_account: ENTRY_ACCOUNT,
+                    client_key: ENTRY_KEY,
+                    url: null,
+                    valid_until: '2099-01-01T00:00:00.000Z',
+                  }
+                : {
+                    kind: 'PROVIDER_HOSTED_PAGE',
+                    handle: null,
+                    provider_account: null,
+                    client_key: null,
+                    url: 'https://pay.provider.example/c/1',
+                    valid_until: '2099-01-01T00:00:00.000Z',
+                  },
+          },
+        });
+        return;
+      }
+      await answer(route, next.status, failure(next.status, next.code ?? 'X'));
+    },
+  );
   await page.route(new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+/authorize$`), async (route) => {
     record(route);
     if (route.request().method() === 'OPTIONS') {
@@ -796,4 +856,278 @@ test('D-15: the FIX-HO-020 baseline (A1 to A6) on the payment states, at 320 and
   await expect(page.locator('#payment-entry-heading')).toBeFocused();
   expect(await axe(page)).toEqual([]);
   expect(await structural(page, false)).toEqual([]);
+});
+
+/**
+ * A stand-in for the provider's browser library, served at the provider's address (no request
+ * leaves the machine). It records what the page opened it with, draws a marker where the provider
+ * would draw its frames, and answers the set-up as the test says: `window.__standIn.next`.
+ */
+async function standInLibrary(page: Page): Promise<{ loads: () => number }> {
+  let loads = 0;
+  await page.route(`${LIBRARY}**`, async (route) => {
+    loads += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/javascript',
+      body: `
+        window.__standIn = { opened: [], elements: [], mounted: 0, destroyed: 0, confirmed: [], submitted: 0, next: 'succeeded' };
+        window.Stripe = function (key, options) {
+          window.__standIn.opened.push({ key: key, options: options === undefined ? null : options });
+          return {
+            elements: function (config) {
+              window.__standIn.elements.push(config);
+              return {
+                create: function () {
+                  var marker;
+                  return {
+                    mount: function (container) {
+                      marker = document.createElement('div');
+                      marker.setAttribute('data-testid', 'stand-in-frame');
+                      marker.textContent = 'Card provider fields (stand-in)';
+                      container.appendChild(marker);
+                      window.__standIn.mounted += 1;
+                    },
+                    destroy: function () {
+                      if (marker) marker.remove();
+                      window.__standIn.destroyed += 1;
+                    },
+                  };
+                },
+                submit: function () {
+                  window.__standIn.submitted += 1;
+                  return Promise.resolve(
+                    window.__standIn.next === 'incomplete' ? { error: { message: 'provider words' } } : {},
+                  );
+                },
+              };
+            },
+            confirmSetup: function (config) {
+              window.__standIn.confirmed.push({
+                clientSecret: config.clientSecret,
+                redirect: config.redirect,
+                returnAddress: config.confirmParams.return_url,
+              });
+              if (window.__standIn.next === 'declined')
+                return Promise.resolve({ error: { message: 'provider words: declined' } });
+              return Promise.resolve({
+                setupIntent: { status: 'succeeded', payment_method: '${METHOD}' },
+              });
+            },
+          };
+        };`,
+    });
+  });
+  return { loads: () => loads };
+}
+
+interface StandIn {
+  opened: { key: string; options: { stripeAccount?: string } | null }[];
+  elements: { clientSecret?: string }[];
+  mounted: number;
+  destroyed: number;
+  submitted: number;
+  confirmed: { clientSecret: string; redirect: string; returnAddress: string }[];
+  next: 'succeeded' | 'declined' | 'incomplete';
+}
+const standIn = (page: Page): Promise<StandIn> =>
+  page.evaluate(() => (window as unknown as { __standIn: StandIn }).__standIn);
+const setNext = (page: Page, next: StandIn['next']): Promise<void> =>
+  page.evaluate((value) => {
+    (window as unknown as { __standIn: StandIn }).__standIn.next = value;
+  }, next);
+
+test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's own fields; only the provider's reference reaches Fixora, and only on the authorization", async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const all = traffic(page);
+  const consoleLines: string[] = [];
+  page.on('console', (m) => consoleLines.push(m.text()));
+  const library = await standInLibrary(page);
+  const stub = await install(page, { payment: created(PAY), entry: ['provider'] });
+  await page.goto(PAGE);
+  // nothing of the provider is loaded until the person opens card entry
+  expect(library.loads()).toBe(0);
+  await page.getByTestId('payment-start').click();
+  const entry = page.getByTestId('payment-entry');
+  await expect(entry).toHaveAttribute('data-entry', 'provider');
+  await expect(entry).toHaveAttribute('data-phase', 'ready');
+  await expect(page.getByTestId('stand-in-frame')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Card entry' })).toBeFocused();
+  // Fixora's page holds no field of its own
+  expect(await page.locator('main input, main textarea, main select, main form').count()).toBe(0);
+  await checkAccessibility();
+  expect(library.loads()).toBe(1);
+  expect(posts(stub, '/payment-entry')).toHaveLength(1);
+  expect(posts(stub, '/payment-entry')[0]?.body).toEqual({});
+  expect(posts(stub, '/payment-entry')[0]?.key).toBeUndefined();
+  let seen = await standIn(page);
+  // P2-1, P2-3: the public key, the payee's account and the handle of the server's answer
+  expect(seen.opened).toEqual([{ key: ENTRY_KEY, options: { stripeAccount: ENTRY_ACCOUNT } }]);
+  expect(seen.elements).toEqual([{ clientSecret: ENTRY_HANDLE }]);
+  expect(posts(stub, '/authorize')).toHaveLength(0);
+
+  // the provider's own validation: nothing is confirmed, nothing sent, the entry stays open
+  await setNext(page, 'incomplete');
+  await page.getByTestId('payment-entry-confirm').click();
+  await expect(page.getByTestId('payment-entry-message')).toHaveAttribute(
+    'data-message',
+    'incomplete',
+  );
+  // the provider refuses the card: nothing reaches Fixora, and its words are not shown
+  await setNext(page, 'declined');
+  await page.getByTestId('payment-entry-confirm').click();
+  await expect(page.getByTestId('payment-entry-message')).toHaveAttribute(
+    'data-message',
+    'notTaken',
+  );
+  await expect(page.locator('main')).not.toContainText('provider words');
+  expect(posts(stub, '/authorize')).toHaveLength(0);
+  await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
+
+  // the provider takes the card: its reference is the authorization's, the 202 is "asked"
+  await setNext(page, 'succeeded');
+  await tapTwice(page, 'payment-entry-confirm');
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
+  await expect(page.getByTestId('payment-status-title')).toHaveText(
+    'Waiting for the card provider',
+  );
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  const sent = posts(stub, '/authorize');
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.body).toEqual({ expected_version: 1, payment_method_reference: METHOD });
+  seen = await standIn(page);
+  // the double tap asked the provider once; the return address is the path alone
+  expect(seen.confirmed).toHaveLength(2);
+  expect(seen.confirmed.at(-1)).toEqual({
+    clientSecret: ENTRY_HANDLE,
+    redirect: 'if_required',
+    returnAddress: `${WEB_ORIGIN}${PAGE}`,
+  });
+  // closing destroyed the provider's fields
+  expect(seen.destroyed).toBe(seen.mounted);
+  await expect(page.getByTestId('stand-in-frame')).toHaveCount(0);
+
+  // AC-5: the handle and the key go to no Fixora address; the reference only to the authorization
+  for (const request of all) {
+    const url = new URL(request.url());
+    const text = [
+      url.pathname + url.search,
+      request.postData() ?? '',
+      JSON.stringify(await request.allHeaders()),
+    ].join('\n');
+    expect(cardShaped(text), text).toBe(false);
+    expect(text).not.toContain(ENTRY_HANDLE);
+    expect(text).not.toContain(ENTRY_KEY);
+    expect(text).not.toContain(ENTRY_ACCOUNT);
+    if (!url.pathname.endsWith('/authorize')) expect(text).not.toContain(METHOD);
+  }
+  const stored = await page.evaluate(() => {
+    const dump = (s: Storage) =>
+      Array.from({ length: s.length }, (_, i) => {
+        const key = s.key(i) ?? '';
+        return `${key}=${s.getItem(key) ?? ''}`;
+      });
+    return [...dump(localStorage), ...dump(sessionStorage)].join('\n');
+  });
+  expect(stored).not.toMatch(/seti_|pk_test|acct_|pm_standin/);
+  const logged = consoleLines.join('\n');
+  expect(logged).not.toMatch(/seti_|pk_test|acct_standin|pm_standin/);
+});
+
+test("Part 2, P2-5: cancelling the provider's fields sends nothing and removes them; opening card entry again asks the server for a new entry", async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const library = await standInLibrary(page);
+  const stub = await install(page, { payment: created(PAY), entry: ['provider'] });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-start').click();
+  await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-phase', 'ready');
+  await page.getByTestId('payment-entry-cancel').click();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'cancelled');
+  await expect(page.getByTestId('stand-in-frame')).toHaveCount(0);
+  await expect(page.getByTestId('payment-start')).toBeFocused();
+  expect(posts(stub, '/authorize')).toHaveLength(0);
+  await page.getByTestId('payment-start').click();
+  await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-phase', 'ready');
+  expect(posts(stub, '/payment-entry')).toHaveLength(2);
+  // the library is loaded once for the page
+  expect(library.loads()).toBe(1);
+  const seen = await standIn(page);
+  expect(seen.mounted).toBe(2);
+  expect(seen.destroyed).toBe(1);
+});
+
+test('Part 2, P2-4, P2-6: a hosted-page answer opens nothing and navigates nowhere; a stale sign-in asks to sign in again and then to open card entry once more', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const library = await standInLibrary(page);
+  const stub = await install(page, {
+    payment: created(PAY),
+    // the first 401 is answered by a silent renewal and one more try; the second is the step-up
+    entry: [
+      'page',
+      { status: 401, code: 'AUTH_RECENT_SIGN_IN_REQUIRED' },
+      { status: 401, code: 'AUTH_RECENT_SIGN_IN_REQUIRED' },
+      'provider',
+    ],
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-start').click();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute(
+    'data-notice',
+    'entry_unavailable',
+  );
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe(PAGE);
+  expect(library.loads()).toBe(0);
+
+  await page.getByTestId('payment-start').click();
+  const stepUp = page.getByTestId('payment-step-up');
+  await expect(stepUp).toHaveAttribute('data-step', 'entry');
+  await expect(stepUp).toContainText('15 minutes');
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  const before = posts(stub, '/payment-entry').length;
+  const renewed = await renewPrincipal(owner);
+  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
+  await panel.getByRole('button', { name: 'Sign in' }).click();
+  await expect(panel).toHaveCount(0);
+  await page.waitForTimeout(1_500);
+  // nothing is asked by itself after the sign-in
+  expect(posts(stub, '/payment-entry')).toHaveLength(before);
+  await page.getByTestId('payment-resend').click();
+  await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-entry', 'provider');
+  await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
+  expect(posts(stub, '/authorize')).toHaveLength(0);
+});
+
+test("Part 2, P2-7: the card provider's origins are in the content security policy of the payment page only", async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  const policyOf = async (path: string): Promise<string> => {
+    const response = await page.goto(path);
+    return (await response?.allHeaders())?.['content-security-policy'] ?? '';
+  };
+  const directive = (csp: string, name: string) =>
+    csp.split('; ').find((part) => part.startsWith(`${name} `)) ?? '';
+  const payment = await policyOf(PAGE);
+  expect(directive(payment, 'frame-src')).toBe(
+    'frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com',
+  );
+  expect(directive(payment, 'script-src')).toContain('https://js.stripe.com');
+  expect(directive(payment, 'connect-src')).toContain('https://api.stripe.com');
+  const scope = await policyOf(`/service/${REQUEST}/scope`);
+  expect(scope).not.toMatch(/stripe/);
+  expect(directive(scope, 'frame-src')).toBe("frame-src 'none'");
 });
