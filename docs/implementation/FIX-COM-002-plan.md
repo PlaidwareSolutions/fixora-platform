@@ -505,3 +505,28 @@ Commerce `payouts.integration.test.ts`, "Part 6": a release never sent (left alo
 - The provider sweep does not re-join a held payout fact to its release.
 - No person's `READ` or `CONFIRM` for a payout item (a bound `getPayoutStatus` read; a staff confirmation of a fact that needs one).
 - `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 7: a held payout fact is re-joined by the provider sweep (G-COM-002-8, third piece; 2026-12-02)
+
+## P7-1. Check before building (Part 6 stacked under this)
+
+A payout webhook that arrives before its release call is recorded is kept `HELD`. Pass A of `ReconcileProviderFacts` restores a held fact and, once it joins a recorded call, locks the payment intent under that operation id. A payout fact names a release intent, which is another table, so the sweep found nothing and wrote `AWAITING_PERSON` (`NO_INTENT`); the payout stayed `RELEASE_PENDING` until the record-only sweep opened an unknown-outcome item.
+
+## P7-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P7-D1 | **Where** | In pass A's decision, under the fact's lock: when no payment intent holds the operation id and the fact is about a payout, the release intent is locked (`lockPayoutRelease`) and the fact goes through `applyPayoutFact`, the same function the webhook recorder uses (Part 5), source the recorded event, actor `commerce.reconcile-provider-facts` | A second sweep; a copy of the rules |
+| P7-D2 | **Settlement first, unchanged** | The sweep's existing step settles the call record from the recorded fact before Commerce decides (PC-7), for payout facts as for payment facts | |
+| P7-D3 | **Without the payout runtime** | The sweep takes the payout runtime as an optional third argument (the composition passes it). Without it a payout fact goes to a person as before (`NO_INTENT`) | A hard dependency of the payment sweep on payouts |
+
+## P7-3. Acceptance mapped to tests
+
+Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of its call (held at receipt; after the call answers `PENDING` the sweep applies it: `RELEASED`, the reference written, one move and one audit row under the sweep's actor, no item; a second run changes nothing and nothing is sent again); a paid report held ahead of the release (one `PROVIDER_FACT_REFUSED` item, the intent handed over, nothing moves). The test delivery helper now writes the platform receipt, as the route does.
+
+## P7-4. Still open (the rest of G-COM-002-8)
+
+- No person's `READ` or `CONFIRM` for a payout item (a bound `getPayoutStatus` read; a staff confirmation of a fact that needs one).
+- `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.

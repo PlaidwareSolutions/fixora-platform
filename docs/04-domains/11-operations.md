@@ -429,3 +429,10 @@ Recorded under the owner's standing rule (gap G-OPS-002-4, option A; `docs/01-bu
 - **Reasons (G-OPS-006-3).** A reject's reason is checked at the proposal against Supply's rejection list; an assign's against Fulfillment's dispatch escalation list (provisional).
 - **Not built (G-OPS-006-1).** No kind re-sends a notice: OD-W7-19 A stands, and a notification-failure case is resolved by a person without a manual action.
 
+# Amendment 2026-12-02: FIX-OPS-004 Part B (the Commerce and claims signals)
+
+Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the specification amendments land as dated notes with wording closed at planning), OD-W8-14 option A and OD-W8-15 option A (lead-adopted). The text above is unchanged and reads together with this note, which records the plan `docs/implementation/FIX-OPS-004-plan.md` section 11 (decisions D-21 to D-25). It adds one case kind and its queue (an expand migration), three consumers and their system actors; no route, permission, event or job.
+
+- **Section 3, queues (OD-W8-15 A).** The `PAYMENT` queue joins the six, for the `PAYMENT` case kind, whose subject is a Commerce payment or payout by reference (never an amount, a payee or a state).
+- **Consumed events (section 10; OD-W8-14 A).** The case intake also consumes `PAYMENT_CAPTURE_FAILED` (a `PAYMENT` case about the payment), `PAYOUT_FAILED` (a `PAYMENT` case about the payout) and `CLAIM_OPENED` (a `COMPLAINT_CLAIM` case about the claim), with the linking rule of Part A1. A case moves no money and decides nothing of a claim; the Commerce and Trust & Risk commands stay the only way to act (FIX-OPSW-008, FIX-OPSW-009).
+- **The timeline (Part A2).** A payment and a payout are case subjects, so the Commerce events that name them (`payment_id`, `payout_id`) are projected for them, identifiers only.

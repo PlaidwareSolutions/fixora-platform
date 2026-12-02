@@ -11,7 +11,7 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
  *
  * Not here, by decision: `HUMAN_REVIEW_REQUESTED` (D-3, OD-W8-15 A: Diagnosis's own review queue,
  * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
- * The Part B signals of Commerce wait for their producers.
+ * Part B (plan D-21): Commerce's declined capture and failed payout, and Trust & Risk's opened claim.
  */
 export interface SignalSubject {
   readonly subjectType: string;
@@ -104,5 +104,22 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
   // Diagnosis: a safety escalation was recorded on a diagnostic case
   define('operations.safety-escalated', CONSUMED_EVENT_TYPES.SAFETY_ESCALATED, 'SAFETY', (c, p) =>
     subject('DIAGNOSTIC_CASE', idOf(c, p, 'diagnostic_case_id')),
+  ),
+  // FIX-OPS-004 Part B (plan D-21). Commerce: the provider declined a capture; the payment stays
+  // CAPTURE_PENDING and its reconciliation item needs a person (never published for an unclear call)
+  define(
+    'operations.payment-capture-failed',
+    CONSUMED_EVENT_TYPES.PAYMENT_CAPTURE_FAILED,
+    'PAYMENT',
+    (c, p) => subject('PAYMENT', idOf(c, p, 'payment_id')),
+  ),
+  // Commerce: the provider declined a payout release a person asked for; nothing retries it
+  define('operations.payout-failed', CONSUMED_EVENT_TYPES.PAYOUT_FAILED, 'PAYMENT', (c, p) =>
+    subject('PAYOUT', idOf(c, p, 'payout_id')),
+  ),
+  // Trust & Risk: a claim was opened on a work order; a person handles it (OD-W6-16 placeholder:
+  // staff only, an open claim holds payout, which is Commerce's)
+  define('operations.claim-opened', CONSUMED_EVENT_TYPES.CLAIM_OPENED, 'COMPLAINT_CLAIM', (c, p) =>
+    subject('CLAIM', idOf(c, p, 'claim_id')),
   ),
 ]);

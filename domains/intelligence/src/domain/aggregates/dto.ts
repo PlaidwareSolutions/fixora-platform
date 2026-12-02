@@ -117,6 +117,29 @@ export interface ModelEvaluationView {
   readonly updated_at: string;
 }
 
+/**
+ * GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set. It carries no
+ * person, case, evaluation or event identifier, only the three version ids the caller sent and
+ * three values under the minimum group size.
+ */
+export interface ModelEvaluationAgreementView {
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+  /** OD-W9-15: `null` while the owner has not named it (every value withheld). */
+  readonly minimum_group_size: number | null;
+  /** The evaluations recorded under the set (a count: no denominator). */
+  readonly evaluations: DisplayedValue;
+  /**
+   * Agreement with the human review: evaluations whose prediction outcome equals the review's
+   * outcome, over the evaluations reviewed. Withheld also when the disagreeing remainder is below
+   * the minimum (plan D-3).
+   */
+  readonly review_agreement: DisplayedValue;
+  /** The evaluations a technician confirmed (a count, not an agreement: G-INT-004-5). */
+  readonly technician_confirmed: DisplayedValue;
+}
+
 /** The answer of RebuildProjection: the projection as the command left it. */
 export interface ProjectionCommandView {
   readonly projection_key: string;
