@@ -61,7 +61,13 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
     ).map((r) => r.table_name);
     // FIX-ENG-006 D-9: the spend guard's claims (no entity of section 3: a ledger, no personal data)
     expect(tables.sort()).toEqual(
-      [...Object.values(ENTITY_TABLES), 'aggregate_operations', 'email_send_claims'].sort(),
+      [
+        ...Object.values(ENTITY_TABLES),
+        'aggregate_operations',
+        'email_send_claims',
+        // FIX-ENG-007 D-5: a record of the Notification aggregate, not a section 3 entity
+        'promotional_sends',
+      ].sort(),
     );
     expect(tables.some((name) => /conversation|message$|messages|referral/.test(name))).toBe(false);
   });
@@ -212,7 +218,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(10);
+    expect(comments).toHaveLength(11);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -233,6 +239,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       'suppressions',
       'reviews',
       'erasure_intents',
+      // FIX-ENG-007 D-5
+      'promotional_sends',
     ]) {
       expect(level(name), name).toBe('CONFIDENTIAL');
     }
@@ -259,6 +267,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'preference_projections.user_id',
         'suppressions.user_id',
         'reviews.requested_of_user_id',
+        // FIX-ENG-007 D-5 (the engagement-promotional-delivery migration)
+        'promotional_sends.recipient_user_id',
         // FIX-HO-014 P4-2 (the engagement-review-answers migration)
         ...FEEDBACK_QUESTION_KEYS.map((key) => `reviews.answer_${key}`),
       ].sort(),
@@ -273,7 +283,16 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
 
   test('every table has EXACTLY the columns the plan names: nothing for an address, a score or an open decision slips in', async () => {
     const expected: Readonly<Record<string, readonly string[]>> = {
-      message_templates: ['id', 'template_key', 'channel', 'version', 'created_at', 'updated_at'],
+      message_templates: [
+        'id',
+        'template_key',
+        'channel',
+        // FIX-ENG-007 D-2
+        'message_class',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
       template_versions: [
         'id',
         'message_template_id',
@@ -301,6 +320,9 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'withheld_reason',
         // FIX-ENG-004 review m-1: the stale mark
         'stale_flagged_at',
+        // FIX-ENG-007 D-2, D-6: the class and the reason a notice ended
+        'message_class',
+        'final_reason',
         'version',
         'created_at',
         'updated_at',
@@ -341,7 +363,29 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'created_at',
         'updated_at',
       ],
-      suppressions: ['id', 'user_id', 'channel', 'reason_code', 'effective_at', 'created_at'],
+      // FIX-ENG-007 D-9: the scope (ALL or MARKETING)
+      suppressions: [
+        'id',
+        'user_id',
+        'channel',
+        'reason_code',
+        'scope',
+        'effective_at',
+        'created_at',
+      ],
+      // FIX-ENG-007 D-5: bare Growth ids, the person, the campaign type and the settlement
+      promotional_sends: [
+        'id',
+        'campaign_recipient_id',
+        'source_event_id',
+        'campaign_id',
+        'campaign_run_id',
+        'recipient_user_id',
+        'campaign_type',
+        'created_at',
+        'settled_at',
+        'settled_outcome',
+      ],
       reviews: [
         'id',
         'work_order_id',
@@ -394,6 +438,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         .map((t) => t.table_name),
     );
     for (const table of Object.values(ENTITY_TABLES)) expect(guarded.has(table), table).toBe(true);
+    // FIX-ENG-007 D-5, D-14: deleted only by the erasure pass
+    expect(guarded.has('promotional_sends')).toBe(true);
     expect(guarded.has('aggregate_operations')).toBe(false);
   });
 

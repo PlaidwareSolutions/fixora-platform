@@ -17,7 +17,12 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
-import { type DeliveryChannel, isDeliveryChannel } from '../../domain/value-objects/vocabulary.js';
+import {
+  type DeliveryChannel,
+  type MessageClass,
+  isDeliveryChannel,
+  isMessageClass,
+} from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, bumpRoot, insertOne } from './sql.js';
 
 /**
@@ -29,7 +34,8 @@ import { assertTransaction, bumpRoot, insertOne } from './sql.js';
  * its own channel. Which wording may reach real people is counsel's (OD-W7-13), not this layer's.
  */
 
-const TEMPLATE_COLUMNS = 'id, template_key, channel, version, created_at, updated_at';
+const TEMPLATE_COLUMNS =
+  'id, template_key, channel, message_class, version, created_at, updated_at';
 const VERSION_COLUMNS =
   'id, message_template_id, channel, version_number, subject_text, body_text, created_at';
 
@@ -37,6 +43,7 @@ interface TemplateRow extends QueryRow {
   readonly id: string;
   readonly template_key: string;
   readonly channel: DeliveryChannel;
+  readonly message_class: MessageClass;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -57,6 +64,7 @@ const toTemplate = (row: TemplateRow): MessageTemplate =>
     id: row.id,
     templateKey: row.template_key,
     channel: row.channel,
+    messageClass: row.message_class,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -93,12 +101,15 @@ export function createTemplateRepository(): TemplateRepository {
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isCode(input.templateKey), operation, 'templateKey', 'an upper-case code');
       assertThat(isDeliveryChannel(input.channel), operation, 'channel', 'IN_APP or EMAIL');
+      // FIX-ENG-007 D-2: written once with the template
+      const messageClass = input.messageClass ?? 'TRANSACTIONAL';
+      assertThat(isMessageClass(messageClass), operation, 'messageClass', 'a message class');
       const row = await insertOne<TemplateRow>(
         tx,
         operation,
-        `INSERT INTO engagement.message_templates (id, template_key, channel)
-         VALUES ($1, $2, $3) RETURNING ${TEMPLATE_COLUMNS}`,
-        [id, input.templateKey, input.channel],
+        `INSERT INTO engagement.message_templates (id, template_key, channel, message_class)
+         VALUES ($1, $2, $3, $4) RETURNING ${TEMPLATE_COLUMNS}`,
+        [id, input.templateKey, input.channel, messageClass],
       );
       return toTemplate(row);
     },

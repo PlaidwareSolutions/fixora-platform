@@ -10,6 +10,7 @@ import type {
   NotificationRepository,
   OperationRepository,
   PreferenceChange,
+  PromotionalSendRepository,
   ReviewRepository,
   SuppressionRepository,
   TemplateRepository,
@@ -30,6 +31,8 @@ import type { EmailSwitchOn } from '../../domain/value-objects/email-switch.js';
 import type { ContactFactsPort } from '../ports/contact-facts.js';
 import type { DeliveryAddressPort, EmailChannel } from '../ports/email-channel.js';
 import type { QuietHoursConfigurationPort } from '../ports/quiet-hours.js';
+import type { PromotionalContactPolicyPort } from '../ports/promotional-policy.js';
+import type { PromotionalDeliveryMode } from '../../domain/state-machines/delivery-rules.js';
 import type { NoticeRecipientsPort } from '../ports/recipients.js';
 import type { NeedsPersonFlag, TransitionSink } from '../ports/transition-sink.js';
 
@@ -111,6 +114,12 @@ export interface EngagementRuntime {
   ) => Promise<Date | null>;
   /** The switch-on record (`EMAIL_SWITCH_ON`, `null` on main); a test may pass its own. */
   readonly emailSwitchOn: EmailSwitchOn | null;
+  /** FIX-ENG-007 D-3, D-5: the promotional sends (one per Growth send request). */
+  readonly promotionalSends: PromotionalSendRepository;
+  /** FIX-ENG-007 D-4 step 5 (OD-W9-05): the policy port; the only implementation answers `null`. */
+  readonly promotionalPolicy: PromotionalContactPolicyPort;
+  /** FIX-ENG-007 D-12: the promotional delivery mode (`OFF` by default everywhere). */
+  readonly promotionalDelivery: PromotionalDeliveryMode;
   readonly transitions: TransitionSink;
   readonly logger: Logger;
   readonly counter: Counter;
