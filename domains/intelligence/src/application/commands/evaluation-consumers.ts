@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import type { EventEnvelope } from '@fixora/event-types';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
@@ -41,12 +39,15 @@ import { type IntelligenceRuntime, systemActorOf } from './runtime.js';
  *   granted** (D-8): nothing about a person who did not consent is stored.
  * - `intelligence.evaluation-prediction` (`AI_ANALYSIS_COMPLETED`): the prediction stage of a
  *   linked case (D-7): the outcome and the model, prompt and rule version record ids. The
- *   evaluation's id is derived from the analysis id.
+ *   evaluation's id is random (never derived from another domain's id: review M-2), and an
+ *   `ANALYSIS` link remembers which prediction event the analysis is.
  * - `intelligence.evaluation-human-review` (`HUMAN_REVIEW_COMPLETED`): the review stage of the
- *   evaluation its `analysis_id` names; a review of no analysis has no prediction to attach to.
+ *   evaluation its `analysis_id` names, found through the `ANALYSIS` link; a review of no analysis
+ *   has no prediction to attach to, and a review dated before its prediction is skipped.
  * - `intelligence.evaluation-service-requested` (`SERVICE_REQUESTED`) and
  *   `intelligence.evaluation-work-order-created` (`WORK_ORDER_CREATED`): the chain links (D-9), each
- *   only when the parent link exists and the consent is still granted.
+ *   only when the parent link exists and the consent is still granted; a service request made by
+ *   someone other than the case's person is not linked (their consent was never read).
  * - `intelligence.evaluation-technician-finding` (`TECHNICIAN_FINDING_RECORDED`) and
  *   `intelligence.evaluation-service-outcome` (`SERVICE_OUTCOME_RECORDED`): the technician and
  *   final-outcome stages, attached to the case's newest prediction not later than the event. A
@@ -59,7 +60,7 @@ import { type IntelligenceRuntime, systemActorOf } from './runtime.js';
  * and reference, an evaluation per prediction event, a stage once). An event whose predecessor (a
  * link, a prediction) is absent is skipped and writes nothing: the predecessor may never come,
  * because the person did not consent. A stage that arrives before its prediction is therefore lost,
- * never misattributed. A consent that cannot be verified (a throw, another answer) is rethrown, so
+ * never misattributed; each such skip is logged by consumer and reason, with no id. A consent that cannot be verified (a throw, another answer) is rethrown, so
  * the runner retries and nothing is written meanwhile; `NOT_GRANTED` and a person with an erasure
  * tombstone are skipped. Every write is `RecordModelEvaluation`'s or follows
  * `requireEvaluationConsent`: the person's transaction lock, then the live read (D-12).
@@ -95,12 +96,20 @@ export const DIAGNOSIS_OUTCOMES: readonly string[] = Object.freeze([
 export const TECHNICIAN_CONFIRMED = 'TECHNICIAN_CONFIRMED';
 
 /**
- * The evaluation of an analysis (D-7): the same analysis id always gives the same uuid, so a review
- * naming the analysis finds its evaluation without a stored index. Not a secret, not random.
+ * A delivery that ends with no write because what it follows is absent (D-11): counted in the log
+ * by consumer and reason, never with an id, so a lost stage is visible to an operator.
  */
-export function evaluationIdOf(analysisId: string): string {
-  const hex = createHash('sha256').update(`intelligence:evaluation:${analysisId}`).digest('hex');
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
+function skipped(
+  runtime: IntelligenceRuntime,
+  consumer: string,
+  reason: 'predecessor_absent' | 'not_the_subject' | 'before_prediction' | 'already_evaluated',
+): ConsumerEffect {
+  try {
+    runtime.logger.info('intelligence evaluation event skipped', { consumer, reason });
+  } catch {
+    // telemetry never fails a delivery
+  }
+  return 'skipped';
 }
 
 function outcomeOf(payload: Readonly<Record<string, unknown>>, consumer: string): string {
@@ -177,14 +186,24 @@ async function chainLink(
   name: string,
   parent: { readonly kind: EvaluationLinkKind; readonly field: string },
   child: { readonly kind: EvaluationLinkKind; readonly field: string },
+  /** The payload field naming who acted, when the event has one. */
+  actorField?: string,
 ): Promise<ConsumerEffect> {
-  const payload = fieldsOf(event, name, [parent.field, child.field]);
+  const payload = fieldsOf(event, name, [
+    parent.field,
+    child.field,
+    ...(actorField === undefined ? [] : [actorField]),
+  ]);
   const parentLink = await runtime.links.findLink(
     tx,
     parent.kind,
     uuidOf(payload, parent.field, name),
   );
-  if (parentLink === undefined) return 'skipped';
+  if (parentLink === undefined) return skipped(runtime, name, 'predecessor_absent');
+  // only the case's own person consented: a request another person made for the case is theirs
+  if (actorField !== undefined && uuidOf(payload, actorField, name) !== parentLink.subjectUserId) {
+    return skipped(runtime, name, 'not_the_subject');
+  }
   return recordLink(runtime, tx, name, {
     linkKind: child.kind,
     referenceId: uuidOf(payload, child.field, name),
@@ -206,6 +225,7 @@ const onServiceRequested = (
     EVALUATION_CONSUMERS.serviceRequested,
     { kind: 'DIAGNOSTIC_CASE', field: 'diagnostic_case_id' },
     { kind: 'SERVICE_REQUEST', field: 'service_request_id' },
+    'requester_user_id',
   );
 
 const onWorkOrderCreated = (
@@ -243,19 +263,17 @@ async function onPrediction(
     'DIAGNOSTIC_CASE',
     uuidOf(payload, 'diagnostic_case_id', name),
   );
-  if (link === undefined) return 'skipped';
-  const evaluationId = evaluationIdOf(uuidOf(payload, 'analysis_id', name));
-  // an analysis is evaluated once (D-11): a second event naming it finds the record and writes
-  // nothing (two at once: one loses on the key and is retried into this branch)
-  const existing = await runtime.evaluations.loadEvaluation(tx, evaluationId);
-  if (existing !== undefined && existing.prediction.sourceEventId !== source.eventId) {
-    return 'skipped';
+  if (link === undefined) return skipped(runtime, name, 'predecessor_absent');
+  const analysisId = uuidOf(payload, 'analysis_id', name);
+  // an analysis is evaluated once (D-11): a second event naming it writes nothing
+  const known = await runtime.links.findLink(tx, 'ANALYSIS', analysisId);
+  if (known !== undefined && known.sourceEventId !== source.eventId) {
+    return skipped(runtime, name, 'already_evaluated');
   }
   return unlessNotAllowed(async () => {
     const answer = await recordModelEvaluationCommand(runtime, tx, {
       actor: systemActorOf(runtime, name),
       stage: 'AI_PREDICTION',
-      evaluationId,
       diagnosticCaseId: link.diagnosticCaseId,
       subjectUserId: link.subjectUserId,
       prediction: {
@@ -269,6 +287,16 @@ async function onPrediction(
         sourceEventId: source.eventId,
         at: source.occurredAt,
       },
+    });
+    // which prediction event the analysis is, so a review naming the analysis finds its evaluation;
+    // written in the command's transaction, after its consent read under the person's lock
+    await runtime.links.recordLink(tx, {
+      linkKind: 'ANALYSIS',
+      referenceId: analysisId,
+      diagnosticCaseId: link.diagnosticCaseId,
+      subjectUserId: link.subjectUserId,
+      sourceEventId: source.eventId,
+      consentCheckedAt: runtime.clock(),
     });
     return answer.outcome === 'created' ? 'applied' : 'skipped';
   });
@@ -320,7 +348,17 @@ async function onHumanReview(
   const analysisId = optionalUuidOf(payload, 'analysis_id', name);
   // a review of no analysis has no AI prediction to be compared with
   if (analysisId === null) return 'skipped';
-  return recordStage(runtime, tx, name, evaluationIdOf(analysisId), 'HUMAN_REVIEW', {
+  const link = await runtime.links.findLink(tx, 'ANALYSIS', analysisId);
+  if (link === undefined) return skipped(runtime, name, 'predecessor_absent');
+  const evaluation = (
+    await runtime.evaluations.listEvaluationsOfCase(tx, link.diagnosticCaseId)
+  ).find((e) => e.prediction.sourceEventId === link.sourceEventId);
+  if (evaluation === undefined) return skipped(runtime, name, 'predecessor_absent');
+  // a review cannot precede the prediction it reviews (producer clocks may disagree): not stored
+  if (source.occurredAt.getTime() < evaluation.prediction.at.getTime()) {
+    return skipped(runtime, name, 'before_prediction');
+  }
+  return recordStage(runtime, tx, name, evaluation.id, 'HUMAN_REVIEW', {
     code,
     sourceEventId: source.eventId,
     at: source.occurredAt,
@@ -359,12 +397,12 @@ async function workOrderStage(
     'WORK_ORDER',
     uuidOf(payload, 'work_order_id', name),
   );
-  if (link === undefined) return 'skipped';
+  if (link === undefined) return skipped(runtime, name, 'predecessor_absent');
   const evaluation = predictionBefore(
     await runtime.evaluations.listEvaluationsOfCase(tx, link.diagnosticCaseId),
     source.occurredAt,
   );
-  if (evaluation === undefined) return 'skipped';
+  if (evaluation === undefined) return skipped(runtime, name, 'predecessor_absent');
   return recordStage(runtime, tx, name, evaluation.id, stage, {
     code,
     sourceEventId: source.eventId,

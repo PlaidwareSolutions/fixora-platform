@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 
+import { OPERATIONAL_EVENT_COUNTS } from '../../contracts/events.js';
 import type { IntelligenceRuntime } from './runtime.js';
 
 /**
@@ -10,6 +11,12 @@ import type { IntelligenceRuntime } from './runtime.js';
  * rows named. Metric values stay, as de-identified counts (a fact and its value source are deleted
  * together, so the deletion never reads as a late event: plan D-5). The erasure pass also deletes
  * the person's experiment assignments.
+ *
+ * KNOWN LIMIT (review M-1; lead item G-INT-004-6): a fact holds no person, so once the person's
+ * rows are gone nothing remembers which events were theirs. A projection consumer that delivers
+ * one of those events late, or a staff rebuild while the outbox still holds it (30 days), records
+ * the fact again: an event reference, a constant, an instant and a market, the same as every fact
+ * of the person that no evaluation row ever named.
  */
 
 export interface PersonRecordCounts {
@@ -30,6 +37,13 @@ export async function deletePersonRecords(
   options: { readonly assignments: boolean },
 ): Promise<PersonRecordCounts> {
   await runtime.links.lockSubject(tx, userId);
+  // then the projection, shared (review M-1): `ComputeMetrics` and a rebuild hold it FOR UPDATE
+  // while they write a value and its sources, so this delete never misses a source row a job has
+  // written and not yet committed. The jobs never take the person's lock: no cycle.
+  const projection = await runtime.projections.findProjection(tx, OPERATIONAL_EVENT_COUNTS);
+  if (projection !== undefined) {
+    await runtime.projections.lockProjection(tx, projection.id, 'SHARE');
+  }
   const sources = [
     ...new Set([
       ...(await runtime.evaluations.sourceEventsOfSubject(tx, userId)),

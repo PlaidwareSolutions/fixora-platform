@@ -483,6 +483,8 @@ export const EVALUATION_LINK_KINDS = Object.freeze([
   'DIAGNOSTIC_CASE',
   'SERVICE_REQUEST',
   'WORK_ORDER',
+  /** The AI analysis a prediction event completed: how a review naming the analysis finds it. */
+  'ANALYSIS',
 ] as const);
 export type EvaluationLinkKind = (typeof EVALUATION_LINK_KINDS)[number];
 

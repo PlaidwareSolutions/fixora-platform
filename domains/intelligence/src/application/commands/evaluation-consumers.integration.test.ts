@@ -15,8 +15,12 @@ import { erasureRepository } from '../../infrastructure/repositories/erasure-rep
 import { evaluationLinkRepository } from '../../infrastructure/repositories/evaluation-link-repository.js';
 import { evaluationRepository } from '../../infrastructure/repositories/evaluation-repository.js';
 import { projectionRepository } from '../../infrastructure/repositories/projection-repository.js';
+import { metricValueFor } from '../../domain/state-machines/invariant-rules.js';
+import { metricRepository } from '../../infrastructure/repositories/metric-repository.js';
 import {
+  deferred,
   newId,
+  projectionIn,
   useTestDatabase,
 } from '../../infrastructure/repositories/intelligence.test-support.js';
 import {
@@ -32,7 +36,6 @@ import {
   CONSENT_WITHDRAWN_CONSUMER,
   EVALUATION_CONSUMERS,
   TECHNICIAN_CONFIRMED,
-  evaluationIdOf,
 } from './evaluation-consumers.js';
 import { projectionConsumerName } from './projection-consumers.js';
 
@@ -61,6 +64,8 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     return outcome.outcome === 'applied' ? outcome.result : 'duplicate';
   };
 
+  /** Every id a loop used: none may reach a log line. */
+  const seen: string[] = [];
   /** The ids and the envelopes of one diagnostic case's loop. */
   function loop(options: { consented?: boolean } = {}) {
     const ids = {
@@ -103,7 +108,11 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       serviceRequested: envelopeOf({
         eventType: T.SERVICE_REQUESTED,
         occurredAt: hour(4),
-        payload: { diagnostic_case_id: ids.diagnosticCase, service_request_id: ids.serviceRequest },
+        payload: {
+          diagnostic_case_id: ids.diagnosticCase,
+          service_request_id: ids.serviceRequest,
+          requester_user_id: ids.user,
+        },
       }),
       workOrderCreated: envelopeOf({
         eventType: T.WORK_ORDER_CREATED,
@@ -129,7 +138,8 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
         },
       }),
     };
-    return { ids, e, evaluationId: evaluationIdOf(ids.analysis) };
+    seen.push(...Object.values(ids));
+    return { ids, e };
   }
   type Loop = ReturnType<typeof loop>;
   const withdrawal = (userId: string, consentType = AI_TRAINING_EVALUATION) =>
@@ -151,6 +161,7 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
         l.ids.serviceRequest,
       ),
       orderLink: await evaluationLinkRepository.findLink(tx, 'WORK_ORDER', l.ids.workOrder),
+      analysisLink: await evaluationLinkRepository.findLink(tx, 'ANALYSIS', l.ids.analysis),
       evaluations: await evaluationRepository.listEvaluationsOfCase(tx, l.ids.diagnosticCase),
     }));
   const nothingStored = async (l: Loop) => {
@@ -158,9 +169,14 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       caseLink: undefined,
       requestLink: undefined,
       orderLink: undefined,
+      analysisLink: undefined,
       evaluations: [],
     });
-    expect(await readOutboxEvents(db(), { aggregateId: l.evaluationId })).toEqual([]);
+  };
+  /** The announcements of the case's one evaluation (its id is random: review M-2). */
+  const announcedOf = async (l: Loop) => {
+    const id = (await stored(l)).evaluations[0]?.id;
+    return id === undefined ? [] : readOutboxEvents(db(), { aggregateId: id });
   };
   const auditsOf = async (name: string, resourceId: string) =>
     (await readAuditEvents(db(), { actorId: systemActorId(name) })).filter(
@@ -216,7 +232,6 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     });
     expect(now.evaluations).toHaveLength(1);
     expect(now.evaluations[0]).toMatchObject({
-      id: l.evaluationId,
       diagnosticCaseId: l.ids.diagnosticCase,
       subjectUserId: l.ids.user,
       prediction: {
@@ -242,7 +257,14 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       finalOutcome: { code: 'REPAIRED', sourceEventId: l.e.serviceOutcome.event_id, at: hour(7) },
     });
 
-    const announced = await readOutboxEvents(db(), { aggregateId: l.evaluationId });
+    // the analysis link names the prediction event, so a review naming the analysis finds it
+    expect(now.analysisLink).toMatchObject({
+      diagnosticCaseId: l.ids.diagnosticCase,
+      subjectUserId: l.ids.user,
+      sourceEventId: l.e.prediction.event_id,
+    });
+    const evaluationId = now.evaluations[0]?.id ?? '';
+    const announced = await announcedOf(l);
     expect(
       announced.map((o) => [o.event_type, (o.payload_json as { stage: string }).stage, o.actor_id]),
     ).toEqual([
@@ -256,14 +278,20 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       [MODEL_EVALUATION_RECORDED.eventType, 'FINAL_OUTCOME', systemActorId(C.serviceOutcome)],
     ]);
     expect(announced[0]?.payload_json).toMatchObject({
-      model_evaluation_id: l.evaluationId,
+      model_evaluation_id: evaluationId,
       model_version_id: l.ids.model,
       prompt_version_id: null,
       rule_version_id: l.ids.rule,
     });
     // an announcement names the record and the versions, never the person, the case or an outcome
     const text = JSON.stringify(announced);
-    for (const needle of [l.ids.user, l.ids.diagnosticCase, 'SAFETY_ESCALATION', 'REPAIRED']) {
+    for (const needle of [
+      l.ids.user,
+      l.ids.diagnosticCase,
+      l.ids.analysis,
+      'SAFETY_ESCALATION',
+      'REPAIRED',
+    ]) {
       expect(text).not.toContain(needle);
     }
 
@@ -302,7 +330,7 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       expect(await send(name, { ...envelope, event_id: newId() }), name).toBe('skipped');
     }
     expect(await stored(l)).toEqual(before);
-    expect(await readOutboxEvents(db(), { aggregateId: l.evaluationId })).toHaveLength(4);
+    expect(await announcedOf(l)).toHaveLength(4);
   });
 
   test('a person who did not consent: every event of the loop is skipped and nothing about them is stored', async () => {
@@ -382,11 +410,60 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     // a prediction made after the finding is not the one the technician confirmed
     await send(C.prediction, { ...m.e.prediction, occurred_at: hour(9).toISOString() });
     expect(await send(C.serviceOutcome, m.e.serviceOutcome)).toBe('skipped');
+    // nor is a review dated before the prediction it names (producer clocks may disagree)
+    expect(await send(C.humanReview, { ...m.e.humanReview, event_id: newId() })).toBe('skipped');
     expect((await stored(m)).evaluations[0]).toMatchObject({
       humanReview: null,
       technicianConfirmation: null,
       finalOutcome: null,
     });
+  });
+
+  test('a service request another person made for the case is not linked: only the case’s own person consented', async () => {
+    const l = loop();
+    const requester = newId();
+    h.consent.grant(requester);
+    await send(C.caseCreated, l.e.caseCreated);
+    const byAnother = {
+      ...l.e.serviceRequested,
+      payload: { ...(l.e.serviceRequested.payload as object), requester_user_id: requester },
+    };
+    expect(await send(C.serviceRequested, byAnother)).toBe('skipped');
+    expect(await send(C.workOrderCreated, l.e.workOrderCreated)).toBe('skipped');
+    expect(await stored(l)).toMatchObject({ requestLink: undefined, orderLink: undefined });
+  });
+
+  test('the person’s lock: a withdrawal waits for a writer that already read the consent, then deletes what it wrote', async () => {
+    const l = loop();
+    const hold = deferred();
+    const locked = deferred();
+    // a writer as the consumers run: the lock, the consent read, the write, then its commit
+    const writer = run(async (tx) => {
+      await evaluationLinkRepository.lockSubject(tx, l.ids.user);
+      locked.resolve();
+      await hold.promise;
+      await evaluationLinkRepository.recordLink(tx, {
+        linkKind: 'DIAGNOSTIC_CASE',
+        referenceId: l.ids.diagnosticCase,
+        diagnosticCaseId: l.ids.diagnosticCase,
+        subjectUserId: l.ids.user,
+        sourceEventId: newId(),
+        consentCheckedAt: h.now,
+      });
+    });
+    await locked.promise;
+    let done = false;
+    const withdrawn = send(CONSENT_WITHDRAWN_CONSUMER, withdrawal(l.ids.user)).then((effect) => {
+      done = true;
+      return effect;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // the withdrawal is waiting on the person's lock, not deleting around the writer
+    expect(done).toBe(false);
+    hold.resolve();
+    await writer;
+    expect(await withdrawn).toBe('applied');
+    await nothingStored(l);
   });
 
   test('two predictions of one case: a work order stage goes to the newest prediction not later than it', async () => {
@@ -405,11 +482,20 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     await send(C.serviceRequested, l.e.serviceRequested);
     await send(C.workOrderCreated, l.e.workOrderCreated);
     expect(await send(C.technicianFinding, l.e.technicianFinding)).toBe('applied');
-    const byId = new Map((await stored(l)).evaluations.map((e) => [e.id, e]));
-    expect(byId.get(evaluationIdOf(laterAnalysis))?.technicianConfirmation).toMatchObject({
-      code: TECHNICIAN_CONFIRMED,
-    });
-    expect(byId.get(l.evaluationId)?.technicianConfirmation).toBeNull();
+    const byHour = new Map(
+      (await stored(l)).evaluations.map((e) => [e.prediction.at.getUTCHours(), e]),
+    );
+    expect(byHour.size).toBe(2);
+    expect(byHour.get(3)?.technicianConfirmation).toMatchObject({ code: TECHNICIAN_CONFIRMED });
+    expect(byHour.get(2)?.technicianConfirmation).toBeNull();
+    // and a review goes to the evaluation of the analysis it names, whichever is newer
+    expect(await send(C.humanReview, l.e.humanReview)).toBe('applied');
+    const after = new Map(
+      (await stored(l)).evaluations.map((e) => [e.prediction.at.getUTCHours(), e]),
+    );
+    expect(after.get(2)?.humanReview).toMatchObject({ code: 'SAFETY_ESCALATION' });
+    expect(after.get(3)?.humanReview).toBeNull();
+    void laterAnalysis;
   });
 
   test('a correction, a review of no analysis and another consent type are skipped; a malformed event is refused and writes nothing', async () => {
@@ -457,7 +543,7 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       technicianConfirmation: null,
       finalOutcome: null,
     });
-    expect(await readOutboxEvents(db(), { aggregateId: l.evaluationId })).toHaveLength(1);
+    expect(await announcedOf(l)).toHaveLength(1);
   });
 
   test('a withdrawal deletes the records, the links and the facts of the events they named; audited with counts and the event, never the person', async () => {
@@ -490,9 +576,41 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       expect.arrayContaining([l.e.prediction.event_id, l.e.serviceRequested.event_id]),
     );
 
+    // a stored metric value counted the person's prediction event and another person's
+    const value = await run(async (tx) => {
+      const projection = await projectionIn(tx, 'CURRENT');
+      const definition = await metricRepository.defineMetricVersion(tx, {
+        metricKey: 'SAFETY_ESCALATIONS',
+        valueKind: 'COUNT',
+      });
+      return metricRepository.recordMetricValue(
+        tx,
+        metricValueFor(
+          definition,
+          { metricKey: 'SAFETY_ESCALATIONS', definitionVersion: 1 },
+          {
+            eventProjectionId: projection.id,
+            periodStart: hour(0),
+            periodEnd: new Date(hour(0).getTime() + 86_400_000),
+            marketId: null,
+            serviceRegionId: null,
+            numerator: 2,
+            denominator: null,
+            computedAt: h.now,
+            sourceEventIds: [l.e.prediction.event_id, other.e.prediction.event_id].sort(),
+          },
+        ),
+      );
+    });
+
     const event = withdrawal(l.ids.user);
     expect(await send(CONSENT_WITHDRAWN_CONSUMER, event)).toBe('applied');
-    await nothingStoredOf(l);
+    // the value stays as a de-identified count; only the person's source reference is gone
+    expect(await run((tx) => metricRepository.loadMetricValue(tx, value.metricValue.id))).toMatchObject({
+      numerator: 2,
+      sourceEventIds: [other.e.prediction.event_id],
+    });
+    await nothingStored(l);
     const left = await factSources();
     expect(left).not.toContain(l.e.prediction.event_id);
     expect(left).not.toContain(l.e.serviceRequested.event_id);
@@ -505,7 +623,7 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       [
         'intelligence.evaluation.consent-withdrawn',
         'canonical_event',
-        { model_evaluations: 1, evaluation_links: 3, analytics_facts: 2, metric_value_sources: 0 },
+        { model_evaluations: 1, evaluation_links: 4, analytics_facts: 2, metric_value_sources: 1 },
       ],
     ]);
     expect(JSON.stringify(audits)).not.toContain(l.ids.user);
@@ -517,17 +635,8 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     // a late event of the withdrawn case finds no link, even if the consent read still says granted
     expect(await send(C.humanReview, { ...l.e.humanReview, event_id: newId() })).toBe('skipped');
     expect(await send(C.prediction, { ...l.e.prediction, event_id: newId() })).toBe('skipped');
-    await nothingStoredOf(l);
+    await nothingStored(l);
   });
-  /** The rows are gone; the announcements already written stay (they name no person). */
-  async function nothingStoredOf(l: Loop): Promise<void> {
-    expect(await stored(l)).toEqual({
-      caseLink: undefined,
-      requestLink: undefined,
-      orderLink: undefined,
-      evaluations: [],
-    });
-  }
 
   test('a person with an erasure tombstone is never evaluated, whatever the consent read says', async () => {
     const l = loop();
@@ -545,7 +654,16 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
 
   test('no log line carries a person, a case or an outcome code', () => {
     const text = JSON.stringify(h.sink.records);
-    for (const asked of new Set(h.consent.asked)) expect(text).not.toContain(asked);
+    expect(seen.length).toBeGreaterThan(50);
+    for (const id of new Set([...seen, ...h.consent.asked])) expect(text).not.toContain(id);
+    // the skips are counted by consumer and reason only
+    expect(
+      h.sink.records.some(
+        (r) =>
+          r.message === 'intelligence evaluation event skipped' &&
+          r.reason === 'predecessor_absent',
+      ),
+    ).toBe(true);
     expect(text).not.toContain('SAFETY_ESCALATION');
     expect(text).not.toContain('REPAIRED');
   });

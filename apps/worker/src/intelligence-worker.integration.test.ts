@@ -256,6 +256,7 @@ describe('FIX-INT-004: Intelligence in fixora-worker', () => {
       erased: 0,
       retained: 0,
       swept: 0,
+      resweepFailed: 0,
     });
   });
 

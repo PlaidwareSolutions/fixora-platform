@@ -12,7 +12,8 @@ import { type IntelligenceRuntime, systemActorOf } from './runtime.js';
  * evaluation records, links, the facts and value sources of the events those named, and experiment
  * assignments) and mark it DELETED. A tombstone that cannot be erased is rolled back and retained
  * (counted, never completed). Then the re-sweep: a row of a person erased within the consumer
- * redelivery horizon (one written by a delivery that was already running) is removed. Exposed on
+ * redelivery horizon (one written by a delivery that was already running) is removed, audited with
+ * counts (one batch a pass, newest erasure first: lead item G-INT-004-7). Exposed on
  * the worker object and NOT scheduled (the account-erasure runbook's step composes it, as
  * Engagement's and Growth's). Kept: metric values (de-identified counts), the audit rows and the
  * outbox rows, each naming a person by internal id alone or not at all, which Customer &
@@ -27,6 +28,8 @@ export interface ErasurePassResult {
   readonly retained: number;
   /** DELETED tombstones whose person had a row again, which the re-sweep removed. */
   readonly swept: number;
+  /** Re-sweeps that failed and are tried again by the next pass. */
+  readonly resweepFailed: number;
 }
 
 /**
@@ -111,20 +114,37 @@ export async function runErasureHardDeletePass(
     }
   }
   let swept = 0;
+  let resweepFailed = 0;
   const since = new Date(asOf.getTime() - resweepHorizonMs());
   const recent = await database.transaction((tx) =>
     erasures.listRecentlyErased(tx, since, options.batchSize),
   );
   for (const intent of recent) {
     try {
-      const counts = await database.transaction((tx) =>
-        deletePersonRecords(runtime, tx, intent.userId, { assignments: true }),
-      );
+      const counts = await database.transaction(async (tx) => {
+        const found = await deletePersonRecords(runtime, tx, intent.userId, { assignments: true });
+        if (totalOf(found) > 0) {
+          await runtime.audit(tx, {
+            actor: { type: 'system', id: actor.actorId },
+            action: 'intelligence.erasure.reswept',
+            resource: { type: 'erasure_intent', id: intent.id },
+            after: {
+              phase: intent.phase,
+              model_evaluations: found.evaluations,
+              evaluation_links: found.links,
+              analytics_facts: found.facts,
+              metric_value_sources: found.valueSources,
+              experiment_assignments: found.assignments,
+            },
+          });
+        }
+        return found;
+      });
       if (totalOf(counts) > 0) swept += 1;
     } catch (error) {
-      retained += 1;
+      resweepFailed += 1;
       warn(runtime, 'intelligence erasure re-sweep failed', error);
     }
   }
-  return Object.freeze({ erased, retained, swept });
+  return Object.freeze({ erased, retained, swept, resweepFailed });
 }

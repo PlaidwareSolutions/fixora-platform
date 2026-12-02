@@ -26,7 +26,7 @@ import {
 } from './application.test-support.js';
 import { ACCOUNT_SOURCE_DOMAIN, ERASURE_CONSUMERS } from './erasure-consumers.js';
 import { ERASURE_HARD_DELETE_ACTOR, resweepHorizonMs } from './erasure-pass.js';
-import { EVALUATION_CONSUMERS, evaluationIdOf } from './evaluation-consumers.js';
+import { EVALUATION_CONSUMERS } from './evaluation-consumers.js';
 
 /**
  * FIX-INT-004 against a real PostgreSQL (plan D-13; ADR-0017; OD-W9-21 A): the four erasure
@@ -198,7 +198,7 @@ describe('FIX-INT-004: the ADR-0017 erasure participant', () => {
     expect(await held.count()).toEqual({ evaluations: 0, link: false });
     expect(await intentOf(p)).toMatchObject({ phase: 'DELETED', deletedAt: h.now });
     // done once
-    expect(await pass()).toEqual({ erased: 0, retained: 0, swept: 0 });
+    expect(await pass()).toEqual({ erased: 0, retained: 0, swept: 0, resweepFailed: 0 });
 
     const id = linked.id;
     const audits = [
@@ -286,9 +286,10 @@ describe('FIX-INT-004: the ADR-0017 erasure participant', () => {
     expect(
       await run(async (tx) => [
         await evaluationLinkRepository.findLink(tx, 'DIAGNOSTIC_CASE', diagnosticCaseId),
-        await evaluationRepository.loadEvaluation(tx, evaluationIdOf(analysisId)),
+        await evaluationLinkRepository.findLink(tx, 'ANALYSIS', analysisId),
+        await evaluationRepository.listEvaluationsOfCase(tx, diagnosticCaseId),
       ]),
-    ).toEqual([undefined, undefined]);
+    ).toEqual([undefined, undefined, []]);
   });
 
   test('a decision before its request is retried (out of order) and writes nothing; another domain’s decision is not followed', async () => {
@@ -404,6 +405,22 @@ describe('FIX-INT-004: the ADR-0017 erasure participant', () => {
     const late = await records(p);
     expect(await pass()).toMatchObject({ erased: 0, swept: 1 });
     expect(await late.count()).toEqual({ evaluations: 0, link: false });
+    // the late delete is audited like the first, with counts and never the person
+    const intent = await intentOf(p);
+    const reswept = (await auditsOf(ERASURE_HARD_DELETE_ACTOR, intent.id)).at(-1);
+    expect(reswept).toEqual([
+      'intelligence.erasure.reswept',
+      null,
+      {
+        phase: 'DELETED',
+        model_evaluations: 1,
+        evaluation_links: 1,
+        analytics_facts: 0,
+        metric_value_sources: 0,
+        experiment_assignments: 0,
+      },
+    ]);
+    expect(JSON.stringify(reswept)).not.toContain(p.userId);
     expect(await pass()).toMatchObject({ erased: 0, swept: 0 });
 
     // past the horizon the person is no longer swept (no delivery can still be running)

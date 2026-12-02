@@ -413,7 +413,7 @@ export function createMetricRepository(): MetricRepository {
            FROM intelligence.analytics_facts f
            CROSS JOIN LATERAL (SELECT date_trunc('day', f.occurred_at, 'UTC') AS period_start) p
           WHERE f.event_projection_id = $1 AND f.fact_type = ANY($3::text[])
-            AND p.period_start + interval '1 day' <= $4
+            AND p.period_start + interval '24 hours' <= $4
             AND NOT EXISTS (
               SELECT 1 FROM intelligence.metric_values v
                WHERE v.metric_definition_id = $2 AND v.period_start = p.period_start

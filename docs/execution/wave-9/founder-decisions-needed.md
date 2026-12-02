@@ -449,7 +449,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** Should a person who grants the AI training and evaluation consent after creating a case have that earlier case evaluated? It would need a read of the case's person from Diagnosis & AI.
 - **Blocks.** Nothing. Fewer evaluation records until answered.
-- **Placeholder (fails closed).** No: the case link is written only when the consent is granted at `DIAGNOSTIC_CASE_CREATED`, and every later write reads it live again. Nothing about a person who has not consented is stored.
+- **Placeholder (fails closed).** No: the case link is written only when the consent is granted at `DIAGNOSTIC_CASE_CREATED`, and every later write reads it live again. Nothing about a person who has not consented is stored. A service request made for the case by another person (`requester_user_id` differs from the case's person) is not linked, so that case's technician and outcome stages are not recorded (review m-11).
 
 ### G-INT-004-3 Metric values are per market only (lead item; raised by the FIX-INT-004 plan, section 10)
 
@@ -474,6 +474,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** A fact names a canonical event, not a person. Erasure and withdrawal delete the facts of the events a person's evaluation rows named; the other facts of that person (for example a job offer) stay until their outbox row expires and the reference no longer resolves. Is that acceptable to counsel (OD-W9-22)?
 - **Blocks.** Nothing in the build. The counsel annex.
 - **Placeholder.** Kept: facts hold no person, case or payload, only an event reference, a constant, an instant and a market, and every count is withheld (OD-W9-15).
+- **Two consequences found at review (M-1, m-10).** (i) Because nothing remembers which events were a person's once their rows are deleted, a projection consumer that delivers one of those events late, or a staff rebuild while the outbox still holds it (30 days), records that fact again; it is then one more fact of the kind described above, not a record of the person. A source-event suppression list would close it at the price of keeping a person-derived list after erasure; not built. (ii) The withdrawal's audit row names the `CONSENT_WITHDRAWN` event, whose outbox row names the person until it expires (30 days), so for that time the audit row is joinable to "this person had N evaluation records". Customer & Identity's own audit of the withdrawal is joinable in the same way.
+
+### G-INT-004-7 Erasure-pass limits inherited from the Engagement and Growth shape (lead item; raised by the FIX-INT-004 review, m-8)
+
+- **Question.** The Intelligence tombstone and pass are the FIX-ENG-004 and FIX-GROW-004 shape and carry the same four limits (G-GROW-004-5 to G-GROW-004-8). Should they be closed once, for the three domains together?
+- **The limits.** (a) The re-sweep reads one batch of the most recently erased people per pass, so with more erasures in the redelivery horizon than the batch size, the oldest are not re-swept. (b) A `USER_DELETION_DUE` that arrives after the tombstone is `DELETED` opens a second, `REQUESTED` tombstone that nothing clears. (c) A new account intent for a user whose open tombstone follows another intent fails as a contract fault until it is dead-lettered. (d) A person with any tombstone, a `VETOED` one included, is never evaluated again, even if the veto stands and the account stays.
+- **Blocks.** Nothing in the build; scheduling the pass (the runbook gate).
+- **Placeholder (fails closed).** As built: each limit keeps data out or retries, none deletes without a clearance or writes about a tombstoned person.
+
+
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 

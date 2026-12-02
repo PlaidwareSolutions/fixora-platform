@@ -24,8 +24,8 @@
 CREATE TABLE intelligence.evaluation_links (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   link_kind text NOT NULL CONSTRAINT evaluation_links_link_kind_check
-    CHECK (link_kind IN ('DIAGNOSTIC_CASE', 'SERVICE_REQUEST', 'WORK_ORDER')),
-  -- the case, service request or work order linked: by reference
+    CHECK (link_kind IN ('DIAGNOSTIC_CASE', 'SERVICE_REQUEST', 'WORK_ORDER', 'ANALYSIS')),
+  -- the case, service request, work order or AI analysis linked: by reference
   reference_id uuid NOT NULL,
   -- the Diagnosis & AI case the link leads to and its consenting person: by reference
   diagnostic_case_id uuid NOT NULL,
@@ -53,6 +53,8 @@ CREATE TRIGGER evaluation_links_no_truncate
 
 COMMENT ON TABLE intelligence.evaluation_links IS 'CONFIDENTIAL: for a person who granted the AI training and evaluation consent, the diagnostic case, service request and work order of an evaluation, by reference; deleted on withdrawal and erasure (OD-W9-14).';
 COMMENT ON COLUMN intelligence.evaluation_links.subject_user_id IS 'CONFIDENTIAL: the Customer & Identity user who created the case and granted the consent; never logged.';
+COMMENT ON COLUMN intelligence.evaluation_links.reference_id IS 'CONFIDENTIAL: the diagnostic case, service request, work order or AI analysis linked, by reference; never logged.';
+COMMENT ON COLUMN intelligence.evaluation_links.diagnostic_case_id IS 'CONFIDENTIAL: the Diagnosis & AI case the link leads to, by reference; never logged.';
 COMMENT ON COLUMN intelligence.evaluation_links.source_event_id IS 'CONFIDENTIAL: the canonical event the link was derived from, by reference; pseudonymous; never logged.';
 
 -- 2. Erasure intents -----------------------------------------------------------------------------
