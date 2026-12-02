@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import type { Ref } from 'react';
 
+import type { ChangePrices } from '../../lib/payment/change-price';
 import { ROUTES } from '../../lib/routes';
 import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
 import type { ChangeView, PendingChangeView } from '../../lib/service-work/read';
+import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';
 import { WorkStatusCard } from './work-status';
 
 /**
@@ -13,7 +15,12 @@ import { WorkStatusCard } from './work-status';
  * full, the scope approved now and the scope the change proposes, each in the server's words. The
  * answer controls appear only when the server states this reader's answer would be accepted now
  * (`can_approve_scope_change`, `can_reject_scope_change`); a reader the server does not offer an
- * answer to is told so, with no reason (the server gives none). No amount anywhere (OD-W5-04).
+ * answer to is told so, with no reason (the server gives none).
+ *
+ * FIX-HO-022 (owner decision 2026-12-02, gap G-P2a-2; OD-W5-04 bound Wave 5 only): each version is
+ * followed by what the server sent of its money, and the change between the two is said once beside
+ * the versions and once more in the confirm state of an approval. This lane still reads, formats and
+ * words none of it: the two elements come whole from the money lane (`components/payment`).
  */
 
 /** OD-W5-03, OD-W5-04: counsel confirms the approval wording before release to real homeowners. */
@@ -52,7 +59,13 @@ const requested = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
-function TheChange({ change }: { readonly change: PendingChangeView }) {
+function TheChange({
+  change,
+  changePrices,
+}: {
+  readonly change: PendingChangeView;
+  readonly changePrices: ChangePrices;
+}) {
   return (
     <section data-testid="change-pending" aria-labelledby="change-pending-heading">
       <h2 id="change-pending-heading">The change your technician asked for</h2>
@@ -64,10 +77,13 @@ function TheChange({ change }: { readonly change: PendingChangeView }) {
       <p data-testid="change-base-text" className="scope-words">
         {change.baseText}
       </p>
+      <VersionPrice value={changePrices.base} which="base" />
       <h3>The scope the change proposes</h3>
       <p data-testid="change-proposed-text" className="scope-words">
         {change.proposedText}
       </p>
+      <VersionPrice value={changePrices.proposed} which="proposed" />
+      <ChangePriceStatement change={changePrices.change} where="change" />
     </section>
   );
 }
@@ -88,6 +104,8 @@ export interface DecisionControlsProps {
   /** Focus targets (owned by the screen): the confirm heading, and each answer button to return to. */
   readonly confirmHeading?: Ref<HTMLHeadingElement>;
   readonly answerButton?: (answer: Answer) => Ref<HTMLButtonElement>;
+  /** FIX-HO-022 D-5: the waiting change's money, said again before an approval is sent. */
+  readonly changePrices: ChangePrices;
 }
 
 function ConfirmAnswer({
@@ -96,7 +114,11 @@ function ConfirmAnswer({
   onConfirm,
   onBack,
   confirmHeading,
-}: Pick<DecisionControlsProps, 'busy' | 'onConfirm' | 'onBack' | 'confirmHeading'> & {
+  changePrices,
+}: Pick<
+  DecisionControlsProps,
+  'busy' | 'onConfirm' | 'onBack' | 'confirmHeading' | 'changePrices'
+> & {
   readonly answer: Answer;
 }) {
   const copy = CONFIRM_WORDS[answer];
@@ -113,10 +135,14 @@ function ConfirmAnswer({
         {DECISION_NOT_FOR_RELEASE}
       </p>
       <p>{copy.text}</p>
+      {answer === 'approve' ? (
+        <ChangePriceStatement change={changePrices.change} where="confirm" />
+      ) : null}
       <p>
         <button
           type="button"
           data-testid="change-confirm-send"
+          {...(answer === 'approve' ? { 'aria-describedby': SENTENCE_ID } : {})}
           disabled={busy}
           onClick={() => {
             onConfirm();
@@ -149,6 +175,7 @@ export function DecisionControls({
   onBack,
   confirmHeading,
   answerButton,
+  changePrices,
 }: DecisionControlsProps) {
   if (!canApprove && !canReject) {
     return (
@@ -178,6 +205,7 @@ export function DecisionControls({
         onConfirm={onConfirm}
         onBack={onBack}
         {...(confirmHeading === undefined ? {} : { confirmHeading })}
+        changePrices={changePrices}
       />
     );
   }
@@ -222,16 +250,18 @@ export function DecisionControls({
 
 export interface ChangeDetailsProps extends Omit<
   DecisionControlsProps,
-  'canApprove' | 'canReject'
+  'canApprove' | 'canReject' | 'changePrices'
 > {
   readonly view: ChangeView;
+  /** FIX-HO-022: the loader's read of the waiting change's money; null while no change waits. */
+  readonly changePrices: ChangePrices | null;
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly scopeHref: string;
 }
 
 export function ChangeDetails(props: ChangeDetailsProps) {
-  const { view, stale, onRetry, scopeHref, ...controls } = props;
+  const { view, changePrices, stale, onRetry, scopeHref, ...controls } = props;
   return (
     <>
       <WorkStatusCard
@@ -240,12 +270,17 @@ export function ChangeDetails(props: ChangeDetailsProps) {
         onRetry={onRetry}
         scopeHref={scopeHref}
       />
-      {view.pending === null ? (
+      {view.pending === null || changePrices === null ? (
         <p data-testid="change-none">{DECISION_WORDS.none}</p>
       ) : (
         <>
-          <TheChange change={view.pending} />
-          <DecisionControls {...controls} canApprove={view.canApprove} canReject={view.canReject} />
+          <TheChange change={view.pending} changePrices={changePrices} />
+          <DecisionControls
+            {...controls}
+            canApprove={view.canApprove}
+            canReject={view.canReject}
+            changePrices={changePrices}
+          />
         </>
       )}
     </>

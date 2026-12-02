@@ -206,6 +206,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
       {data.kind === 'change' ? (
         <ChangeDetails
           view={data.view}
+          changePrices={data.changePrices}
           stale={state.stale}
           onRetry={retry}
           scopeHref={ROUTES.serviceScope(requestId)}

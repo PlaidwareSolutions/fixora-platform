@@ -104,6 +104,13 @@ export const USER_READ_PERMISSION = 'user.read';
  */
 export const AUDIT_READ_PERMISSION = 'audit-event.read';
 
+/**
+ * The feature flag screen's key (FIX-MGMT-006 D-1; FIX-PLAT-010 D-10): `feature-flag.read`
+ * (`listFeatureFlags`), held by the platform administrator role only (founder round 27, OD-W9-18 A).
+ * Propose and decide check their own keys (`src/lib/flags/rules.ts`); each route authorises again.
+ */
+export const FEATURE_FLAG_READ_PERMISSION = 'feature-flag.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -129,6 +136,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Partners and integrations',
     path: '/manage/partners',
     permission: ECOSYSTEM_PARTNER_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Feature flags',
+    path: '/manage/flags',
+    permission: FEATURE_FLAG_READ_PERMISSION,
   }),
   Object.freeze({
     label: 'Accounts and access',

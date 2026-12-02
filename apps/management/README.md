@@ -160,6 +160,21 @@ to one endpoint, offered with `ecosystem.integration.configure` while the integr
 degraded and the partner holds a current `WEBHOOK_TEST` entitlement; the entitlement reads and writes
 use the `/v2` routes, which publish that key. Record: `docs/implementation/FIX-MGMT-009-plan.md`.
 
+## The feature flag screen (FIX-MGMT-006)
+
+`/manage/flags` (gate and navigation: `feature-flag.read`) lists the flags declared in code
+(`listFeatureFlags`) with their owner, description, version, rules in force and the proposal waiting
+for a second person. A holder of `feature-flag.propose` proposes a change, the full ordered rule list
+edited from the rules in force (`proposeFeatureFlagRollout`, kind `change`), or a rollback to the
+version before the current one (kind `rollback`), both against the version read; the confirmation
+lists the rules now and after, and what turns on or off. A holder of `feature-flag.decide` approves
+(`approveFeatureFlagRollout`; never the proposer, founder round 27) or declines
+(`declineFeatureFlagRollout`; the proposer's own decline is a withdrawal). Propose and approve are
+power actions; every command takes a reason. A rule names only environment, market, trade and cohort,
+with an optional percentage: no flag control exists for a permission, consent or safety rule
+(Architecture Constitution section 13). A flag cannot be created here, and exposure is not shown (no
+read exists, G-MGMT-006-1). Record: `docs/implementation/FIX-MGMT-006-plan.md`.
+
 ## The access screens (FIX-MGMT-012)
 
 `/manage/access` (gate and navigation: `user.read`) finds an account by exact email
@@ -251,6 +266,10 @@ the source to this table.
 | `partner_load_failed`          | error  | `/manage/partners`                        | one partner's read failed                                            | the refusal                     |
 | `partner_integration_changed`  | funnel | `/manage/partners`                        | a partner or integration command succeeded (section 15)              | `<action>:ok`                   |
 | `partner_action`               | error  | `/manage/partners`                        | a partner or integration command was refused or failed               | `<action>:refused` or `:failed` |
+| `flags_opened`                 | funnel | `/manage/flags`                           | the feature flag screen opened                                       |                                 |
+| `flags_load_failed`            | error  | `/manage/flags`                           | its read failed                                                      | the refusal                     |
+| `flag_changed`                 | funnel | `/manage/flags`                           | a flag command succeeded (section 15 `flag_changed`)                 | `<action>:ok`                   |
+| `flag_action`                  | error  | `/manage/flags`                           | a flag command was refused or failed                                 | `<action>:refused` or `:failed` |
 
 The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,
@@ -258,13 +277,13 @@ The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `create_policy_version`, `validate_policy_version`, `approve_policy_version`,
 `activate_policy_version`, `retire_policy_version`, `abandon_policy_version`; `suspend_user`,
 `reinstate_user`, `close_user`, `assign_role`, `revoke_role`, `propose_role_assignment`,
-`propose_role_revocation`, `approve_role_change`, `decline_role_change`,
-`reveal_contact_details`; `reveal_audit_row`; `create_partner`, `grant_entitlement`,
-`revoke_entitlement`, `create_integration`, `configure_integration`, `test_integration`,
-`activate_integration`, `degrade_integration`, `recover_integration`, `disable_integration`,
-`register_endpoint`, `retire_endpoint`, `send_test_delivery`, `rotate_credential`, `resolve_item`.
-Section 15's `flag_changed` and the AI rollout events belong to screens Management does not have
-yet.
+`propose_role_revocation`, `approve_role_change`, `decline_role_change`, `reveal_contact_details`;
+`reveal_audit_row`; `create_partner`, `grant_entitlement`, `revoke_entitlement`,
+`create_integration`, `configure_integration`, `test_integration`, `activate_integration`,
+`degrade_integration`, `recover_integration`, `disable_integration`, `register_endpoint`,
+`retire_endpoint`, `send_test_delivery`, `rotate_credential`, `resolve_item`; `propose_flag_change`,
+`propose_flag_rollback`, `approve_flag_rollout`, `decline_flag_rollout`. Section 15's AI rollout
+events belong to a screen Management does not have yet.
 
 ## Pages hold no data
 
