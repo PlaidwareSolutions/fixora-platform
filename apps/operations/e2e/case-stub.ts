@@ -426,6 +426,15 @@ export class CaseStub {
           // the server refuses any other shape and writes nothing
           return err(400, 'OPERATIONS_REQUEST_INVALID');
         }
+        // each value of its type, as the server checks it: a lower-case uuid, or an integer from 1
+        const value = wanted === undefined ? undefined : input[wanted];
+        const typed =
+          wanted === undefined ||
+          (wanted.endsWith('_version')
+            ? typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+            : typeof value === 'string' &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value));
+        if (!typed) return err(400, 'OPERATIONS_REQUEST_INVALID');
         if ('input' in record && wanted === undefined) {
           this.violations.push('propose: input sent for a kind that takes none');
         }

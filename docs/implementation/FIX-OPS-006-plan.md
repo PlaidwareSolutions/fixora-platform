@@ -50,7 +50,7 @@ Changes to the decisions above, each found while building:
 - **D-8, the screen.** A kind lists the case subject types it is offered on: the assign on a service request's case (the target is the case's subject), the credential kinds on a technician's or a contractor's case (the credential's identifier is typed). The form is one component per kind, so nothing typed or confirmed for one kind is sent with another. The recorded input is shown in the history and in the statement a person confirms at authorization and at execution. The verify is not offered (G-OPS-006-3).
 - **The contract.** `recorded_input` is required on the action view; `input` is optional on the proposal. Its values are typed `string | integer` (the response check does not read `oneOf`).
 
-Tests: Operations domain 412 unit and 118 integration; API 1633 unit; `operations-manual-actions-input.integration.test.ts` (17: verify and reject through Supply's real commands, the changed credential, ten wrong shapes, the assign's reason and refusal, D-26, the guard); the matrix and the earlier manual-action suites unchanged and green; Operations app 582 unit and two new browser tests on the stub.
+Tests: Operations domain 412 unit and 118 integration; API 1633 unit; `operations-manual-actions-input.integration.test.ts` (22 after the review: verify and reject through Supply's real commands, the changed credential, ten wrong shapes, the assign's reason and refusal, D-26, the guard); the matrix and the earlier manual-action suites unchanged and green; Operations app 582 unit and two new browser tests on the stub.
 
 Not built from section 4: a separate matrix row per new kind. The matrix is by route and actor, and the new kinds use the same three routes; the owning key of a credential kind is proved in the new suite (D-26).
 
@@ -62,4 +62,22 @@ Hand breaks, each caught and reverted:
 | 2 | The reject adapter sends a newer version than the recorded one | the new API suite (2 tests: the reject, the changed credential) |
 | 3 | The guard lets `recorded_input` change | `manual-action-repository.integration.test.ts` |
 | 4 | A kind without its owning key in the map | `routes` D-26 test and the app's `manual-actions.test.ts` |
+
+## 6. Independent review (HIGH, fresh context, 2026-12-02)
+
+No blocker. Eleven findings; what was done with each:
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | HIGH | The owning key was negative-tested for one new kind only | Fixed: one refusal test per new kind (holding the three manual-action keys without the owning key). The matrix stays by route and actor: the new kinds add no route |
+| 2 | HIGH | The assign never ran through Fulfillment's real command | Fixed. The harness passed the manual-action ports a Fulfillment application with no ports, unlike the bootstrap; it now passes the routed one. Two real refusals in the new suite (eligibility, the executor's own row) and the real success in FIX-VS-004 scenario 5: the case the intake opened, the assign proposed, authorized and executed, the request `ASSIGNED` to the recorded technician |
+| 3 | MEDIUM | An owning domain's own-company rule sees the executor only | Test added for the executor (Supply's refusal ends `REJECTED`, the credential unchanged); the proposer and authorizer are G-OPS-006-4 |
+| 4 | MEDIUM | The authorizer could not identify a typed target | Fixed: a typed target is shown whole in the history and in the propose, authorize and execute statements |
+| 5 | MEDIUM | A transient owning error leaves an assign `EXECUTING` | Registered as G-OPS-006-5 (the safe direction; reconciliation is G-OPS-003-3) |
+| 6 | MEDIUM | The verify is not offered on the screen and takes any reason through the API | Stated in the completion record; G-OPS-006-3 |
+| 7 | LOW | The assign's pre-read is the household query | Kept: no narrower staff read exists, the result is discarded, requests are never deleted |
+| 8 | LOW | The migration validates its check under the table lock | Kept: a small table; the number is rechecked against `main` at merge |
+| 9 | LOW | The browser stub checked only the input's field names | Fixed: it checks each value's type as the server does |
+| 10 | NIT | The client's uuid pattern is stricter than the server's | Kept: it refuses nothing the platform issues |
+| 11 | NIT | The size bound is the database's only | Kept: the closed shape bounds it (at most eight fields of a uuid or an integer) |
 

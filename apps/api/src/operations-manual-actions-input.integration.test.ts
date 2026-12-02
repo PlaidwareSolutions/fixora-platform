@@ -16,7 +16,9 @@ import { type Company, SupplyWorld } from './test-support/supply-world.js';
  * - a reject reason outside Supply's list, and an input of any other shape than the kind's, is
  *   refused at the proposal and writes nothing;
  * - the assign carries the recorded technician to Fulfillment, whose refusal ends it `REJECTED`;
- * - D-26: the execute of a credential kind needs the kind's owning key.
+ * - the assign reaches Fulfillment's command with the recorded request and technician, and Supply's
+ *   own-company rule and Fulfillment's own-row rule hold for the executor;
+ * - D-26: the execute of each new kind needs the kind's owning key.
  */
 const BASE = '/api/v1/manage/ops';
 
@@ -333,6 +335,100 @@ describe('FIX-OPS-006: manual actions with a recorded input', () => {
     });
   });
 
+  /** A Fulfillment request waiting for a person, and what the assign could have written about it. */
+  async function manualDispatchRequest(): Promise<string> {
+    const requestId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'MANUAL_DISPATCH')`,
+      [requestId, randomUUID(), randomUUID(), randomUUID()],
+    );
+    return requestId;
+  }
+  const requestTrace = async (requestId: string) =>
+    JSON.stringify([
+      await world.sql(
+        'SELECT state, version::int AS version FROM fulfillment.service_requests WHERE id = $1',
+        [requestId],
+      ),
+      await world.sql('SELECT id FROM fulfillment.assignments WHERE service_request_id = $1', [
+        requestId,
+      ]),
+      await world.sql('SELECT id FROM fulfillment.match_candidates WHERE service_request_id = $1', [
+        requestId,
+      ]),
+    ]);
+  async function technicianRow(userId: string): Promise<string> {
+    const id = randomUUID();
+    await world.sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [id, company.id, userId],
+    );
+    return id;
+  }
+  const assignOn = (principal: Principal, requestId: string, technicianId: string) =>
+    openCase(principal, 'DISPATCH', requestId).then((opened) =>
+      authorized(principal, opened, {
+        action_kind: 'DISPATCH_ASSIGN',
+        target_type: 'SERVICE_REQUEST',
+        target_id: requestId,
+        reason_code: 'NO_ELIGIBLE_TECHNICIAN',
+        input: { assignee_technician_id: technicianId },
+      }),
+    );
+
+  test('DISPATCH_ASSIGN reaches Fulfillment’s own command for the recorded request and technician: its refusal is REJECTED, nothing written', async () => {
+    // this harness composes no eligibility source, so Fulfillment's assign refuses after its own
+    // checks (the success is the domain suites' and FIX-VS-009's, with fixture ports)
+    const requestId = await manualDispatchRequest();
+    const technicianId = await technicianRow((await world.user()).userId);
+    const before = await requestTrace(requestId);
+    const action = await assignOn(admin, requestId, technicianId);
+    expect((await execute(admin, action)).status).toBe(202);
+    const row = await settled(action.id);
+    expect(row?.state).toBe('REJECTED');
+    expect(row?.outcome_code).toMatch(/^FULFILLMENT_ELIGIBILITY_/);
+    expect(await requestTrace(requestId)).toBe(before);
+  });
+
+  test('DISPATCH_ASSIGN: the executor is the actor and the recorded technician the assignee, so Fulfillment refuses an executor’s own row', async () => {
+    const executor = await world.staffUser();
+    const ownRow = await technicianRow(executor.userId);
+    const requestId = await manualDispatchRequest();
+    const before = await requestTrace(requestId);
+    // proposed and authorized by another person; the executor's own row is the recorded assignee
+    const action = await assignOn(admin, requestId, ownRow);
+    expect((await execute(executor.principal, action)).status).toBe(202);
+    expect(await settled(action.id)).toMatchObject({
+      state: 'REJECTED',
+      outcome_code: 'FULFILLMENT_ACTOR_NOT_PERMITTED',
+    });
+    expect(await requestTrace(requestId)).toBe(before);
+  });
+
+  test('Supply’s own-company rule holds for the executor: a technician of the company cannot verify its credential through an action', async () => {
+    const executor = await world.staffUser();
+    await technicianRow(executor.userId);
+    const technician = await world.technicianAt(company, 'REVIEW');
+    const credential = await world.verifyingCredential(company, technician.id);
+    const before = await credentialRow(credential.id);
+    const opened = await openCase(admin, 'CREDENTIAL', technician.id);
+    const action = await authorized(admin, opened, {
+      action_kind: 'CREDENTIAL_VERIFY',
+      target_type: 'CREDENTIAL',
+      target_id: credential.id,
+      reason_code: 'DOCUMENT_CHECKED',
+      input: { credential_version: credential.version },
+    });
+    expect((await execute(executor.principal, action)).status).toBe(202);
+    expect(await settled(action.id)).toMatchObject({
+      state: 'REJECTED',
+      outcome_code: 'SUPPLY_SELF_APPROVAL_REFUSED',
+    });
+    expect(await credentialRow(credential.id)).toEqual(before);
+  });
+
   test('a kind that takes no input records an empty object, with or without one sent', async () => {
     const opened = await openCase(admin, 'DISPATCH');
     const proposed = await propose(admin, opened, {
@@ -346,19 +442,29 @@ describe('FIX-OPS-006: manual actions with a recorded input', () => {
     expect(actionOf(proposed.data).recorded_input).toEqual({});
   });
 
-  test('D-26: the execute of a credential kind needs its owning key; nothing is written', async () => {
-    const opened = await openCase(partial, 'CREDENTIAL');
-    const action = await authorized(partial, opened, {
-      action_kind: 'CREDENTIAL_VERIFY',
-      target_type: 'CREDENTIAL',
-      target_id: randomUUID(),
-      reason_code: 'DOCUMENT_CHECKED',
-      input: { credential_version: 1 },
-    });
-    const refused = await execute(partial, action);
-    expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
-    expect((await actionRow(action.id))?.state).toBe('AUTHORIZED');
-  });
+  test.each([
+    ['DISPATCH_ASSIGN', 'SERVICE_REQUEST', 'NO_ELIGIBLE_TECHNICIAN', 'assignee_technician_id'],
+    ['CREDENTIAL_VERIFY', 'CREDENTIAL', 'DOCUMENT_CHECKED', 'credential_version'],
+    ['CREDENTIAL_REJECT', 'CREDENTIAL', 'DOCUMENT_EXPIRED', 'credential_version'],
+  ] as const)(
+    'D-26: the execute of %s needs its owning key; nothing is written',
+    async (kind, targetType, reason, field) => {
+      const opened = await openCase(
+        partial,
+        targetType === 'CREDENTIAL' ? 'CREDENTIAL' : 'DISPATCH',
+      );
+      const action = await authorized(partial, opened, {
+        action_kind: kind,
+        target_type: targetType,
+        target_id: randomUUID(),
+        reason_code: reason,
+        input: { [field]: field === 'credential_version' ? 1 : randomUUID() },
+      });
+      const refused = await execute(partial, action);
+      expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      expect((await actionRow(action.id))?.state).toBe('AUTHORIZED');
+    },
+  );
 
   test('the recorded input is audited with the proposal and never changes afterwards', async () => {
     const opened = await openCase(admin, 'CREDENTIAL');

@@ -169,7 +169,7 @@ test('a credential reject records the credential and its version, shown at every
   await form.getByLabel('Credential version').fill('3');
   await review.click();
   await expect(page.getByTestId('propose-statement')).toContainText(
-    `Propose "Reject a credential" on CREDENTIAL ${CREDENTIAL.slice(0, 8)}, with the reason DOCUMENT_EXPIRED. Recorded with it: Credential version: 3.`,
+    `Propose "Reject a credential" on CREDENTIAL ${CREDENTIAL}, with the reason DOCUMENT_EXPIRED. Recorded with it: Credential version: 3.`,
   );
   await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
   await expect(actionState(page)).toHaveText('Proposed: waiting to be authorized.');
@@ -180,7 +180,7 @@ test('a credential reject records the credential and its version, shown at every
   // the person who authorizes sees what was recorded, in the statement they confirm
   await actionPanel(page, 'authorize').getByRole('button', { name: 'Review and confirm' }).click();
   await expect(actionPanel(page, 'authorize')).toContainText(
-    'Recorded with the proposal: Credential version: 3.',
+    `on CREDENTIAL ${CREDENTIAL}, with the reason DOCUMENT_EXPIRED. Recorded with the proposal: Credential version: 3.`,
   );
   await actionPanel(page, 'authorize')
     .getByRole('button', { name: /^Confirm: / })
@@ -188,7 +188,7 @@ test('a credential reject records the credential and its version, shown at every
   await expect(actionState(page)).toHaveText('Authorized: waiting to be executed.');
   await actionPanel(page, 'execute').getByRole('button', { name: 'Review and confirm' }).click();
   await expect(actionPanel(page, 'execute')).toContainText(
-    `on CREDENTIAL ${CREDENTIAL.slice(0, 8)}. Recorded with the proposal: Credential version: 3.`,
+    `on CREDENTIAL ${CREDENTIAL}. Recorded with the proposal: Credential version: 3.`,
   );
   await actionPanel(page, 'execute')
     .getByRole('button', { name: /^Confirm: / })

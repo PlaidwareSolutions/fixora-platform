@@ -75,6 +75,18 @@ function typedFields(draft: string): Readonly<Record<string, string>> {
 }
 
 /** The recorded input of an action as a sentence part; empty where the kind records none. */
+/**
+ * The record an action changes. A kind whose target a person typed shows the whole identifier at
+ * every step (review finding 4): nothing ties it to the case's subject, so the authorizer must be
+ * able to check it against the credential workbench.
+ */
+const targetText = (action: OpsManualActionView): string =>
+  `${action.target_type} ${
+    kindEntry(action.action_kind)?.targetLabel === undefined
+      ? shortRef(action.target_id)
+      : action.target_id
+  }`;
+
 const recordedSentence = (action: OpsManualActionView): string => {
   const parts = recordedInputText(action);
   return parts.length === 0 ? '' : ` Recorded with the proposal: ${parts.join('; ')}.`;
@@ -191,7 +203,8 @@ function ProposeKind({
   const input = recordedInputOf(entry, typed);
   const caseSubject = `${view.case.subject_type} ${shortRef(view.case.subject_id)}`;
   const subject = named
-    ? `${entry.targetType} ${targetValid ? shortRef(targetId) : ''}`
+    ? // a typed target is shown whole: it is the only place the person can check what they typed
+      `${entry.targetType} ${targetValid ? targetId : ''}`
     : `${caseSubject}, the record this case is about`;
   const recorded =
     input === undefined || entry.input.length === 0
@@ -293,7 +306,7 @@ function ActionSteps({
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
-          statement={`Authorize "${label}" with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, the server refuses the person who proposed it.`}
+          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, the server refuses the person who proposed it.`}
           send={() => authorizeAction(context.deps, context.caseId, action.id, action.version)}
           done={() => `"${label}" is authorized. It waits to be executed.`}
         />
@@ -305,7 +318,7 @@ function ActionSteps({
           reportAs="execute"
           reports={EXECUTION_REPORTS}
           title={`Execute "${label}" (${ref})`}
-          statement={`Execute "${label}" on ${action.target_type} ${shortRef(action.target_id)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
+          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
           send={() => executeAction(context.deps, context.caseId, action.id, action.version)}
           done={() =>
             `"${label}" was sent to the owning domain. Its answer is shown below once it is known.`
@@ -353,8 +366,7 @@ export function ManualActionsSection({
                 <li key={a.id} data-manual-action={a.id} data-state={a.state}>
                   <p>
                     <strong>{kindLabel(a.action_kind)}</strong> ({shortRef(a.id)}) on{' '}
-                    <code>{a.target_type}</code> <code>{shortRef(a.target_id)}</code>, reason{' '}
-                    <code>{a.reason_code}</code>
+                    <code>{targetText(a)}</code>, reason <code>{a.reason_code}</code>
                   </p>
                   {recordedInputText(a).length === 0 ? null : (
                     <p data-testid="action-input">
