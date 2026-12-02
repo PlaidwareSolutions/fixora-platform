@@ -33,6 +33,7 @@ const AGENT_PERMISSIONS = [
   'ops-manual-action.authorize',
   'ops-manual-action.execute',
   'dispatch.assign',
+  'credential.reject',
 ];
 
 const meOf = (userId: string, permissions: readonly string[]): MeAnswer => ({
@@ -117,6 +118,7 @@ export interface StubAction {
   target_type: string;
   target_id: string;
   reason_code: string;
+  recorded_input: Record<string, unknown>;
   state: string;
   proposed_by_user_id: string;
   proposed_at: string;
@@ -213,7 +215,19 @@ export const timelineEntry = (
   occurred_at: `2026-12-01T08:${String(n % 60).padStart(2, '0')}:00.000Z`,
 });
 
+export const CASE_SUBJECT_ID = '00000301-0000-4000-8000-000000000000';
+
+/** The kinds that record an input (FIX-OPS-006 D-2), with the one field each takes. */
+const INPUT_OF: Readonly<Record<string, string>> = {
+  DISPATCH_ASSIGN: 'assignee_technician_id',
+  CREDENTIAL_VERIFY: 'credential_version',
+  CREDENTIAL_REJECT: 'credential_version',
+};
+
 export class CaseStub {
+  /** What the case is about; a credential case is about a technician. */
+  caseKind = 'DISPATCH';
+  subjectType = 'SERVICE_REQUEST';
   state = 'OPEN';
   version = 1;
   assignments: Assignment[] = [];
@@ -290,9 +304,9 @@ export class CaseStub {
   private summary() {
     return {
       id: CASE_ID,
-      case_kind: 'DISPATCH',
-      subject_type: 'SERVICE_REQUEST',
-      subject_id: SUBJECT_ID,
+      case_kind: this.caseKind,
+      subject_type: this.subjectType,
+      subject_id: CASE_SUBJECT_ID,
       ops_queue_id: QUEUE_ID,
       state: this.state,
       state_changed_at: '2026-12-01T09:00:00.000Z',
@@ -396,7 +410,10 @@ export class CaseStub {
     const command = m?.[2] ?? '';
     if (m === null) this.violations.push(`${method} ${path}: not an Operations case route`);
     const record = (body ?? {}) as Record<string, unknown>;
-    const fields = Object.keys(record).sort();
+    // a proposal may carry `input` (FIX-OPS-006); its shape is checked with the kind below
+    const fields = Object.keys(record)
+      .filter((f) => !(command === 'manual-actions' && f === 'input'))
+      .sort();
     if (JSON.stringify(fields) !== JSON.stringify(BODY_FIELDS[command] ?? [])) {
       this.violations.push(`${method} ${path}: body fields ${JSON.stringify(fields)}`);
     }
@@ -529,8 +546,28 @@ export class CaseStub {
       case 'manual-actions': {
         if (!WORKING.includes(this.state))
           return err(409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
-        if (record.target_id !== '00000301-0000-4000-8000-000000000000') {
+        // a kind on the case's own record type names the case's subject, never another record
+        if (record.target_type === this.subjectType && record.target_id !== CASE_SUBJECT_ID) {
           this.violations.push(`propose: target ${String(record.target_id)}`);
+        }
+        const wanted = INPUT_OF[String(record.action_kind)];
+        const input = (record.input ?? {}) as Record<string, unknown>;
+        const sent = Object.keys(input);
+        if (JSON.stringify(sent) !== JSON.stringify(wanted === undefined ? [] : [wanted])) {
+          // the server refuses any other shape and writes nothing
+          return err(400, 'OPERATIONS_REQUEST_INVALID');
+        }
+        // each value of its type, as the server checks it: a lower-case uuid, or an integer from 1
+        const value = wanted === undefined ? undefined : input[wanted];
+        const typed =
+          wanted === undefined ||
+          (wanted.endsWith('_version')
+            ? typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+            : typeof value === 'string' &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value));
+        if (!typed) return err(400, 'OPERATIONS_REQUEST_INVALID');
+        if ('input' in record && wanted === undefined) {
+          this.violations.push('propose: input sent for a kind that takes none');
         }
         const id = this.next();
         this.actions.push({
@@ -539,6 +576,7 @@ export class CaseStub {
           target_type: String(record.target_type),
           target_id: String(record.target_id),
           reason_code: String(record.reason_code),
+          recorded_input: input,
           state: 'PROPOSED',
           proposed_by_user_id: AGENT_ID,
           proposed_at: this.at(),

@@ -186,6 +186,8 @@ export function proposeAction(
     readonly targetType: KindEntry['targetType'];
     readonly targetId: string;
     readonly reasonCode: string;
+    /** FIX-OPS-006 D-2: the kind's recorded input; sent only where the kind declares fields. */
+    readonly input?: Readonly<Record<string, string | number>>;
   },
   version: number,
 ): Promise<CaseResult<OpsManualActionCommandResponse>> {
@@ -194,6 +196,9 @@ export function proposeAction(
     target_type: proposal.targetType,
     target_id: proposal.targetId,
     reason_code: proposal.reasonCode,
+    ...(proposal.input === undefined || Object.keys(proposal.input).length === 0
+      ? {}
+      : { input: proposal.input }),
     expected_version: version,
   };
   return submitCommand(
