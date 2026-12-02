@@ -25,12 +25,29 @@ import { type Violation, violation } from '../violation.js';
  *   is caught, and a domain over `money` is itself a finding.
  *
  * A table that gains a `*_minor` column by `ALTER TABLE` is judged against its `CREATE TABLE` and
- * every later change in the directory. The M-15 allowlist names TypeScript fields (the AI cost of
- * M-18) and has no entry here: no migration holds such a value. Comments are removed before the
+ * every later change in the directory. The M-15 allowlist has one entry here: the stored AI cost of
+ * M-18 (`MONEY_COLUMN_ALLOWLIST`), exempt from the M-4 name only and only as a `bigint`. Comments are removed before the
  * scan; dollar-quoted bodies are not (a function body never declares a column). It is not a SQL
  * parser: a column declared through dynamic SQL evades it, and human review remains required.
  */
 export const MIGRATIONS_DIRECTORY = 'platform/database/migrations';
+
+/**
+ * ADR-0018 M-15 and M-18: the stored AI cost (FIX-DIAG-012), whole micro-US-dollars of Fixora's own
+ * spend on a vendor, never customer money. It keeps its unit in its name (`_micro_usd`), as M-18
+ * asks, and is not minor units of a currency, so it does not take the M-4 name. Each entry is one
+ * exact `schema.table.column`; it is exempt from the name finding only while it is a `bigint`.
+ * Nothing else may be added without a decision that says so.
+ */
+export const MONEY_COLUMN_ALLOWLIST: readonly {
+  readonly column: string;
+  readonly source: 'ADR-0018 M-18';
+}[] = Object.freeze([
+  Object.freeze({
+    column: 'diagnosis.ai_provider_calls.cost_micro_usd',
+    source: 'ADR-0018 M-18' as const,
+  }),
+]);
 
 const MONEY_WORD = /(^|_)(amounts?|prices?|fees?|costs?)(_|$)/;
 const MONEY_NAME = new RegExp(`${MONEY_WORD.source}|_minor$`);
@@ -251,7 +268,10 @@ export function moneyColumnFindings(
         continue;
       }
       const isMinor = column.name.endsWith('_minor');
-      if (!isMinor && !column.name.endsWith('_id') && MONEY_WORD.test(column.name)) {
+      const exempt =
+        /^bigint\b/i.test(type) &&
+        MONEY_COLUMN_ALLOWLIST.some((entry) => entry.column === `${column.table}.${column.name}`);
+      if (!exempt && !isMinor && !column.name.endsWith('_id') && MONEY_WORD.test(column.name)) {
         findings.push({
           ...at,
           problem: 'is named like money but not *_minor (M-4): an amount is <meaning>_minor',

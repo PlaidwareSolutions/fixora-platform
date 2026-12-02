@@ -30,6 +30,7 @@ import type {
   AiRolloutStaffGrants,
   VersionRegistrations,
 } from '../../domain/aggregates/ai-rollout.js';
+import type { AiProviderCallRepository } from '../../domain/value-objects/ai-cost.js';
 import type { AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
@@ -99,6 +100,8 @@ export interface DiagnosisRuntime {
   /** FIX-DIAG-011: the version registrations with their outcome, and the AI rollout record. */
   readonly registrations: VersionRegistrations;
   readonly rollouts: AiRolloutRepository;
+  /** FIX-DIAG-012: the append-only record of billed AI provider calls. */
+  readonly providerCalls: AiProviderCallRepository;
   /**
    * FIX-DIAG-011 (plan D-6): the environment this process serves; the rollout commands and reads act
    * on its record only. Absent, they refuse to run (a composition that does not name it).
@@ -358,7 +361,8 @@ export const AI_VERSION_REGISTER = declarePermission({
 });
 export const AI_ROLLOUT_READ = declarePermission({
   key: 'ai-rollout.read',
-  description: 'Read the registered AI versions and the AI rollout record of this environment.',
+  description:
+    'Read the registered AI versions, the AI rollout record and the recorded AI provider cost of this environment.',
 });
 export const AI_ROLLOUT_PROPOSE = declarePermission({
   key: 'ai-rollout.propose',

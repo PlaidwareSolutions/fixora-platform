@@ -2,7 +2,11 @@ import { afterAll, describe, expect, test } from 'vitest';
 
 import { scanWorkspace } from '../scan.js';
 import { makeFixture, removeFixture } from '../test-support/fixture.js';
-import { moneyColumnFindings, moneyColumnTypeRule } from './money-column-type.js';
+import {
+  MONEY_COLUMN_ALLOWLIST,
+  moneyColumnFindings,
+  moneyColumnTypeRule,
+} from './money-column-type.js';
 
 /**
  * ARCH_MONEY_COLUMN_TYPE (ADR-0018 M-4 to M-6, M-15; FIX-COM-001 D-27 and review m1). Each probe
@@ -103,6 +107,23 @@ describe('ARCH_MONEY_COLUMN_TYPE', () => {
       expect(run({ [FILE]: table(definition) }), definition).toEqual([finding(column)]);
     }
     expect(run({ [FILE]: table('processing_fee_id uuid NOT NULL') })).toEqual([]);
+  });
+
+  test('M-18: the stored AI cost is exempt from the M-4 name as a bigint in its one table, and nowhere else', () => {
+    expect(MONEY_COLUMN_ALLOWLIST.map((entry) => entry.column)).toEqual([
+      'diagnosis.ai_provider_calls.cost_micro_usd',
+    ]);
+    const calls = (definition: string, name = 'diagnosis.ai_provider_calls') =>
+      problems(table(definition, undefined, name));
+    expect(calls('cost_micro_usd bigint')).toEqual([]);
+    // the exemption is from the name only: a fractional or narrow type is still a finding
+    for (const type of ['numeric(12, 6)', 'double precision', 'integer']) {
+      expect(calls(`cost_micro_usd ${type}`), type).toHaveLength(1);
+    }
+    // another column of the table, and the same column name in another table, are not exempt
+    expect(calls('total_cost bigint')).toHaveLength(1);
+    expect(calls('cost_micro_usd bigint', 'diagnosis.other_calls')).toHaveLength(1);
+    expect(calls('cost_micro_usd bigint', 'commerce.ai_provider_calls')).toHaveLength(1);
   });
 
   test('a column of the money type is reported whatever its name', () => {

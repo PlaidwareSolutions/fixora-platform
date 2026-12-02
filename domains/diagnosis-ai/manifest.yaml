@@ -32,6 +32,8 @@ owns:
     - RuleVersion
     # Amendment A-53 (2026-12-01, FIX-DIAG-011) adds the AI rollout record (table
     # diagnosis.ai_rollouts); it is not a section 3 entity, so it is not listed here
+    # Amendment A-54 (2026-12-02, FIX-DIAG-012) adds the AI provider cost record (table
+    # diagnosis.ai_provider_calls); it is not a section 3 entity either
 operations:
   # Section 7
   commands:
@@ -74,6 +76,8 @@ operations:
     - ProposeAiRollout
     - ApproveAiRollout
     - DeclineAiRollout
+    # Amendment A-54 (2026-12-02, FIX-DIAG-012): the AI worker's record of a billed provider answer
+    - RecordAiProviderCall
   # Section 8
   queries:
     - GetDiagnosticCase
@@ -99,6 +103,8 @@ operations:
     - ListAiVersions
     - ListAiRollouts
     - GetActiveAiRollout
+    # Amendment A-54 (2026-12-02, FIX-DIAG-012): a month's recorded AI provider cost
+    - GetAiCost
   # Section 16
   jobs:
     - ValidateMedia

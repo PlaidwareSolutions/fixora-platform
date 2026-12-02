@@ -383,7 +383,7 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
   const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
 
   test('every Diagnosis operation publishes the authorization failures, the hidden 404s, the version conflict and the bad request', () => {
-    expect(DIAGNOSIS).toHaveLength(30);
+    expect(DIAGNOSIS).toHaveLength(31);
     for (const route of DIAGNOSIS) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const operation = byId.get(route.operationId);
