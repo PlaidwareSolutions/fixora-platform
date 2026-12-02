@@ -714,6 +714,20 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Gap.** No staff route states who is assigned to a request, its open offer or whether a visit is under way, so the screen cannot say before a takeover whom it affects or that it will be refused.
 - **Placeholder.** The takeover's statement says it is refused while a visit is under way; the server's `VISIT_UNDER_WAY` refusal is shown with the runbook's instruction (OD-FUL-008-01 is the founder item for that case).
 
+### G-OPSW-006-4 No read finds an Operations case by its subject (lead; raised by the FIX-OPSW-006 plan, Part 2, P2-F2)
+
+- **Gap.** No staff route answers "the working case about this service request". The dispatch workbench therefore cannot show an existing case when it opens; it learns one only from the duplicate refusal of `createOpsCase`.
+- **What would close it.** An Operations staff read of the working cases of a subject (a contract change of the Operations domain).
+- **Placeholder (as built).** One command, "Open or find the case": it opens the case or shows the one the server's duplicate refusal names. Nothing is looked up before the person asks.
+
+### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (decided; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
+
+- **Decided 2026-12-02: A, under the owner's standing rule** (the recommended option on every decision that is not Production, spend, an owner-only value or irreversible). While a case is linked on the workbench, the workbench's own takeover is withdrawn and the screen points to the case, where the takeover is a `DISPATCH_TAKEOVER` manual action (duty `STANDARD`: one person, a reason, a recent sign-in at execution). The takeover and the case's record then agree.
+- **Gap.** The requirement's step 5 says to "record the action as a `ManualAction`". The takeover is a manual-action kind, but the workbench's direct takeover (the FIX-FUL-008 power action) writes none. Start matching, generate, offer, escalate and assign are not manual-action kinds. Fulfillment audits every one of these commands either way.
+- **Options.** (A) With a case linked, the takeover is done in the case only. (B) The direct takeover stays beside a linked case and step 5 is narrowed to the link. (C) The workbench never takes over; always through a case.
+- **What stays open.** Without a linked case the direct takeover is still offered: no read finds a case by its subject (G-OPSW-006-4), and a request must be recoverable without one (the staff script's leg). The other dispatch actions need their own kinds: a row for manual actions with recorded input, dispatch assign among them, is proposed as FIX-OPS-006 in pull request #645.
+- **As built.** `DispatchWorkbenchBody` drops the takeover from what it offers while `caseLink` is set and says where it is done; Refresh forgets the link and asks the server again.
+
 ## 12. Raised at planning: FIX-OPS-004 (Operations canonical events and consumers, Part A1)
 
 Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, legal or commercial value is registered or named.
