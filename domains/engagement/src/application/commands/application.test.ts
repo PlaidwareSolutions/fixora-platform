@@ -145,6 +145,7 @@ describe('the DTOs carry no recipient, provider reference, source event or addre
       'created_at',
       'delivered_at',
       'id',
+      'message_class', // FIX-ENG-007 D-16: a class, never a person
       'notification_type',
       'read_at',
       'related_record',
