@@ -42,9 +42,13 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** The packages every source may import: the runtime dependencies of the package (FIX-GROW-002 adds audit, auth, events and observability). */
+/**
+ * The packages every source may import: the runtime dependencies of the package (FIX-GROW-002 adds
+ * audit, auth, events and observability; FIX-GROW-004 the event types, idempotency, outbox, policy,
+ * retention and scheduler).
+ */
 const ALLOWED =
-  /^@fixora\/(platform-audit|platform-auth|platform-database|platform-errors|platform-events|platform-observability|shared-types)$/;
+  /^@fixora\/(event-types|platform-audit|platform-auth|platform-database|platform-errors|platform-events|platform-idempotency|platform-observability|platform-outbox|platform-policy|platform-retention|platform-scheduler|shared-types)$/;
 
 /**
  * A static (`from '...'`), side-effect (`import '...'`) or dynamic (`import('...')`) import, with a

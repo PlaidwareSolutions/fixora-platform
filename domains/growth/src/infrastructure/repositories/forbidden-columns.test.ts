@@ -21,8 +21,14 @@ import {
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-const file = readdirSync(migrations).find((name) => name.endsWith('_growth-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+// the foundation and FIX-GROW-004's erasure tombstones (`_growth-events-and-erasure.sql`)
+const sql = readdirSync(migrations)
+  .filter(
+    (name) =>
+      name.endsWith('_growth-foundation.sql') || name.endsWith('_growth-events-and-erasure.sql'),
+  )
+  .map((name) => readFileSync(`${migrations}${name}`, 'utf8'))
+  .join('\n');
 
 /** Every `CREATE TABLE growth.<t> ( ... );` body, comments removed. */
 const bodies = [...sql.matchAll(/^CREATE TABLE (growth\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
@@ -53,8 +59,8 @@ const created = bodies.flatMap(({ table, body }) =>
 const columns = [...created, ...added];
 
 describe('FIX-GROW-001 D-16 (static): exactly the pinned columns; no contact, consent, money, content or score column', () => {
-  test('the scan reads every column of the twelve tables', () => {
-    expect(bodies).toHaveLength(12);
+  test('the scan reads every column of the thirteen tables', () => {
+    expect(bodies).toHaveLength(13);
     expect(added).toHaveLength(10);
     expect(columns.length).toBeGreaterThanOrEqual(70);
     expect(columns.some((c) => c.name === 'recipient_user_id' && c.type === 'uuid')).toBe(true);

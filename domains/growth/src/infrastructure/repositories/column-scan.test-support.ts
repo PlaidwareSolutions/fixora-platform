@@ -24,7 +24,7 @@ export const ALLOWED_NAMES: ReadonlySet<string> = new Set([
 export const FORBIDDEN_TYPE = /^(numeric|money|bigint|real|double precision|json|jsonb|bytea)\b/;
 
 /**
- * The exact columns of the twelve `growth` tables and their types as the migration writes them
+ * The exact columns of the thirteen `growth` tables and their types as the migrations write them
  * (FIX-GROW-001 plan section 3, D-5 to D-14; the FIX-ECO-001 review D1 pin). Both tests hold the
  * schema equal to this list, so any later column (an amount, a contact address, a score, a
  * polymorphic reference) fails until it is reviewed and added here on purpose.
@@ -126,6 +126,21 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['user_id', 'uuid'],
     ['state', 'text'],
     ['state_changed_at', 'timestamptz'],
+    ['created_at', 'timestamptz'],
+    ['updated_at', 'timestamptz'],
+  ],
+  // FIX-GROW-004 D-7 (the `_growth-events-and-erasure.sql` expand migration): the erasure tombstones
+  erasure_intents: [
+    ['id', 'uuid'],
+    ['user_id', 'uuid'],
+    ['account_intent_id', 'uuid'],
+    ['generation', 'integer'],
+    ['phase', 'text'],
+    ['requested_at', 'timestamptz'],
+    ['erasable_from', 'timestamptz'],
+    ['decided_at', 'timestamptz'],
+    ['deleted_at', 'timestamptz'],
+    ['version', 'integer'],
     ['created_at', 'timestamptz'],
     ['updated_at', 'timestamptz'],
   ],

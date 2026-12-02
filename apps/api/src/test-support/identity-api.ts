@@ -1319,6 +1319,7 @@ export async function startIdentityApi(
           application: composeGrowthApplication({
             database: faults,
             logger,
+            outbox,
             ports:
               options.growthPorts ??
               composeGrowthPorts({
