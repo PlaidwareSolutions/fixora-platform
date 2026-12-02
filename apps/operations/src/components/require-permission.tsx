@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { StateView } from '@fixora/staff-shell';
 
 import {
+  CLAIM_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -76,4 +77,9 @@ export function ServiceExceptionsOnly({ children }: { readonly children: ReactNo
   return (
     <RequirePermission permission={SERVICE_EXCEPTION_PERMISSIONS}>{children}</RequirePermission>
   );
+}
+
+/** The claim pages' gate: `risk.claim.read` (FIX-OPSW-009 D-1). */
+export function ClaimsOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={CLAIM_READ_PERMISSION}>{children}</RequirePermission>;
 }

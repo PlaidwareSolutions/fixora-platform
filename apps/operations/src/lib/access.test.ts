@@ -3,6 +3,7 @@ import type { AccessState, DenialState } from './access';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CLAIM_READ_PERMISSION,
   MULTI_FACTOR_CODE,
   NAVIGATION,
   CREDENTIAL_REVIEW_PERMISSION,
@@ -252,7 +253,7 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
     expect(paths([])).toEqual([]);
   });
 
-  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions and (FIX-OPSW-011) the service exceptions and (FIX-OPSW-003) the search: no other queue or case entry', () => {
+  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions and (FIX-OPSW-011) the service exceptions and (FIX-OPSW-003) the search and (FIX-OPSW-009) the claims: no other queue or case entry', () => {
     expect(NAVIGATION.map((e) => e.path)).toEqual([
       '/ops',
       '/ops/ai-review',
@@ -260,6 +261,7 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
       '/ops/dispatch',
       '/ops/exceptions',
       '/ops/search',
+      '/ops/claims',
     ]);
     expect(NAVIGATION.map((e) => e.permission)).toEqual([
       OPERATIONS_ENTRY_PERMISSIONS,
@@ -268,6 +270,20 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
       DISPATCH_EXCEPTION_PERMISSION,
       SERVICE_EXCEPTION_PERMISSIONS,
       OPS_CASE_READ_PERMISSION,
+      CLAIM_READ_PERMISSION,
+    ]);
+  });
+
+  it('shows the claims only when the server list holds risk.claim.read (FIX-OPSW-009 D-1)', () => {
+    expect(CLAIM_READ_PERMISSION).toBe('risk.claim.read');
+    expect(paths([CREDENTIAL_REVIEW_PERMISSION, CLAIM_READ_PERMISSION])).toEqual([
+      '/ops',
+      '/ops/credentials',
+      '/ops/claims',
+    ]);
+    expect(paths([CREDENTIAL_REVIEW_PERMISSION, 'risk.claim.decide'])).toEqual([
+      '/ops',
+      '/ops/credentials',
     ]);
   });
 

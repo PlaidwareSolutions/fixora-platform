@@ -3,6 +3,7 @@
 import Link from 'next/link';
 
 import {
+  CLAIM_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -49,6 +50,11 @@ export function OperationsHome() {
           <Link href="/ops/exceptions">Service exceptions</Link>: records the server says a person
           must look at (needs-person records, refused completions, rejection paths awaiting
           confirmation, work orders whose assignment ended, job failures).
+        </p>
+      ) : null}
+      {holdsAny(permissions, CLAIM_READ_PERMISSION) ? (
+        <p>
+          <Link href="/ops/claims">Claims</Link>
         </p>
       ) : null}
     </>
