@@ -14,6 +14,7 @@ import {
   useCaseDeps,
   useManualActions,
   useStaff,
+  useTimeline,
 } from '../../lib/cases/use-case-data';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
@@ -22,6 +23,7 @@ import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
 import { CaseNotice } from './case-notice';
 import { ManualActionsSection } from './manual-actions';
+import { TimelineSection } from './timeline-section';
 import {
   AssignForm,
   type CaseContext,
@@ -195,12 +197,16 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const { state, refresh: refreshCase, busy: caseBusy, offline } = useCase(caseId);
   // FIX-OPSW-011 D-1: the case's manual actions, read with the case and again with it
   const actions = useManualActions(caseId);
+  // FIX-OPSW-004 D-3: the timeline, read with the case and again with it; it never gates an action
+  const timeline = useTimeline(caseId);
   const busy = caseBusy || actions.busy;
   const refreshActions = actions.refresh;
+  const refreshTimeline = timeline.read.refresh;
   const refresh = useCallback(() => {
     refreshCase();
     refreshActions();
-  }, [refreshCase, refreshActions]);
+    refreshTimeline();
+  }, [refreshCase, refreshActions, refreshTimeline]);
   const deps = useCaseDeps();
   const shell = useShell();
   const { reporter, session, notices } = useServices();
@@ -312,6 +318,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
               permissions={shell.permissions ?? []}
             />
           </ShellContext.Provider>
+          <TimelineSection timeline={timeline} />
         </>
       )}
     </>
