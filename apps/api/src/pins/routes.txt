@@ -214,6 +214,7 @@ joinWaitlist
 leaveWaitlist
 listAiRollouts
 listAiVersions
+listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents

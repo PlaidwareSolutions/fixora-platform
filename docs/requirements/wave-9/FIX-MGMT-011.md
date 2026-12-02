@@ -1,6 +1,6 @@
 # FIX-MGMT-011 - Analytics/marketplace-health dashboards
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 12 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Moved here from Wave 8 by correction W8-C10, approved in founder round 23 (2026-11-27) (W9-C10); formerly 30 of 30 in Wave 8.
 **Priority:** P1
@@ -31,7 +31,12 @@ Staff holding the analytics read permissions the Intelligence rows declare.
 
 ## Primary Flow
 
-1. Set by the plan once the Intelligence domain exists.
+1. An administrator opens Analytics and sees what is measured (the reviewed metric list), whether the counts are up to date and the newest figures, each shown or withheld as the server decides.
+2. They open one metric to see its versions, its figures by period and place and its figures per service region.
+3. A holder of the definition key records the next listed version of a metric with a reason.
+4. A holder of the rebuild key starts a rebuild of the counts with a reason, after reading what is lost.
+
+Set by the plan (`docs/implementation/FIX-MGMT-011-plan.md` section 2).
 
 ## Business Rules / Invariants
 
@@ -48,7 +53,7 @@ Server-side. The access gate admits only a staff account the server approves (FI
 
 ## API Contracts
 
-Intelligence routes (Wave 9); none exist today.
+Six Intelligence staff routes under `/api/v1/manage/analytics`: `getAnalyticsMetric`, `getAnalyticsGeoDensity`, `getAnalyticsDashboardProjection`, `defineAnalyticsMetric`, `rebuildAnalyticsProjection` (FIX-INT-002) and one additive read added here, `listAnalyticsCatalog` (plan D-2).
 
 ## Events Published
 
@@ -64,7 +69,7 @@ None.
 
 ## Data Changes
 
-None (client only).
+None in the client. The server gains one read (`listAnalyticsCatalog`, plan D-2) and no table or migration.
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
@@ -74,11 +79,19 @@ None (client only).
 
 ## Acceptance Criteria
 
-- [ ] Set by the plan once the Intelligence domain exists.
+- [x] AC-1 What is measured and the state of the counts are shown; as main composes it every figure is withheld and no number reaches the page.
+- [x] AC-2 A figure is shown only when the server shows it, as the counts sent; nothing is worked out from the figures.
+- [x] AC-3 The next listed version of a metric is recorded with a reason only, under the version read.
+- [x] AC-4 A rebuild states what is lost, names the version read and is a power action.
+- [x] AC-5 Offline and stale reads switch every change off; a conflict reads again and keeps what was typed.
+- [x] AC-6 No person or model evaluation is read; the gates hold; the added read is refused to every other actor kind.
+- [x] AC-7 Accessibility checks pass the agreed gates.
+
+Set by the plan (`docs/implementation/FIX-MGMT-011-plan.md` section 3).
 
 ## Tests
 
-Set by the plan. Each key rule is broken by hand once and the named test must fail.
+As the plan's section 5: unit tests of the rules, the calls and the refusals; a stateful browser stub and six browser tests; the axe baseline; server tests of the added read (route table, contract walk, authorization matrix, integration). Each key rule was broken by hand once and its named test failed (B1 to B10).
 
 ## Out of Scope
 
@@ -93,6 +106,12 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 OD-W8-01 (W8-C10), OD-W8-11.
 
 Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is invented.
+
+Gaps raised by the plan (`docs/execution/wave-9/founder-decisions-needed.md` section 11): G-MGMT-011-1 (platform health has no staff read), G-MGMT-011-2 (waitlist demand has no metric; HOME6-F2 stays open), G-MGMT-011-3 (places are shown by identifier) and G-MGMT-011-4 (only the newest page of figures is reachable).
+
+## Implementation
+
+Plan and implementation record: `docs/implementation/FIX-MGMT-011-plan.md` (decisions D-1 to D-12, acceptance criteria to tests, gaps, break by hand, review). Screens `/manage/analytics` and `/manage/analytics/{metricKey}` over six Intelligence staff routes, one of them added here as an additive read (`listAnalyticsCatalog`). Every figure is the server's answer; on main every figure is withheld until the owner names the minimum group size (OD-W9-15).
 
 ## Definition of Done
 

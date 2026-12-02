@@ -10,7 +10,7 @@ import { intelligenceRoutes } from './intelligence.js';
 const routes = intelligenceRoutes(stubIntelligenceRoutes());
 
 describe('FIX-INT-002 the Intelligence route table', () => {
-  test('each route requires exactly its own permission; only DefineMetric is a power action', () => {
+  test('each route requires exactly its own permission; only the two commands are power actions', () => {
     expect(
       routes.map((route) => [
         route.method,
@@ -22,6 +22,15 @@ describe('FIX-INT-002 the Intelligence route table', () => {
         route.concurrency,
       ]),
     ).toEqual([
+      [
+        'GET',
+        '/api/v1/manage/analytics/catalog',
+        'listAnalyticsCatalog',
+        'analytics.read',
+        false,
+        'none',
+        'none',
+      ],
       [
         'GET',
         '/api/v1/manage/analytics/metrics/:metricKey',
