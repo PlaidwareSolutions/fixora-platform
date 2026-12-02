@@ -78,6 +78,7 @@ getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
 getOpsCaseSlaStatus
+getOpsCaseTimeline
 getOverrideHistory
 getPartner
 getPartnerEntitlements
@@ -183,6 +184,7 @@ revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleCampaign
+searchOperationalEntities
 sendTestDelivery
 startCampaignRun
 startClaimRemediation

@@ -3506,6 +3506,15 @@ export type ScopeHistoryResponse = {
   readonly changes: readonly ScopeChangeResponse[];
 };
 
+/** The work tasks of a work order and what RecordWorkTask accepts now (FIX-TECH-022 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
+export type WorkTasksResponse = {
+  readonly work_order_id: string;
+  readonly tasks: readonly WorkTaskResponse[];
+  readonly work_order_version: number;
+  readonly can_record_task: boolean;
+  readonly scope_version_id: string | null;
+};
+
 /** The installed parts of a work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now (FIX-TECH-011 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
 export type InstalledPartsResponse = {
   readonly work_order_id: string;
@@ -3841,6 +3850,39 @@ export type OpsCaseSlaStatusResponse = {
   readonly opened_at: string;
   readonly measured_at: string;
   readonly age_seconds: number;
+};
+
+/** One search (FIX-OPSW-003 D-2): the text, 1 to 254 characters once trimmed. The server decides which key it is. */
+export type OperationalSearchRequest = {
+  readonly query: string;
+};
+
+/** The records found (FIX-OPSW-003 D-5): kind, identifier and status only, never the text. */
+export type OperationalSearchResponse = {
+  readonly key: "identifier" | "email";
+  readonly results: ReadonlyArray<{
+    readonly kind: "OPS_CASE" | "CUSTOMER" | "WORK_ORDER" | "PAYMENT";
+    readonly id: string;
+    readonly status: string;
+    readonly service_request_id: string | null;
+  }>;
+};
+
+export type OpsCaseTimelineResponse = {
+  readonly case_id: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly entries: ReadonlyArray<{
+    readonly entry_id: string;
+    readonly event_id: string;
+    readonly event_type: string;
+    readonly event_version: number;
+    readonly producer: string;
+    readonly subject_type: string;
+    readonly subject_id: string;
+    readonly occurred_at: string;
+  }>;
+  readonly next_after: string | null;
 };
 
 /** The manual actions recorded for a case, oldest first. */
@@ -5404,6 +5446,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: OpsCaseSlaStatusResponse;
   };
+  readonly getOpsCaseTimeline: {
+    readonly params: { readonly caseId: string; };
+    readonly query: { readonly after?: string; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: OpsCaseTimelineResponse;
+  };
   readonly authorizeOpsManualAction: {
     readonly params: { readonly actionId: string; };
     readonly query: undefined;
@@ -5427,6 +5475,12 @@ export interface OperationTypes {
     readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
+  };
+  readonly searchOperationalEntities: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: OperationalSearchRequest;
+    readonly data: OperationalSearchResponse;
   };
   readonly listPartners: {
     readonly params: undefined;
@@ -6567,6 +6621,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly getWorkTasksAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkTasksResponse;
   };
   readonly recordWorkTask: {
     readonly params: { readonly workOrderId: string; };

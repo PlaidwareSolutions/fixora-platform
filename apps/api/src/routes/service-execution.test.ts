@@ -28,6 +28,8 @@ const EXPECTED: Record<string, string> = {
   getTechnicianFindings: 'technician.work-order.read',
   // FIX-TECH-011 D-3
   getInstalledPartsAsTechnician: 'technician.work-order.read',
+  // FIX-TECH-022 D-3
+  getWorkTasksAsTechnician: 'technician.work-order.read',
   getCompletionEvidence: 'technician.work-order.read',
   acceptWorkOrder: 'technician.work-order.progress',
   startWork: 'technician.work-order.progress',
@@ -82,7 +84,7 @@ const EXPECTED: Record<string, string> = {
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the forty-five operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the forty-six operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
     // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
@@ -92,7 +94,8 @@ describe('serviceExecutionRoutes', () => {
     // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
     // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
     // FIX-HO-014 Part 3: 43 -> 45 (recordCustomerConcern, listOpenCustomerConcerns)
-    expect(ROUTES).toHaveLength(45);
+    // FIX-TECH-022 D-3: 45 -> 46 (getWorkTasksAsTechnician)
+    expect(ROUTES).toHaveLength(46);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -134,8 +137,8 @@ describe('serviceExecutionRoutes', () => {
         expect(route.access?.organization, route.operationId).toBeUndefined();
       }
     }
-    // FIX-TECH-011 D-3: 17 -> 18; FIX-TECH-021 D-2: 18 -> 20
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(20);
+    // FIX-TECH-011 D-3: 17 -> 18; FIX-TECH-021 D-2: 18 -> 20; FIX-TECH-022 D-3: 20 -> 21
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(21);
     // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8; OD-SVC-003-02: 8 -> 10; FIX-SVC-007: 10 -> 12
     // FIX-HO-014 Part 3: 12 -> 13 (listOpenCustomerConcerns)
     expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(13);

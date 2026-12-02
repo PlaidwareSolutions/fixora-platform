@@ -35,8 +35,8 @@ import { QueueNotice } from './queue-notice';
  * One queue's page (FIX-OPSW-002 D-4 to D-7): the server's page for the filters in the URL, at most
  * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort, no colour and no
  * threshold. "Take" assigns a case to the signed-in person after a confirmation that states what
- * changes (D-5); offline, a stale read or a read in flight switch it off (D-6). A row links nowhere
- * until FIX-OPSW-010 adds the case page (D-7).
+ * changes (D-5); offline, a stale read or a read in flight switch it off (D-6). Each row links to the
+ * case workspace (FIX-OPSW-010 D-6).
  */
 
 /** Section 15 names (OD-W8-26 A, D-9): a submitted take and a refused or failed one. */
@@ -98,7 +98,9 @@ function Row({
   return (
     <tr data-case={entry.id}>
       <th scope="row">
-        <code>{shortRef(entry.id)}</code>
+        <Link href={`/ops/cases/${entry.id}`}>
+          <code>{shortRef(entry.id)}</code>
+        </Link>
       </th>
       <td>
         <code>{entry.case_kind}</code>

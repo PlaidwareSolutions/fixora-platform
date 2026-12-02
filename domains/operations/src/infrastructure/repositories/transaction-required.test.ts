@@ -14,17 +14,19 @@ describe('FIX-OPS-001: every repository method refuses a call outside a transact
     })),
   );
 
-  test('the walk covers the five repositories and every method', () => {
+  test('the walk covers the six repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'manualActionRepository',
       'opsCaseRepository',
       'opsQueueRepository',
       'runbookReferenceRepository',
       'slaRepository',
+      'timelineRepository',
     ]);
     // FIX-OPS-002 D-2, D-5: lockCaseSubject, listOpenCasesForQueue, openCaseCountsByQueue
     // FIX-OPS-004 D-5 to D-9: findWorkingCase, recordSignal, hasSignal, listSignals
-    expect(entries).toHaveLength(16 + 6 + 4 + 5 + 1 + 4);
+    // FIX-OPS-004 Part A2: recordEntries, listForSubject
+    expect(entries).toHaveLength(16 + 6 + 4 + 5 + 1 + 4 + 2);
   });
 
   test.each(entries)('$name', async ({ call }) => {
