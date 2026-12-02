@@ -33,6 +33,7 @@ const AGENT_PERMISSIONS = [
   'ops-manual-action.authorize',
   'ops-manual-action.execute',
   'dispatch.assign',
+  'credential.reject',
 ];
 
 const meOf = (userId: string, permissions: readonly string[]): MeAnswer => ({
@@ -44,26 +45,7 @@ const meOf = (userId: string, permissions: readonly string[]): MeAnswer => ({
       account_status: 'ACTIVE',
       version: 1,
       households: [],
-<<<<<<< HEAD
-      permissions: [
-        'diagnostic.review.read',
-        'ops-queue.read',
-        'ops-case.read',
-        'ops-case.assign',
-        'ops-case.escalate',
-        'ops-case.note.add',
-        'ops-case.resolve',
-        'ops-case.close',
-        'user.read',
-        'ops-manual-action.propose',
-        'ops-manual-action.authorize',
-        'ops-manual-action.execute',
-        'dispatch.assign',
-        'credential.reject',
-      ],
-=======
       permissions,
->>>>>>> origin/main
     },
     meta: {},
   },
