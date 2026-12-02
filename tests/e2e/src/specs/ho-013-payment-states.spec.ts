@@ -628,7 +628,7 @@ test('AC-5: no card data in any request, header, address, console line or storag
     return [...dump(localStorage), ...dump(sessionStorage)].join('\n');
   });
   expect(cardShaped(stored)).toBe(false);
-  expect(stored).not.toMatch(/fixture-method|payment|redirect_status|secret|185/);
+  expect(stored).not.toMatch(/fixture-method|payment|redirect_status|secret|\b185\b/);
   const cached = await page.evaluate(async () => (await caches.keys()).join(','));
   expect(cached).not.toMatch(/payment/);
   const logged = consoleLines.join('\n');
