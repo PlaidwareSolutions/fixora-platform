@@ -417,7 +417,8 @@ export function createMetricRepository(): MetricRepository {
             AND NOT EXISTS (
               SELECT 1 FROM intelligence.metric_values v
                WHERE v.metric_definition_id = $2 AND v.period_start = p.period_start
-                 AND v.market_id IS NOT DISTINCT FROM f.market_id AND v.service_region_id IS NULL)
+                 AND (v.market_id = f.market_id OR (v.market_id IS NULL AND f.market_id IS NULL))
+                 AND v.service_region_id IS NULL)
           ORDER BY p.period_start, f.market_id LIMIT $5`,
         [
           input.eventProjectionId,
@@ -464,7 +465,7 @@ export function createMetricRepository(): MetricRepository {
            JOIN intelligence.analytics_facts f
              ON f.event_projection_id = v.event_projection_id
             AND f.occurred_at >= v.period_start AND f.occurred_at < v.period_end
-            AND f.market_id IS NOT DISTINCT FROM v.market_id
+            AND (f.market_id = v.market_id OR (f.market_id IS NULL AND v.market_id IS NULL))
           WHERE v.metric_definition_id = $2 AND v.event_projection_id = $1
             AND v.service_region_id IS NULL AND f.fact_type = ANY($3::text[])
             AND NOT EXISTS (

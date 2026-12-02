@@ -164,7 +164,7 @@ CREATE TRIGGER erasure_intents_no_delete
   FOR EACH ROW EXECUTE FUNCTION intelligence.reject_delete();
 CREATE TRIGGER erasure_intents_no_truncate
   BEFORE TRUNCATE ON intelligence.erasure_intents
-  FOR EACH STATEMENT EXECUTE FUNCTION intelligence.reject_delete();
+  FOR EACH STATEMENT EXECUTE FUNCTION intelligence.reject_truncate();
 
 COMMENT ON TABLE intelligence.erasure_intents IS 'CONFIDENTIAL: ADR-0017 tombstones of a user''s account erasure as Intelligence follows it; final once DELETED; never deleted.';
 COMMENT ON COLUMN intelligence.erasure_intents.user_id IS 'CONFIDENTIAL: the Customer & Identity user whose intelligence records are to be erased; never logged.';

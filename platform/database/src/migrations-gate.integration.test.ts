@@ -991,10 +991,12 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM intelligence.metric_value_sources)
                    + (SELECT count(*) FROM intelligence.experiments)
                    + (SELECT count(*) FROM intelligence.experiment_assignments)
-                   + (SELECT count(*) FROM intelligence.model_evaluations))::text AS rows
+                   + (SELECT count(*) FROM intelligence.model_evaluations)
+                   + (SELECT count(*) FROM intelligence.evaluation_links)
+                   + (SELECT count(*) FROM intelligence.erasure_intents))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'intelligence'`,
         ),
-      ).toEqual([{ tables: '9', rows: '0' }]);
+      ).toEqual([{ tables: '11', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
