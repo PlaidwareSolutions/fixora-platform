@@ -71,6 +71,18 @@ export function CaseDetails({
           <dt>About</dt>
           <dd>
             <code>{c.subject_type}</code> <code>{shortRef(c.subject_id)}</code>
+            {c.subject_type === 'CLAIM' ? (
+              // FIX-OPSW-009 D-10: a route, no call; the claim page checks its own key
+              <>
+                {' '}
+                <Link
+                  href={`/ops/claims/${encodeURIComponent(c.subject_id)}`}
+                  data-testid="claim-link"
+                >
+                  Open the claim workbench
+                </Link>
+              </>
+            ) : null}
           </dd>
           <dt>Held by</dt>
           <dd data-testid="case-assignee">

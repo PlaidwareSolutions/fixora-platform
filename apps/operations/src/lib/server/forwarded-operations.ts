@@ -77,6 +77,16 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'getOpsCaseTimeline',
   // FIX-OPSW-012: the audit trails of a case (Platform staff read, administrators only; read only)
   'listAuditEvents',
+  // FIX-OPSW-009: the claims list and the claim workbench (Trust & Risk staff routes; the server decides)
+  'listClaims',
+  'getClaim',
+  'openClaim',
+  'recordClaimEvidence',
+  'submitClaimForReview',
+  'decideClaim',
+  'startClaimRemediation',
+  'closeClaim',
+  'withdrawClaim',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

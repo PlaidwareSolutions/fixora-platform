@@ -933,3 +933,17 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
 - **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
 
+
+## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims)
+
+### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)
+
+- **Gap.** A claim is decided with an outcome code of the active `trust-risk.claim-outcomes` version. No version is approved (OD-W6-16 is on its placeholder), so the server refuses every decision with `CLAIM_OUTCOMES_NOT_APPROVED`, and no claim can pass `DECISION` outside a fixture.
+- **What would close it.** The owner approves the claim outcome list (codes only) and it is activated through the policy workflow. The workbench then needs no change; a later change may read the list and offer it as a pick list.
+- **Placeholder (as built).** The outcome is typed as an upper-case code and checked against the contract's pattern; the server's refusal is shown in plain words.
+
+### G-OPSW-009-2 No read states a payout's hold per claim (lead; raised by the same plan, F6, D-6)
+
+- **Gap.** The payout hold is Commerce's, from `CLAIM_OPENED` (FIX-COM-004). No staff read tells the claim workbench whether, or which, payout is held for its work order.
+- **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
+- **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
