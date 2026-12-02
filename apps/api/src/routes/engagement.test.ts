@@ -15,7 +15,7 @@ describe('the Engagement route table', () => {
   // FIX-ENG-007 D-10: the two anonymous unsubscribe routes are checked on their own below
   const routes = all.filter((r) => r.access !== undefined);
 
-  test('eight routes, each with its permission', () => {
+  test('eleven routes, each with its permission', () => {
     expect(routes.map((r) => [r.method, r.path, r.operationId, r.access?.permission.key])).toEqual([
       ['GET', '/api/v1/notifications', 'listNotifications', 'notification.read'],
       [
@@ -32,6 +32,10 @@ describe('the Engagement route table', () => {
       ],
       ['GET', '/api/v1/work-orders/:workOrderId/review', 'getWorkOrderReview', 'review.read'],
       ['POST', '/api/v1/reviews/:reviewId/submit', 'submitReview', 'review.submit'],
+      // FIX-ENG-008 D-9: the caller's own referral
+      ['GET', '/api/v1/referral', 'getReferral', 'referral.read'],
+      ['POST', '/api/v1/referral', 'createReferral', 'referral.create'],
+      ['POST', '/api/v1/referral/shared', 'markReferralShared', 'referral.create'],
       [
         'POST',
         '/api/v1/manage/message-template-versions',
@@ -93,6 +97,15 @@ describe('the Engagement route table', () => {
       ).toEqual(['ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID']);
     }
     expect(all.filter((r) => r.path.includes('/unsubscribe') && r.method !== 'POST')).toEqual([]);
+  });
+
+  test('the referral routes take no id: no path parameter, so no other person’s referral can be named (FIX-ENG-008 D-5)', () => {
+    const referral = routes.filter((r) => r.path.includes('/referral'));
+    expect(referral).toHaveLength(3);
+    for (const route of referral) {
+      expect(route.path, route.operationId).not.toContain(':');
+      expect(route.path.includes('/manage/'), route.operationId).toBe(false);
+    }
   });
 
   test('no route publishes the internal non-participant code (it answers as AUTH_FORBIDDEN)', () => {

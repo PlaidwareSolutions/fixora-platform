@@ -7,6 +7,7 @@ import {
   FEEDBACK_QUESTION_KEYS,
   NOTIFICATION_STATES,
   OPERATION_AGGREGATES,
+  REFERRAL_STATES,
   REVIEW_STATES,
 } from '../../domain/value-objects/vocabulary.js';
 import { refusal, useTestDatabase } from './engagement.test-support.js';
@@ -26,6 +27,8 @@ const ENTITY_TABLES = Object.freeze({
   PreferenceProjection: 'preference_projections',
   Suppression: 'suppressions',
   Review: 'reviews',
+  // FIX-ENG-008 D-1: the share link (the engagement-referrals migration)
+  Referral: 'referrals',
   // FIX-ENG-004 D-12: the erasure tombstones (the engagement-events-and-erasure migration)
   ErasureIntent: 'erasure_intents',
 } as const);
@@ -53,7 +56,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       )
     ).map((r) => r.column_name);
 
-  test('the Wave 7 entities have their tables, the idempotency table exists, and nothing else: no conversation, message or referral (D-2)', async () => {
+  test('the built entities have their tables, the idempotency table exists, and nothing else: no conversation or message (D-2)', async () => {
     const tables = (
       await rows<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'engagement'`,
@@ -69,9 +72,11 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'promotional_sends',
         // FIX-ENG-007 D-11: the unsubscribe link's opt-out request, forwarded to Customer & Identity
         'marketing_opt_out_requests',
+        // FIX-ENG-008 D-4: a record of the Referral aggregate, one per attributed sign-up
+        'referral_attributions',
       ].sort(),
     );
-    expect(tables.some((name) => /conversation|message$|messages|referral/.test(name))).toBe(false);
+    expect(tables.some((name) => /conversation|message$|messages/.test(name))).toBe(false);
   });
 
   test('no foreign key leaves the engagement schema, and no other schema points into it (D-3)', async () => {
@@ -92,23 +97,29 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
     // FIX-HO-014 P4-2 (founder round 34, OD-ENG-001-01): exactly the five fixed-choice answer columns
     // of the decided form are allowed; still no score, rating, free text or anything else
     const FORM = FEEDBACK_QUESTION_KEYS.map((key) => `answer_${key}`);
+    // FIX-ENG-008 D-4: the attribution's link to its referral; no reward, amount, expiry or contact
+    // column exists (the other words of the pattern still refuse them)
+    const REFERRAL = ['referral_id'];
     expect(
-      (await columnNames()).filter((name) => forbidden.test(name) && !FORM.includes(name)),
+      (await columnNames()).filter(
+        (name) => forbidden.test(name) && !FORM.includes(name) && !REFERRAL.includes(name),
+      ),
     ).toEqual([]);
   });
 
-  test('a version column exists on the three roots and nowhere else (D-16)', async () => {
+  test('a version column exists on the roots and nowhere else (D-16)', async () => {
     const withVersion = (
       await rows<{ table_name: string }>(
         `SELECT table_name FROM information_schema.columns
          WHERE table_schema = 'engagement' AND column_name = 'version'`,
       )
     ).map((r) => r.table_name);
-    // FIX-ENG-004 D-12: the erasure tombstone is a versioned root too
+    // FIX-ENG-004 D-12: the erasure tombstone is a versioned root too; FIX-ENG-008: the referral
     expect(withVersion.sort()).toEqual([
       'erasure_intents',
       'message_templates',
       'notifications',
+      'referrals',
       'reviews',
     ]);
   });
@@ -130,6 +141,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
     const pairs: readonly (readonly [string, readonly string[]])[] = [
       ['notifications_state_check', NOTIFICATION_STATES],
       ['reviews_state_check', REVIEW_STATES],
+      // FIX-ENG-008 D-3: QUALIFIED and EXPIRED are not stored
+      ['referrals_state_check', REFERRAL_STATES],
       // FIX-HO-014 P4-2: each answer column holds exactly its question's codes
       ...FEEDBACK_QUESTION_KEYS.map(
         (key) => [`reviews_answer_${key}_check`, FEEDBACK_QUESTIONS[key]] as const,
@@ -220,7 +233,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(12);
+    expect(comments).toHaveLength(14);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -245,6 +258,9 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       'promotional_sends',
       // FIX-ENG-007 D-11
       'marketing_opt_out_requests',
+      // FIX-ENG-008 D-1, D-4
+      'referrals',
+      'referral_attributions',
     ]) {
       expect(level(name), name).toBe('CONFIDENTIAL');
     }
@@ -275,6 +291,10 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'promotional_sends.recipient_user_id',
         // FIX-ENG-007 D-11 (the engagement-marketing-opt-out migration)
         'marketing_opt_out_requests.user_id',
+        // FIX-ENG-008 (the engagement-referrals migration): both people and the share reference
+        'referrals.referrer_user_id',
+        'referrals.reference',
+        'referral_attributions.referred_user_id',
         // FIX-HO-014 P4-2 (the engagement-review-answers migration)
         ...FEEDBACK_QUESTION_KEYS.map((key) => `reviews.answer_${key}`),
       ].sort(),
@@ -401,6 +421,28 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'stale_flagged_at',
         'created_at',
       ],
+      // FIX-ENG-008 D-1, D-2: the referrer, the reference, the state and its instants; no referred
+      // person, reward, amount, expiry, name or address
+      referrals: [
+        'id',
+        'referrer_user_id',
+        'reference',
+        'state',
+        'shared_at',
+        'attributed_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      // FIX-ENG-008 D-4: the referral, the referred person, the registration event and the instant
+      referral_attributions: [
+        'id',
+        'referral_id',
+        'referred_user_id',
+        'source_event_id',
+        'attributed_at',
+        'created_at',
+      ],
       reviews: [
         'id',
         'work_order_id',
@@ -456,6 +498,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
     // FIX-ENG-007 D-5, D-14: deleted only by the erasure pass
     expect(guarded.has('promotional_sends')).toBe(true);
     expect(guarded.has('marketing_opt_out_requests')).toBe(true);
+    // FIX-ENG-008 D-10
+    expect(guarded.has('referral_attributions')).toBe(true);
     expect(guarded.has('aggregate_operations')).toBe(false);
   });
 
@@ -468,6 +512,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       preference_projections: 'preference_projections_no_delete',
       suppressions: 'suppressions_append_only',
       reviews: 'reviews_no_delete',
+      referrals: 'referrals_no_delete',
       erasure_intents: 'erasure_intents_no_delete',
     };
     for (const [table, guard] of Object.entries(guards)) {

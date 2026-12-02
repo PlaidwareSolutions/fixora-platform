@@ -372,6 +372,10 @@ export async function runErasureHardDeletePass(
             review_requests: counts.reviews,
             promotional_sends: counts.promotionalSends,
             marketing_opt_out_requests: counts.marketingOptOutRequests,
+            // FIX-ENG-008 D-10: counts only, never whose
+            // FIX-ENG-008: one count of both tables, so the row that outlives the erasure says
+            // neither how many joined through a person's link nor that a person joined through one
+            referral_records: counts.referrals + counts.referralAttributions,
           },
         });
         return true;
@@ -407,7 +411,9 @@ export async function runErasureHardDeletePass(
           counts.preferences +
           counts.reviews +
           counts.promotionalSends +
-          counts.marketingOptOutRequests >
+          counts.marketingOptOutRequests +
+          counts.referrals +
+          counts.referralAttributions >
         0
       ) {
         swept += 1;

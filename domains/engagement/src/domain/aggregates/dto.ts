@@ -6,6 +6,7 @@ import type {
   InboxEntry,
   MessageTemplate,
   Notification,
+  Referral,
   Review,
   Suppression,
   TemplateVersion,
@@ -193,4 +194,22 @@ export const toReviewDto = (r: Review): ReviewDto =>
     submitted_at: r.submittedAt === null ? null : r.submittedAt.toISOString(),
     answers: Object.freeze({ ...r.answers }),
     version: r.version,
+  });
+
+/**
+ * A referral as its referrer reads it (FIX-ENG-008 plan D-5; OD-W9-09 option B): the reference and
+ * the state only. Never a count, a time of attribution, a name, an address or an account: with one
+ * neighbour, any of them would name who joined.
+ */
+export interface ReferralDto {
+  readonly reference: string;
+  readonly state: string;
+  readonly created_at: string;
+}
+
+export const toReferralDto = (r: Referral): ReferralDto =>
+  Object.freeze({
+    reference: r.reference,
+    state: r.state,
+    created_at: r.createdAt.toISOString(),
   });

@@ -1,0 +1,24 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000008101",
+    "event_type": "fixora.engagement.referral_created",
+    "event_version": 1,
+    "aggregate_type": "Referral",
+    "aggregate_id": "8e2f4a61-5b3c-4d7e-9f80-000000000801",
+    "occurred_at": "2026-12-02T09:00:00.000Z",
+    "recorded_at": "2026-12-02T09:00:00.120Z",
+    "actor_type": "user",
+    "actor_id": "3b7d2c90-1e4f-4a6b-8c2d-000000000044",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000008101",
+    "causation_id": null,
+    "payload": {
+      "referral_id": "8e2f4a61-5b3c-4d7e-9f80-000000000801",
+      "created_at": "2026-12-02T09:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "engagement",
+      "schema": "fixora.engagement.referral_created.v1"
+    }
+  }
+]

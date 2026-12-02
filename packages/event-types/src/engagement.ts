@@ -105,3 +105,13 @@ export interface ReviewSubmittedPayloadV1 {
   readonly work_order_id: string;
   readonly submitted_at: string;
 }
+
+/**
+ * FIX-ENG-008 (plan D-8; OD-W9-09 option B): a homeowner's referral, their one share link, was
+ * created. The referral's id and the instant only: never a person's id (the envelope's actor is the
+ * referrer), the share reference or a referred person.
+ */
+export interface ReferralCreatedPayloadV1 {
+  readonly referral_id: string;
+  readonly created_at: string;
+}

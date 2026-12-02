@@ -19,6 +19,7 @@ import type { ScheduledJob } from '@fixora/platform-scheduler';
 
 import type {
   DeliveryStatusDto,
+  ReferralDto,
   ReviewDto,
   SuppressionDto,
   TemplateVersionDto,
@@ -55,6 +56,16 @@ import {
   type PrivacyExportSectionDeps,
   createPrivacyExportConsumer,
 } from '../application/commands/privacy-export-section.js';
+import {
+  type AttributeReferralInput,
+  type AttributionOutcome,
+  type AttributionResult,
+  type CreateReferralInput,
+  type MarkReferralSharedInput,
+  attributeReferralCommand,
+  createReferralCommand,
+  markReferralSharedCommand,
+} from '../application/commands/referral-commands.js';
 import {
   type RequestReviewInput,
   type SubmitReviewInput,
@@ -96,6 +107,7 @@ import {
   type InboxPage,
   getDeliveryStatus,
   getNotifications,
+  getReferral,
   getReview,
   getReviewForWorkOrder,
   getUnreadNotificationCount,
@@ -121,6 +133,7 @@ import { marketingOptOutRepository } from '../infrastructure/repositories/market
 import { notificationRepository } from '../infrastructure/repositories/notification-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { preferenceProjectionRepository } from '../infrastructure/repositories/preference-projection-repository.js';
+import { referralRepository } from '../infrastructure/repositories/referral-repository.js';
 import { reviewRepository } from '../infrastructure/repositories/review-repository.js';
 import { suppressionRepository } from '../infrastructure/repositories/suppression-repository.js';
 import { templateRepository } from '../infrastructure/repositories/template-repository.js';
@@ -131,6 +144,8 @@ export {
   NOTIFICATION_DELIVERY_STATUS_READ,
   NOTIFICATION_MARK_READ,
   NOTIFICATION_READ,
+  REFERRAL_CREATE,
+  REFERRAL_READ,
   REVIEW_READ,
   REVIEW_SUBMIT,
   SUPPRESSION_CREATE,
@@ -280,8 +295,13 @@ export type {
   TransitionSink,
 } from '../application/ports/transition-sink.js';
 export type {
+  AttributeReferralInput,
+  AttributionOutcome,
+  AttributionResult,
   CommandResult,
   CreateNotificationInput,
+  CreateReferralInput,
+  MarkReferralSharedInput,
   DeliveryStatusInput,
   MarkReadData,
   NotificationCommandData,
@@ -353,6 +373,18 @@ export interface EngagementApplication {
     readonly createSuppression: Command<SuppressionInput, SuppressionDto>;
     readonly requestReview: Command<RequestReviewInput, ReviewDto>;
     readonly submitReview: Command<SubmitReviewInput, ReviewDto>;
+    /** FIX-ENG-008 D-1: the acting person's one referral; idempotent per person. */
+    readonly createReferral: Command<CreateReferralInput, ReferralDto>;
+    /** FIX-ENG-008 D-3: the acting person's client reports the share. */
+    readonly markReferralShared: Command<MarkReferralSharedInput, ReferralDto>;
+    /**
+     * FIX-ENG-008 D-7: the attribution of a sign-up, run by a registered system actor (the consumer
+     * of `USER_REGISTERED`); no route. A bad or unknown reference is a no-op, never a refusal.
+     */
+    readonly attributeReferral: (
+      tx: Transaction,
+      input: AttributeReferralInput,
+    ) => Promise<AttributionResult>;
   };
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
@@ -367,6 +399,8 @@ export interface EngagementApplication {
     readonly getReview: (userId: string, reviewId: string) => Promise<ReviewDto>;
     /** FIX-HO-014 P4-5: the acting person's own feedback request of one work order. */
     readonly getReviewForWorkOrder: (userId: string, workOrderId: string) => Promise<ReviewDto>;
+    /** FIX-ENG-008 D-5: the acting person's own referral: reference, state, created at. */
+    readonly getReferral: (userId: string) => Promise<ReferralDto>;
   };
   /**
    * Plan D-7, the in-app channel: `SendMessage` in one transaction, then, once it committed and only
@@ -441,6 +475,7 @@ export function composeEngagementApplication(
         notifications: notificationRepository,
         suppressions: suppressionRepository,
         reviews: reviewRepository,
+        referrals: referralRepository,
         promotionalSends: promotionalSendRepository,
       },
       audit,
@@ -450,6 +485,7 @@ export function composeEngagementApplication(
     templates: templateRepository,
     suppressions: suppressionRepository,
     reviews: reviewRepository,
+    referrals: referralRepository,
     operations: operationRepository,
     projection: preferenceProjectionRepository,
     erasures: erasureRepository,
@@ -504,6 +540,9 @@ export function composeEngagementApplication(
     createSuppression: (tx, input) => createSuppressionCommand(runtime, tx, input),
     requestReview: (tx, input) => requestReviewCommand(runtime, tx, input),
     submitReview: (tx, input) => submitReviewCommand(runtime, tx, input),
+    createReferral: (tx, input) => createReferralCommand(runtime, tx, input),
+    markReferralShared: (tx, input) => markReferralSharedCommand(runtime, tx, input),
+    attributeReferral: (tx, input) => attributeReferralCommand(runtime, tx, input),
   });
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
@@ -519,6 +558,7 @@ export function composeEngagementApplication(
     getReview: (userId, reviewId) => read((tx) => getReview(runtime, tx, userId, reviewId)),
     getReviewForWorkOrder: (userId, workOrderId) =>
       read((tx) => getReviewForWorkOrder(runtime, tx, userId, workOrderId)),
+    getReferral: (userId) => read((tx) => getReferral(runtime, tx, userId)),
   });
   // the in-app channel's answer follows the commit of the move into SENT (FIX-ENG-003 m1): the inbox
   // now holds the notice; a failure here leaves SENT with an open attempt (the stale-SENT check)

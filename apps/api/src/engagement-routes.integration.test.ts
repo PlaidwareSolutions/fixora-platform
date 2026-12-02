@@ -443,4 +443,86 @@ describe('FIX-ENG-002: the Engagement routes with the real Authorizer and the re
     );
     expect(events?.n).toBe('1');
   });
+
+  test('FIX-ENG-008: a person creates their one referral, reads it, reports the share; a replay and a second call answer the same referral; a sign-up through it shows the state and nothing about who joined', async () => {
+    const none = await call('getReferral', 'GET', '/referral', stranger.principal);
+    expect([none.status, none.code]).toEqual([404, 'ENGAGEMENT_REFERRAL_NOT_FOUND']);
+    const unshared = await call(
+      'markReferralShared',
+      'POST',
+      '/referral/shared',
+      stranger.principal,
+    );
+    expect([unshared.status, unshared.code]).toEqual([404, 'ENGAGEMENT_REFERRAL_NOT_FOUND']);
+
+    const key = randomUUID();
+    const create = (k: string) =>
+      a().call({
+        operationId: 'createReferral',
+        method: 'POST',
+        path: '/api/v1/referral',
+        principal: stranger.principal,
+        key: k,
+        body: {},
+      });
+    const made = await create(key);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(Object.keys(made.data).sort()).toEqual(['created_at', 'reference', 'state']);
+    expect(made.data.reference).toMatch(/^[A-Za-z0-9_-]{27}$/);
+    expect(made.data.state).toBe('CREATED');
+    const replay = await create(key);
+    expect([replay.status, replay.headers.get('idempotency-replayed')]).toEqual([201, 'true']);
+    expect(replay.data).toEqual(made.data);
+    const again = await create(randomUUID());
+    expect(again.status).toBe(200);
+    expect(again.data).toEqual(made.data);
+    // a body field is refused: nobody names a referrer, a reference or a state
+    const named = await call('createReferral', 'POST', '/referral', stranger.principal, {
+      referrer_user_id: homeowner.userId,
+    });
+    expect([named.status, named.code]).toEqual([400, 'ENGAGEMENT_REQUEST_INVALID']);
+
+    const shared = await call('markReferralShared', 'POST', '/referral/shared', stranger.principal);
+    expect(shared.status, JSON.stringify(shared.body)).toBe(200);
+    expect(shared.data).toEqual({ ...made.data, state: 'SHARED' });
+
+    // a neighbour signs up through the link (the consumer's command; Part B wires the event)
+    const neighbour = randomUUID();
+    const attributed = await run(() =>
+      a().faults.transaction((tx) =>
+        app().commands.attributeReferral(tx, {
+          actor: SYSTEM,
+          reference: made.data.reference,
+          referredUserId: neighbour,
+          sourceEventId: randomUUID(),
+          attributedAt: new Date(),
+        }),
+      ),
+    );
+    expect(attributed).toEqual({ outcome: 'ATTRIBUTED' });
+    const read = await call('getReferral', 'GET', '/referral', stranger.principal);
+    expect(read.status).toBe(200);
+    expect(read.data).toEqual({ ...made.data, state: 'ATTRIBUTED' });
+    expect(JSON.stringify(read.body)).not.toContain(neighbour);
+    // another person still has none: the link is never shown to anyone but its owner
+    const other = await call('getReferral', 'GET', '/referral', homeowner.principal);
+    expect([other.status, other.code]).toEqual([404, 'ENGAGEMENT_REFERRAL_NOT_FOUND']);
+    // one event for this referral, and its payload names neither the person nor the reference
+    const [mine] = await world.sql<{ id: string }>(
+      'SELECT id FROM engagement.referrals WHERE referrer_user_id = $1',
+      [stranger.userId],
+    );
+    const events = await world.sql<{ event_type: string; payload: string }>(
+      'SELECT event_type, payload_json::text AS payload FROM platform.outbox_events WHERE aggregate_id = $1',
+      [mine?.id ?? ''],
+    );
+    expect(events.map((e) => e.event_type)).toEqual(['fixora.engagement.referral_created']);
+    expect(Object.keys(JSON.parse(events[0]?.payload ?? '{}') as object).sort()).toEqual([
+      'created_at',
+      'referral_id',
+    ]);
+    for (const needle of [stranger.userId, neighbour, String(made.data.reference)]) {
+      expect(events[0]?.payload).not.toContain(needle);
+    }
+  });
 });

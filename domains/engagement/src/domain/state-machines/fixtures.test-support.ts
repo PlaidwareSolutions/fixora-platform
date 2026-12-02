@@ -1,6 +1,7 @@
 import type {
   DeliveryAttempt,
   Notification,
+  Referral,
   Review,
   TemplateVersion,
 } from '../aggregates/model.js';
@@ -8,6 +9,7 @@ import {
   type DeliveryChannel,
   NO_FEEDBACK_ANSWERS,
   type NotificationState,
+  type ReferralState,
   type ReviewState,
 } from '../value-objects/vocabulary.js';
 import type { ConsentFact, DeliveryFacts, PreferenceFact } from './delivery-rules.js';
@@ -165,6 +167,23 @@ export function review(state: ReviewState = 'REQUESTED'): Review {
     stateChangedAt: T0,
     submittedAt: null,
     answers: NO_FEEDBACK_ANSWERS,
+    version: 2,
+    createdAt: T0,
+    updatedAt: T0,
+  });
+}
+
+export const REFERRAL_ID = '80000000-0000-4000-8000-00000000000a';
+
+/** A referral in a state, with the instants that state's row holds (FIX-ENG-008). */
+export function referral(state: ReferralState = 'CREATED'): Referral {
+  return Object.freeze({
+    id: REFERRAL_ID,
+    referrerUserId: RECIPIENT,
+    reference: 'AAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    state,
+    sharedAt: state === 'SHARED' ? T0 : null,
+    attributedAt: state === 'ATTRIBUTED' ? T0 : null,
     version: 2,
     createdAt: T0,
     updatedAt: T0,

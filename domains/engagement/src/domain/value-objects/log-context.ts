@@ -10,7 +10,9 @@ import { OPERATION_AGGREGATES, type OperationAggregate } from './vocabulary.js';
  */
 export const ENGAGEMENT_DOMAIN = 'engagement';
 
-export type AggregateType = OperationAggregate;
+/** The aggregates a log line names: those with an operation id, and `Referral` (FIX-ENG-008). */
+export const LOG_AGGREGATES = Object.freeze([...OPERATION_AGGREGATES, 'Referral'] as const);
+export type AggregateType = OperationAggregate | 'Referral';
 
 export interface EngagementLogContext {
   readonly domain: typeof ENGAGEMENT_DOMAIN;
@@ -22,7 +24,7 @@ export function engagementLogContext(
   aggregateType: AggregateType,
   aggregateId: string,
 ): EngagementLogContext {
-  if (!OPERATION_AGGREGATES.includes(aggregateType)) {
+  if (!(LOG_AGGREGATES as readonly string[]).includes(aggregateType)) {
     throw new TypeError('engagementLogContext: unknown aggregate type');
   }
   if (!isUuid(aggregateId)) {

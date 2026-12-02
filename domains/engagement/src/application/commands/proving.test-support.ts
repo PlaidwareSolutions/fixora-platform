@@ -18,7 +18,7 @@ import {
  * table, every audit row of the actors a suite uses, every outbox row of every Engagement aggregate).
  */
 
-/** The nine Engagement tables, each fingerprinted as the md5 of its ordered rows. */
+/** The Engagement tables a refusal could write, each fingerprinted as the md5 of its ordered rows. */
 export const ENGAGEMENT_TABLES = Object.freeze([
   'message_templates',
   'template_versions',
@@ -29,6 +29,9 @@ export const ENGAGEMENT_TABLES = Object.freeze([
   'reviews',
   'aggregate_operations',
   'erasure_intents',
+  // FIX-ENG-008
+  'referrals',
+  'referral_attributions',
 ]);
 
 /** The registered actors whose audit rows a fingerprint reads (Engagement's own, plus the users given). */
@@ -65,7 +68,13 @@ export async function fingerprint(
       );
       tables[table] = r.rows[0]?.h ?? '';
     }
-    for (const table of ['notifications', 'suppressions', 'reviews', 'erasure_intents']) {
+    for (const table of [
+      'notifications',
+      'suppressions',
+      'reviews',
+      'erasure_intents',
+      'referrals',
+    ]) {
       const r = await tx.query<{ id: string }>(`SELECT id FROM engagement.${table}`);
       for (const row of r.rows) ids.add(row.id);
     }

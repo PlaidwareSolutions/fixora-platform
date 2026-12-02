@@ -81,6 +81,8 @@ export function createPrivacyExportConsumer(
             // FIX-ENG-007 D-14
             promotional_sends: records.promotionalSends,
             marketing_opt_out_requests: records.marketingOptOutRequests,
+            // FIX-ENG-008 D-11: the person's own share link; never who joined through it
+            referrals: records.referrals,
           },
           null,
           2,

@@ -12,6 +12,7 @@ import type {
   PreferenceChange,
   MarketingOptOutRepository,
   PromotionalSendRepository,
+  ReferralRepository,
   ReviewRepository,
   SuppressionRepository,
   TemplateRepository,
@@ -84,6 +85,8 @@ export interface EngagementRuntime {
   readonly templates: TemplateRepository;
   readonly suppressions: SuppressionRepository;
   readonly reviews: ReviewRepository;
+  /** FIX-ENG-008: the referrals and their attributions. */
+  readonly referrals: ReferralRepository;
   readonly operations: OperationRepository;
   /**
    * FIX-ENG-004: the projection consumer's writer, and nothing that reads the projection: no send
@@ -245,8 +248,8 @@ export async function handOver(
  * row and announces the event the record names.
  */
 export function creationRecord(
-  aggregate: 'Notification' | 'Suppression' | 'Review',
-  operation: 'createNotification' | 'createSuppression' | 'requestReview',
+  aggregate: 'Notification' | 'Suppression' | 'Review' | 'Referral',
+  operation: 'createNotification' | 'createSuppression' | 'requestReview' | 'createReferral',
   aggregateId: string,
 ): TransitionRecord {
   return Object.freeze({ aggregate, operation, aggregateId, versionRead: 0, from: '', to: '' });

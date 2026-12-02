@@ -14,8 +14,9 @@ owns:
   # Section 1
   schema: engagement
   # Section 3. FIX-ENG-001 (founder round 19, 2026-11-23) builds seven of these; Conversation and
-  # Message are not built while OD-W7-11 is open, and Referral moves to Wave 9 (OD-W7-06). They stay
-  # listed because the specification owns them; see the README and the FIX-ENG-001 plan, D-2.
+  # Message are not built while OD-W7-11 is open. They stay listed because the specification owns
+  # them; see the README and the FIX-ENG-001 plan, D-2. Referral is built by FIX-ENG-008 (Wave 9,
+  # OD-W9-09 option B: a share link, no reward).
   entities:
     - Notification
     - MessageTemplate
@@ -45,6 +46,10 @@ operations:
     - MarkNotificationRead
     # Amendment 2026-12-02 (FIX-ENG-007 Part B; plan D-10): the marketing unsubscribe link
     - UnsubscribeFromMarketing
+    # Amendment 2026-12-02 (FIX-ENG-008 Part A; plan D-3, D-7): the share report and the attribution
+    # of a sign-up (a registered system actor only; no route)
+    - MarkReferralShared
+    - AttributeReferral
   # Section 8
   queries:
     - GetNotifications

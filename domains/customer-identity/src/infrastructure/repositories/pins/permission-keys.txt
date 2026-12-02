@@ -128,6 +128,8 @@ property.create
 property.list
 property.read
 property.update
+referral.create
+referral.read
 retention-hold.place
 retention-hold.read
 retention-hold.release

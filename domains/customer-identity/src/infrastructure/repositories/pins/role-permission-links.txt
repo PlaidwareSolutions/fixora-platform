@@ -38,6 +38,8 @@ homeowner payment.read
 homeowner permission.list
 homeowner property-access.list
 homeowner property.list
+homeowner referral.create
+homeowner referral.read
 homeowner review.read
 homeowner review.submit
 homeowner serviceability.check

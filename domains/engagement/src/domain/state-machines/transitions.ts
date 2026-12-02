@@ -1,7 +1,9 @@
 import {
   NOTIFICATION_STATES,
+  REFERRAL_STATES,
   REVIEW_STATES,
   type NotificationState,
+  type ReferralState,
   type ReviewState,
 } from '../value-objects/vocabulary.js';
 
@@ -44,6 +46,13 @@ export type NotificationOperation = (typeof NOTIFICATION_OPERATIONS)[number];
 export const REVIEW_OPERATIONS = Object.freeze(['submitReview'] as const);
 export type ReviewOperation = (typeof REVIEW_OPERATIONS)[number];
 
+/** FIX-ENG-008 plan D-3: the share report and the first attributed sign-up. */
+export const REFERRAL_OPERATIONS = Object.freeze([
+  'markReferralShared',
+  'attributeReferral',
+] as const);
+export type ReferralOperation = (typeof REFERRAL_OPERATIONS)[number];
+
 const row = <State extends string, Operation extends string>(
   from: State,
   operation: Operation,
@@ -73,6 +82,19 @@ export const NOTIFICATION_TRANSITIONS: readonly Transition<
 export const REVIEW_TRANSITIONS: readonly Transition<ReviewState, ReviewOperation>[] =
   Object.freeze([row('REQUESTED', 'submitReview', 'SUBMITTED')]);
 
+/**
+ * FIX-ENG-008 plan D-3 (specification section 5 and its amendment of 2026-12-02): the referrer's
+ * client reports the share; the first attributed sign-up moves the referral from either state (a
+ * link can be passed on without the share sheet). Nothing enters `QUALIFIED` or `EXPIRED`
+ * (OD-W9-09 B), so `ATTRIBUTED` is the last state built.
+ */
+export const REFERRAL_TRANSITIONS: readonly Transition<ReferralState, ReferralOperation>[] =
+  Object.freeze([
+    row('CREATED', 'markReferralShared', 'SHARED'),
+    row('CREATED', 'attributeReferral', 'ATTRIBUTED'),
+    row('SHARED', 'attributeReferral', 'ATTRIBUTED'),
+  ]);
+
 export interface MachineDefinition<State extends string, Operation extends string> {
   readonly aggregate: string;
   readonly states: readonly State[];
@@ -100,7 +122,19 @@ export const REVIEW_MACHINE: MachineDefinition<ReviewState, ReviewOperation> = O
   transitions: REVIEW_TRANSITIONS,
 });
 
-export const MACHINES = Object.freeze([NOTIFICATION_MACHINE, REVIEW_MACHINE] as const);
+export const REFERRAL_MACHINE: MachineDefinition<ReferralState, ReferralOperation> = Object.freeze({
+  aggregate: 'Referral',
+  states: REFERRAL_STATES,
+  initial: 'CREATED',
+  terminal: Object.freeze(['ATTRIBUTED'] as const),
+  transitions: REFERRAL_TRANSITIONS,
+});
+
+export const MACHINES = Object.freeze([
+  NOTIFICATION_MACHINE,
+  REVIEW_MACHINE,
+  REFERRAL_MACHINE,
+] as const);
 
 /** The one target of a (state, operation) pair, or `undefined` when the table has no such row. */
 export function targetOf<State extends string, Operation extends string>(

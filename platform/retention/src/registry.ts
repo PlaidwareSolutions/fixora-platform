@@ -820,6 +820,20 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'One row per person who used a marketing unsubscribe link (FIX-ENG-007 D-11): the user, when the link was used, and when the opt-out reached Customer & Identity; no token, no address and no message text.',
     `Kept as the evidence that an opt-out was honoured, and deleted only by account erasure; how long beyond that is OD-W7-14 with the other engagement records and OD-W9-21 for promotional evidence (FIX-ENG-007 D-14, founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
   ),
+  engagementRecord(
+    'engagement-referral',
+    'engagement.referrals',
+    'CONFIDENTIAL',
+    'One row per referrer (FIX-ENG-008 D-1, D-2): the referrer, the opaque share reference, the state and its instants; no referred person, no name, no address and no message text.',
+    `Kept while the referrer's account is kept, and deleted only by account erasure; how long beyond that is OD-W7-14 with the other engagement records and OD-W9-21 for referral records (FIX-ENG-008 D-10, G-ENG-008-5, founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-referral-attribution',
+    'engagement.referral_attributions',
+    'CONFIDENTIAL',
+    'One row per person who signed up through a referral link (FIX-ENG-008 D-4): the referral, the referred user, the registration event and the instant; read by no route and never shown to the referrer.',
+    `Kept for the later reward decision (OD-W9-09), and deleted only by account erasure of the referred person or of the referrer; how long beyond that is OD-W7-14 with the other engagement records and OD-W9-21 for referral records (FIX-ENG-008 D-10, G-ENG-008-5, founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
+  ),
   Object.freeze({
     id: 'engagement-aggregate-operation',
     owner: ENGAGEMENT_OWNER,

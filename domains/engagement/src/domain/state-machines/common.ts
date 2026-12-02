@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import type {
   DeliveryAttempt,
   Notification,
+  Referral,
   Review,
   TemplateVersion,
 } from '../aggregates/model.js';
@@ -14,6 +15,7 @@ import { assertThat, isRecord, isUuid, isVersionNumber } from '../value-objects/
 import {
   isDeliveryChannel,
   isNotificationState,
+  isReferralState,
   isReviewState,
 } from '../value-objects/vocabulary.js';
 import { type MachineDefinition, targetOf } from './transitions.js';
@@ -137,6 +139,14 @@ export function assertReview(value: unknown, operation: string): asserts value i
   assertThat(isUuid(r.id), operation, 'review.id', 'a lowercase uuid');
   assertThat(isVersionNumber(r.version), operation, 'review.version', 'a version');
   assertThat(isReviewState(r.state), operation, 'review.state', 'a known state');
+}
+
+export function assertReferral(value: unknown, operation: string): asserts value is Referral {
+  assertThat(isRecord(value), operation, 'referral', 'a loaded referral');
+  const r = value as Record<string, unknown>;
+  assertThat(isUuid(r.id), operation, 'referral.id', 'a lowercase uuid');
+  assertThat(isVersionNumber(r.version), operation, 'referral.version', 'a version');
+  assertThat(isReferralState(r.state), operation, 'referral.state', 'a known state');
 }
 
 export function assertTemplateVersion(

@@ -209,6 +209,7 @@ export type {
   NotificationFailedPayloadV2,
   NotificationMessageClassV2,
   NotificationSentPayloadV1,
+  ReferralCreatedPayloadV1,
   ReviewRequestedPayloadV1,
   ReviewSubmittedPayloadV1,
   SuppressionCreatedPayloadV1,

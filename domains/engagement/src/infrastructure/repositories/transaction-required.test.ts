@@ -14,7 +14,7 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
     })),
   );
 
-  test('the walk covers the nine repositories and every method', () => {
+  test('the walk covers the ten repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'emailSendClaimRepository',
       'erasureRepository',
@@ -22,6 +22,7 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
       'notificationRepository',
       'operationRepository',
       'preferenceProjectionRepository',
+      'referralRepository',
       'reviewRepository',
       'suppressionRepository',
       'templateRepository',
@@ -33,7 +34,8 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
     // FIX-ENG-006 adds recordProviderReference, findEmailAttemptsByProviderReference and the
     // spend guard's claim (43 -> 46); G-ENG-005-3 adds readNotificationHealth (46 -> 47)
     // FIX-ENG-007 D-11 adds the five of the marketing opt-out repository (47 -> 52)
-    expect(entries).toHaveLength(52);
+    // FIX-ENG-008 adds the six of the referral repository (52 -> 58)
+    expect(entries).toHaveLength(58);
   });
 
   test.each(entries)('$name', async ({ call }) => {

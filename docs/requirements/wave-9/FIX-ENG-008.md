@@ -1,6 +1,6 @@
 # FIX-ENG-008 - Engagement: referrals
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** unnumbered row (`-`) after sequence 07 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Follows FIX-GROW-004, whose `Attribution` consumes the referral events.
 **Priority:** P1
@@ -11,6 +11,8 @@
 **Required reading:** Engagement Domain Specification sections 3, 5, 7 to 9 (`Referral`, `CreateReferral`, `GetReferral`, `REFERRAL_CREATED`, `REFERRAL_QUALIFIED`) and the Wave 7 notes ("Referral is not built: round 19 moved referrals to Wave 9 with Growth"); `docs/01-business/founder-decisions/founder-round-19.md`; Holistic Business Capabilities addendum Q and R; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
 > Draft written with correction W9-C7 (`docs/execution/wave-9/outline.md` section 8), approved in founder round 27 (2026-11-28) (OD-W9-01 A; `docs/01-business/founder-decisions/founder-round-27.md`); the catalog row lands in the same change. **READY for planning.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2.6). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+
+> **Part A built (2026-12-02; plan `docs/implementation/FIX-ENG-008-plan.md`).** The `Referral` aggregate, `CreateReferral`, `MarkReferralShared`, `GetReferral`, the attribution command, `REFERRAL_CREATED`, the three routes, the erasure participant and the export. **Part B** (the sign-up carries the reference; Engagement consumes the registration event) completes the requirement. Until Part B merges no sign-up is attributed.
 
 ## Business Objective
 

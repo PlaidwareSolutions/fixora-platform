@@ -1751,7 +1751,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/referral_created.v1.schema.json",
+      "examples": "engagement/referral_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "REFERRAL_QUALIFIED",

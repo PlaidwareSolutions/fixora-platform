@@ -114,6 +114,10 @@ const EXPORT_PROMOTIONAL_SENDS_SQL = `SELECT id, campaign_type, created_at, sett
 // FIX-ENG-007 D-14: the person's marketing opt-out through an unsubscribe link
 const EXPORT_OPT_OUT_REQUESTS_SQL = `SELECT id, requested_at, forwarded_at
   FROM engagement.marketing_opt_out_requests WHERE user_id = $1 ORDER BY requested_at, id`;
+// FIX-ENG-008 D-11: the person's own referral; never an attribution row (it would link the
+// referred person to a referral, and through it to the referrer)
+const EXPORT_REFERRALS_SQL = `SELECT reference, state, created_at
+  FROM engagement.referrals WHERE referrer_user_id = $1 ORDER BY created_at, id`;
 
 const DELETE_ATTEMPTS_SQL = `DELETE FROM engagement.delivery_attempts a
   USING engagement.notifications n
@@ -126,6 +130,13 @@ const DELETE_PROMOTIONAL_SENDS_SQL =
   'DELETE FROM engagement.promotional_sends WHERE recipient_user_id = $1';
 const DELETE_OPT_OUT_REQUESTS_SQL =
   'DELETE FROM engagement.marketing_opt_out_requests WHERE user_id = $1';
+// FIX-ENG-008 D-10: the attribution rows of the person's referral and the person's own attribution
+// row, then the referral (the foreign key). A referral another person owns keeps its state when a
+// referred person is erased: reverting it would tell the referrer.
+const DELETE_REFERRAL_ATTRIBUTIONS_SQL = `DELETE FROM engagement.referral_attributions a
+  WHERE a.referred_user_id = $1
+    OR a.referral_id IN (SELECT r.id FROM engagement.referrals r WHERE r.referrer_user_id = $1)`;
+const DELETE_REFERRALS_SQL = 'DELETE FROM engagement.referrals WHERE referrer_user_id = $1';
 
 /** Rows as exported: dates as ISO strings, everything else as stored (identifiers, codes, flags). */
 function exported(rows: readonly QueryRow[]): readonly ExportRow[] {
@@ -280,6 +291,7 @@ export function createErasureRepository(): ErasureRepository {
         reviewRequests: await read(EXPORT_REVIEWS_SQL),
         promotionalSends: await read(EXPORT_PROMOTIONAL_SENDS_SQL),
         marketingOptOutRequests: await read(EXPORT_OPT_OUT_REQUESTS_SQL),
+        referrals: await read(EXPORT_REFERRALS_SQL),
       });
     },
 
@@ -295,6 +307,9 @@ export function createErasureRepository(): ErasureRepository {
       const promotionalSends = (await write(tx, DELETE_PROMOTIONAL_SENDS_SQL, [userId])).rowCount;
       const marketingOptOutRequests = (await write(tx, DELETE_OPT_OUT_REQUESTS_SQL, [userId]))
         .rowCount;
+      const referralAttributions = (await write(tx, DELETE_REFERRAL_ATTRIBUTIONS_SQL, [userId]))
+        .rowCount;
+      const referrals = (await write(tx, DELETE_REFERRALS_SQL, [userId])).rowCount;
       return Object.freeze({
         notifications,
         attempts,
@@ -302,6 +317,8 @@ export function createErasureRepository(): ErasureRepository {
         reviews,
         promotionalSends,
         marketingOptOutRequests,
+        referrals,
+        referralAttributions,
       });
     },
   });

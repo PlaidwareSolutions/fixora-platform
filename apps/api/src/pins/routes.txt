@@ -71,6 +71,7 @@ createPartner
 createPayment
 createPolicyVersion
 createProperty
+createReferral
 createSegment
 createServiceRequest
 createSkill
@@ -174,6 +175,7 @@ getProperty
 getPropertyAccess
 getPropertyTwin
 getProvenanceHistory
+getReferral
 getRefund
 getRejectionPath
 getRetentionHolds
@@ -274,6 +276,7 @@ listWorkOrdersForServiceRequest
 listWorkOrdersForServiceRequestAsStaff
 mapExternalIdentifier
 markNotificationRead
+markReferralShared
 markTechnicianArrived
 markTechnicianEnRoute
 offerJob

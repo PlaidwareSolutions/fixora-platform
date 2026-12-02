@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { NOTIFICATION_STATES, REVIEW_STATES } from '../value-objects/vocabulary.js';
+import {
+  NOTIFICATION_STATES,
+  REFERRAL_STATES,
+  REVIEW_STATES,
+} from '../value-objects/vocabulary.js';
 import { stripComments } from './strip-comments.test-support.js';
 
 /**
@@ -29,7 +33,7 @@ const allSources = sources('', true).filter((p) => !p.endsWith('/state-machines/
 const text = (path: string): string => readFileSync(path, 'utf8');
 const code = (path: string): string => stripComments(text(path));
 
-const allStates = [...new Set([...NOTIFICATION_STATES, ...REVIEW_STATES])];
+const allStates = [...new Set([...NOTIFICATION_STATES, ...REVIEW_STATES, ...REFERRAL_STATES])];
 const literal = new RegExp(
   `\\b(state|to)\\b['"\\]]*\\s*[:=]\\s*['"\`](${allStates.join('|')})['"\`]`,
 );
@@ -46,9 +50,12 @@ const CHANGES_ALLOWED = [
   '/state-machines/notification-operations.ts',
   // FIX-HO-014 Part 4: submitReview mints its change since the founder named the form
   '/state-machines/review-operations.ts',
+  // FIX-ENG-008: the two referral operations mint their changes
+  '/state-machines/referral-operations.ts',
   '/state-machines/minted.test-support.ts',
   '/repositories/notification-repository.ts',
   '/repositories/review-repository.ts',
+  '/repositories/referral-repository.ts',
 ];
 /** The repositories may take only the check from it, never the minting function. */
 const REPOSITORY_CHANGES_IMPORT =
@@ -79,8 +86,8 @@ describe('AC-3: the rules are the only code that picks a state or mints a change
         path,
       ).toBe(true);
     }
-    // FIX-HO-014 Part 4: + review-operations.ts
-    expect(minting.filter((p) => p.endsWith('-operations.ts'))).toHaveLength(2);
+    // FIX-HO-014 Part 4: + review-operations.ts; FIX-ENG-008: + referral-operations.ts
+    expect(minting.filter((p) => p.endsWith('-operations.ts'))).toHaveLength(3);
     for (const path of allSources.filter((p) => TEST_MINT_IMPORT.test(text(p)))) {
       expect(isTestFile(path), path).toBe(true);
     }
@@ -108,14 +115,18 @@ describe('AC-3: the rules are the only code that picks a state or mints a change
     for (const path of referencing) expect(isTestFile(path), path).toBe(true);
   });
 
-  test('the two saves check the minted change; no other SQL writes a state column', () => {
-    for (const name of ['notification-repository.ts', 'review-repository.ts']) {
+  test('the three saves check the minted change; no other SQL writes a state column', () => {
+    for (const name of [
+      'notification-repository.ts',
+      'review-repository.ts',
+      'referral-repository.ts',
+    ]) {
       const source = code(`${root}infrastructure/repositories/${name}`);
       expect(source, name).toMatch(/assertThat\(\s*isMintedChange\(change\)/);
       expect(source.match(new RegExp(STATE_WRITE_SQL, 'g')) ?? [], name).toHaveLength(1);
     }
     for (const path of sources('')) {
-      if (/\/(notification|review)-repository\.ts$/.test(path)) continue;
+      if (/\/(notification|review|referral)-repository\.ts$/.test(path)) continue;
       expect(code(path), path).not.toMatch(STATE_WRITE_SQL);
     }
   });

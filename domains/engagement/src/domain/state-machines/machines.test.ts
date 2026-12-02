@@ -3,9 +3,12 @@ import { describe, expect, test } from 'vitest';
 import {
   NOTIFICATION_STATES,
   NO_FEEDBACK_ANSWERS,
+  REFERRAL_STATES,
+  REFERRAL_STATES_NOT_BUILT,
   REVIEW_STATES,
   REVIEW_STATES_NOT_APPLICABLE,
   type NotificationState,
+  type ReferralState,
 } from '../value-objects/vocabulary.js';
 import {
   RETRY_POLICY,
@@ -15,6 +18,7 @@ import {
   notification,
   outcome,
   promotionalNotification,
+  referral,
   review,
   templateVersion,
 } from './fixtures.test-support.js';
@@ -29,6 +33,7 @@ import {
   resendNotification,
   scheduleRetry,
 } from './notification-operations.js';
+import { attributeReferral, markReferralShared } from './referral-operations.js';
 import { submitReview } from './review-operations.js';
 import {
   amendedSpecificationEdges,
@@ -42,6 +47,9 @@ import {
   NOTIFICATION_MACHINE,
   NOTIFICATION_OPERATIONS,
   type NotificationOperation,
+  REFERRAL_MACHINE,
+  REFERRAL_OPERATIONS,
+  type ReferralOperation,
   REVIEW_MACHINE,
   isLegalMove,
 } from './transitions.js';
@@ -124,8 +132,30 @@ describe('the review machine is section 5 minus MODERATED and PUBLISHED (OD-W7-0
     expect(REVIEW_MACHINE.transitions.map((t) => `${t.from}>${t.to}`)).toEqual(applicable);
   });
 
-  test('no Referral machine exists (Wave 9)', () => {
-    expect(MACHINES.map((m) => m.aggregate)).toEqual(['Notification', 'Review']);
+  test('the referral machine is section 5 and its amendment minus QUALIFIED and EXPIRED (FIX-ENG-008 D-3; OD-W9-09 option B)', () => {
+    const drawn = specificationEdges('Referral');
+    expect([...drawn].sort()).toEqual(
+      ['CREATED>SHARED', 'SHARED>ATTRIBUTED', 'ATTRIBUTED>QUALIFIED', 'ATTRIBUTED>EXPIRED'].sort(),
+    );
+    // the dated amendment adds the attribution of a link passed on without the share sheet
+    expect(amendmentEdges('Referral')).toEqual(['CREATED>ATTRIBUTED']);
+    const all = amendedSpecificationEdges('Referral');
+    const built = all.filter((e) =>
+      e.split('>').every((s) => (REFERRAL_STATES as readonly string[]).includes(s)),
+    );
+    expect(
+      all
+        .filter((e) => !built.includes(e))
+        .map((e) => e.split('>')[1])
+        .sort(),
+    ).toEqual([...REFERRAL_STATES_NOT_BUILT].sort());
+    expect(REFERRAL_MACHINE.transitions.map((t) => `${t.from}>${t.to}`).sort()).toEqual(
+      [...built].sort(),
+    );
+  });
+
+  test('the three machines are Notification, Review and Referral (FIX-ENG-008)', () => {
+    expect(MACHINES.map((m) => m.aggregate)).toEqual(['Notification', 'Review', 'Referral']);
   });
 });
 
@@ -171,6 +201,9 @@ describe('every machine is well formed', () => {
   test('the machines hold the FIX-ENG-001 vocabularies; terminal sets and initial states are as planned', () => {
     expect(NOTIFICATION_MACHINE.states).toBe(NOTIFICATION_STATES);
     expect(REVIEW_MACHINE.states).toBe(REVIEW_STATES);
+    expect(REFERRAL_MACHINE.states).toBe(REFERRAL_STATES);
+    expect([...REFERRAL_MACHINE.terminal]).toEqual(['ATTRIBUTED']);
+    expect(REFERRAL_MACHINE.initial).toBe('CREATED');
     expect([...NOTIFICATION_MACHINE.terminal]).toEqual(['DELIVERED', 'FAILED_FINAL']);
     expect([...REVIEW_MACHINE.terminal]).toEqual(['SUBMITTED']);
     expect([NOTIFICATION_MACHINE.initial, REVIEW_MACHINE.initial]).toEqual([
@@ -245,11 +278,61 @@ describe('every (state, operation) pair is driven through the real operation', (
     );
   });
 
-  test('every state pair of both machines is legal exactly where an independent source says', () => {
+  test('Referral: 3 states x 2 operations, 3 legal, 3 refused; each legal move writes its own instant once (FIX-ENG-008 D-3)', () => {
+    const at = new Date('2026-12-02T10:00:00.000Z');
+    const drive: Record<ReferralOperation, (s: ReferralState) => unknown> = {
+      markReferralShared: (s) => markReferralShared(referral(s), at),
+      attributeReferral: (s) => attributeReferral(referral(s), at),
+    };
+    expect(Object.keys(drive).sort()).toEqual([...REFERRAL_OPERATIONS].sort());
+    let legal = 0;
+    let refused = 0;
+    for (const state of REFERRAL_MACHINE.states) {
+      for (const operation of REFERRAL_OPERATIONS) {
+        const row = REFERRAL_MACHINE.transitions.find(
+          (t) => t.from === state && t.operation === operation,
+        );
+        const result = outcome(() => drive[operation](state));
+        if (row === undefined) {
+          expect(result, `${state} x ${operation}`).toBe('ENGAGEMENT_INVALID_STATE_TRANSITION');
+          refused += 1;
+        } else {
+          expect(result, `${state} x ${operation}`).toBe(row.to);
+          legal += 1;
+        }
+      }
+    }
+    expect({ legal, refused }).toEqual({ legal: 3, refused: 3 });
+    const shared = markReferralShared(referral('CREATED'), at);
+    expect(shared.change).toEqual({
+      id: referral().id,
+      state: 'SHARED',
+      sharedAt: at,
+      attributedAt: null,
+      version: 2,
+    });
+    expect(Object.isFrozen(shared.change)).toBe(true);
+    // an attribution keeps the share instant already written and never invents one
+    expect(attributeReferral(referral('SHARED'), at).change).toMatchObject({
+      state: 'ATTRIBUTED',
+      sharedAt: referral('SHARED').sharedAt,
+      attributedAt: at,
+    });
+    expect(attributeReferral(referral('CREATED'), at).change).toMatchObject({
+      sharedAt: null,
+      attributedAt: at,
+    });
+    expect(() => markReferralShared(referral(), new Date(Number.NaN))).toThrow(TypeError);
+    expect(() => attributeReferral({ ...referral(), version: 0 }, at)).toThrow(TypeError);
+  });
+
+  test('every state pair of the three machines is legal exactly where an independent source says', () => {
     const expected: Record<string, ReadonlySet<string>> = {
       Notification: new Set(NOTIFICATION_EDGES),
       // plan section 3, written out
       Review: new Set(['REQUESTED>SUBMITTED']),
+      // FIX-ENG-008 plan D-3, written out
+      Referral: new Set(['CREATED>SHARED', 'CREATED>ATTRIBUTED', 'SHARED>ATTRIBUTED']),
     };
     let seen = 0;
     let legal = 0;
@@ -267,8 +350,8 @@ describe('every (state, operation) pair is driven through the real operation', (
         }
       }
     }
-    expect(seen).toBe(7 ** 2 + 2 ** 2);
-    expect(legal).toBe(9 + 1);
+    expect(seen).toBe(7 ** 2 + 2 ** 2 + 3 ** 2);
+    expect(legal).toBe(9 + 1 + 3);
   });
 
   test('the state is checked first: a pair the table does not hold is refused as such whatever the other inputs', () => {

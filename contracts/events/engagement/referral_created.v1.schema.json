@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:referral_created:v1",
+  "title": "fixora.engagement.referral_created payload, version 1",
+  "description": "A homeowner's referral, their one share link, was created (CreateReferral; OD-W9-09 option B, founder round 27: a share link, no reward). Registered by FIX-ENG-008 (plan D-8). The referral's id and the instant only: never a person's id (not the referrer's, not a referred person's), the share reference, a name, an address or free text (Engagement specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["referral_id", "created_at"],
+  "properties": {
+    "referral_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

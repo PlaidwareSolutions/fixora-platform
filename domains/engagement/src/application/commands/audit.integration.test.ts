@@ -78,6 +78,10 @@ const AUDIT_ACTIONS = Object.freeze([
   'engagement.unsubscribe.applied',
   'engagement.marketing-opt-out.forwarded',
   'engagement.marketing-opt-out.stale',
+  // FIX-ENG-008
+  'engagement.referral.created',
+  'engagement.referral.shared',
+  'engagement.referral.attributed',
 ]);
 // the unsubscribe token's purpose claim shares the dotted shape; it is a claim, not an action
 const NOT_ACTIONS = new Set<string>([UNSUBSCRIBE_PURPOSE]);
@@ -103,7 +107,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
   const app = () => world().app;
 
-  test('the inventory: the audit actions the sources write are exactly the 28 this suite proves', () => {
+  test('the inventory: the audit actions the sources write are exactly the 31 this suite proves', () => {
     const found = new Set<string>();
     // G-ENG-005-3: the workflow health gauges share the dotted shape; they are metrics, not actions
     const metrics = new Set(ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS.map(({ name }) => name));
@@ -394,6 +398,27 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       expect(linkedLog).not.toContain(part);
     }
 
+    // FIX-ENG-008: a referral created and shared by its referrer, then attributed to a second
+    // person's sign-up; that person is in `people`, so the scan below proves no row and no log line
+    // names them (OD-W9-09 option B: the referrer is never told who joined)
+    const referrer = person();
+    const made = await uow((tx) =>
+      app().commands.createReferral(tx, { actor: { type: 'user', userId: referrer } }),
+    );
+    await uow((tx) =>
+      app().commands.markReferralShared(tx, { actor: { type: 'user', userId: referrer } }),
+    );
+    const attribution = await uow((tx) =>
+      app().commands.attributeReferral(tx, {
+        actor: SENDER,
+        reference: made.data.reference,
+        referredUserId: person(),
+        sourceEventId: newId(),
+        attributedAt: world().now,
+      }),
+    );
+    expect(attribution).toEqual({ outcome: 'ATTRIBUTED' });
+
     // every row of every actor that may write one
     const rows: AuditEventRow[] = [];
     for (const actorId of [...ENGAGEMENT_ACTOR_IDS, STAFF.userId, ...people]) {
@@ -422,6 +447,8 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       NEEDLE_PROVIDER,
       'PARTLY',
       'TOO_EARLY_TO_TELL',
+      // FIX-ENG-008: the share reference is the referrer's to see, never an audit or log value
+      made.data.reference,
       ...people,
     ];
     const problems: string[] = [];
@@ -439,7 +466,9 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       // the actor is a registered Engagement actor, the staff member, or the person acting on their own notice
       const ownAction =
         (row.action === 'engagement.notification.read' && row.actor_id === reader) ||
-        (row.action === 'engagement.review.submitted' && row.actor_id === reviewer);
+        (row.action === 'engagement.review.submitted' && row.actor_id === reviewer) ||
+        (['engagement.referral.created', 'engagement.referral.shared'].includes(row.action) &&
+          row.actor_id === referrer);
       if (
         !ENGAGEMENT_ACTOR_IDS.includes(row.actor_id) &&
         row.actor_id !== STAFF.userId &&

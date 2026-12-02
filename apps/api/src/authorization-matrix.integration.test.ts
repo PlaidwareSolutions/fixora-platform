@@ -76,6 +76,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // command narrows it to the person asked (the request's creator)
     'review.read',
     'review.submit',
+    // FIX-ENG-008 (identity-referral-permissions): one's own referral share link; no route takes
+    // an id, so the keys reach nobody else's
+    'referral.create',
+    'referral.read',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)

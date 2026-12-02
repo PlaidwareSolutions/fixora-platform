@@ -2,12 +2,12 @@
  * @fixora/domain-engagement - domain event contract (`contracts/events.ts`).
  *
  * The "./events" entry point of the exports map. Since FIX-ENG-004 (plan section 3) the domain
- * publishes registered events, version 1 (seven since FIX-HO-014 Part 4 added `REVIEW_SUBMITTED`),
- * written through the transactional outbox in the transaction of their state change; their payloads
- * are typed in `@fixora/event-types` (`engagement.ts`) and their contracts are
- * `contracts/events/engagement/*.v1.schema.json`. The other four events of specification section 9
- * stay `pending`: `MESSAGE_SENT`, `MESSAGE_DELIVERED` (OD-W7-11) and `REFERRAL_CREATED`,
- * `REFERRAL_QUALIFIED` (Wave 9, OD-W7-06). The event types of the events Engagement consumes are
+ * publishes registered events (eight since FIX-ENG-008 added `REFERRAL_CREATED`), written through
+ * the transactional outbox in the transaction of their state change; their payloads are typed in
+ * `@fixora/event-types` (`engagement.ts`) and their contracts are
+ * `contracts/events/engagement/*.schema.json`. The other three events of specification section 9
+ * stay `pending`: `MESSAGE_SENT`, `MESSAGE_DELIVERED` (OD-W7-11) and `REFERRAL_QUALIFIED` (nothing
+ * qualifies until the owner names what does, OD-W9-09 option B). The event types of the events Engagement consumes are
  * declared here too, as the consumers name them.
  */
 
@@ -37,7 +37,11 @@ export const REVIEW_REQUESTED = identity('REVIEW_REQUESTED');
 // FIX-HO-014 Part 4 (plan P4-4): registered with the founder's form (OD-ENG-001-01, round 34)
 export const REVIEW_SUBMITTED = identity('REVIEW_SUBMITTED');
 
-/** The seven registered events, in the specification's order. */
+// FIX-ENG-008 plan D-8: the share link's creation. `REFERRAL_QUALIFIED` stays pending: nothing
+// qualifies until the owner names what does (OD-W9-09 option B), so it has no contract yet
+export const REFERRAL_CREATED = identity('REFERRAL_CREATED');
+
+/** The eight registered events, in the specification's order. */
 export const ENGAGEMENT_EVENTS: readonly EngagementEventIdentity[] = Object.freeze([
   NOTIFICATION_CREATED,
   NOTIFICATION_SENT,
@@ -46,6 +50,7 @@ export const ENGAGEMENT_EVENTS: readonly EngagementEventIdentity[] = Object.free
   REVIEW_REQUESTED,
   REVIEW_SUBMITTED,
   SUPPRESSION_CREATED,
+  REFERRAL_CREATED,
 ]);
 
 /** The aggregate types the events name. */
@@ -53,6 +58,7 @@ export const ENGAGEMENT_EVENT_AGGREGATES = Object.freeze({
   notification: 'Notification',
   suppression: 'Suppression',
   review: 'Review',
+  referral: 'Referral',
 } as const);
 
 /** The events the consumers read (registered by their producers). */
