@@ -22,6 +22,23 @@ export interface ApiAnswer {
   readonly headers?: Record<string, string>;
   /** Hold the answer for this many milliseconds (a slow server). */
   readonly delayMs?: number;
+  /**
+   * FIX-OPSW-014: answer 200 `text/event-stream` and hand the open connection to the stub, which
+   * writes events to it. `body` is not sent. Every open connection is ended when the next test starts.
+   */
+  readonly stream?: (connection: StubStreamConnection) => void;
+}
+
+/** One open event stream of the API stub. */
+export interface StubStreamConnection {
+  /** Writes text as it is (an event, a comment). */
+  write(text: string): void;
+  /** Ends the stream as a server does at its lifetime. */
+  end(): void;
+  /** Breaks the connection (a network fault). */
+  destroy(): void;
+  /** The client left, or the stub ended or broke the stream. */
+  readonly closed: boolean;
 }
 
 export interface ApiRequestView {
@@ -170,6 +187,8 @@ let current: Stubs | undefined;
 /** Whether the provider session holds a TOTP factor (reset by every `stub()` and at sign-out). */
 let sessionHasTotp = false;
 let servers: Promise<Server[]> | undefined;
+/** The event streams still open, ended when the next test starts. */
+const openStreams = new Set<ServerResponse>();
 let options: StaffSessionStubOptions | undefined;
 
 async function apiHandler(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -208,6 +227,32 @@ async function apiHandler(request: IncomingMessage, response: ServerResponse): P
   const answer = stubs.handler?.({ method, path, query, headers: headersOf(request), body });
   if (answer !== undefined) {
     if (answer.delayMs !== undefined) await new Promise((r) => setTimeout(r, answer.delayMs));
+    if (answer.stream !== undefined) {
+      response.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      response.flushHeaders();
+      openStreams.add(response);
+      response.on('close', () => {
+        openStreams.delete(response);
+      });
+      answer.stream({
+        write: (text) => {
+          if (!response.writableEnded && !response.destroyed) response.write(text);
+        },
+        end: () => {
+          response.end();
+        },
+        destroy: () => {
+          response.destroy();
+        },
+        get closed() {
+          return response.writableEnded || response.destroyed;
+        },
+      });
+      return;
+    }
     send(response, answer.status, answer.body, answer.headers);
     return;
   }
@@ -360,6 +405,8 @@ export async function resetStaffSessionStubs(
     unknownAddress: false,
   };
   sessionHasTotp = false;
+  for (const stream of openStreams) stream.destroy();
+  openStreams.clear();
   current = stubs;
   return stubs;
 }

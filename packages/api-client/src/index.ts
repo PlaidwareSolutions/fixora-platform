@@ -3,7 +3,7 @@
  * Browser-safe: no Node built-in, no environment read, no logging. The generated files under
  * `src/generated/` are written by `pnpm contracts:generate` and never edited by hand.
  */
-export { createApiClient } from './client.js';
+export { canOpenStreams, createApiClient } from './client.js';
 export type {
   ApiClient,
   ApiClientOptions,
@@ -13,7 +13,11 @@ export type {
   CallInput,
   ClientIdentity,
   CredentialSource,
+  StreamInput,
+  StreamOperationId,
+  StreamingApiClient,
 } from './client.js';
+export type { StatusStream, StatusStreamEnd, StatusStreamEvent } from './stream.js';
 export { runCommand } from './command.js';
 export type { CommandOutcome, RunCommandOptions } from './command.js';
 export { CLIENT_STATES, classifyFailure, isRetryable, supportReference } from './failure.js';

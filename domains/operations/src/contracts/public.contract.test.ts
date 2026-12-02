@@ -30,10 +30,13 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
-  test('the events entry exports the consumed event types and (FIX-OPS-004 D-8) the five case events', async () => {
+  test('the events entry exports the consumed event types and (FIX-OPS-004 D-8, D-26) the five case events and the three manual-action events', async () => {
     const events = await import('./events.js');
     expect(Object.keys(events).sort()).toEqual([
       'CONSUMED_EVENT_TYPES',
+      'MANUAL_ACTION_EXECUTED',
+      'MANUAL_ACTION_FAILED',
+      'MANUAL_ACTION_PROPOSED',
       'OPERATIONS_PUBLISHED_EVENTS',
       'OPS_CASE_ASSIGNED',
       'OPS_CASE_CLOSED',

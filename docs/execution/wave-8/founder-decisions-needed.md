@@ -745,6 +745,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` have no command that publishes them (FIX-OPS-002 Part 2, G-OPS-002-1); `SLA_AT_RISK` has nothing to publish while no SLA target exists (OD-W8-05 B). A signal linked to a case publishes nothing: the catalog has no event for it.
 - **What would close it.** FIX-OPS-002 Part 2 registers the three manual-action events with the commands that write them; the row that records the FD-15 values registers `SLA_AT_RISK`. An event for a link needs the catalog (not proposed).
 - **Placeholder (as built).** The four stay `pending` in `contracts/events/registry.json`; the link is recorded on the case (`operations.ops_case_signals`) and audited.
+- **Narrowed 2026-12-02 (FIX-OPS-004 Part C, plan section 11.7).** The three manual-action events are registered and written by the proposal and the recorded finish of the execution. `SLA_AT_RISK` and the link event remain as above.
 
 ### G-OPS-004-3 A suspended technician's open work reaches no case (lead; raised by the FIX-OPS-004 plan, D-4; FIX-SUP-004 H-4)
 
@@ -1006,3 +1007,33 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Gap.** The payout hold is Commerce's, from `CLAIM_OPENED` (FIX-COM-004). No staff read tells the claim workbench whether, or which, payout is held for its work order.
 - **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
 - **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
+
+## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
+
+Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.
+
+### G-OPSW-014-1 Notices do not cross processes (lead; plan D-4)
+
+- **Gap.** The notifier is process-local (FIX-API-006 D7). A case the worker's intake opens or links, or a command another API replica served, sends no notice to this process's streams.
+- **What would close it.** The Redis fan-out behind the same port, with the API's Redis connection, in its own change.
+- **Placeholder (as built).** Such a change is seen at the next `sync` (every reconnect, at the latest when the stream's lifetime ends), on Refresh, on focus and on `online`.
+
+### G-OPSW-014-2 Live refresh is off until an environment sets its three stream values (owner; plan D-2)
+
+- **Gap.** The two stream routes are mounted only where the API process has `API_SSE_HEARTBEAT_MS`, `API_SSE_MAX_LIFETIME_MS` and `API_SSE_MAX_STREAMS`. No environment sets them, and none is set by this change.
+- **What the owner sets, per environment.** The heartbeat (at least 1000 ms, below the idle timeout of the edge in front of the API and of the Operations application); the stream lifetime (at least 10000 ms, longer than the heartbeat; the longest a change made in another process stays unseen on an untouched screen, G-OPSW-014-1); the most open streams per API process (at least 1; one per open queue or case screen).
+- **Placeholder (as built).** Without them the routes do not exist, the application's server answers "no stream", and the screens work as before, by Refresh, focus and reconnection.
+
+### G-OPSW-014-3 The stream is unproven through a deployed edge (lead; plan D-11)
+
+- **Gap.** The pass-through of the application's server is proven on loopback only.
+- **What would close it.** In the first environment that sets the three values: one `changed` event seen in the browser before the stream ends.
+
+### G-OPSW-014-4 A dormant environment is asked once per screen opening (lead)
+
+- **Placeholder (as built).** One request per opening of a queue or case screen, answered 204. A public setting would remove it and add a fourth value to set.
+
+### G-OPSW-014-5 One cap for all staff (lead)
+
+- **Gap.** `API_SSE_MAX_STREAMS` is per API process and shared; there is no cap per person.
+- **Placeholder (as built).** A stream refused for capacity shows "Live refresh is not connected"; the screen works by Refresh.
