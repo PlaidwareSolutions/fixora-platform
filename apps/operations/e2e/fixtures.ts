@@ -13,6 +13,7 @@ export type {
   ApiAnswer,
   ApiRequestView,
   MeAnswer,
+  StubStreamConnection,
   Stubs,
 } from '@fixora/test-utils/staff-session-stubs';
 

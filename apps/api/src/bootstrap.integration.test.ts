@@ -188,7 +188,11 @@ describe('fixora-api bootstrap against the real database', () => {
     expect(
       sink.records.find((record) => record.message === 'fixora-api started: listening'),
     ).toMatchObject({
-      routes: readPins(new URL('./pins/routes.txt', import.meta.url)).length, // src/pins/routes.txt
+      // src/pins/routes.txt, less the two Operations streams: this start has no stream settings, so
+      // they are not mounted (FIX-OPSW-014 D-2; the test below starts with them)
+      routes: readPins(new URL('./pins/routes.txt', import.meta.url)).filter(
+        (name) => !['streamOpsCaseEvents', 'streamOpsQueueEvents'].includes(name),
+      ).length,
       auth_provider: 'unselected',
       authorizer: 'customer-identity', // FIX-ID-005 AC-01: the domain authoriser, not deny-all
       log_level: 'info',
@@ -203,6 +207,44 @@ describe('fixora-api bootstrap against the real database', () => {
     expect(text).not.toContain(required('DATABASE_URL'));
     expect(text).not.toContain('smoke-token-that-no-provider-can-verify');
     expect(text).not.toContain(BROWSER_ORIGIN); // the start line counts origins; no line names one
+  });
+
+  test('the Operations streams exist only where the three stream settings are set (FIX-OPSW-014 D-2)', async () => {
+    const EVENTS = '/api/v1/manage/ops/queues/11111111-1111-4111-8111-111111111111/events';
+    async function statusWith(extra: Record<string, string>, version: string): Promise<number> {
+      const controller = new AbortController();
+      let listening: (address: ListeningAddress) => void = () => undefined;
+      const ready = new Promise<ListeningAddress>((resolve) => {
+        listening = resolve;
+      });
+      const run = startApi({
+        source: { ...source(version), ...extra },
+        signal: controller.signal,
+        sink: createMemorySink(),
+        onListening: listening,
+      });
+      try {
+        const bound = await Promise.race([ready, run.then(() => undefined)]);
+        if (bound === undefined) throw new Error('the API stopped before listening');
+        return (await fetch(`http://127.0.0.1:${String(bound.port)}${EVENTS}`)).status;
+      } finally {
+        controller.abort();
+        await run;
+      }
+    }
+    // without them the API starts as before and the route does not exist
+    expect(await statusWith({}, 'streams-off')).toBe(404);
+    // with them the route exists and asks for a credential before any byte
+    expect(
+      await statusWith(
+        {
+          API_SSE_HEARTBEAT_MS: '1000',
+          API_SSE_MAX_LIFETIME_MS: '10000',
+          API_SSE_MAX_STREAMS: '2',
+        },
+        'streams-on',
+      ),
+    ).toBe(401);
   });
 
   test('a stop signal during start-up ends the process without listening', async () => {

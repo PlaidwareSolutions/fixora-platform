@@ -200,7 +200,12 @@ no-store` and `X-Accel-Buffering: no`, sends `sync` first (fetch the resource no
     header with a fetch-based stream reader: no token in a URL, no cookie, so a plain browser
     `EventSource` is unsupported until a session mechanism exists. The log line carries `stream:
 client-closed | lifetime | shutdown | failed` and `duration_ms` is the stream's
-    lifetime. No stream is mounted until an owning domain's requirement adds one.
+    lifetime. The streams mounted are the two of Operations (FIX-OPSW-014): a queue's and a case's
+    events under `/api/v1/manage/ops`, composed only where the process has the three `API_SSE_*`
+    settings (without them the routes do not exist and the API starts as before). Their keys are held
+    on no resource, so they declare `scope: 'platform'`: the key is decided on no resource and the
+    stream still hears its own record only. Every Operations command publishes the case and its
+    queue after its transaction commits; a replay and a refused command publish nothing.
 14. **Handler under the deadline.** The handler receives a typed request (method, path, params,
     query, header getter, context, principal, actor, authoriser, body, abort signal) and returns
     `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler

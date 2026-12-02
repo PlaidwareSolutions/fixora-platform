@@ -5864,6 +5864,18 @@
       ]
     },
     {
+      "operationId": "streamOpsCaseEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/ops/cases/{caseId}/events",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": true,
+      "errorCodes": []
+    },
+    {
       "operationId": "getOpsCaseManualActions",
       "method": "GET",
       "path": "/api/v1/manage/ops/cases/{caseId}/manual-actions",
@@ -6242,6 +6254,18 @@
         "OPERATIONS_QUEUE_NOT_FOUND",
         "OPERATIONS_REQUEST_INVALID"
       ]
+    },
+    {
+      "operationId": "streamOpsQueueEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/ops/queues/{queueId}/events",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": true,
+      "errorCodes": []
     },
     {
       "operationId": "searchOperationalEntities",

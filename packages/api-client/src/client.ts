@@ -2,6 +2,7 @@ import { type OperationId, OPERATIONS } from './generated/operations.js';
 import type { OperationTypes } from './generated/types.js';
 import type { ApiFailure } from './failure.js';
 import { type IdGenerator, isUuid, randomId } from './ids.js';
+import { type StatusStream, type StatusStreamEvent, openStream } from './stream.js';
 
 /**
  * `createApiClient` (FIX-HO-001 D2, frozen for FIX-HO-002 and FIX-HO-003): one typed `call` over
@@ -91,6 +92,35 @@ export interface ApiClient {
   ): Promise<ApiResult<Types<Id>['data']>>;
 }
 
+/** The operations the contract marks `x-fixora-stream: sse`. */
+export type StreamOperationId = {
+  [Id in OperationId]: (typeof OPERATIONS)[Id]['stream'] extends true ? Id : never;
+}[OperationId];
+
+/** What opening a stream takes: its path parameters and the listener of its events. */
+export type StreamInput<Id extends StreamOperationId> = ParamsField<Types<Id>['params']> & {
+  readonly onEvent: (event: StatusStreamEvent) => void;
+  /** The correlation id of the connection; a fresh one when omitted. */
+  readonly correlationId?: string;
+  readonly signal?: AbortSignal;
+};
+
+/**
+ * The client `createApiClient` builds: `call`, and `openStatusStream` for the contract's stream
+ * operations (FIX-OPSW-014 D-5). A test double that has only `call` is still an `ApiClient`;
+ * `canOpenStreams` tells the two apart.
+ */
+export interface StreamingApiClient extends ApiClient {
+  openStatusStream<Id extends StreamOperationId>(
+    operation: Id,
+    input: StreamInput<Id>,
+  ): StatusStream;
+}
+
+export function canOpenStreams(client: ApiClient): client is StreamingApiClient {
+  return typeof (client as Partial<StreamingApiClient>).openStatusStream === 'function';
+}
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 const TOKEN = /^[A-Za-z0-9._~+/=-]+$/;
 const SAFE_HEADER = /^[A-Za-z0-9._:+/-]{1,128}$/;
@@ -154,7 +184,7 @@ function checkOptions(options: ApiClientOptions): URL {
   return base;
 }
 
-export function createApiClient(options: ApiClientOptions): ApiClient {
+export function createApiClient(options: ApiClientOptions): StreamingApiClient {
   const base = checkOptions(options);
   const origin = base.origin;
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -166,6 +196,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     input: CallInput<Id>,
   ): Promise<ApiResult<Types<Id>['data']>> {
     const descriptor = OPERATIONS[operation];
+    // widened: the table may hold no stream operation at all
+    if ((descriptor as { readonly stream: boolean }).stream) {
+      throw new TypeError(`api-client: ${operation} is a stream; open it with openStatusStream`);
+    }
     const correlationId = input.correlationId ?? generateId();
     if (!isUuid(correlationId)) throw new TypeError('api-client: correlationId must be a uuid');
     const headers: Record<string, string> = {
@@ -280,5 +314,51 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     };
   }
 
-  return Object.freeze({ call });
+  function openStatusStream<Id extends StreamOperationId>(
+    operation: Id,
+    input: StreamInput<Id>,
+  ): StatusStream {
+    const descriptor: {
+      readonly stream: boolean;
+      readonly path: string;
+      readonly pathParams: readonly string[];
+      readonly security: readonly string[];
+    } = OPERATIONS[operation];
+    if (!descriptor.stream) throw new TypeError(`api-client: ${operation} is not a stream`);
+    if (typeof input.onEvent !== 'function') {
+      throw new TypeError('api-client: openStatusStream needs onEvent');
+    }
+    const correlationId = input.correlationId ?? generateId();
+    if (!isUuid(correlationId)) throw new TypeError('api-client: correlationId must be a uuid');
+    const url = `${origin}${expandPath(descriptor.path, descriptor.pathParams, input.params)}`;
+    return openStream({
+      fetch: doFetch,
+      url,
+      credentials: options.credentials ?? 'omit',
+      onEvent: input.onEvent,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      // the credential as a header, never in the URL (FIX-API-006 D8)
+      headers: async () => {
+        const headers: Record<string, string> = {
+          accept: 'text/event-stream',
+          'x-request-id': generateId(),
+          'x-correlation-id': correlationId,
+          'x-fixora-client': options.client.app,
+          'x-fixora-client-version': options.client.version,
+          'x-fixora-build-id': options.client.buildId,
+        };
+        if (descriptor.security.length > 0) {
+          const credential = await options.credential();
+          if (credential !== undefined) {
+            if (!TOKEN.test(credential))
+              throw new TypeError('api-client: the credential is not a bearer token');
+            headers.authorization = `Bearer ${credential}`;
+          }
+        }
+        return headers;
+      },
+    });
+  }
+
+  return Object.freeze({ call, openStatusStream });
 }

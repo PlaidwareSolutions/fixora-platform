@@ -79,7 +79,7 @@ import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.j
 import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
 import { AUDIT_REVEAL_ERRORS, PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
-import { stubApiDomains } from './test-support/domains.js';
+import { stubApiDomains, stubApiDomainsWithStreams } from './test-support/domains.js';
 
 /**
  * The gate that keeps the running API and the published contract equal (FIX-API-002, decision D7):
@@ -97,7 +97,7 @@ const identity = {
 } as const;
 
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
-const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
+const ROUTES = apiRoutes(identity, HEALTH, stubApiDomainsWithStreams());
 const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
 const UPDATE_PINS =
   'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
