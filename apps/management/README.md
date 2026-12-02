@@ -175,6 +175,24 @@ with an optional percentage: no flag control exists for a permission, consent or
 (Architecture Constitution section 13). A flag cannot be created here, and exposure is not shown (no
 read exists, G-MGMT-006-1). Record: `docs/implementation/FIX-MGMT-006-plan.md`.
 
+## The AI versions screen (FIX-MGMT-007, Part 1)
+
+`/manage/ai` (gate and navigation: `ai-rollout.read`) shows the model, prompt and rule version set
+live in the environment the server names (`listAiRollouts`, `listAiVersions`; other environments are
+not visible from here), the proposal waiting for a second person, and the earlier rollouts. A holder
+of `ai-rollout.propose` proposes a prompt change, a rule change or both with the model unchanged, or
+a rollback to an earlier superseded rollout (`proposeAiRollout`), against the active rollout read and
+with an evidence reference the server records and does not check. A holder of `ai-rollout.decide`
+approves (`approveAiRollout`; never the proposer, OD-W9-17) or declines (`declineAiRollout`; the
+proposer's own decline is a withdrawal). A holder of `ai-version.register` registers a prompt, rule
+or model version (`registerPromptVersion`, `registerRuleVersion`, `registerModelVersion`), which
+changes nothing that runs; the model's provider is the active model's, never typed. Register, propose
+and approve are power actions. No control changes the model in use, the provider or the switch-off:
+a model change needs the owner's approval, which has no mechanism yet (OD-DIAG-011-01,
+G-MGMT-007-2); the provider and the switch-off are configuration (ADR-0016). Evaluation and cost
+evidence are not shown (Part 2, after FIX-INT-004; G-MGMT-007-1). A rollout never removes human
+review or the deterministic safety rules. Record: `docs/implementation/FIX-MGMT-007-plan.md`.
+
 ## The access screens (FIX-MGMT-012)
 
 `/manage/access` (gate and navigation: `user.read`) finds an account by exact email
@@ -270,6 +288,10 @@ the source to this table.
 | `flags_load_failed`            | error  | `/manage/flags`                           | its read failed                                                      | the refusal                     |
 | `flag_changed`                 | funnel | `/manage/flags`                           | a flag command succeeded (section 15 `flag_changed`)                 | `<action>:ok`                   |
 | `flag_action`                  | error  | `/manage/flags`                           | a flag command was refused or failed                                 | `<action>:refused` or `:failed` |
+| `ai_opened`                    | funnel | `/manage/ai`                              | the AI versions screen opened                                        |                                 |
+| `ai_load_failed`               | error  | `/manage/ai`                              | its read failed                                                      | the refusal                     |
+| `ai_rollout_changed`           | funnel | `/manage/ai`                              | an AI version command succeeded (section 15 AI rollout)              | `<action>:ok`                   |
+| `ai_rollout_action`            | error  | `/manage/ai`                              | an AI version command was refused or failed                          | `<action>:refused` or `:failed` |
 
 The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,
@@ -282,8 +304,11 @@ The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `create_integration`, `configure_integration`, `test_integration`, `activate_integration`,
 `degrade_integration`, `recover_integration`, `disable_integration`, `register_endpoint`,
 `retire_endpoint`, `send_test_delivery`, `rotate_credential`, `resolve_item`; `propose_flag_change`,
-`propose_flag_rollback`, `approve_flag_rollout`, `decline_flag_rollout`. Section 15's AI rollout
-events belong to a screen Management does not have yet.
+`propose_flag_rollback`, `approve_flag_rollout`, `decline_flag_rollout`; `propose_ai_rollout`,
+`propose_ai_rollback`, `approve_ai_rollout`, `decline_ai_rollout`, `register_model_version`,
+`register_prompt_version`, `register_rule_version`. Section 15's AI rollout "started" and "rolled
+back" are `ai_rollout_changed` with the propose and approve actions; "expanded" has no meaning while
+one version set is live per environment.
 
 ## Pages hold no data
 

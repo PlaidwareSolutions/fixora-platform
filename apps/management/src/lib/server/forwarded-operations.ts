@@ -63,6 +63,15 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'proposeFeatureFlagRollout',
   'approveFeatureFlagRollout',
   'declineFeatureFlagRollout',
+  // FIX-MGMT-007: the AI versions screen (ai-api.ts)
+  'listAiVersions',
+  'listAiRollouts',
+  'registerModelVersion',
+  'registerPromptVersion',
+  'registerRuleVersion',
+  'proposeAiRollout',
+  'approveAiRollout',
+  'declineAiRollout',
   // FIX-MGMT-012: the access screens (users-api.ts)
   'listRoles',
   'listUsers',
