@@ -39958,6 +39958,7 @@ components:
           fee_splits,
           intents,
           reconciliation_items,
+          disputes,
         ]
       additionalProperties: false
       properties:
@@ -40080,6 +40081,21 @@ components:
               resolved_by_user_id: { type: [string, 'null'], format: uuid }
               resolved_at: { type: [string, 'null'], format: date-time }
               version: { type: integer, minimum: 1 }
+        disputes:
+          description: "FIX-COM-002 Part 12: the disputes the provider reported on this payment, oldest first, each with the provider's outcome once it closed. Never the provider's reference."
+          type: array
+          items:
+            type: object
+            required: [id, amount, status, outcome, opened_at, resolved_at]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              status: { type: string, enum: [OPENED, RESOLVED] }
+              outcome: { type: [string, 'null'], enum: [WON, LOST, OTHER, null] }
+              opened_at: { type: string, format: date-time }
+              resolved_at: { type: [string, 'null'], format: date-time }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
       type: object

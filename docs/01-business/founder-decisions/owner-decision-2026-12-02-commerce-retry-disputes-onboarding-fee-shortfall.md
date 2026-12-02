@@ -35,3 +35,8 @@
 | A minimum job price (asked in the same thread; a dollar amount or none) | Owner | Open |
 | Counsel's answer on dispute evidence (OD-W6-13) | Owner, with counsel | Before real money |
 | A contractor onboarding screen (OD-W6-21 B or C) | Owner | Before real payouts |
+
+## Note 2026-12-02 (engineering, FIX-COM-002 Part 12): how the dispute outcome is recorded
+
+The consequence line above says "`ResolveDispute` is built as a staff command that records the provider's outcome". As built, the provider's own verified report records the outcome (`WON`, `LOST`, `OTHER`) on the dispute, and a staff member handles each case and closes its item with a reason. Reason: Commerce's money rules accept only a fact the provider reported (FIX-COM-003 invariant 6; ADR-0019 PC-7), so a typed outcome would need an ADR amendment. Statement 2 holds as decided: staff handle each dispute, and no evidence is sent automatically. The owner was told on delivery and may ask for the typed form.
+

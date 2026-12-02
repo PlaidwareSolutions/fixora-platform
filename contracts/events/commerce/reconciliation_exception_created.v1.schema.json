@@ -29,7 +29,9 @@
         "PROVIDER_CALL_NOT_SENT",
         "SWEEP_ADVANCE_FAILED",
         "WORK_ORDER_NOT_CHARGEABLE",
-        "PAYOUT_NOT_CREATED"
+        "PAYOUT_NOT_CREATED",
+        "DISPUTE_OPENED",
+        "DISPUTE_CLOSED"
       ]
     },
     "difference": {

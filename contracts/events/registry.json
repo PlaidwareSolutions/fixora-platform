@@ -1351,7 +1351,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/dispute_opened.v1.schema.json",
+      "examples": "commerce/dispute_opened.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "DISPUTE_RESOLVED",
@@ -1359,7 +1363,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/dispute_resolved.v1.schema.json",
+      "examples": "commerce/dispute_resolved.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYOUT_ELIGIBLE",

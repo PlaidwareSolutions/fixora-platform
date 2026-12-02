@@ -167,6 +167,9 @@ export type CommerceFact =
     }
   | { readonly kind: 'REFUND_REQUESTED'; readonly paymentId: string; readonly refundId: string }
   | { readonly kind: 'REFUND_COMPLETED'; readonly paymentId: string; readonly refundId: string }
+  // FIX-COM-002 Part 12 (plan P12-D4): a dispute the provider reported, opened or closed
+  | { readonly kind: 'DISPUTE_OPENED'; readonly paymentId: string; readonly disputeId: string }
+  | { readonly kind: 'DISPUTE_RESOLVED'; readonly paymentId: string; readonly disputeId: string }
   | { readonly kind: 'RECONCILIATION_ITEM_OPENED'; readonly reconciliationItemId: string };
 
 export interface TransitionContext {

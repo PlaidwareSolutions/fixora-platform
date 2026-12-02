@@ -565,3 +565,16 @@ Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisi
 - **Refusals.** A company that is not a contractor company; a company whose reference is recorded; an earlier request whose outcome is unclear (nothing is sent again until a person settles it); no payout provider composed.
 - **Section 15.** `payee.onboarding.ask` (with the reason), `payee.onboarding.record`, `payee.onboarding.close`: the company, the provider label, the operation id and the resolution. No provider reference and no address.
 - **Not decided.** A contractor's own onboarding screen; a new hosted address for a company that has its account; reading the payee's status at the provider before a payout is evaluated.
+
+# Amendment 2026-12-02: disputes are recorded from the provider's reports and handled by staff (owner decision; sections 7, 9, 15 and 17)
+
+Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 2: OD-W6-13 for now) and `docs/implementation/FIX-COM-002-plan.md`, decisions P12-D1 to P12-D10. The text above is unchanged; this amendment adds to it.
+
+- **`OpenDispute` and `ResolveDispute` run from the provider's verified report**, in the webhook receipt's transaction. The payment is the one whose capture the report disputes. The first report of a dispute moves the `CAPTURED` payment to `DISPUTED` and records the dispute. A closing report resolves it and records the provider's outcome on it: `WON`, `LOST` or `OTHER`. The payment stays `DISPUTED`.
+- **A staff member handles each dispute.** Each opening and each closing opens one reconciliation item for a person (`DISPUTE_OPENED`, `DISPUTE_CLOSED`), which a staff member closes with `ResolveReconciliationItem` and a reason. The staff payment read lists the payment's disputes with their outcome.
+- **No evidence is sent.** Commerce makes no provider call about a dispute.
+- **Section 9.** `DISPUTE_OPENED` and `DISPUTE_RESOLVED` are published, version 1 (earlier text, superseded: "`DISPUTE_OPENED`, `DISPUTE_RESOLVED` ... stay registered as pending until their producers exist"): the payment, the work order, the dispute, its amount and, on the resolution, the outcome. No provider reference.
+- **What the rules refuse reaches a person and moves nothing.** A report about a payment that is not `CAPTURED`, an amount above the capture, a second dispute, a report with no amount, another outcome for a resolved dispute.
+- **Section 15.** `payment.dispute.open` and `payment.dispute.resolve`, under the webhook recorder: the payment, its states and versions, the dispute and the outcome.
+- **Not decided.** Any exit from `DISPUTED`; who carries a chargeback loss (FD-11 F-6); what a dispute does to a payout; evidence (counsel, OD-W6-13).
+

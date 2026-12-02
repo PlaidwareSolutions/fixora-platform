@@ -24,6 +24,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import { applyDisputeFact, findDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -42,7 +43,9 @@ import type { CommerceRuntime } from './runtime.js';
  * - `HELD`: a fact joined to no call yet (PC-7: the common case of a webhook ahead of its call's
  *   completion, and a refund made on the provider's dashboard, which joins no Fixora ask); kept with
  *   the operation id the provider echoed; the sweep re-joins it (Part 3). No item now.
- * - `KEPT`: a dispute (FIX-COM-002 Part 2's `OpenDispute`; G-COM-004-7), a call with no Commerce
+ * - a dispute whose disputed charge is a recorded capture is applied to that payment and handed to
+ *   a staff member (FIX-COM-002 Part 12, `dispute-facts.ts`; owner decision 2026-12-02, OD-W6-13).
+ * - `KEPT`: a dispute whose charge no capture holds (G-COM-004-7), a call with no Commerce
  *   intent, and an intent already handed to a person whose item is still OPEN (its item holds); once
  *   a person resolved that item, a later fact opens an item of its own (FIX-COM-002 Part 2).
  * - on an OPEN intent: an unknown fact or one that settles a lost answer opens the intent's item
@@ -324,13 +327,18 @@ async function record(
     isPayoutFactSubject(fact.subject)
       ? await lockPayoutRelease(payouts, tx, ask.operationId)
       : undefined;
+  // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
+  const disputedPaymentId =
+    intent === undefined && release === undefined && ask.kind !== 'HELD'
+      ? await findDisputedPayment(runtime, tx, provider, fact)
+      : undefined;
   const event = await events.recordProviderEvent(tx, {
     id: runtime.newId(),
     provider,
     providerEventId: eventId,
     eventKind: `${fact.subject}_${fact.outcome}`,
     providerObjectReference: fact.providerReference,
-    paymentId: intent?.paymentId ?? release?.payout.paymentId ?? null,
+    paymentId: intent?.paymentId ?? release?.payout.paymentId ?? disputedPaymentId ?? null,
     occurredAt,
     receivedAt: runtime.clock(),
   });
@@ -345,8 +353,15 @@ async function record(
       actor: RUN.actor,
       contradicts: () => contradictsRecordedAnswer(tx, fact),
     });
+  } else if (disputedPaymentId !== undefined) {
+    outcome = await applyDisputeFact(runtime, tx, disputedPaymentId, fact, {
+      source,
+      providerEventId: event.id,
+      actor: RUN.actor,
+    });
   } else if (intent === undefined) {
-    // a dispute (no ask), or a call Commerce never asked for (no intent under its operation id)
+    // a dispute whose charge no capture holds, or a call Commerce never asked for (no intent under
+    // its operation id)
     outcome = settled('KEPT');
   } else if (intent.resolution === 'RECONCILIATION') {
     outcome = await onIntentWithPerson(runtime, tx, intent, fact, event.id);

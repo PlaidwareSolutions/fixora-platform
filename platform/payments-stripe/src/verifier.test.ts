@@ -8,7 +8,7 @@ import { verifyDelivery } from '@fixora/platform-webhooks';
 import { describe, expect, test } from 'vitest';
 
 import { object } from './recorder.test-support.js';
-import { STRIPE_API_VERSION } from './transport.js';
+import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
 import {
   STRIPE_MAPPED_EVENT_TYPES,
   STRIPE_SIGNATURE_TOLERANCE_SECONDS,
@@ -44,7 +44,7 @@ function event(
   return JSON.stringify({
     id: 'evt_Fx0000000001',
     object: 'event',
-    api_version: STRIPE_API_VERSION,
+    api_version: STRIPE_WEBHOOK_API_VERSION,
     account: ACCOUNT,
     created: 1764590400,
     livemode: false,
@@ -328,9 +328,15 @@ describe('the mapping (SC-6)', () => {
         occurred_at: AT,
         operation_id: null,
         dispute_stage: stage,
-        disputed_reference: `${ACCOUNT}/ch_Fx0000000001`,
+        // FIX-COM-002 Part 12: the PaymentIntent, under whose reference Commerce records the capture
+        disputed_reference: `${ACCOUNT}/pi_Fx0000000001`,
       });
     }
+    // a dispute that names no PaymentIntent falls back to its charge
+    const { payment_intent: _none, ...chargeOnly } = dispute;
+    expect(await payloadOf(event('charge.dispute.created', chargeOnly))).toMatchObject({
+      disputed_reference: `${ACCOUNT}/ch_Fx0000000001`,
+    });
   });
 
   test('payouts: created is the release (with its key), paid/failed/canceled the outcome', async () => {

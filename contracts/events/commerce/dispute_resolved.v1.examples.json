@@ -1,0 +1,31 @@
+[
+  {
+    "event_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000149015",
+    "event_type": "fixora.commerce.dispute_resolved",
+    "event_version": 1,
+    "aggregate_type": "Payment",
+    "aggregate_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140001",
+    "occurred_at": "2026-12-09T16:00:01.000Z",
+    "recorded_at": "2026-12-09T16:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "8df1bfeb-6803-4bd5-b804-c3dcf081067a",
+    "market_id": null,
+    "correlation_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000149115",
+    "causation_id": null,
+    "payload": {
+      "payment_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140001",
+      "work_order_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140101",
+      "dispute_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140701",
+      "amount": {
+        "amount_minor": 12550,
+        "currency": "USD"
+      },
+      "outcome": "LOST",
+      "payment_state": "DISPUTED"
+    },
+    "metadata": {
+      "producer": "commerce",
+      "schema": "fixora.commerce.dispute_resolved.v1"
+    }
+  }
+]

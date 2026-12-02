@@ -38,7 +38,9 @@ import {
   optional,
 } from '../../domain/value-objects/checks.js';
 import {
+  type DisputeOutcome,
   type DisputeStatus,
+  isDisputeOutcome,
   type PaymentState,
   type RefundStatus,
   isPaymentState,
@@ -78,7 +80,7 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
 const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
   amount_minor::text AS amount_minor, provider_reference, recorded_at, created_at`;
 const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, provider,
-  provider_reference, status, opened_at, resolved_at, created_at, updated_at`;
+  provider_reference, status, outcome, opened_at, resolved_at, created_at, updated_at`;
 
 interface PaymentRow extends QueryRow {
   readonly id: string;
@@ -178,6 +180,7 @@ interface DisputeRow extends QueryRow {
   readonly provider: string;
   readonly provider_reference: string;
   readonly status: DisputeStatus;
+  readonly outcome: DisputeOutcome | null;
   readonly opened_at: Date;
   readonly resolved_at: Date | null;
   readonly created_at: Date;
@@ -283,6 +286,7 @@ const toDispute = (row: DisputeRow): Dispute =>
     provider: row.provider,
     providerReference: row.provider_reference,
     status: row.status,
+    outcome: row.outcome,
     openedAt: row.opened_at,
     resolvedAt: row.resolved_at,
     createdAt: row.created_at,
@@ -798,13 +802,21 @@ export function createPaymentRepository(): PaymentRepository {
       assertChildArguments(operation, paymentId, expectedVersion, input);
       assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a lowercase uuid');
       assertThat(isDate(input.resolvedAt), operation, 'resolvedAt', 'a valid Date');
+      const outcome = input.outcome ?? null;
+      assertThat(
+        outcome === null || isDisputeOutcome(outcome),
+        operation,
+        'outcome',
+        'WON, LOST or OTHER',
+      );
       const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
       const row = (
         await write<DisputeRow>(
           tx,
-          `UPDATE commerce.disputes SET status = 'RESOLVED', resolved_at = $3, updated_at = now()
-           WHERE id = $1 AND payment_id = $2 RETURNING ${DISPUTE_COLUMNS}`,
-          [input.disputeId, paymentId, input.resolvedAt],
+          `UPDATE commerce.disputes
+              SET status = 'RESOLVED', resolved_at = $3, outcome = $4, updated_at = now()
+            WHERE id = $1 AND payment_id = $2 RETURNING ${DISPUTE_COLUMNS}`,
+          [input.disputeId, paymentId, input.resolvedAt, outcome],
         )
       ).rows[0];
       if (row === undefined) throw new AppError(COMMERCE_DISPUTE_NOT_FOUND);
@@ -820,6 +832,26 @@ export function createPaymentRepository(): PaymentRepository {
         [paymentId],
       );
       return Object.freeze(rows.map(toDispute));
+    },
+
+    async findPaymentOfCapture(tx: Transaction, provider, providerReference) {
+      const operation = 'findPaymentOfCapture';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<{ payment_id: string }>(
+        `SELECT c.payment_id FROM commerce.payment_captures c
+           JOIN commerce.payments p ON p.id = c.payment_id
+          WHERE p.provider = $1 AND c.provider_reference = $2
+          ORDER BY c.captured_at, c.id LIMIT 1`,
+        [provider, providerReference],
+      );
+      return rows[0]?.payment_id;
     },
   });
 }

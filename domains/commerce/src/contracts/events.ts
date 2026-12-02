@@ -43,6 +43,9 @@ export const PAYOUT_HELD = identity('PAYOUT_HELD');
 export const PAYOUT_RELEASED = identity('PAYOUT_RELEASED');
 export const PAYOUT_FAILED = identity('PAYOUT_FAILED');
 export const PAYOUT_PAID = identity('PAYOUT_PAID');
+// FIX-COM-002 Part 12 (plan P12-D4): produced when a verified provider report opens or closes a dispute
+export const DISPUTE_OPENED = identity('DISPUTE_OPENED');
+export const DISPUTE_RESOLVED = identity('DISPUTE_RESOLVED');
 
 /** The events Part 1 publishes, in specification section 9 order. */
 export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
@@ -53,6 +56,8 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYMENT_CAPTURE_FAILED,
   REFUND_REQUESTED,
   REFUND_COMPLETED,
+  DISPUTE_OPENED,
+  DISPUTE_RESOLVED,
   PAYOUT_ELIGIBLE,
   PAYOUT_HELD,
   PAYOUT_RELEASED,
@@ -116,6 +121,23 @@ export interface RefundCompletedPayloadV1 {
   readonly refund_id: string;
   readonly amount: WireAmount;
   readonly payment_state: 'PARTIALLY_REFUNDED' | 'REFUNDED';
+}
+
+export interface DisputeOpenedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly dispute_id: string;
+  readonly amount: WireAmount;
+  readonly payment_state: 'DISPUTED';
+}
+
+export interface DisputeResolvedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly dispute_id: string;
+  readonly amount: WireAmount;
+  readonly outcome: 'WON' | 'LOST' | 'OTHER';
+  readonly payment_state: 'DISPUTED';
 }
 
 export interface ReconciliationExceptionCreatedPayloadV1 {

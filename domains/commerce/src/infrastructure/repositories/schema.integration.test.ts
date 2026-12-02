@@ -521,6 +521,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'status',
         'opened_at',
         'resolved_at',
+        'outcome',
         'created_at',
         'updated_at',
       ],

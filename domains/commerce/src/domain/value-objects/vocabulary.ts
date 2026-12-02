@@ -39,6 +39,13 @@ export type RefundStatus = (typeof REFUND_STATUSES)[number];
 export const DISPUTE_STATUSES = Object.freeze(['OPENED', 'RESOLVED'] as const);
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
 
+/**
+ * FIX-COM-002 Part 12 (plan P12-D3; migration 0147): the provider's outcome of a closed dispute.
+ * `WON`: the charge stands; `LOST`: it was returned to the cardholder; `OTHER`: any other closing.
+ */
+export const DISPUTE_OUTCOMES = Object.freeze(['WON', 'LOST', 'OTHER'] as const);
+export type DisputeOutcome = (typeof DISPUTE_OUTCOMES)[number];
+
 export const RECONCILIATION_ITEM_STATUSES = Object.freeze(['OPEN', 'RESOLVED'] as const);
 export type ReconciliationItemStatus = (typeof RECONCILIATION_ITEM_STATUSES)[number];
 
@@ -59,5 +66,6 @@ export const isPaymentState = member(PAYMENT_STATES);
 export const isPayoutState = member(PAYOUT_STATES);
 export const isRefundStatus = member(REFUND_STATUSES);
 export const isDisputeStatus = member(DISPUTE_STATUSES);
+export const isDisputeOutcome = member(DISPUTE_OUTCOMES);
 export const isReconciliationItemStatus = member(RECONCILIATION_ITEM_STATUSES);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);

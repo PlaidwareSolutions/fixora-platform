@@ -78,6 +78,10 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
   // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
   'PAYOUT_NOT_CREATED',
+  // FIX-COM-002 Part 12 (owner decision 2026-12-02, OD-W6-13): a dispute the provider opened or
+  // closed, recorded on its payment; a staff member handles each one and closes the item
+  'DISPUTE_OPENED',
+  'DISPUTE_CLOSED',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 

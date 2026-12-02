@@ -3155,6 +3155,14 @@ export type StaffPaymentResponse = {
     readonly resolved_at: string | null;
     readonly version: number;
   }>;
+  readonly disputes: ReadonlyArray<{
+    readonly id: string;
+    readonly amount: PositiveMoney;
+    readonly status: "OPENED" | "RESOLVED";
+    readonly outcome: "WON" | "LOST" | "OTHER" | null;
+    readonly opened_at: string;
+    readonly resolved_at: string | null;
+  }>;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */

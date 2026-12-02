@@ -665,3 +665,44 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 - **An unclear onboarding call has no staff close** (the company stays held): register G-COM-002-11, as G-COM-002-9 for the payer's customer reference.
 - **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines.
 - No contractor screen (the owner's statement 3). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 12: disputes recorded from the provider's reports and handled by staff (owner decision 2026-12-02, OD-W6-13)
+
+## P12-1. Check before building (facts read on the Part 11 branch)
+
+- The owner decided on 2026-12-02 (decision card, 16:19 UTC; `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 2): staff handle each dispute and no evidence is sent automatically. The record's consequence line says "`ResolveDispute` is built as a staff command that records the provider's outcome".
+- The rules `openDispute` and `resolveDispute` (FIX-COM-003 D-10) accept only a confirmed `DISPUTE` fact minted by the payments package (invariant 6). A staff command holds no such fact, and `restoreRecordedWebhookFact` may have one production caller, the provider sweep (ADR-0019 PC-7 amendment, condition 4). So a staff command cannot run either rule without an ADR-0019 amendment or a FIX-COM-003 rule change.
+- The webhook recorder kept every dispute fact with no payment (G-COM-004-7). Since FIX-COM-006 P2-D3 the live fact carries the dispute's stage and the disputed charge's reference; the kept fact row stores neither.
+- The Stripe verifier named the disputed charge by `charge` (`ch_`) first, while Commerce records a capture under the PaymentIntent's reference (`pi_`): no dispute would have found its payment.
+- `DISPUTE_OPENED` and `DISPUTE_RESOLVED` were `pending` in the registry and the outbox sink refused `Payment:openDispute`. `commerce.disputes` had no outcome.
+
+## P12-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P12-D1 | **Who records the outcome** | The provider's verified report records it, in the webhook receipt's transaction with the live fact. A staff member handles each case at the provider and closes its reconciliation item with `ResolveReconciliationItem` and a reason. This differs from the wording of the owner record ("a staff command that records the provider's outcome"); a dated note is added to the record and the difference is told to the owner | A staff command that types the outcome (it has no provider fact; it needs an ADR-0019 PC-7 amendment for a second restore caller, or a rule change in FIX-COM-003) |
+| P12-D2 | **Finding the payment** | `findPaymentOfCapture(provider, disputedReference)`: the payment whose capture holds the disputed charge's reference. The provider event row names that payment. No capture holds it, or the report names no charge: the fact stays `KEPT`, as before | Matching by amount or time |
+| P12-D3 | **Opening** | The first report of a dispute, whatever its stage, runs `openDispute`: the `CAPTURED` payment is `DISPUTED`, the dispute is recorded, `DISPUTE_OPENED` is published, and one `DISPUTE_OPENED` reconciliation item naming the event is opened for a staff member | Opening only on the provider's "created" report (reports arrive in any order) |
+| P12-D4 | **Closing** | A closing report runs `resolveDispute` and records the outcome on the dispute: `WON`, `LOST` or `OTHER` (migration 0147, one nullable column, written once with the resolution). `DISPUTE_RESOLVED` is published and one `DISPUTE_CLOSED` item is opened. The payment stays `DISPUTED` (no arrow leaves it, OD-COM-003-03). A closing report that arrives first opens and resolves in one receipt | Moving the payment on an outcome (not decided: OD-COM-003-03, FD-11 F-6) |
+| P12-D5 | **Everything else** | Another report about a recorded dispute is kept with the payment. What the rules refuse (the payment is not `CAPTURED`, the amount exceeds the capture, a second dispute, no amount, another outcome for a resolved dispute) opens one `PROVIDER_FACT_REFUSED` item and moves nothing. The same closing again is already applied | |
+| P12-D6 | **Events** | `DISPUTE_OPENED` and `DISPUTE_RESOLVED`, version 1, registered: payment, work order, dispute id, amount, the payment state, and the outcome on the resolution. No provider reference. Actor: the webhook recorder | |
+| P12-D7 | **What staff see** | The staff payment read lists the payment's disputes (id, amount, status, outcome, times; never the provider's reference) beside its reconciliation items | A new dispute screen (Operations work, FIX-OPSW rows) |
+| P12-D8 | **No evidence** | No call to the provider exists for a dispute (ADR-0021 SC-11). Audit rows `payment.dispute.open` and `payment.dispute.resolve` under the webhook recorder | |
+| P12-D9 | **The disputed charge in the Stripe verifier** | The PaymentIntent's reference first, the charge's as the fallback | |
+| P12-D10 | **The webhook endpoint's API version** | The verifier accepts `2026-11-18.endive` (`STRIPE_WEBHOOK_API_VERSION`): Stripe's endpoint form offers the account's current version and not `2026-10-28.endive` (owner, 2026-12-02). Requests stay on the pinned SDK's `2026-10-28.endive`. Every Endive version after the first is additive only (Stripe's changelog, read 2026-12-02) | Moving the SDK (the registry install was not possible in the build session; a later change may align both) |
+
+## P12-3. Acceptance mapped to tests
+
+- Commerce `dispute-facts.integration.test.ts` (real PostgreSQL, scripted provider), seven tests: the first report opens the dispute, publishes `DISPUTE_OPENED`, opens one item naming the event and audits; later reports that close nothing are kept; each closing stage records its outcome, publishes `DISPUTE_RESOLVED`, opens the closing item, and a staff member closes both items with a reason; the same closing again changes nothing; a closing that arrives first; every refusal reaches a person and moves nothing; a dispute with no capture stays kept.
+- `outbox-sink.test.ts`: both events from the dispute as recorded. `public.contract.test.ts`: fifteen published events. `schema.integration.test.ts`: the `outcome` column. `transaction-required.test.ts`: sixty-five methods.
+- Stripe `verifier.test.ts`: the disputed reference is the PaymentIntent's, the charge's when no PaymentIntent is named; events of the endpoint's version are accepted and others refused.
+- OpenAPI `StaffPaymentResponse.disputes`; the reconciliation event schema lists the two new kinds.
+
+## P12-4. Still open
+
+- **A dispute whose payment cannot be found reaches a person only as a kept record** (G-COM-004-9 covers it).
+- **Who carries a chargeback loss** (FD-11 F-6) and **every exit from `DISPUTED`** (OD-COM-003-03) are not decided. A payout of a disputed payment is not held or reversed by this part.
+- **Counsel's answer on evidence** (OD-W6-13) can widen this.
+- If the owner wants a staff member to type the outcome, that is an ADR-0019 PC-7 amendment or a FIX-COM-003 rule change.
