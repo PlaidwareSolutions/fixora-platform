@@ -455,7 +455,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** `RebuildAnalyticsProjection` replays the recorded outbox rows, which the platform keeps 30 days after delivery (FD-14 statement 8). Is a durable canonical event source needed before analytics are relied on, and who owns it (OD-W9-12)?
 - **Blocks.** Nothing in FIX-INT-004. Any use of metric history older than 30 days after a rebuild.
-- **Placeholder (fails closed).** A staff rebuild needs its own platform key (`analytics-projection.rebuild`, held by `platform_admin` only) and the staff session rules, is audited with a reason, and deletes the old facts and values (corrected 2026-12-02 by the FIX-INT-005 review: earlier text said "is a power action", which the route never was; see G-INT-005-3); history older than the outbox holds is not re-derived and is not shown as if it were. No outbox index serves the replay order; the read is bounded by its page size (a known limit while volumes are small).
+- **Placeholder (fails closed).** A staff rebuild needs its own platform key (`analytics-projection.rebuild`, held by `platform_admin` only) and the staff session rules, is a power action since FIX-INT-005 (G-INT-005-3; the route was not one when this entry was written), is audited with a reason, and deletes the old facts and values; history older than the outbox holds is not re-derived and is not shown as if it were. No outbox index serves the replay order; the read is bounded by its page size (a known limit while volumes are small).
 
 ### G-INT-004-2 A case is evaluated only with consent at case creation and at every write (lead item; raised by the FIX-INT-004 plan, section 10)
 
@@ -509,11 +509,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing in the build. Relying on the rebuild at volume (the replay order has no index, G-INT-004-1).
 - **Placeholder.** As built: unbounded. Recommended: a statement timeout on the job step as an engineering setting, set by the scheduler so every domain's jobs get it (FIX-DATA-007 owner).
 
-### G-INT-005-3 Is `RebuildProjection` a staff power action? (owner list, ADR-0014 decision 2; raised by the FIX-INT-005 review, M-2)
+### G-INT-005-3 `RebuildProjection` is a staff power action (owner list, ADR-0014 decision 2; raised by the FIX-INT-005 review, M-2)
 
-- **Question.** FIX-INT-002 (plan D-10) made `DefineMetric` a power action (OD-INT-002-01) and `RebuildProjection` not, because a rebuild re-derives the same content from the canonical events. That reason holds only while the outbox still has the events: after 30 days (G-INT-004-1) a rebuild deletes history that is not re-derived. Should it need a sign-in within 15 minutes?
-- **Blocks.** Nothing in the build. The management screen that offers the rebuild (FIX-MGMT-011).
-- **Placeholder.** As built and as the FIX-INT-005 matrix pins it: not a power action; it needs `analytics-projection.rebuild` (`platform_admin` only), two factor kinds, the staff session age, an expected version and a reason, and it is audited. Recommended: yes, add it to the power-action list; the list is the owner's, so it is not changed here. The matrix row flips with one flag.
+- **Adopted by the lead under the owner's standing rule and OD-W8-24 option A (2026-12-02): yes. The owner is told, as the rule requires, and may overturn it.**
+- **Question.** Must a staff member have signed in within 15 minutes to rebuild an analytics projection?
+- **Why.** FIX-INT-002 (OD-INT-002-01, option A) made `DefineMetric` a power action and `RebuildProjection` not, because a rebuild re-derives the same content from the canonical events. That holds only while the event source still has them: after 30 days (G-INT-004-1) a rebuild deletes history that is not re-derived. A command that can delete for good is at least as governed as one that defines a version.
+- **Options.** (A) Both commands are power actions. (B) As FIX-INT-002 built it: only `DefineMetric`.
+- **Built (FIX-INT-005).** A: the route declares it, `POWER_ACTIONS` and the published contract name it (`AUTH_RECENT_SIGN_IN_REQUIRED` added to its answers), and the matrix pins it (10 allowed cells, 50 refused). This amends OD-INT-002-01's option A to B of that entry ("both").
 
 
 
@@ -567,6 +569,7 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Why.** OD-W8-24 A makes every new command that changes a governed value a power action, added to `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`) with the founder told. A metric definition version changes what every later value of that metric means (as a message template version does). Rebuilding a projection re-derives the same content from the canonical events and changes no definition, so it is not one.
 - **Options.** (A) DefineMetric is a power action; RebuildProjection is not. (B) Both. (C) Neither.
 - **Engineering recommendation.** A (built). **Placeholder:** A.
+- **Amended 2026-12-02 (FIX-INT-005, G-INT-005-3): B is built.** `RebuildProjection` is a power action too.
 
 ### OD-INT-002-02 Complement and secondary suppression before any count is shown (owner; privacy mechanics; ask, with OD-W9-15)
 

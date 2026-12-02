@@ -155,7 +155,8 @@ const ROWS: readonly Row[] = [
     method: 'POST',
     path: (f) => `/projections/${f.projectionKey}/rebuild`,
     body: () => ({ expected_version: 1, reason: REASON }),
-    power: false,
+    // G-INT-005-3: a rebuild deletes what the event source may no longer hold
+    power: true,
     check: (got) =>
       status(got, 200) ??
       (JSON.stringify(got.data).includes('REBUILDING') ? undefined : JSON.stringify(got.data)),
@@ -325,10 +326,13 @@ describe('FIX-INT-005: the Intelligence authorization matrix (6 routes x 10 acto
         'staff',
       ]);
     }
-    // only DefineMetric is a power action (OD-INT-002-01)
+    // the two commands are power actions (OD-INT-002-01, G-INT-005-3); no read is
     expect(ROWS.filter((r) => r.power).map((r) => r.operationId)).toEqual([
       'defineAnalyticsMetric',
+      'rebuildAnalyticsProjection',
     ]);
+    expect(ROWS.filter((r) => r.power).every((r) => r.method === 'POST')).toBe(true);
+    expect(ROWS.filter((r) => r.method === 'POST').every((r) => r.power)).toBe(true);
   });
 
   for (const row of ROWS) {
@@ -394,12 +398,12 @@ describe('FIX-INT-005: the Intelligence authorization matrix (6 routes x 10 acto
     }, 120_000);
   }
 
-  test('the matrix ran every cell: 11 allowed and 49 refused, and the counts cannot shrink without this file changing', () => {
+  test('the matrix ran every cell: 10 allowed and 50 refused, and the counts cannot shrink without this file changing', () => {
     const allowed = ROWS.reduce((n, r) => n + allowedKinds(r).length, 0);
-    expect(allowed).toBe(11);
+    expect(allowed).toBe(10);
     expect(executed.allow).toBe(allowed);
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
-    expect(executed.deny).toBe(49);
+    expect(executed.deny).toBe(50);
   });
 
   test('the four reads answer no person, case, contact data or free text, and the three analytics reads write nothing', async () => {

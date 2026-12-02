@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-9/FIX-INT-005.md` (READY; completed by this pull request). Wave 9, sequence 11 of 16, P0, owner `intelligence`. Review tier **HIGH** (privacy of derived data, authorization, consent).
 **Branch:** `claude/project-thread-34vzjk-int005`, stacked on FIX-INT-004 (pull request #643); it merges after #643.
-**A proving requirement** (the FIX-ENG-005, FIX-FUL-005, FIX-SVC-005 and FIX-GROW-005 shape): the deliverable is test evidence. No production behaviour, migration, route, event or contract changes (one source comment corrected, section 6).
+**A proving requirement** (the FIX-ENG-005, FIX-FUL-005, FIX-SVC-005 and FIX-GROW-005 shape): the deliverable is test evidence. One production change, for the one question the review raised (section 6): `RebuildProjection` becomes a staff power action. No migration or event change.
 **Plan gate:** the owner removed the plan-approval gate (2026-10-31); every recommended option below is adopted and built, marked **lead-adopted**. The lead may overturn any in review.
 **Binding:** OD-W9-14 A (a withdrawal deletes; the consent is read live), OD-W9-15 (no minimum group size named: every count withheld), OD-W9-24 A (failure fallback before Operations; for a job, as built: the run's result and one warning, section 5), OD-W9-06 shape (only `platform_admin` holds an analytics key), FIX-INT-002 D-1 to D-13, FIX-INT-004 D-1 to D-18, hand-off H-3 of the FIX-INT-004 plan, the FIX-ENG-005 house pattern.
 
@@ -10,14 +10,14 @@
 
 | Source | Finding |
 | --- | --- |
-| Routes | `apps/api/src/routes/intelligence.ts` declares **6** staff routes under `/api/v1/manage/analytics`; keys `analytics.read` (3 reads), `analytics-evaluation.read`, `analytics-metric.define`, `analytics-projection.rebuild`, none resource-typed; one power action (`defineAnalyticsMetric`, OD-INT-002-01) |
+| Routes | `apps/api/src/routes/intelligence.ts` declares **6** staff routes under `/api/v1/manage/analytics`; keys `analytics.read` (3 reads), `analytics-evaluation.read`, `analytics-metric.define`, `analytics-projection.rebuild`, none resource-typed; one power action when read (`defineAnalyticsMetric`, OD-INT-002-01); two since this requirement (section 6) |
 | Commands | `application.commands` exposes **3**: two staff (`userActor`): `defineMetric`, `rebuildProjection`; one system (`systemActor`): `recordModelEvaluation` |
 | Consumers | **20** (FIX-INT-004): eight projection, seven of the evaluation loop, the consent withdrawal, four of account erasure |
 | Jobs | 2 on the core scheduler (`intelligence-compute-metrics`, `intelligence-rebuild-analytics-projection`), each in a loop of its own (FIX-DATA-007); the erasure pass is exposed, not scheduled |
 | Audit | 15 action literals in `src/` |
 | Already proved | The static and live column scans (FIX-INT-001 D-14), the answer-shape walk of the published routes (`intelligence-contract.test.ts`), the small-group boundary at N-1 and N at domain and HTTP level (FIX-INT-002), the erasure protocol (FIX-INT-004). This requirement does not repeat them; section 5 names them where a criterion rests on them |
 
-No ADR, no migration, no contract change (the requirement: no new routes, events or data).
+No ADR, no migration, no new route, event or data. One answer code added to one published operation (section 6).
 
 ## 2. Decisions (all lead-adopted)
 
@@ -41,7 +41,7 @@ No ADR, no migration, no contract change (the requirement: no new routes, events
 
 ## 3. HTTP matrix (6 routes x 10 kinds, real `Authorizer`)
 
-Allowed: `staff` and `staffNotRecent` on the five ordinary routes (`rebuildAnalyticsProjection` among them: G-INT-005-3); `staff` only on `defineAnalyticsMetric`. Denied: anonymous 401 `AUTH_REQUIRED`; staff one factor 401 `AUTH_MULTI_FACTOR_REQUIRED`; staff too old 401 `AUTH_SESSION_TOO_OLD`; staff not recent on the power action 401 `AUTH_RECENT_SIGN_IN_REQUIRED`; every other kind 403 `AUTH_FORBIDDEN` (the operations agent included). **11 allowed cells, 49 denied cells**; the suite fails if either count changes. An allowed cell is shown by its answer: 200 with the asked metric or the `REBUILDING` projection, or the handler's own refusal (409 up to date for a metric already at the catalogue's only version; 404 for an evaluation id that does not exist), which a refused caller never reaches.
+Allowed: `staff` and `staffNotRecent` on the four reads; `staff` only on the two commands, `defineAnalyticsMetric` and `rebuildAnalyticsProjection` (power actions; the second since this requirement, G-INT-005-3). Denied: anonymous 401 `AUTH_REQUIRED`; staff one factor 401 `AUTH_MULTI_FACTOR_REQUIRED`; staff too old 401 `AUTH_SESSION_TOO_OLD`; staff not recent on a power action 401 `AUTH_RECENT_SIGN_IN_REQUIRED`; every other kind 403 `AUTH_FORBIDDEN` (the operations agent included). **10 allowed cells, 50 denied cells**; the suite fails if either count changes. An allowed cell is shown by its answer: 200 with the asked metric or the `REBUILDING` projection, or the handler's own refusal (409 up to date for a metric already at the catalogue's only version; 404 for an evaluation id that does not exist), which a refused caller never reaches.
 
 ## 4. Acceptance criteria mapped to tests
 
@@ -62,17 +62,18 @@ OD-W9-14 (A, placeholder proved: a withdrawal deletes), OD-W9-15 (undecided: eve
 
 ## 6. Production changes
 
-No behaviour change. One comment: the header of `jobs.ts` said a job step is bounded by "the database statement timeout"; none is set (review M-1, G-INT-005-2).
+- **`RebuildProjection` is a staff power action** (`apps/api/src/routes/intelligence.ts`, `power: true`; review M-2, G-INT-005-3). A rebuild deletes every fact and value and re-derives only what the event source still holds (30 days, G-INT-004-1), so it now needs a sign-in within 15 minutes, as `DefineMetric` does. Adopted by the lead under the owner's standing rule and OD-W8-24 A (2026-12-02), reported to the owner, whose list it is. With it: `POWER_ACTIONS` and its pin, the route table test, the FIX-INT-002 routes suite (an old sign-in is now refused on the rebuild), the published contract (`AUTH_RECENT_SIGN_IN_REQUIRED` added to the operation's answers; `contracts:validate` passes, no generated client changes), the API contract specification and the domain specification amendment. No screen calls the route yet (FIX-MGMT-011).
+- One comment: the header of `jobs.ts` said a job step is bounded by "the database statement timeout"; none is set (review M-1, G-INT-005-2).
 
 ## 7. Gaps registered (Wave 9 register)
 
 - **G-INT-005-1** A canonical event recorded at the source behind the rebuild's watermark (its producer committed after the replay had passed its instant) is not replayed: the replay reads forward only. The rebuild completes at the head one fact short. The event's own delivery (every recorded event gets one from the outbox dispatcher) records the fact, and `ComputeMetrics` then marks the projection `STALE` if the day was already computed, so staff rebuild. Proved as built in `rebuild-battery`. The fact is missing for good only if that delivery fails for good; a stalled rebuild (G-INT-005-2) is one way to get there.
 - **G-INT-005-2** Nothing bounds a rebuild step that waits on its source: the run bound is checked between steps and no statement timeout is set for a job. No service path waits on it (D-13), but Intelligence's own projection consumers do (under the consumer runner's lock timeout, so they fail and retry), and so do a consent withdrawal and the erasure pass (they lock the projection `SHARE`, FIX-INT-004 review M-1). Recommended: a statement timeout on job steps, set by the scheduler.
-- **G-INT-005-3** `RebuildProjection` is not a staff power action, and the matrix pins that. The FIX-INT-002 reason (it re-derives the same content) holds only while the outbox still has the events (30 days, G-INT-004-1). The power-action list is the owner's (ADR-0014 decision 2); recommended: add it. The G-INT-004-1 text that called it a power action is corrected.
+- **G-INT-005-3** `RebuildProjection` was not a staff power action. Adopted and built here (section 6); registered so the owner sees the list grown by one.
 
 ## 8. Findings
 
-None that needed a behaviour change. Observations: a staff command given a registered system actor's id as a user id is also refused by the audit writer (`ACTOR_USER_REGISTERED`), a second layer behind the command's own check; the head check of a rebuild is held twice, by the job and by the domain operation `completeRebuild`; a seeded-role check holds the allowed kinds to the migrated seeds (only `platform_admin` holds an `analytics` key). Not covered as actor kinds: a revoked `platform_admin` and a suspended user (the pipeline's own suites, `authorization-matrix.integration.test.ts`).
+One (review M-2, section 6). Observations: a staff command given a registered system actor's id as a user id is also refused by the audit writer (`ACTOR_USER_REGISTERED`), a second layer behind the command's own check; the head check of a rebuild is held twice, by the job and by the domain operation `completeRebuild`; a seeded-role check holds the allowed kinds to the migrated seeds (only `platform_admin` holds an `analytics` key). Not covered as actor kinds: a revoked `platform_admin` and a suspended user (the pipeline's own suites, `authorization-matrix.integration.test.ts`).
 
 ## 9. Break-by-hand table
 
@@ -80,6 +81,7 @@ None that needed a behaviour change. Observations: a staff command given a regis
 | --- | --- | --- | --- |
 | B-1 | `rebuildAnalyticsProjection` authorised on `analytics.read` (`routes/intelligence.ts`) | `intelligence-matrix` | the inventory failed |
 | B-2 | `defineAnalyticsMetric` no longer a power action (`routes/intelligence.ts`) | `intelligence-matrix` | 2 failed |
+| B-2b | `rebuildAnalyticsProjection` no longer a power action (`routes/intelligence.ts`) | `intelligence-matrix` | 3 failed |
 | B-3 | The staff rebuild keeps the stored values (`projection-commands.ts`) | `rebuild-battery` | 6 failed |
 | B-4 | A rebuild completes without the head check (`jobs.ts`; and with the domain check of `projection-operations.ts` removed too) | `rebuild-battery` | the invariant 6 test failed in both forms |
 | B-5 | A ratio counts its numerator as its denominator (`jobs.ts`) | `rebuild-battery` | the oracle failed from the first test |
@@ -112,7 +114,7 @@ An independent reviewer read the requirement, this record, the suites and the co
 | Finding | Resolution |
 | --- | --- |
 | M-1 the record said the statement timeout bounds a stuck rebuild step; none is set for a job | Record, register (G-INT-005-2) and the `jobs.ts` comment corrected; the fix is a hand-off to the scheduler |
-| M-2 the matrix pins `RebuildProjection` as not a power action while G-INT-004-1 called it one | The G-INT-004-1 text corrected (the route never was); the question registered for the owner's list as G-INT-005-3 with a recommendation; not changed here |
+| M-2 the matrix pinned `RebuildProjection` as not a power action while G-INT-004-1 called it one | Made a power action (section 6), adopted under the standing rule and registered as G-INT-005-3 for the owner; the matrix row flipped (10 allowed, 50 refused); B-2b |
 | M-3 the lock inventory describes the scripted source, and the tick count cannot fail for a lock reason | D-13 and the suite header say so; lock modes and advisory locks are now asserted; the composed source's read lock on the outbox table is named |
 | M-4 the fingerprint cannot see the outbox: a prediction announced again on a redelivery passed | The announcement count is asserted after the redelivery and the unmarked run; a concurrent unmarked pair added for every consumer; B-17 |
 | M-5 the record claimed the DONE status and ledger row before they were in the diff | Set in the completing commit with the pull request number |
