@@ -1552,4 +1552,102 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
     });
   });
+
+  describe('Part 9: the EvaluatePayouts job', () => {
+    const JOB_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.reconcile-payments'];
+    const runJob = (batch = 500) => app.jobs.evaluatePayouts({ batch });
+    const waiting = async (): Promise<number> =>
+      Number(
+        (
+          await rows<{ n: string }>(
+            "SELECT count(*)::text AS n FROM commerce.payouts WHERE state = 'NOT_ELIGIBLE'",
+          )
+        )[0]?.n,
+      );
+    const movesOf = (payoutId: string) =>
+      world.recorded.flatMap((entry) =>
+        entry.records
+          .filter((record) => record.aggregateId === payoutId)
+          .map((record) => [record.operation, record.to, entry.actor.type, entry.actor.id]),
+      );
+
+    test('an eligible payout is held for a person: NOT_ELIGIBLE -> ELIGIBLE -> HOLD under the job actor, one audit row, nothing released', async () => {
+      const s = await favourable();
+      const summary = await runJob();
+      expect(summary.outcomes.evaluation_held).toBe(1);
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'HOLD', version: 3 });
+      expect(movesOf(s.payout.id)).toEqual([
+        ['markPayoutEligible', 'ELIGIBLE', 'system', JOB_ACTOR],
+        ['placePayoutHold', 'HOLD', 'system', JOB_ACTOR],
+      ]);
+      const audit = (await readAuditEvents(db(), { actorId: JOB_ACTOR })).filter(
+        (row) => row.resource_id === s.payout.id,
+      );
+      expect(audit.map((row) => row.action)).toEqual(['payout.eligibility.evaluate']);
+      // the job never releases: no intent, no provider call
+      expect(await intents(s.payout.id)).toEqual([]);
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+
+      // held payouts are not looked at again
+      world.recorded.length = 0;
+      expect((await runJob()).outcomes.evaluation_held).toBeUndefined();
+      expect(movesOf(s.payout.id)).toEqual([]);
+    });
+
+    test('not eligible: nothing moves, nothing is audited, the reasons are counted', async () => {
+      const s = await seedPayout();
+      world.policies.set(RULE_POLICY, { version: 1, values: TEST_RULE });
+      world.risk.set(s.payeeOrganizationId, 'CLEAR');
+      await recordPayee(s);
+      // the work is not known complete
+      const summary = await runJob();
+      expect(summary.outcomes.evaluation_reason_work_completion_unknown).toBeGreaterThanOrEqual(1);
+      expect(summary.outcomes.evaluation_held).toBeUndefined();
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+      expect(world.recorded).toEqual([]);
+      expect(
+        (await readAuditEvents(db(), { actorId: JOB_ACTOR })).filter(
+          (row) => row.resource_id === s.payout.id,
+        ),
+      ).toEqual([]);
+    });
+
+    test('no active release rule: every other input holds and still nothing is eligible (fail closed)', async () => {
+      const s = await favourable();
+      world.policies.delete(RULE_POLICY);
+      const summary = await runJob();
+      expect(summary.outcomes.evaluation_reason_release_rule_unconfigured).toBe(1);
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+      expect(world.recorded).toEqual([]);
+    });
+
+    test('a risk hold that cannot be read (as with no risk port composed): nothing is eligible', async () => {
+      const s = await favourable();
+      world.risk.delete(s.payeeOrganizationId);
+      const summary = await runJob();
+      expect(summary.outcomes.evaluation_held).toBeUndefined();
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+    });
+
+    test('batches walk every waiting payout and start again from the first; a stop asked before the run does nothing', async () => {
+      await seedPayout();
+      await seedPayout();
+      const total = await waiting();
+      expect(total).toBeGreaterThanOrEqual(2);
+      let examined = 0;
+      for (let run = 0; run < total; run += 1) {
+        const summary = await runJob(1);
+        expect(summary.examined).toBe(1);
+        examined += summary.examined;
+      }
+      expect(examined).toBe(total);
+      // the end: an empty batch, then the walk starts again
+      expect((await runJob(1)).examined).toBe(0);
+      expect((await runJob(1)).examined).toBe(1);
+      expect(await app.jobs.evaluatePayouts({ shouldStop: () => true })).toMatchObject({
+        examined: 0,
+        interrupted: true,
+      });
+    });
+  });
 });

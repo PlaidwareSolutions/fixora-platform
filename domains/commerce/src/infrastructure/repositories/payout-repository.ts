@@ -9,6 +9,7 @@ import {
   COMMERCE_WRITE_CONFLICT,
 } from '../../domain/errors/commerce-errors.js';
 import { isMintedChange } from '../../domain/state-machines/changes.js';
+import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import {
   assertThat,
   isAmount,
@@ -317,6 +318,33 @@ export function createPayoutRepository(): PayoutRepository {
           });
         }),
       );
+    },
+
+    async listPayoutsAwaitingEvaluation(tx: Transaction, input) {
+      const operation = 'listPayoutsAwaitingEvaluation';
+      assertTransaction(tx, operation);
+      assertThat(
+        input.afterId === undefined || isUuid(input.afterId),
+        operation,
+        'afterId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const rows = (
+        await tx.query<PayoutRow>(
+          `SELECT ${PAYOUT_COLUMNS} FROM commerce.payouts
+           WHERE state = $3 AND ($1::uuid IS NULL OR id > $1::uuid)
+           ORDER BY id LIMIT $2`,
+          // the state a payout is created in, read from the machine: no state literal here
+          [input.afterId ?? null, input.limit, PAYOUT_MACHINE.initial],
+        )
+      ).rows;
+      return Object.freeze(rows.map(toPayout));
     },
 
     async listPayoutsOfPayee(tx: Transaction, payeeOrganizationId, limit) {

@@ -97,6 +97,7 @@ findUsersByEmail
 generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
+getAiCost
 getAnalysisStatus
 getAnalyticsDashboardProjection
 getAnalyticsGeoDensity

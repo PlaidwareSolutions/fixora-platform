@@ -17035,6 +17035,88 @@
         ]
       }
     },
+    "/api/v1/manage/ai-cost": {
+      "get": {
+        "operationId": "getAiCost",
+        "summary": "The recorded AI provider cost of a month",
+        "description": "GetAiCost (FIX-DIAG-012; OD-W2-12): what the AI provider cost in one calendar month (UTC) in this environment, summed from the stored record of billed provider answers, beside the monthly ceiling of 50 US dollars the owner decided. The ceiling is monitored and never a hard stop: no call is refused for cost, and the answer states no verdict. Money is whole micro-US-dollars (1 USD = 1,000,000), each call rounded up from the committed price list; a call with no price is counted in unpriced_calls and is not in the cost. A month with no call answers zeros. Calls made before the record existed are not in it. No case, no person, no single call. A malformed month, a repeated or an unknown query parameter is 400 DIAGNOSIS_REQUEST_INVALID. Read only. Staff route: two factors and the staff session. Permission ai-rollout.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "description": "The calendar month as YYYY-MM (UTC); the current month when absent.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[2-9][0-9]{3}-(0[1-9]|1[0-2])$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiCostResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/ai-rollouts": {
       "get": {
         "operationId": "listAiRollouts",
@@ -50966,6 +51048,74 @@
           },
           "version": {
             "$ref": "#/components/schemas/RuleVersionResponse"
+          }
+        }
+      },
+      "AiCostResponse": {
+        "description": "GetAiCost (FIX-DIAG-012): the recorded AI provider cost of one calendar month (UTC) of this environment beside the monthly ceiling (OD-W2-12; monitored, never a hard stop). Sums only: no case, no person, no single call.",
+        "type": "object",
+        "required": [
+          "month",
+          "period_start",
+          "period_end",
+          "currency",
+          "calls",
+          "unpriced_calls",
+          "input_units",
+          "output_units",
+          "cost_micro_usd",
+          "monthly_ceiling_micro_usd"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^[2-9][0-9]{3}-(0[1-9]|1[0-2])$"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "description": "Exclusive.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ]
+          },
+          "calls": {
+            "description": "Billed provider answers recorded in the month.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "unpriced_calls": {
+            "description": "Those with no price: their cost is unknown and is not in cost_micro_usd.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "input_units": {
+            "description": "Units (tokens) the provider reported reading.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "output_units": {
+            "description": "Units (tokens) the provider reported writing.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost_micro_usd": {
+            "description": "Whole micro-US-dollars (1 USD = 1,000,000), each call rounded up.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthly_ceiling_micro_usd": {
+            "description": "The monthly ceiling the owner decided (OD-W2-12), in whole micro-US-dollars.",
+            "type": "integer",
+            "minimum": 0
           }
         }
       },

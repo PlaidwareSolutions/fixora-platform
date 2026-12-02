@@ -526,3 +526,12 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm`, each with the reason and the operation id; the confirmation adds the item, the confirmer, the result and the provider event when a webhook is its source.
 - **Not built (register G-COM-002-10).** A release the provider answered `PENDING` and never reported on is not settled by a `READ`.
 
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Part 9 (the `EvaluatePayouts` job; section 14)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P9-D1 to P9-D7) and OD-W6-07 option A. The text above is unchanged; this amendment adds to it.
+
+- **Job `EvaluatePayouts`.** It runs inside each run of `ReconcilePayments`, after its sweeps. Each payout still `NOT_ELIGIBLE` is evaluated with the inputs and the rule of `EvaluatePayoutEligibility`, 100 a run. An eligible payout moves to `ELIGIBLE` and then `HOLD` in one transaction, with `PAYOUT_ELIGIBLE`, `PAYOUT_HELD` and one audit row `payout.eligibility.evaluate` under the job's system actor. A payout that is not eligible is left as it is and nothing is written.
+- **It never releases.** A held payout waits for a person's `ReleasePayout`. `ReleaseEligiblePayouts` stays not built.
+- **Fail closed.** No active release rule, or a block state that cannot be read, leaves the payout `NOT_ELIGIBLE`.

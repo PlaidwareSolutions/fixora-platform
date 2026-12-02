@@ -146,7 +146,7 @@ export async function getPayoutAsStaff(
 export async function releaseRuleOf(
   runtime: PayoutRuntime,
   payout: Payout,
-  actor: UserActor,
+  actor: UserActor | { readonly type: 'system'; readonly id: string },
 ): Promise<PayoutReleaseRule | null> {
   if (runtime.policy === undefined) return null;
   let decision;
@@ -157,7 +157,7 @@ export async function releaseRuleOf(
       scope: { geography: {} },
       context: { payout_id: payout.id },
       operationId: runtime.newId(),
-      actor: { type: 'user', id: actor.userId },
+      actor: 'userId' in actor ? { type: 'user', id: actor.userId } : actor,
     });
   } catch (error) {
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
