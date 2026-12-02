@@ -1,6 +1,6 @@
 # FIX-DIAG-012 - Diagnosis & AI: AI provider cost record and its staff read
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth and Intelligence
 **Sequence:** unnumbered row, before 14 (added on 2026-12-02 under the owner's standing rule, gap G-MGMT-007-1; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P1
@@ -26,14 +26,14 @@ Staff holding the AI rollout read permission (`platform_admin` only, OD-W9-17); 
 
 ## Primary Flow
 
-1. An expand migration adds an append-only table of billed provider calls to `diagnosis`: the instant, the provider and model, the input and output units and the cost in whole micro-US-dollars (ADR-0018; absent when the price list has no price for the call). It holds no case, no person and no content.
+1. An expand migration adds an append-only table of billed provider calls to `diagnosis`: the instant, the model, prompt and rule versions the send ran as (the model version names the provider and the model), the input and output units and the cost in whole micro-US-dollars (ADR-0018; absent when the price list has no price for the call). It holds no case, no person and no content.
 2. The AI worker records one row for every answer the provider billed, usable or not, through a Diagnosis command, beside the counter it already keeps.
 3. A staff read answers, for one calendar month (UTC), the recorded cost, the number of calls, the number of unpriced calls and the monthly ceiling.
 
 ## Business Rules / Invariants
 
 - The ceiling is monitored, never a hard stop (FIX-DIAG-007 P2-9): no call is refused or delayed for cost.
-- Recording a cost never fails or delays the analysis it belongs to, and never changes a case.
+- Recording a cost never fails the analysis it belongs to, and never changes a case. It is one short write before the answer is judged, never retried.
 - The record is written once: no update, no delete outside a retention rule the plan sets.
 - Money is whole micro-US-dollars, never a fraction (ADR-0018).
 
@@ -43,11 +43,11 @@ None.
 
 ## Authorization
 
-Server-side; the existing AI rollout read permission, or a key of its own if the plan finds a reason. Cross-role refusals are negative-tested.
+Server-side; the existing AI rollout read permission `ai-rollout.read` (`platform_admin` only; plan D-7). Cross-role refusals are negative-tested.
 
 ## API Contracts
 
-One additive staff read. Set by the plan; contract and generated client updated with it.
+One additive staff read: `GET /api/v1/manage/ai-cost` (`getAiCost`), optional `month=YYYY-MM` (UTC; absent, the current month), answering `AiCostResponse` (plan D-5). Contract and generated client updated with it.
 
 ## Events Published
 
@@ -67,19 +67,19 @@ One expand migration (the cost record), taking the next free migration number on
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan. A failed write of the record is counted and logged, never silent.
+Idempotent on the worker's id of the call. No audit row: the record names no person and the read is sums only. A failed write of the record is counted (`diagnosis.ai_cost_record_failures`) and logged with its figures, never silent. No ops fallback: the provider's invoice stays the authority (plan section 5).
 
 ## Acceptance Criteria
 
-- [ ] Every billed provider answer, a malformed one included, leaves one record with its units and cost; an answer with no price leaves a record with no cost and is counted as unpriced.
-- [ ] A failed write of the record does not fail the analysis and is counted.
-- [ ] The staff read returns a month's cost, call count, unpriced count and the ceiling; a month with no call returns zeros.
-- [ ] The record holds no case, person or content, and cannot be updated or deleted by the application.
-- [ ] Only the permitted staff role reads it; every other role is refused.
+- [x] Every billed provider answer, a malformed one included, leaves one record with its units and cost; an answer with no price leaves a record with no cost and is counted as unpriced.
+- [x] A failed write of the record does not fail the analysis and is counted.
+- [x] The staff read returns a month's cost, call count, unpriced count and the ceiling; a month with no call returns zeros.
+- [x] The record holds no case, person or content, and cannot be updated or deleted by the application.
+- [x] Only the permitted staff role reads it; every other role is refused.
 
 ## Tests
 
-Set by the plan: the worker's record on the fake provider, the read's months and boundaries, the authorization matrix.
+The worker's record on the fake provider and on a real database, the read's months and boundaries, the route over HTTP, the authorization matrix (plan section 4).
 
 ## Out of Scope
 

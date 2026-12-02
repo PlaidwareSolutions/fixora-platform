@@ -59,18 +59,26 @@ function rig(
     answer?: unknown;
     behaviours?: Behaviour[];
     versions?: AnalysisVersionSource;
+    costRecordFails?: boolean;
   } = {},
 ) {
   const exporter = createMemoryExporter();
   const telemetry = createTelemetry({ identity, exporter });
-  const logger = createLogger({ identity, sink: createMemorySink() });
+  const sink = createMemorySink();
+  const logger = createLogger({ identity, sink });
   const recorded: { analysis: { kind: string; reason?: string } }[] = [];
+  const providerCalls: Record<string, unknown>[] = [];
   const diagnosis = {
     queries: { getOrchestrationPlan: () => Promise.resolve(options.plan ?? plan()) },
     commands: {
       recordAIAnalysis: (_tx: unknown, input: { analysis: { kind: string; reason?: string } }) => {
         recorded.push(input);
         return Promise.resolve({ data: { accepted: input.analysis.kind === 'output' } });
+      },
+      recordAiProviderCall: (_tx: unknown, input: Record<string, unknown>) => {
+        if (options.costRecordFails === true) return Promise.reject(new Error('database down'));
+        providerCalls.push(input);
+        return Promise.resolve({ recorded: true });
       },
     },
   } as unknown as DiagnosisApplication;
@@ -109,7 +117,20 @@ function rig(
   });
   const metric = (name: string) =>
     exporter.records.filter((r) => r.kind === 'metric' && r.name === name);
-  return { orchestrator, provider, consent, recorded, metric, store, lease, diagnosis };
+  const warnings = () =>
+    sink.records.filter((r) => r.level === 'warn' && r.message === 'ai provider call not recorded');
+  return {
+    orchestrator,
+    provider,
+    consent,
+    recorded,
+    providerCalls,
+    warnings,
+    metric,
+    store,
+    lease,
+    diagnosis,
+  };
 }
 
 const run = (r: ReturnType<typeof rig>) => r.orchestrator.run({ eventId: EVENT, caseId: CASE });
@@ -351,6 +372,91 @@ describe('AC-P2-03: money', () => {
     ]);
     expect(everything).not.toContain(CASE);
     expect(everything).not.toContain(USER);
+  });
+});
+
+describe('FIX-DIAG-012: a billed answer is stored as a cost record', () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  test('one record per billed answer: the units, the cost, a fresh call id, no case and no person', async () => {
+    const r = rig();
+    await run(r);
+    await run(r);
+    expect(r.providerCalls).toHaveLength(2);
+    const [first, second] = r.providerCalls;
+    expect(Object.keys(first ?? {}).sort()).toEqual([
+      'actor',
+      'callId',
+      'costMicroUsd',
+      'inputUnits',
+      'outputUnits',
+    ]);
+    expect(first).toMatchObject({
+      actor: { type: 'system' },
+      inputUnits: 1000,
+      outputUnits: 200,
+      costMicroUsd: 4400,
+    });
+    expect(String(first?.callId)).toMatch(UUID);
+    expect(second?.callId).not.toBe(first?.callId);
+    const stored = JSON.stringify(r.providerCalls);
+    expect(stored).not.toContain(CASE);
+    expect(stored).not.toContain(USER);
+    expect(r.metric('diagnosis.ai_cost_record_failures')).toHaveLength(0);
+  });
+
+  test('an unpriced answer is recorded with no cost; a malformed cost is no cost', async () => {
+    for (const costMicroUsd of [undefined, -1, 1.5, '10']) {
+      const r = rig({
+        answer: {
+          schemaVersion: 1,
+          output: { outcome: 'RESULT_READY' },
+          usage: { inputUnits: 5, outputUnits: 2 },
+          ...(costMicroUsd === undefined ? {} : { costMicroUsd }),
+        },
+      });
+      await run(r);
+      expect(r.providerCalls).toMatchObject([
+        { inputUnits: 5, outputUnits: 2, costMicroUsd: null },
+      ]);
+    }
+  });
+
+  test('a malformed answer is still billed and still recorded', async () => {
+    const r = rig({
+      answer: {
+        schemaVersion: 1,
+        output: null,
+        usage: { inputUnits: 1000, outputUnits: 200 },
+        costMicroUsd: 4400,
+      },
+    });
+    await run(r);
+    expect(r.providerCalls).toMatchObject([{ costMicroUsd: 4400 }]);
+    expect(r.recorded[0]?.analysis).toEqual({ kind: 'failure', reason: 'MALFORMED_OUTPUT' });
+  });
+
+  test('nothing sent or no usage reported: nothing is recorded', async () => {
+    const blocked = rig();
+    blocked.consent.withdraw(USER);
+    await run(blocked);
+    expect(blocked.providerCalls).toHaveLength(0);
+    const noUsage = rig({ answer: { schemaVersion: 1, output: { outcome: 'RESULT_READY' } } });
+    await run(noUsage);
+    expect(noUsage.providerCalls).toHaveLength(0);
+  });
+
+  test('a record that cannot be written never fails the analysis: it is counted and logged with its figures', async () => {
+    const r = rig({ costRecordFails: true });
+    expect(await run(r)).toBe('analysed');
+    expect(r.recorded.map((x) => x.analysis.kind)).toEqual(['output']);
+    expect(r.metric('diagnosis.ai_cost_record_failures')).toHaveLength(1);
+    // the counter of the spend is kept whatever became of the record
+    expect(r.metric('diagnosis.ai_cost_micro_usd')).toHaveLength(1);
+    const warnings = r.warnings();
+    expect(warnings).toHaveLength(1);
+    expect(JSON.stringify(warnings)).toContain('4400');
+    expect(JSON.stringify(warnings)).not.toContain(CASE);
   });
 });
 

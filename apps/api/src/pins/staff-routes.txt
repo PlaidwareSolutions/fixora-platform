@@ -54,6 +54,7 @@ executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
 getAITrace
+getAiCost
 getAnalyticsDashboardProjection
 getAnalyticsGeoDensity
 getAnalyticsMetric

@@ -178,6 +178,10 @@ pinned) and the `diagnosisAi` configuration section.
   a per-case lease around the call. Nothing in `main.ts` passes `media`, so nothing runs yet.
 - Telemetry: `diagnosis.ai_cost_micro_usd` (the $50 monthly ceiling is monitored on its sum),
   `diagnosis.ai_unpriced_calls`, `diagnosis.ai_sends_blocked`, with the units and latency of Part 1.
+- Each billed answer is also stored through Diagnosis & AI's `RecordAiProviderCall` (FIX-DIAG-012):
+  units and cost, no case and no person. A write that fails is counted in
+  `diagnosis.ai_cost_record_failures` and logged, and the analysis goes on. Staff read the month's
+  sum at `GET /api/v1/manage/ai-cost`.
 - No test reaches the network: the adapter takes an injected `fetch`, and the tests replace the
   ambient one with a tripwire. Plan section 13 of `docs/implementation/FIX-DIAG-007-plan.md` has the
   decisions, the proof and the owner's steps.
