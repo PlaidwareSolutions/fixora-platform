@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
@@ -7,6 +8,7 @@ import {
   boundaryFindings,
   importFindings,
   importFindingsFor,
+  stripComments,
 } from './boundary-scan.test-support.js';
 
 /**
@@ -91,5 +93,76 @@ describe('FIX-INT-001 D-19: the source touches only the intelligence schema', ()
     expect(importFindings("const reimport = 1; const s = 'imported';")).toEqual([]);
     expect(importFindings('const m = await import(`${name}`);')).toEqual([]);
     expect(importFindings("import { a } from './own.js';")).toEqual([]);
+  });
+});
+
+/**
+ * FIX-INT-005 (invariant 1, "analytics cannot mutate transactional domain truth"): no Intelligence
+ * module, the application layer and the tests' support included, imports another domain: not its
+ * command surface (`/application`), not any other entry, and not by a relative path that leaves
+ * this package. The package declares no other domain as a dependency either, so no such import
+ * could resolve.
+ */
+const everySource = readdirSync(root, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ts'))
+  .map((name) => ({ name, text: readFileSync(`${root}${name}`, 'utf8') }));
+const SPECIFIER = /(?<![\w$.])(?:from\s*|import\s*(?:\(\s*)?)(['"`])([^'"`\n$]+)\1/g;
+/** Imports of `source` at `name` that name another domain or leave `src/`. */
+function foreignDomainImports(name: string, source: string): string[] {
+  return [...stripComments(source).matchAll(SPECIFIER)]
+    .map((m) => m[2] ?? '')
+    .filter((specifier) =>
+      specifier.startsWith('.')
+        ? posix.normalize(posix.join(posix.dirname(name), specifier)).startsWith('..')
+        : specifier.startsWith('@fixora/domain-') || /(^|\/)domains\//.test(specifier),
+    );
+}
+
+describe('FIX-INT-005 invariant 1: no Intelligence module imports another domain', () => {
+  test('every source and test file of the package is scanned', () => {
+    expect(everySource.length).toBeGreaterThan(sources.length);
+    expect(everySource.some((s) => s.name.startsWith('application/commands/'))).toBe(true);
+  });
+
+  test('no file imports a domain package or reaches out of the package by a relative path', () => {
+    for (const { name, text } of everySource) {
+      // this file holds the probes of the scans as sample text, and imports only what is above
+      if (name === 'infrastructure/repositories/boundary.test.ts') continue;
+      expect(foreignDomainImports(name, text), name).toEqual([]);
+    }
+  });
+
+  test('the package depends on no other domain', () => {
+    const manifest = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8'),
+    ) as Record<string, Record<string, string> | undefined>;
+    const declared = ['dependencies', 'devDependencies', 'peerDependencies'].flatMap((field) =>
+      Object.keys(manifest[field] ?? {}),
+    );
+    expect(declared.length).toBeGreaterThan(5);
+    expect(declared.filter((d) => d.startsWith('@fixora/domain-'))).toEqual([]);
+  });
+
+  test('the scan sees what it must: a command surface, a bare domain entry, a relative escape and a dynamic import', () => {
+    const scope = '@fixora/';
+    const from = (specifier: string) => `import { x } from '${specifier}';`;
+    const at = 'application/commands/x.ts';
+    for (const specifier of [
+      `${scope}domain-diagnosis-ai/application`,
+      `${scope}domain-marketplace-fulfillment`,
+      `${scope}domain-commerce/events`,
+      '../../../../commerce/src/contracts/application.js',
+      '../../../../../domains/growth/src/index.js',
+    ]) {
+      expect(foreignDomainImports(at, from(specifier)), specifier).toEqual([specifier]);
+    }
+    expect(
+      foreignDomainImports(at, `const m = await import('${scope}domain-growth/application');`),
+    ).toHaveLength(1);
+    // own modules and the platform are not findings
+    expect(foreignDomainImports(at, from('../../contracts/events.js'))).toEqual([]);
+    expect(foreignDomainImports(at, from('./runtime.js'))).toEqual([]);
+    expect(foreignDomainImports(at, from(`${scope}platform-outbox`))).toEqual([]);
+    expect(foreignDomainImports('contracts/application.ts', from('../domain/x.js'))).toEqual([]);
   });
 });
