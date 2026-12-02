@@ -13,6 +13,8 @@ import { GROWTH_CAMPAIGN_RUN_NOT_FOUND } from '../../domain/errors/growth-errors
 import { GROWTH_ERASURE_OUT_OF_ORDER } from '../../domain/errors/growth-event-errors.js';
 import {
   type ContactEventCause,
+  recordSendFailure,
+  recordSent,
   suppressOnContactEvent,
 } from '../../domain/state-machines/recipient-operations.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
@@ -39,12 +41,27 @@ import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.j
  *   for the account intent (`source_domain = customer-identity`); a decision for an intent or a
  *   generation not yet seen is the retryable `GROWTH_ERASURE_OUT_OF_ORDER`.
  *
+ * - The send-outcome consumers (FIX-GROW-004 Part B, plan section 13; FIX-ENG-007 I-2):
+ *   `growth.notification-delivered` (`NOTIFICATION_DELIVERED`) and `growth.notification-failed`
+ *   (`NOTIFICATION_FAILED`) act only on the one event per promotional send that carries the
+ *   recipient reference and its outcome. `DELIVERED` moves the recipient `SEND_REQUESTED -> SENT`;
+ *   `REFUSED` and `FAILED` move it `SEND_REQUESTED -> FAILED` with the matching reason. Every other
+ *   event, an outcome the consumer's own event cannot carry, an unknown recipient and a recipient
+ *   no longer `SEND_REQUESTED` are acknowledged with no write: an ambiguous answer never becomes
+ *   `SENT` (specification section 17), and nothing here is retried forever.
+ *
  * No log line, audit row or error carries the person's id.
  */
 
 export const CONTACT_CONSUMERS = Object.freeze({
   consentWithdrawn: 'growth.consent-withdrawn',
   preferenceChanged: 'growth.preference-changed',
+} as const);
+
+/** FIX-GROW-004 Part B: the consumers of Engagement's settling events (FIX-ENG-007 I-2). */
+export const SEND_OUTCOME_CONSUMERS = Object.freeze({
+  delivered: 'growth.notification-delivered',
+  failed: 'growth.notification-failed',
 } as const);
 
 export const ERASURE_CONSUMERS = Object.freeze({
@@ -165,6 +182,67 @@ async function onPreferenceChanged(
     'MARKETING_PREFERENCE_DISABLED',
   );
   return moved > 0 ? 'applied' : 'skipped';
+}
+
+// the send-outcome consumers (Part B) -----------------------------------------------------------
+
+/** The outcome codes each settling event may carry (the pairings of Engagement's v2 schemas). */
+const OUTCOME_KINDS = Object.freeze({
+  [SEND_OUTCOME_CONSUMERS.delivered]: Object.freeze({ DELIVERED: 'ACCEPTED' }),
+  [SEND_OUTCOME_CONSUMERS.failed]: Object.freeze({ REFUSED: 'REFUSED', FAILED: 'FAILED' }),
+} as const);
+
+/**
+ * One settling event (FIX-ENG-007 I-2). In order:
+ * 1. an event that names no recipient (every transactional notice, every non-settling event, and
+ *    every version 1 event) is not an outcome: skipped;
+ * 2. a notice that is not promotional, a failed attempt that is not final, and an outcome code this
+ *    consumer's event cannot carry are ambiguous: nothing moves (section 17);
+ * 3. a recipient Growth does not hold (erased since, or never Growth's) is skipped: no later
+ *    delivery could find it either, so a retry would never end;
+ * 4. a recipient no longer `SEND_REQUESTED` is skipped: a redelivery past the marker, and there is
+ *    no `SENT -> FAILED` (FIX-GROW-003 D-5);
+ * 5. otherwise the move, by compare-and-set on the state read, with its audit row under this
+ *    consumer's own actor. Section 9 names no sent or failed event and none is published.
+ */
+async function onSendOutcome(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+  name: keyof typeof OUTCOME_KINDS,
+): Promise<ConsumerEffect> {
+  const payload: unknown = event.payload;
+  if (!isRecord(payload)) throw new TypeError(`${name}: the payload is not an object`);
+  const reference = payload.campaign_recipient_id;
+  if (reference === undefined || reference === null) return 'skipped';
+  // the schema already holds these pairings; read again here so that a contract regression can
+  // never turn a transactional notice or a failed attempt into an outcome (review m-3)
+  if (payload.message_class !== 'PROMOTIONAL') return 'skipped';
+  if (name === SEND_OUTCOME_CONSUMERS.failed && payload.final !== true) return 'skipped';
+  const recipientId = uuidOf(payload, 'campaign_recipient_id', name);
+  const code = payload.campaign_send_outcome;
+  const kinds: Readonly<Record<string, string>> = OUTCOME_KINDS[name];
+  const kind = typeof code === 'string' && Object.hasOwn(kinds, code) ? kinds[code] : undefined;
+  if (kind === undefined) return 'skipped';
+  const { recipients, runs } = runtime.repositories;
+  const recipient = await recipients.loadRecipient(tx, recipientId);
+  if (recipient === undefined) return 'skipped';
+  if (recipient.state !== 'SEND_REQUESTED') return 'skipped';
+  const run = await runs.loadRun(tx, recipient.campaignRunId);
+  if (run === undefined) throw new AppError(GROWTH_CAMPAIGN_RUN_NOT_FOUND);
+  const outcome = Object.freeze({ kind });
+  const move =
+    kind === 'ACCEPTED' ? recordSent(recipient, outcome) : recordSendFailure(recipient, outcome);
+  await saveAndAudit(
+    runtime,
+    tx,
+    systemActorOf(runtime, name),
+    recipient,
+    move,
+    { send_outcome: code },
+    { run },
+  );
+  return 'applied';
 }
 
 // the erasure participant (D-7) ------------------------------------------------------------------
@@ -380,13 +458,14 @@ function consumerOf(
   name: string,
   eventType: string,
   handle: Handler,
+  versions: readonly number[] = [1],
 ): EventConsumer {
   // an unregistered actor key fails the composition, not the first delivery
   systemActorOf(runtime, name);
   return defineEventConsumer({
     name,
     eventType,
-    versions: [1],
+    versions: [...versions],
     handle: (tx, e) => handle(runtime, tx, e),
   });
 }
@@ -405,6 +484,29 @@ export function createContactConsumers(runtime: GrowthRuntime): readonly EventCo
       CONTACT_CONSUMERS.preferenceChanged,
       CONSUMED_EVENT_TYPES.COMMUNICATION_PREFERENCE_CHANGED,
       onPreferenceChanged,
+    ),
+  ]);
+}
+
+/**
+ * The two send-outcome consumers (Part B). Version 1 of either event carries no campaign field: it
+ * is accepted and skipped, so a row written before version 2 settles and is never parked.
+ */
+export function createSendOutcomeConsumers(runtime: GrowthRuntime): readonly EventConsumer[] {
+  return Object.freeze([
+    consumerOf(
+      runtime,
+      SEND_OUTCOME_CONSUMERS.delivered,
+      CONSUMED_EVENT_TYPES.NOTIFICATION_DELIVERED,
+      (r, tx, e) => onSendOutcome(r, tx, e, SEND_OUTCOME_CONSUMERS.delivered),
+      [1, 2],
+    ),
+    consumerOf(
+      runtime,
+      SEND_OUTCOME_CONSUMERS.failed,
+      CONSUMED_EVENT_TYPES.NOTIFICATION_FAILED,
+      (r, tx, e) => onSendOutcome(r, tx, e, SEND_OUTCOME_CONSUMERS.failed),
+      [1, 2],
     ),
   ]);
 }

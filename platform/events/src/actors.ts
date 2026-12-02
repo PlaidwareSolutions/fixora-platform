@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 45,
+  version: 46,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1216,6 +1216,25 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 45,
       description:
         'The Engagement consumer of USER_REGISTERED v2 (FIX-ENG-008 Part B, plan D-7): when a sign-up carried a referral reference, records one attribution row against the referral that issued it and, on the first, moves that referral to ATTRIBUTED with one audit row; any other reference changes nothing. It writes only engagement referral rows, publishes no event and never names the referred person in an audit row or a log line.',
+    }),
+    // FIX-GROW-004 Part B: version 46
+    Object.freeze({
+      key: 'growth.notification-delivered',
+      actor_id: 'bca06e1f-56bc-44d8-b33e-63ba2635b3ea',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 46,
+      description:
+        'The Growth consumer of NOTIFICATION_DELIVERED v2 (FIX-GROW-004 Part B; FIX-ENG-007 I-2): on the one event that settles a promotional send as DELIVERED, moves that campaign recipient from SEND_REQUESTED to SENT with one audit row; every other event changes nothing. It writes only growth rows and publishes no event.',
+    }),
+    Object.freeze({
+      key: 'growth.notification-failed',
+      actor_id: 'ba577d98-76dd-44aa-b363-205e067b8788',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 46,
+      description:
+        'The Growth consumer of NOTIFICATION_FAILED v2 (FIX-GROW-004 Part B; FIX-ENG-007 I-2): on the one event that settles a promotional send as REFUSED or FAILED, moves that campaign recipient from SEND_REQUESTED to FAILED with the matching reason and one audit row; every other event changes nothing. It writes only growth rows and publishes no event.',
     }),
   ]),
 });
