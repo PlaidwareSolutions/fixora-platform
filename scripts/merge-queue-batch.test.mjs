@@ -216,6 +216,18 @@ test('two members adding the same migration version are never batched together',
     [1, 2],
   );
   assert.match(behind.stopped, /#8 adds migration 3, which main already has/);
+  // a branch built on another member carries the same file: not a clash
+  s.g(s.work, 'checkout', '-q', '-B', 'feat/9', s.heads[6]);
+  writeFileSync(join(s.work, 'nine.txt'), '9\n');
+  s.g(s.work, 'add', '.');
+  s.g(s.work, 'commit', '-qm', 'nine on six');
+  s.g(s.work, 'push', '-q', 'origin', 'feat/9');
+  const nine = { number: 9, headRef: 'feat/9', headSha: s.g(s.work, 'rev-parse', 'HEAD') };
+  const stacked = await call(s, [], { mainSha, members: [s.member(6), nine] });
+  assert.deepEqual(
+    stacked.members.map((m) => m.number),
+    [6, 9],
+  );
   const pair = await call(s, [6, 7], { mainSha });
   assert.equal(pair.built, false);
   assert.match(pair.reason, /migration 2/);

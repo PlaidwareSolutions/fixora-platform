@@ -45,14 +45,18 @@ export const FAILED_MARKER = '<!-- merge-queue-batch-failed -->';
 /** Where migrations live; a file's version is its leading digits (`pnpm db:validate` rule). */
 export const MIGRATIONS = 'platform/database/migrations/';
 
-/** Versions of the migration files named in `git diff --name-only` output. */
-export function migrationVersions(names) {
+/** `[version, path]` of each migration file named in `git diff --name-only` output. */
+export function migrationFiles(names) {
   return String(names)
     .split('\n')
-    .map((name) => /^platform\/database\/migrations\/(\d+)_[^/]*$/.exec(name.trim())?.[1])
-    .filter((v) => v !== undefined)
-    .map((v) => String(Number(v)));
+    .map((name) => name.trim())
+    .map((name) => [/^platform\/database\/migrations\/(\d+)_[^/]*$/.exec(name)?.[1], name])
+    .filter(([v]) => v !== undefined)
+    .map(([v, name]) => [String(Number(v)), name]);
 }
+
+/** Versions of the migration files named in `git diff --name-only` output. */
+export const migrationVersions = (names) => migrationFiles(names).map(([v]) => v);
 
 const SHA = /^[0-9a-f]{40}$/;
 const REF = /^[\w./-]+$/;
@@ -168,24 +172,27 @@ export async function buildBatch({
     added = true;
     const included = [];
     let stopped = '';
-    // versions main already has, then those each included member adds
-    const onMain = new Set(
-      migrationVersions(git(['ls-tree', '--name-only', mainSha, '--', MIGRATIONS]).stdout),
+    // versions main already has, then those each included member adds; the same file arriving
+    // twice (a branch built on another member, or on main) is not a clash. Fails open: if git
+    // cannot answer, CI's db:validate still catches a clash.
+    const onMain = new Map(
+      migrationFiles(git(['ls-tree', '--name-only', mainSha, '--', MIGRATIONS]).stdout),
     );
-    const taken = new Set(onMain);
+    const taken = new Map(onMain);
     for (const m of members) {
       // two lanes often take the same next migration number; such a pair would only fail CI
-      const versions = migrationVersions(
+      const files = migrationFiles(
         git([
           'diff',
           '--name-only',
+          '--no-renames',
           '--diff-filter=A',
           `${mainSha}...${m.headSha}`,
           '--',
           MIGRATIONS,
         ]).stdout,
       );
-      const clash = versions.find((v) => taken.has(v));
+      const clash = files.find(([v, path]) => taken.has(v) && taken.get(v) !== path)?.[0];
       if (clash !== undefined) {
         stopped = `#${String(m.number)} adds migration ${clash}, which ${onMain.has(clash) ? 'main already has' : 'an earlier member also adds'}`;
         break;
@@ -221,7 +228,7 @@ export async function buildBatch({
         }
       }
       included.push(m);
-      for (const v of versions) taken.add(v);
+      for (const [v, path] of files) if (!taken.has(v)) taken.set(v, path);
     }
     if (included.length < 2) {
       return {
