@@ -323,6 +323,99 @@ export function createProjectionRepository(): ProjectionRepository {
     async deleteBySourceEvents(tx: Transaction, sourceEventIds) {
       return deleteBySourceEvents(tx, 'deleteBySourceEvents', 'analyticsFacts', sourceEventIds);
     },
+
+    async ensureProjection(tx: Transaction, projectionKey) {
+      const operation = 'ensureProjection';
+      assertTransaction(tx, operation);
+      assertThat(isCode(projectionKey), operation, 'projectionKey', 'an upper-case code');
+      // the key constraint makes a concurrent create insert nothing; the transaction stays usable
+      await write(
+        tx,
+        `INSERT INTO intelligence.event_projections (id, projection_key) VALUES ($1, $2)
+         ON CONFLICT ON CONSTRAINT event_projections_projection_key_key DO NOTHING`,
+        [randomUUID(), projectionKey],
+      );
+      const row = (
+        await tx.query<ProjectionRow>(
+          `SELECT ${PROJECTION_COLUMNS} FROM intelligence.event_projections WHERE projection_key = $1`,
+          [projectionKey],
+        )
+      ).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the projection cannot be read`);
+      return toProjection(row);
+    },
+
+    async lockProjection(tx: Transaction, id, mode) {
+      const operation = 'lockProjection';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(mode === 'SHARE' || mode === 'UPDATE', operation, 'mode', 'SHARE or UPDATE');
+      const row = (
+        await tx.query<ProjectionRow>(
+          `${SELECT_SQL} ${mode === 'SHARE' ? 'FOR SHARE' : 'FOR UPDATE'}`,
+          [id],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toProjection(row);
+    },
+
+    async newestFact(tx: Transaction, eventProjectionId) {
+      const operation = 'newestFact';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(eventProjectionId), operation, 'eventProjectionId', 'a lowercase uuid');
+      const row = (
+        await tx.query<QueryRow & { readonly source_event_id: string; readonly occurred_at: Date }>(
+          `SELECT source_event_id, date_trunc('milliseconds', occurred_at) AS occurred_at
+             FROM intelligence.analytics_facts WHERE event_projection_id = $1
+            ORDER BY date_trunc('milliseconds', occurred_at) DESC, source_event_id DESC LIMIT 1`,
+          [eventProjectionId],
+        )
+      ).rows[0];
+      return row === undefined
+        ? undefined
+        : Object.freeze({ sourceEventId: row.source_event_id, occurredAt: row.occurred_at });
+    },
+
+    async listFactsInPeriod(tx: Transaction, input) {
+      const operation = 'listFactsInPeriod';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        isUuid(input.eventProjectionId),
+        operation,
+        'eventProjectionId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Array.isArray(input.factTypes) && input.factTypes.length > 0 && input.factTypes.every(isCode),
+        operation,
+        'factTypes',
+        'upper-case codes',
+      );
+      assertThat(isDate(input.periodStart), operation, 'periodStart', 'a valid Date');
+      assertThat(isDate(input.periodEnd), operation, 'periodEnd', 'a valid Date');
+      assertThat(isOptionalUuid(input.marketId), operation, 'marketId', 'a lowercase uuid or null');
+      const { rows } = await tx.query<
+        QueryRow & { readonly fact_type: string; readonly source_event_id: string }
+      >(
+        `SELECT fact_type, source_event_id FROM intelligence.analytics_facts
+          WHERE event_projection_id = $1 AND fact_type = ANY($2::text[])
+            AND occurred_at >= $3 AND occurred_at < $4 AND market_id IS NOT DISTINCT FROM $5::uuid
+          ORDER BY source_event_id, fact_type`,
+        [
+          input.eventProjectionId,
+          [...input.factTypes],
+          input.periodStart,
+          input.periodEnd,
+          input.marketId,
+        ],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ factType: row.fact_type, sourceEventId: row.source_event_id }),
+        ),
+      );
+    },
   });
 }
 

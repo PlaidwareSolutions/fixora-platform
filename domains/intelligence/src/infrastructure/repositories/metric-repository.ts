@@ -379,6 +379,100 @@ export function createMetricRepository(): MetricRepository {
     async deleteBySourceEvents(tx: Transaction, sourceEventIds) {
       return deleteBySourceEvents(tx, 'deleteBySourceEvents', 'metricValueSources', sourceEventIds);
     },
+
+    async listUncomputedPeriods(tx: Transaction, input) {
+      const operation = 'listUncomputedPeriods';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        isUuid(input.eventProjectionId),
+        operation,
+        'eventProjectionId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        isUuid(input.metricDefinitionId),
+        operation,
+        'metricDefinitionId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Array.isArray(input.periodFactTypes) &&
+          input.periodFactTypes.length > 0 &&
+          input.periodFactTypes.every(isCode),
+        operation,
+        'periodFactTypes',
+        'upper-case codes',
+      );
+      assertThat(isDate(input.closedBefore), operation, 'closedBefore', 'a valid Date');
+      assertThat(isPositiveLimit(input.limit), operation, 'limit', 'an integer from 1 to 1000');
+      const { rows } = await tx.query<
+        QueryRow & { readonly period_start: Date; readonly market_id: string | null }
+      >(
+        `SELECT DISTINCT p.period_start, f.market_id
+           FROM intelligence.analytics_facts f
+           CROSS JOIN LATERAL (SELECT date_trunc('day', f.occurred_at, 'UTC') AS period_start) p
+          WHERE f.event_projection_id = $1 AND f.fact_type = ANY($3::text[])
+            AND p.period_start + interval '1 day' <= $4
+            AND NOT EXISTS (
+              SELECT 1 FROM intelligence.metric_values v
+               WHERE v.metric_definition_id = $2 AND v.period_start = p.period_start
+                 AND v.market_id IS NOT DISTINCT FROM f.market_id AND v.service_region_id IS NULL)
+          ORDER BY p.period_start, f.market_id LIMIT $5`,
+        [
+          input.eventProjectionId,
+          input.metricDefinitionId,
+          [...input.periodFactTypes],
+          input.closedBefore,
+          input.limit,
+        ],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ periodStart: row.period_start, marketId: row.market_id }),
+        ),
+      );
+    },
+
+    async hasUncountedFact(tx: Transaction, input) {
+      const operation = 'hasUncountedFact';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        isUuid(input.eventProjectionId),
+        operation,
+        'eventProjectionId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        isUuid(input.metricDefinitionId),
+        operation,
+        'metricDefinitionId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Array.isArray(input.factTypes) && input.factTypes.length > 0 && input.factTypes.every(isCode),
+        operation,
+        'factTypes',
+        'upper-case codes',
+      );
+      const { rows } = await tx.query(
+        `SELECT 1 AS found
+           FROM intelligence.metric_values v
+           JOIN intelligence.analytics_facts f
+             ON f.event_projection_id = v.event_projection_id
+            AND f.occurred_at >= v.period_start AND f.occurred_at < v.period_end
+            AND f.market_id IS NOT DISTINCT FROM v.market_id
+          WHERE v.metric_definition_id = $2 AND v.event_projection_id = $1
+            AND v.service_region_id IS NULL AND f.fact_type = ANY($3::text[])
+            AND NOT EXISTS (
+              SELECT 1 FROM intelligence.metric_value_sources s
+               WHERE s.metric_value_id = v.id AND s.source_event_id = f.source_event_id)
+          LIMIT 1`,
+        [input.eventProjectionId, input.metricDefinitionId, [...input.factTypes]],
+      );
+      return rows.length > 0;
+    },
   });
 }
 
