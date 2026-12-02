@@ -71,6 +71,21 @@ export interface AudienceRepository {
   addSegment(tx: Transaction, audienceDefinitionId: string, input: NewSegment): Promise<Segment>;
   loadSegment(tx: Transaction, id: string): Promise<Segment | undefined>;
   listSegments(tx: Transaction, audienceDefinitionId: string): Promise<readonly Segment[]>;
+  /**
+   * FIX-MGMT-010 D-2: up to `limit` definitions, newest first, each with whether a campaign version
+   * names it (it then gains no segment); with `afterId`, only those older than that definition.
+   */
+  listAudienceDefinitions(
+    tx: Transaction,
+    limit: number,
+    afterId?: string,
+  ): Promise<readonly ListedAudienceDefinition[]>;
+}
+
+/** A definition as the staff list reads it (FIX-MGMT-010 D-2). */
+export interface ListedAudienceDefinition extends AudienceDefinition {
+  /** A campaign version names the definition: `addSegment` is then a conflict. */
+  readonly inUse: boolean;
 }
 
 // campaign aggregate: the root, its versions and each version's trigger and rules (D-5 to D-9) -
@@ -265,6 +280,11 @@ export interface CampaignRepository {
     limit: number,
     after?: StateKeyset,
   ): Promise<readonly Campaign[]>;
+  /**
+   * FIX-MGMT-010 D-2: up to `limit` campaigns of every state, newest first; with `afterId`, only
+   * those older than that campaign (an unknown id lists nothing).
+   */
+  listCampaigns(tx: Transaction, limit: number, afterId?: string): Promise<readonly Campaign[]>;
 }
 
 /**

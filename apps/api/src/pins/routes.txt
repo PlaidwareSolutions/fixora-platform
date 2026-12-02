@@ -216,7 +216,9 @@ listAiRollouts
 listAiVersions
 listAnalyticsCatalog
 listAttentionItems
+listAudiences
 listAuditEvents
+listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
 listClaims

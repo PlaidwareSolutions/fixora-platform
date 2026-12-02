@@ -12,12 +12,16 @@ import { isUuid } from '../../domain/value-objects/checks.js';
 import { RECIPIENT_STATES, type RecipientState } from '../../domain/value-objects/vocabulary.js';
 import {
   type AttributionListView,
+  type AudienceListView,
+  type CampaignListView,
   type CampaignRunStatusView,
   type CampaignView,
   type LifecycleStateView,
   type RecipientStatusView,
   type SegmentView,
   toAttributionList,
+  toAudienceView,
+  toCampaignSummary,
   toLifecycleView,
   toRecipientStatus,
   toRunView,
@@ -48,9 +52,67 @@ function rejecting<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The staff lists' page (FIX-MGMT-010 D-2): 50 by default, at most 100. */
+export const LIST_DEFAULT_LIMIT = 50;
+export const LIST_MAX_LIMIT = 100;
+
+export interface ListInput {
+  readonly limit?: unknown;
+  readonly after?: unknown;
+}
+
+/** `limit` as a query string: absent is the default; otherwise a whole number from 1 to the bound. */
+function pageOf(input: ListInput): { readonly limit: number; readonly after: string | undefined } {
+  let limit = LIST_DEFAULT_LIMIT;
+  if (input.limit !== undefined && input.limit !== null) {
+    if (typeof input.limit !== 'string' || !/^[1-9][0-9]{0,2}$/.test(input.limit)) {
+      throw requestInvalid(['limit']);
+    }
+    limit = Number(input.limit);
+    if (limit > LIST_MAX_LIMIT) throw requestInvalid(['limit']);
+  }
+  const after = input.after ?? undefined;
+  if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
+  return { limit, after };
+}
+
 export function createGrowthQueries(runtime: GrowthRuntime, database: Database) {
   const { campaigns, runs, recipients, audiences, lifecycle, attributions } = runtime.repositories;
   return Object.freeze({
+    /** FIX-MGMT-010 D-2: the campaigns of every state, newest first, a page at a time. */
+    listCampaigns(input: ListInput = {}): Promise<CampaignListView> {
+      return rejecting(() => {
+        const { limit, after } = pageOf(input);
+        return database.transaction(async (tx) => {
+          const page = await campaigns.listCampaigns(tx, limit + 1, after);
+          const rows = page.slice(0, limit);
+          return Object.freeze({
+            campaigns: Object.freeze(rows.map(toCampaignSummary)),
+            next_after: page.length > limit ? (rows.at(-1)?.id ?? null) : null,
+          });
+        });
+      });
+    },
+
+    /** FIX-MGMT-010 D-2: the audience definitions with their segments, newest first. */
+    listAudiences(input: ListInput = {}): Promise<AudienceListView> {
+      return rejecting(() => {
+        const { limit, after } = pageOf(input);
+        return database.transaction(async (tx) => {
+          const page = await audiences.listAudienceDefinitions(tx, limit + 1, after);
+          const rows = page.slice(0, limit);
+          const views = [];
+          for (const definition of rows) {
+            views.push(toAudienceView(definition, await audiences.listSegments(tx, definition.id)));
+          }
+          return Object.freeze({
+            audiences: Object.freeze(views),
+            next_after: page.length > limit ? (rows.at(-1)?.id ?? null) : null,
+          });
+        });
+      });
+    },
+
     getCampaign(campaignId: unknown): Promise<CampaignView> {
       return rejecting(() => {
         const key = id(campaignId, 'campaign_id');
