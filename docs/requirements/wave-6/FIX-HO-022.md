@@ -1,6 +1,6 @@
 # FIX-HO-022 - Homeowner: the price of a scope change on the change page
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 13 of 16 (row added 2026-12-02 by the owner's decision on gap G-P2a-2; see `docs/execution/wave-6/execution-sequence.md`). May start now: every dependency is DONE.
 **Priority:** P0
