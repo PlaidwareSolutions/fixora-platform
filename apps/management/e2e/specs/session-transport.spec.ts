@@ -11,6 +11,7 @@ import {
   test,
 } from '../fixtures';
 import { API_ORIGIN, PROVIDER_ORIGIN } from '../playwright.config';
+import { FORWARDED_OPERATIONS } from '../../src/lib/server/forwarded-operations';
 
 /**
  * FIX-SEC-005 Part 2 (AC-11 and AC-12 for `management-web`) in a real browser over `next start`: the session
@@ -121,6 +122,42 @@ test('AC-12: a state-changing call from another origin, or with none, is refused
   expect((await page.context().cookies()).map((c) => c.name)).toEqual([COOKIE]);
   const state = await page.request.get('/session');
   expect(await state.json()).toMatchObject({ state: 'signed_in' });
+});
+
+test('FIX-MGMT-015 D-4: every state-changing operation this app forwards is refused from another origin, or with none, and nothing reaches the API', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const { stubs } = await signInFully(page);
+  const before = stubs.apiRequests.length;
+  const mutations = FORWARDED_OPERATIONS.filter((operation) => operation.method !== 'GET');
+  expect(mutations.length).toBeGreaterThan(20);
+  for (const { method, path } of mutations) {
+    const url = path.replace(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000001');
+    for (const headers of [
+      { origin: 'http://127.0.0.1:1', 'content-type': 'application/json' },
+      { 'content-type': 'application/json' },
+      { origin: APP_ORIGIN, 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' },
+    ]) {
+      const answer = await page.request.fetch(url, { method, headers, data: {} });
+      expect(answer.status(), `${method} ${url} ${JSON.stringify(headers)}`).toBe(403);
+    }
+  }
+  expect(stubs.apiRequests.length).toBe(before);
+  // the control: the same request from this app's own origin is forwarded (the refusals above are
+  // the origin check, not a malformed request)
+  const [first] = mutations;
+  if (first === undefined) throw new Error('no mutation');
+  const own = await page.request.fetch(
+    first.path.replace(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000001'),
+    {
+      method: first.method,
+      headers: { origin: APP_ORIGIN, 'content-type': 'application/json', 'idempotency-key': 'k-1' },
+      data: {},
+    },
+  );
+  expect(own.status()).not.toBe(403);
+  expect(stubs.apiRequests.length).toBe(before + 1);
 });
 
 test('AC-12: an operation this app does not call is not forwarded', async ({ page }) => {
