@@ -18,8 +18,8 @@ import { type DispatchContext, useDispatchRefusalHandler } from './dispatch-form
 /**
  * The request's Operations case (FIX-OPSW-006 Part 2, P2-1 to P2-5). One command opens the
  * dispatch case or learns the working one; the case is then a link to its workspace, where its
- * notes, assignment and manual actions are (a takeover through the case is proposed there and
- * needs a second person). What is shown follows the server's permission list (presentation only):
+ * notes, assignment and manual actions are. With a case linked, the takeover is done there as a
+ * recorded manual action and the workbench withdraws its own (G-OPSW-006-5, option A). What is shown follows the server's permission list (presentation only):
  * no `ops-case.create`, no control; no `ops-case.read`, the reference without a link. Nothing here
  * changes the request, and nothing is reported but the closed action name.
  */
@@ -56,8 +56,9 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
           ) : (
             <span data-testid="case-reference">case {shortRef(link.caseId)}</span>
           )}
-          . Its notes, assignment and manual actions are in the case. A takeover through the case is
-          proposed there and needs a second person.
+          . Its notes, assignment and manual actions are in the case. A takeover of this request is
+          proposed, authorized and carried out there, so that it is recorded on the case. Refresh
+          asks the server again.
         </p>
       )}
       {link === undefined && !mayOpen ? (

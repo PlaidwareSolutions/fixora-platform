@@ -60,12 +60,16 @@ export function DispatchWorkbenchBody({
   // command; with neither, no command is offered
   const current: AnsweredRequest | undefined = entry ?? answered;
   // from an answer, never the takeover: it needs the listed state and version (review I-2)
-  const offers =
+  const stateOffers =
     entry !== undefined
       ? dispatchOffer(entry.state)
       : answered !== undefined
         ? answerOffer(answered.state)
         : [];
+  // G-OPSW-006-5 (option A): with a case linked, the takeover is done in the case, where it is a
+  // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
+  const throughCase = context.caseLink !== undefined && stateOffers.includes('take_over');
+  const offers = throughCase ? stateOffers.filter((a) => a !== 'take_over') : stateOffers;
   return (
     <>
       <section aria-labelledby="request-title" data-section="request">
@@ -110,7 +114,14 @@ export function DispatchWorkbenchBody({
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice === undefined ? null : <DispatchNotice refusal={notice} />}
-        {offers.length === 0 ? (
+        {throughCase ? (
+          <p data-testid="take-over-through-case">
+            Take this request over in its case (linked below): propose the dispatch takeover there,
+            so that it is recorded on the case. The takeover is not offered here while a case is
+            linked.
+          </p>
+        ) : null}
+        {offers.length === 0 && !throughCase ? (
           <p data-testid="no-action">No dispatch action is open for this request now.</p>
         ) : null}
         {current === undefined

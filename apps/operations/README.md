@@ -184,8 +184,9 @@ shows the sign-in form in place, as for the credential screens' block clear; the
 the same request is sent again after the sign-in. A visit under way is refused by the server and the
 screen says no operation resolves it today (OD-FUL-008-01). The link to an operations case is Part 2
 (`src/lib/dispatch/case-link.ts`): one confirmed command opens the request's dispatch case or shows the
-working one the server names, as a link to the case workspace, where a takeover through the case is
-proposed and needs a second person. Rule R-1 applies: on stubs only.
+working one the server names, as a link to the case workspace, where a takeover is
+proposed and carried out as a recorded manual action; while a case is linked the workbench withdraws its
+own takeover (G-OPSW-006-5, option A). Rule R-1 applies: on stubs only.
 
 ## Configuration
 

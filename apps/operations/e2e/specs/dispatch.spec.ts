@@ -688,3 +688,29 @@ test('the case link follows the server’s keys and refusals: no key, no control
   await expect(caseSection(page).getByRole('link')).toHaveCount(0);
   expect(holder.cases.size).toBe(1);
 });
+
+test('G-OPSW-006-5: once a case is linked, the takeover is withdrawn here and the screen points to the case; nothing is taken over', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'SCHEDULED',
+      flagged: true,
+      reason: 'ASSIGNED_TECHNICIAN_UNAVAILABLE',
+      version: 7,
+    }),
+  ];
+  await enter(page, ds, workbench(1), meWith(CASE_KEYS));
+  await expect(panel(page, 'take-over')).toBeVisible();
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toBeVisible();
+  await expect(panel(page, 'take-over')).toHaveCount(0);
+  await expect(page.getByTestId('take-over-through-case')).toBeVisible();
+  expect(ds.requestsTo(/take-over$/)).toHaveLength(0);
+  expect(ds.find(requestId(1))?.state).toBe('SCHEDULED');
+  // Refresh forgets the link, so the direct takeover is offered again until the case is found
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page, 'take-over')).toBeVisible();
+  expect(ds.violations).toEqual([]);
+});

@@ -307,6 +307,31 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     expect(enabledConfirms(off)).toBe(0);
   });
 
+  it.each(['ASSIGNED', 'SCHEDULED'])(
+    'G-OPSW-006-5: with a case linked, the takeover of a %s request is withdrawn and the screen points to the case',
+    (state) => {
+      const data = dispatchWorkbench({ entry: exception({ state }) });
+      const direct = body(data, { permissions: CASE_KEYS });
+      expect(has(direct, 'take-over')).toBe(true);
+      expect(direct).not.toContain('data-testid="take-over-through-case"');
+      const linked = body(data, {
+        permissions: CASE_KEYS,
+        caseLink: { how: 'existing', caseId: CASE_ID },
+      });
+      expect(has(linked, 'take-over')).toBe(false);
+      expect(linked).toContain('data-testid="take-over-through-case"');
+      expect(linked).not.toContain('data-testid="no-action"');
+      expect(enabledConfirms(linked)).toBe(0);
+    },
+  );
+
+  it('a linked case withdraws nothing but the takeover', () => {
+    const data = dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) });
+    const linked = body(data, { caseLink: { how: 'opened', caseId: CASE_ID } });
+    expect(has(linked, 'assign')).toBe(true);
+    expect(linked).not.toContain('data-testid="take-over-through-case"');
+  });
+
   it('the case command is never reported as a dispatch override (review item 5)', () => {
     expect(CASE_LINK_REPORTS.ok).not.toBe(DISPATCH_REPORTS.ok);
     expect(CASE_LINK_REPORTS).toEqual({

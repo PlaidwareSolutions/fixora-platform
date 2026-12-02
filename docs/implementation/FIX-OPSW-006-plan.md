@@ -192,7 +192,7 @@ Base `main` at `4bed50a8`. Client only: no route, operation, permission, table, 
 
 - P2-F1: `createOpsCase` (`POST /api/v1/manage/ops/cases`, `ops-case.create`, not a power action) takes `{case_kind, subject_type, subject_id}`; the kind `DISPATCH` admits the subject `SERVICE_REQUEST` only (`domains/operations/src/domain/value-objects/catalogue.ts`). One working case per subject and kind (OD-W8-14 A): another is refused 409 `OPERATIONS_CASE_DUPLICATE` with `details.case_id` naming the working case (`case-commands.ts`).
 - P2-F2: no staff read answers "the case about this subject". The search (`searchOperationalEntities`) answers records whose own identifier was typed, writes an audit row per search, and does not list a service request's cases.
-- P2-F3: a `ManualAction` exists only through `proposeOpsManualAction` on a working case, with a second person (FIX-OPS-002 Part 2, FIX-OPSW-011). Of the dispatch commands only the takeover is a manual-action kind (`DISPATCH_TAKEOVER`); the server calls the owning command at execution.
+- P2-F3: a `ManualAction` exists only through `proposeOpsManualAction` on a working case (FIX-OPS-002 Part 2, FIX-OPSW-011); the dispatch takeover's duty is `STANDARD`, so one person proposes, authorizes and executes it, with a recent sign-in at execution. Of the dispatch commands only the takeover is a manual-action kind (`DISPATCH_TAKEOVER`); the server calls the owning command at execution.
 - P2-F4: `ops-case.create` and `ops-case.read` are seeded to `platform_admin` and `ops_agent` (migrations 0100, 0102), in no household role cell.
 
 ### 11.2 Decisions (each the recommended option)
@@ -203,12 +203,12 @@ Base `main` at `4bed50a8`. Client only: no route, operation, permission, table, 
 | P2-2 | "Open or link" | The server's duplicate refusal is the link: when it names a case that is a lower-case uuid, that case is shown as the existing one and nothing is resent. A duplicate that names nothing usable, and a case id in the details of any other code, link nothing | A lookup before the command (no read exists, P2-F2); using the audited search for it |
 | P2-3 | What is shown | "case `<short ref>`" as a link to `/ops/cases/{id}` for a holder of `ops-case.read`, else the reference without a link; the panel is gone once a case is known. The link is held in the workbench's state until Refresh or a reload, which ask the server again (a case resolved since is then not shown as working); it is not stored |  A link built from anything but the server's answer |
 | P2-4 | Refusals | The Operations codes of the route map to one closed id, `case_not_opened` (keep); staff and generic codes keep the review mapping (second factor, forbidden, retry). No server prose | Per-code texts for codes a person cannot act on differently |
-| P2-5 | "Record the action as a ManualAction" | Done in the case workspace (FIX-OPSW-011): the case section says a takeover through the case is proposed there and needs a second person. The workbench does not propose, authorize or execute. The workbench's direct takeover (FIX-FUL-008 power action) stays as Part 1 built it and writes no `ManualAction`, also when a case is linked; the section says so. Step 5 of the primary flow is therefore met for the case link and only partly for the record (G-OPSW-006-5; the requirement carries the note) | A second propose form on the workbench (a second path to the same server command, with its own drift) |
+| P2-5 | "Record the action as a ManualAction" | Done in the case workspace (FIX-OPSW-011): the case section says a takeover through the case is proposed there and needs a second person. The workbench does not propose, authorize or execute. The workbench's direct takeover (FIX-FUL-008 power action) writes no `ManualAction`, so while a case is linked it is withdrawn and the screen points to the case (G-OPSW-006-5, option A, section 11.9). Without a linked case it stays as Part 1 built it | A second propose form on the workbench (a second path to the same server command, with its own drift) |
 
 ### 11.3 Gaps (registered in `docs/execution/wave-8/founder-decisions-needed.md`, section 11)
 
 - **G-OPSW-006-4 (lead).** No read finds a case by its subject, so the workbench learns an existing case only by asking to open one.
-- **G-OPSW-006-5 (owner and lead).** A dispatch action done on the workbench is audited by Fulfillment but is not a `ManualAction` of the case: start matching, generate, offer, escalate and assign are not manual-action kinds, and the takeover, which is one (`DISPATCH_TAKEOVER`), is recorded only when it is proposed in the case. A row for manual actions with recorded input, dispatch assign among them, is proposed as FIX-OPS-006 in pull request #645 (not on `main` when this was written).
+- **G-OPSW-006-5 (decided A, 2026-12-02, standing rule).** A dispatch action done on the workbench is not a `ManualAction` of the case. With a case linked the takeover is done in the case only (section 11.9). The other dispatch actions are not manual-action kinds; a row for manual actions with recorded input is proposed as FIX-OPS-006 in pull request #645.
 
 ### 11.4 What was built
 
@@ -238,4 +238,10 @@ FIX-OPSW-006 stays IN PROGRESS: Part 3 (the live proof on Staging, the staff-scr
 6. The stub answered two Operations codes with 409 where the server answers 400, and took a loose subject id: both corrected.
 7. A link shown from an earlier answer could outlive the case: Refresh now drops it and the command asks again (browser test).
 - Not changed: tests of a timeout followed by a duplicate, a renewed credential and the aborted path are `submitCommand`'s own, covered by `dispatch-api.test.ts` for every command that uses it.
+
+### 11.9 G-OPSW-006-5 decided A (2026-12-02, the owner's standing rule)
+
+- While `caseLink` is set, `DispatchWorkbenchBody` removes the takeover from the offered actions and shows "Take this request over in its case"; every other action is unchanged. The case section's text no longer says a second person is needed (the kind's duty is `STANDARD`; the first wording was wrong).
+- Tests: unit, for `ASSIGNED` and `SCHEDULED` the takeover is offered without a link and absent with one, the pointer is shown, no confirm is enabled, and a linked case withdraws nothing else; browser, the panel disappears once the case is linked, no takeover is sent, the request is unchanged, and Refresh brings the direct path back until the case is found again. Operations unit 606; `dispatch.spec.ts` 21.
+- Hand break: the filter removed; the two unit tests and the browser test fail.
 
