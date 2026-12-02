@@ -99,7 +99,12 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
 
   const capture = (amount: bigint, operationId: string = randomUUID()): PaymentCallRequest => ({
     operation: 'capture',
-    input: { operationId, authorizationReference: 'pi_1', amount: USD(amount) },
+    input: {
+      operationId,
+      authorizationReference: 'pi_1',
+      amount: USD(amount),
+      platformFee: USD(0n),
+    },
   });
   const refund = (amount: bigint, operationId: string = randomUUID()): PaymentCallRequest => ({
     operation: 'refund',

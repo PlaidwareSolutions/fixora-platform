@@ -36,6 +36,15 @@ async function settle<T>(read: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
+/**
+ * Whether a port's answer is an object at all (FIX-GROW-005 review M-1): an adapter answering
+ * `null`, a string or a number is unknown, like a rejection, and suppresses this recipient; it is
+ * never a contract fault, which would pause the whole campaign.
+ */
+function isAnswer<T extends object>(value: T | null | undefined): value is T {
+  return typeof value === 'object' && value !== null;
+}
+
 type Match = 'MATCH' | 'NO_MATCH' | 'UNKNOWN';
 
 /**
@@ -67,7 +76,7 @@ export async function readAudience(
         const propertyId = recipient.propertyId;
         const facts = await settle(() => ports.region.readPropertyRegion(propertyId));
         if (
-          facts === undefined ||
+          !isAnswer(facts) ||
           typeof facts.archived !== 'boolean' ||
           typeof facts.regionOpen !== 'boolean'
         ) {
@@ -131,8 +140,9 @@ export async function readContact(
     const facts = await settle(() =>
       ports.contact.readMarketingContact(recipient.recipientUserId, channel),
     );
-    if (facts === undefined) return undefined;
-    // The port is typed, but an adapter's answer is checked: any other shape is unknown.
+    // The port is typed, but an adapter's answer is checked: any other shape is unknown, `null`
+    // and a non-object included (FIX-GROW-005 review M-1: never a fault that pauses the campaign).
+    if (!isAnswer(facts)) return undefined;
     const consent: unknown = facts.consent;
     const preference: unknown = facts.preference;
     if (consent !== 'GRANTED' && consent !== 'NOT_GRANTED') return undefined;
