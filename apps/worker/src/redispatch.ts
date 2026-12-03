@@ -85,6 +85,16 @@ export interface RedispatchJobOptions {
    */
   readonly maxAgeMs: number;
   readonly clock?: () => Date;
+  /**
+   * FIX-PLAT-011 (V-5 of FIX-VS-011): the consumers named here are not owed a row published before
+   * the instant, so the fixture composition never replays older history to them (a row nobody else
+   * is owed is settled, as any finished row). Absent (every deployment but a fixture run), no
+   * consumer is held back.
+   */
+  readonly keepOutBefore?: {
+    readonly consumers: ReadonlySet<string>;
+    readonly publishedBefore: Date;
+  };
 }
 
 const pair = (consumer: string, eventId: string): string => `${consumer}|${eventId}`;
@@ -119,9 +129,16 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
   for (const consumer of options.consumers) {
     byType.set(consumer.eventType, [...(byType.get(consumer.eventType) ?? []), consumer]);
   }
+  const keepOut = options.keepOutBefore;
   const readers = (event: WatchedEvent): EventConsumer[] =>
-    (byType.get(event.envelope.event_type) ?? []).filter((c) =>
-      c.versions.includes(event.envelope.event_version),
+    (byType.get(event.envelope.event_type) ?? []).filter(
+      (c) =>
+        c.versions.includes(event.envelope.event_version) &&
+        !(
+          keepOut !== undefined &&
+          keepOut.consumers.has(c.name) &&
+          event.publishedAt.getTime() < keepOut.publishedBefore.getTime()
+        ),
     );
 
   async function run(context: JobRunContext): Promise<JobRunResult> {
