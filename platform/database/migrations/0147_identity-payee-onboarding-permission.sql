@@ -1,4 +1,4 @@
--- 0146_identity-payee-onboarding-permission.sql (FIX-COM-002 Part 11)
+-- 0147_identity-payee-onboarding-permission.sql (FIX-COM-002 Part 11)
 -- owner: customer-identity
 --
 -- The permission of the route Commerce declares for starting a contractor company's onboarding at

@@ -1,4 +1,4 @@
--- 0147_commerce-dispute-outcome.sql (FIX-COM-002 Part 12; G-COM-004-7)
+-- 0148_commerce-dispute-outcome.sql (FIX-COM-002 Part 12; G-COM-004-7)
 -- owner: commerce
 --
 -- The provider's outcome of a dispute (owner decision 2026-12-02, OD-W6-13 for now: staff handle

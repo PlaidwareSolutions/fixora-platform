@@ -40,7 +40,7 @@ export const DISPUTE_STATUSES = Object.freeze(['OPENED', 'RESOLVED'] as const);
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
 
 /**
- * FIX-COM-002 Part 12 (plan P12-D3; migration 0147): the provider's outcome of a closed dispute.
+ * FIX-COM-002 Part 12 (plan P12-D3; migration 0148): the provider's outcome of a closed dispute.
  * `WON`: the charge stands; `LOST`: it was returned to the cardholder; `OTHER`: any other closing.
  */
 export const DISPUTE_OUTCOMES = Object.freeze(['WON', 'LOST', 'OTHER'] as const);

@@ -114,7 +114,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payout_release_intents',
         // G-COM-002-1 (migration 0134): the asks of a payer's customer reference
         'customer_reference_intents',
-        // FIX-COM-002 Part 11 (migration 0145): the asks of a payee's provider account
+        // FIX-COM-002 Part 11 (migration 0146): the asks of a payee's provider account
         'payee_onboarding_intents',
       ].sort(),
     );
@@ -411,7 +411,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_intents.asked_by_user_id',
         'payee_provider_references.provider_payee_reference',
         'payout_release_intents.asked_by_user_id',
-        // FIX-COM-002 Part 11 (0145)
+        // FIX-COM-002 Part 11 (0146)
         'payee_onboarding_intents.payee_organization_id',
         'payee_onboarding_intents.asked_by_user_id',
       ].sort(),
@@ -603,7 +603,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         'updated_at',
       ],
-      // FIX-COM-002 Part 11 (0145): what a staff member's onboarding start asked; no reference
+      // FIX-COM-002 Part 11 (0146): what a staff member's onboarding start asked; no reference
       payee_onboarding_intents: [
         'operation_id',
         'payee_organization_id',

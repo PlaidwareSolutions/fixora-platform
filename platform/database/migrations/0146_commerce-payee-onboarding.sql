@@ -1,4 +1,4 @@
--- 0145_commerce-payee-onboarding.sql (FIX-COM-002 Part 11; G-COM-002-7)
+-- 0146_commerce-payee-onboarding.sql (FIX-COM-002 Part 11; G-COM-002-7)
 -- owner: commerce
 --
 -- A staff member starts the provider's hosted onboarding for a contractor company (owner decision

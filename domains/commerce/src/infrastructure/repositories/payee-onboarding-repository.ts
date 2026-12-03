@@ -15,7 +15,7 @@ import {
 import { assertTransaction, insertOne, write } from './sql.js';
 
 /**
- * FIX-COM-002 Part 11 (plan P11-D3; migration 0145): the asks of a payee company's provider
+ * FIX-COM-002 Part 11 (plan P11-D3; migration 0146): the asks of a payee company's provider
  * account, recorded before the call under the operation id the provider receives (ADR-0019 PC-1,
  * PC-4). What was asked is fixed and the resolution is written once (the schema's guard); at most
  * one ask per payee and provider is open (a partial unique index). No provider reference is kept

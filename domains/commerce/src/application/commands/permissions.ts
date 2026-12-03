@@ -70,7 +70,7 @@ export const PAYOUT_RELEASE = declare({
   description: 'Release one eligible payout to the payee (staff; OD-W6-07 A: a person releases).',
 });
 
-// FIX-COM-002 Part 11 (plan P11-D5; migration `0146`): a staff key held by `platform_admin`
+// FIX-COM-002 Part 11 (plan P11-D5; migration `0147`): a staff key held by `platform_admin`
 export const PAYEE_ONBOARD = declare({
   key: 'payee.onboard',
   description:

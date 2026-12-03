@@ -728,7 +728,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What a payer's card entry asked the payment provider for when it created the payer's customer reference on the payee's account, recorded before the call under its operation id, with its resolution; no reference, card or bank field (no row deleted).",
   ),
-  // FIX-COM-002 Part 11 (plan P11-D3; migration 0145): the asks of a payee company's provider account
+  // FIX-COM-002 Part 11 (plan P11-D3; migration 0146): the asks of a payee company's provider account
   commerceRecord(
     'commerce-payee-onboarding-intent',
     'commerce.payee_onboarding_intents',
