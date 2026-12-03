@@ -310,6 +310,7 @@ Use IDs/object references.
 | `CAMPAIGN_CREATED` | `growth` | v1 | Business fact |
 | `CAMPAIGN_SCHEDULED` | `growth` | v1 | Business fact |
 | `CAMPAIGN_RUN_STARTED` | `growth` | v1 | Business fact |
+| `CAMPAIGN_RUN_FAILED` | `growth` | v1 | Business fact |
 | `CAMPAIGN_RECIPIENT_ELIGIBLE` | `growth` | v1 | Business fact |
 | `CAMPAIGN_RECIPIENT_SUPPRESSED` | `growth` | v1 | Business fact |
 | `CAMPAIGN_SEND_REQUESTED` | `growth` | v1 | Business fact |

@@ -10,6 +10,7 @@ import { GROWTH_SEND_NOT_PERMITTED } from '../../domain/errors/growth-rule-error
 import { type RunFailureCode, pauseCampaignOnRunFailure } from './campaign-commands.js';
 import { evaluateRecipientCommand, requestCampaignSendCommand } from './recipient-commands.js';
 import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.js';
+import { isOpenRun } from '../../domain/state-machines/common.js';
 import type { AudienceCandidatesPort } from '../ports/ports.js';
 
 /**
@@ -161,7 +162,7 @@ async function openRun(
   campaignId: string,
 ): Promise<CampaignRun | undefined> {
   const runs = await runtime.repositories.runs.listRuns(tx, campaignId);
-  return runs.find((r) => r.startedAt !== null && r.endedAt === null);
+  return runs.find(isOpenRun);
 }
 
 /** Terminal failure: the campaign is paused with the code, in a transaction of its own. */

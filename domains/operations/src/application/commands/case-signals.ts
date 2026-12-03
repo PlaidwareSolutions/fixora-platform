@@ -12,6 +12,7 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
  * Not here, by decision: `HUMAN_REVIEW_REQUESTED` (D-3, OD-W8-15 A: Diagnosis's own review queue,
  * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
  * Part B (plan D-21): Commerce's declined capture and failed payout, and Trust & Risk's opened claim.
+ * FIX-GROW-006: Growth's failed campaign run.
  */
 export interface SignalSubject {
   readonly subjectType: string;
@@ -121,5 +122,14 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
   // staff only, an open claim holds payout, which is Commerce's)
   define('operations.claim-opened', CONSUMED_EVENT_TYPES.CLAIM_OPENED, 'COMPLAINT_CLAIM', (c, p) =>
     subject('CLAIM', idOf(c, p, 'claim_id')),
+  ),
+  // FIX-GROW-006 (plan D-4). Growth: a job paused a campaign run on a terminal failure; a person
+  // looks at why (OD-W9-24 A). The case is about the run, never a recipient or a service record,
+  // and resolving it changes nothing in Growth
+  define(
+    'operations.campaign-run-failed',
+    CONSUMED_EVENT_TYPES.CAMPAIGN_RUN_FAILED,
+    'CAMPAIGN',
+    (c, p) => subject('CAMPAIGN_RUN', idOf(c, p, 'campaign_run_id')),
   ),
 ]);
