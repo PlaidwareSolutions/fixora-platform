@@ -23,6 +23,8 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   PAYMENT_CAPTURE_FAILED: 'fixora.commerce.payment_capture_failed',
   PAYOUT_FAILED: 'fixora.commerce.payout_failed',
   CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
+  // FIX-GROW-006 (plan D-4): a campaign run a Growth job paused on a terminal failure
+  CAMPAIGN_RUN_FAILED: 'fixora.growth.campaign_run_failed',
 } as const);
 
 /** The identity of a registered event: its catalog constant, type and payload version. */

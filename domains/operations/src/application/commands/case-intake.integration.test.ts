@@ -106,6 +106,10 @@ function signalFor(
     case 'operations.claim-opened':
       payload.claim_id = subjectId;
       break;
+    // FIX-GROW-006 (plan D-4): the case is about the run
+    case 'operations.campaign-run-failed':
+      payload.campaign_run_id = subjectId;
+      break;
     default:
       throw new Error(definition.consumer);
   }
@@ -171,7 +175,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     inTx((tx) => opsCaseRepository.listCasesBySubject(tx, subjectType, subjectId));
   const signalsOf = (caseId: string) => inTx((tx) => opsCaseRepository.listSignals(tx, caseId));
 
-  test('intake consumers exist for exactly the eight signals (Part A1 and Part B), each with its registered actor', () => {
+  test('intake consumers exist for exactly the nine signals (Part A1, Part B and FIX-GROW-006), each with its registered actor', () => {
     expect(intake.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual(
       CASE_SIGNALS.map((d) => [d.consumer, d.eventType, d.versions]),
     );
@@ -336,6 +340,53 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
       app.commands.resolveOpsCase(tx, { actor: staff, caseId, expectedVersion: taken?.version }),
     );
   }
+
+  test('FIX-GROW-006 AC-3: a failed campaign run opens one CAMPAIGN case about the run, a staff member takes and resolves it, and it carries no failure code, campaign or person', async () => {
+    const def = definition('operations.campaign-run-failed');
+    const consumer = consumerOf(def.consumer);
+    const runId = newId();
+    const campaignId = newId();
+    // the envelope is about the campaign, as Growth writes it
+    const event = {
+      ...signalFor(def, runId, { campaign_id: campaignId }),
+      aggregate_id: campaignId,
+    };
+    await deliver(event, consumer);
+    // the same run failing again (another code, another event) links to the working case
+    const again = {
+      ...signalFor(def, runId, { campaign_id: campaignId, failure_code: 'STEP_CONTRACT_FAULT' }),
+      aggregate_id: campaignId,
+    };
+    await deliver(again, consumer);
+    const cases = await casesAbout(runId, 'CAMPAIGN_RUN');
+    expect(cases).toHaveLength(1);
+    const [opened] = cases;
+    if (opened === undefined) throw new Error('no case');
+    expect(opened).toMatchObject({ caseKind: 'CAMPAIGN', state: 'OPEN' });
+    expect((await signalsOf(opened.id)).map((s) => s.effect)).toEqual(['OPENED', 'LINKED']);
+    // the case and its event name the run by reference: no campaign and no failure code (the signal
+    // record keeps the event's id and instant, as for every signal)
+    const stored = JSON.stringify([
+      opened,
+      await signalsOf(opened.id),
+      await readOutboxEvents(db(), { aggregateId: opened.id }),
+      (await readAuditEvents(db(), { actorId: actorIdOf(def.consumer) })).filter(
+        (a) => a.resource_id === opened.id,
+      ),
+    ]);
+    expect(stored).not.toContain(campaignId);
+    expect(stored).not.toContain('AUDIENCE_SOURCE_UNAVAILABLE');
+    expect(stored).not.toContain('STEP_CONTRACT_FAULT');
+    await takeAndResolve(opened.id);
+    expect(
+      (await readOutboxEvents(db(), { aggregateId: opened.id })).map((e) => e.event_type),
+    ).toEqual([
+      'fixora.operations.ops_case_created',
+      'fixora.operations.ops_case_assigned',
+      'fixora.operations.ops_case_resolved',
+    ]);
+    expect((await casesAbout(runId, 'CAMPAIGN_RUN')).map((c) => c.state)).toEqual(['RESOLVED']);
+  });
 
   test('D-5 out of order: a signal older than the resolution, delivered after it, opens a new case; the older duplicate redelivered is skipped', async () => {
     const def = definition('operations.manual-dispatch-required');

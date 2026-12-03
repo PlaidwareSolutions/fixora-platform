@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
@@ -13,11 +14,13 @@ import {
   CONTACT_EVENT_REASONS,
 } from '../../domain/state-machines/recipient-operations.js';
 import { contracts } from './application.test-support.js';
+import { RUN_FAILURE_CODES } from '../../domain/state-machines/common.js';
 import {
   EVENT_OF_RECORD,
   NO_EVENT,
   RECORDED_OPERATIONS,
   UNDECIDED_EVENT,
+  campaignRunFailedEvent,
   eventOf,
   recipientSuppressedEvent,
   sendRequestedEvent,
@@ -114,6 +117,79 @@ describe('FIX-GROW-004 D-1, D-4: the built events pass the registered contracts'
       campaign_type: 'SEASONAL_MAINTENANCE_REMINDER',
     });
     await expect(append(event)).resolves.toBeDefined();
+  });
+
+  test('FIX-GROW-006 D-2: CAMPAIGN_RUN_FAILED carries the run, a closed code and the pause instant, for every code', async () => {
+    const job = {
+      type: 'system' as const,
+      id: systemActorId('growth.evaluate-campaign-audience', SYSTEM_ACTORS),
+    };
+    const paused = campaign('PAUSED');
+    const open = run('open');
+    for (const code of RUN_FAILURE_CODES) {
+      const event = eventOf(
+        { aggregate: 'Campaign', operation: 'pauseCampaignOnRunFailure' },
+        job,
+        { campaign: paused, run: open, failureCode: code },
+      );
+      expect(event).toBeDefined();
+      if (event === undefined) continue;
+      expect(Object.keys(event.payload).sort()).toEqual([
+        'campaign_id',
+        'campaign_run_id',
+        'campaign_type',
+        'campaign_version_id',
+        'failed_at',
+        'failure_code',
+      ]);
+      expect(event.payload).toMatchObject({
+        campaign_id: paused.id,
+        campaign_run_id: open.id,
+        campaign_version_id: open.campaignVersionId,
+        failure_code: code,
+        failed_at: paused.stateChangedAt.toISOString(),
+      });
+      expect(event).toMatchObject({ aggregate_type: 'Campaign', aggregate_id: paused.id });
+      await expect(append(event)).resolves.toBeDefined();
+    }
+  });
+
+  test('FIX-GROW-006: the registered schema admits exactly the closed run-failure codes', () => {
+    const schema = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../../../contracts/events/growth/campaign_run_failed.v1.schema.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as { properties: { failure_code: { enum: string[] } } };
+    expect([...schema.properties.failure_code.enum].sort()).toEqual([...RUN_FAILURE_CODES].sort());
+  });
+
+  test('FIX-GROW-006 D-2: a staff actor, a campaign not paused, a closed run, another run or an open code announce no failed run', () => {
+    const job = {
+      type: 'system' as const,
+      id: systemActorId('growth.evaluate-campaign-audience', SYSTEM_ACTORS),
+    };
+    const paused = campaign('PAUSED');
+    const open = run('open');
+    const code = RUN_FAILURE_CODES[0];
+    expect(() =>
+      campaignRunFailedEvent({ type: 'user', id: randomUUID() }, paused, open, code),
+    ).toThrow(TypeError);
+    expect(() => campaignRunFailedEvent(job, campaign('RUNNING'), open, code)).toThrow(TypeError);
+    expect(() => campaignRunFailedEvent(job, paused, run('ended'), code)).toThrow(TypeError);
+    expect(() =>
+      campaignRunFailedEvent(job, paused, run('open', { campaignId: randomUUID() }), code),
+    ).toThrow(TypeError);
+    expect(() =>
+      campaignRunFailedEvent(job, paused, open, 'A person could not be reached'),
+    ).toThrow(TypeError);
+    // the staff pause stays without an event
+    expect(
+      eventOf({ aggregate: 'Campaign', operation: 'pauseCampaign' }, job, { campaign: paused }),
+    ).toBeUndefined();
   });
 
   test('a builder refuses a row that does not show its fact', () => {

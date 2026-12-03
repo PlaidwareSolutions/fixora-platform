@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:growth:campaign_run_failed:v1",
+  "title": "fixora.growth.campaign_run_failed payload, version 1",
+  "description": "A Growth job paused the campaign's open run on a terminal failure (PauseCampaign's system path: RUNNING -> PAUSED with cause RUN_FAILED; FIX-GROW-004 D-10). Registered by FIX-GROW-006 (gap G-VS-011-3 A; OD-W9-24 A): the Operations case intake opens a case about the run. Written once per such pause, in its transaction; a pause by staff publishes nothing. Identifiers, a closed failure code and an instant only: never a person, a recipient, a count of recipients, a contact address, a consent or preference snapshot, a channel, a template, wording, a locale, quiet hours, a frequency figure, a segment value, a display name or an error message (Growth specification invariant 1 and section 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "campaign_id",
+    "campaign_type",
+    "campaign_version_id",
+    "campaign_run_id",
+    "failure_code",
+    "failed_at"
+  ],
+  "properties": {
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_type": {
+      "type": "string",
+      "enum": ["SEASONAL_MAINTENANCE_REMINDER"]
+    },
+    "campaign_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "failure_code": {
+      "type": "string",
+      "enum": [
+        "AUDIENCE_SOURCE_UNAVAILABLE",
+        "AUDIENCE_SOURCE_REFUSED",
+        "AUDIENCE_UNREADABLE",
+        "STEP_CONTRACT_FAULT"
+      ]
+    },
+    "failed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -68,6 +68,8 @@ const QUEUE_LABEL: Readonly<Record<string, string>> = Object.freeze({
   COMPLAINT_CLAIM: 'Complaints and claims',
   // FIX-OPS-004 Part B (D-22): failed captures and payouts
   PAYMENT: 'Payments',
+  // FIX-GROW-006: campaign runs a job paused on a failure
+  CAMPAIGN: 'Campaigns',
 });
 
 /** A queue's name from a closed map; a key not listed (a later addition) is shown as sent. */

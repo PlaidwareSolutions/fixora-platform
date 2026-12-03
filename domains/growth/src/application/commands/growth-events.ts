@@ -2,6 +2,8 @@ import type {
   CampaignCreatedPayloadV1,
   CampaignRecipientEligiblePayloadV1,
   CampaignRecipientSuppressedPayloadV1,
+  CampaignRunFailedPayloadV1,
+  CampaignRunFailureCodeV1,
   CampaignRunStartedPayloadV1,
   CampaignScheduledPayloadV1,
   CampaignSendRequestedPayloadV1,
@@ -14,6 +16,7 @@ import {
   CAMPAIGN_CREATED,
   CAMPAIGN_RECIPIENT_ELIGIBLE,
   CAMPAIGN_RECIPIENT_SUPPRESSED,
+  CAMPAIGN_RUN_FAILED,
   CAMPAIGN_RUN_STARTED,
   CAMPAIGN_SCHEDULED,
   CAMPAIGN_SEND_REQUESTED,
@@ -22,6 +25,7 @@ import {
   type GrowthEventIdentity,
 } from '../../contracts/events.js';
 import type { Campaign, CampaignRecipient, CampaignRun } from '../../domain/aggregates/model.js';
+import { RUN_FAILURE_CODES, isOpenRun } from '../../domain/state-machines/common.js';
 import {
   assertNoDeliveryDetail,
   sendRequestFor,
@@ -58,6 +62,8 @@ export interface EventFacts {
   readonly recipient?: CampaignRecipient;
   /** `ScheduleCampaign`: the approval instant as recorded (`approved_at`). */
   readonly approvedAt?: Date | null;
+  /** The run-failure pause (FIX-GROW-006): the closed code the job paused with. */
+  readonly failureCode?: string;
 }
 
 /** A record the writer is handed: the aggregate and the operation that changed it. */
@@ -81,7 +87,10 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Campaign:validateCampaign': NO_EVENT,
   'Campaign:approveCampaign': CAMPAIGN_SCHEDULED.constant,
   'Campaign:startCampaignRun': CAMPAIGN_RUN_STARTED.constant,
+  // a staff pause announces nothing; a job's pause on a terminal failure is its own record
   'Campaign:pauseCampaign': NO_EVENT,
+  // FIX-GROW-006: the Operations case intake opens a case about the run
+  'Campaign:pauseCampaignOnRunFailure': CAMPAIGN_RUN_FAILED.constant,
   'Campaign:completeCampaign': NO_EVENT,
   'Campaign:cancelCampaign': NO_EVENT,
   'CampaignRecipient:markEligible': CAMPAIGN_RECIPIENT_ELIGIBLE.constant,
@@ -100,6 +109,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
 export const RECORDED_OPERATIONS: readonly string[] = Object.freeze([
   'Campaign:createCampaign',
   ...CAMPAIGN_OPERATIONS.map((o) => `Campaign:${o}`),
+  // FIX-GROW-006: the system path of the pause, a record of its own
+  'Campaign:pauseCampaignOnRunFailure',
   ...RECIPIENT_OPERATIONS.map((o) => `CampaignRecipient:${o}`),
 ]);
 
@@ -192,6 +203,41 @@ export function campaignRunStartedEvent(
     started_at: iso(startedAt),
   };
   return envelope(actor, CAMPAIGN_RUN_STARTED, campaignAggregate(campaign), startedAt, payload);
+}
+
+/**
+ * FIX-GROW-006: the run a job paused on a terminal failure. The campaign is `PAUSED` (the cause is
+ * the record's: only the system path of the pause hands this record over), the run is its open
+ * one, and the instant is the pause as recorded.
+ */
+export function campaignRunFailedEvent(
+  actor: EventActor,
+  campaign: Campaign,
+  run: CampaignRun,
+  failureCode: string,
+): OutboxEventInput {
+  if (actor.type !== 'system') refuse(CAMPAIGN_RUN_FAILED, 'only a job announces a failed run');
+  if (campaign.state !== 'PAUSED') refuse(CAMPAIGN_RUN_FAILED, 'the campaign is not PAUSED');
+  if (run.campaignId !== campaign.id) refuse(CAMPAIGN_RUN_FAILED, "the run is not the campaign's");
+  if (!isOpenRun(run)) refuse(CAMPAIGN_RUN_FAILED, 'the run is not open');
+  if (!(RUN_FAILURE_CODES as readonly string[]).includes(failureCode)) {
+    refuse(CAMPAIGN_RUN_FAILED, 'a closed run-failure code is required');
+  }
+  const payload: CampaignRunFailedPayloadV1 = {
+    campaign_id: campaign.id,
+    campaign_type: campaign.campaignType,
+    campaign_version_id: run.campaignVersionId,
+    campaign_run_id: run.id,
+    failure_code: failureCode as CampaignRunFailureCodeV1,
+    failed_at: iso(campaign.stateChangedAt),
+  };
+  return envelope(
+    actor,
+    CAMPAIGN_RUN_FAILED,
+    campaignAggregate(campaign),
+    campaign.stateChangedAt,
+    payload,
+  );
 }
 
 function assertRecipientOfRun(
@@ -317,6 +363,13 @@ export function eventOf(
         actor,
         need(CAMPAIGN_RUN_STARTED, facts.campaign, 'campaign'),
         need(CAMPAIGN_RUN_STARTED, facts.run, 'run'),
+      );
+    case CAMPAIGN_RUN_FAILED.constant:
+      return campaignRunFailedEvent(
+        actor,
+        need(CAMPAIGN_RUN_FAILED, facts.campaign, 'campaign'),
+        need(CAMPAIGN_RUN_FAILED, facts.run, 'run'),
+        need(CAMPAIGN_RUN_FAILED, facts.failureCode, 'failure code'),
       );
     case CAMPAIGN_RECIPIENT_ELIGIBLE.constant:
       return recipientEligibleEvent(
