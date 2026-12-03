@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 46,
+  version: 47,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1235,6 +1235,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 46,
       description:
         'The Growth consumer of NOTIFICATION_FAILED v2 (FIX-GROW-004 Part B; FIX-ENG-007 I-2): on the one event that settles a promotional send as REFUSED or FAILED, moves that campaign recipient from SEND_REQUESTED to FAILED with the matching reason and one audit row; every other event changes nothing. It writes only growth rows and publishes no event.',
+    }),
+    // FIX-GROW-006 (plan D-6): version 47, the Operations case intake of Growth's failed runs
+    // (renumbered at merge if another change takes 47)
+    Object.freeze({
+      key: 'operations.campaign-run-failed',
+      actor_id: '8aeff8ca-7df5-4aea-a80a-afc304055d02',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 47,
+      description:
+        "The Operations case intake of CAMPAIGN_RUN_FAILED v1 (Growth) (FIX-GROW-006, plan D-4, D-6; OD-W9-24 A, OD-W8-14 A): opens a CAMPAIGN case about the campaign run in its kind's queue, or links the signal to the working case of that kind about that run; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, changes nothing in Growth and reads no other schema.",
     }),
   ]),
 });

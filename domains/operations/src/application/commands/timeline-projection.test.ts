@@ -100,8 +100,13 @@ describe('FIX-OPS-004 D-14: the sources', () => {
     ).toEqual(computed().sort((a, b) => a.eventType.localeCompare(b.eventType)));
   });
 
-  test('every subject field names a case subject type, and every subject type has a field', () => {
-    expect([...Object.values(SUBJECT_FIELDS)].sort()).toEqual([...SUBJECT_TYPES].sort());
+  test('every subject field names a case subject type, and every subject type but the campaign run has a field', () => {
+    // FIX-GROW-006 D-5: a campaign run has no timeline source. Growth's other events that name a run
+    // are one per recipient; the case shows its own history and the staff member reads the run in
+    // Management.
+    expect([...Object.values(SUBJECT_FIELDS)].sort()).toEqual(
+      SUBJECT_TYPES.filter((t) => t !== 'CAMPAIGN_RUN').sort(),
+    );
   });
 
   test('no Operations event is a source: the case shows its own history', () => {

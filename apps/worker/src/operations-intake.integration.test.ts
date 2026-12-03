@@ -137,6 +137,8 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
       'payment_id',
       'payout_id',
       'claim_id',
+      // FIX-GROW-006 (plan D-4)
+      'campaign_run_id',
     ]) {
       if (field in payload) payload[field] = subjectId;
     }
@@ -163,7 +165,7 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
     };
   }
 
-  test('each of the eight signals (Part A1 and Part B) received twice opens one case', async () => {
+  test('each of the nine signals (Part A1, Part B and FIX-GROW-006) received twice opens one case', async () => {
     if (connection === undefined || harness === undefined) throw new Error('not initialised');
     const intake = createOperationsCaseIntake({ outbox, logger, telemetry: NOOP_TELEMETRY });
     const router = createConsumerRouter({

@@ -338,10 +338,14 @@ export interface WorkerHarness extends Harness {
 export function composeWorkerFor(
   database: Database,
   options: Partial<
-    Pick<GrowthWorkerOptions, 'consentFreshness' | 'clock' | 'audienceCandidates' | 'jobs'>
+    Pick<
+      GrowthWorkerOptions,
+      'consentFreshness' | 'clock' | 'audienceCandidates' | 'jobs' | 'outbox'
+    >
   > = {},
 ): WorkerHarness {
   const harness = composeFor(database, {
+    ...(options.outbox === undefined ? {} : { outbox: options.outbox }),
     ...(options.consentFreshness === undefined
       ? {}
       : { consentFreshness: options.consentFreshness }),

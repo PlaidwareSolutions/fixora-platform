@@ -21,7 +21,7 @@ const byConsumer = (name: string) => {
 };
 
 describe('FIX-OPS-004 D-2: the case signals', () => {
-  test('exactly the eight signals (five of Part A1, three of Part B), each to its kind', () => {
+  test('exactly the nine signals (five of Part A1, three of Part B, one of FIX-GROW-006), each to its kind', () => {
     expect(CASE_SIGNALS.map((s) => [s.eventType, s.caseKind, s.consumer])).toEqual([
       [
         CONSUMED_EVENT_TYPES.MANUAL_DISPATCH_REQUIRED,
@@ -40,6 +40,8 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       [CONSUMED_EVENT_TYPES.PAYMENT_CAPTURE_FAILED, 'PAYMENT', 'operations.payment-capture-failed'],
       [CONSUMED_EVENT_TYPES.PAYOUT_FAILED, 'PAYMENT', 'operations.payout-failed'],
       [CONSUMED_EVENT_TYPES.CLAIM_OPENED, 'COMPLAINT_CLAIM', 'operations.claim-opened'],
+      // FIX-GROW-006 (plan D-4): Growth's failed campaign run
+      [CONSUMED_EVENT_TYPES.CAMPAIGN_RUN_FAILED, 'CAMPAIGN', 'operations.campaign-run-failed'],
     ]);
     // FIX-ENG-007 D-6: NOTIFICATION_FAILED is read at v1 and v2; the others at v1
     for (const s of CASE_SIGNALS) {
@@ -55,7 +57,7 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
     expect(types).not.toContain('fixora.marketplace_supply.technician_suspended');
   });
 
-  test('D-10, D-23: every consumer is a registered Operations consumer actor (34 for Part A1, 43 for Part B)', () => {
+  test('D-10, D-23: every consumer is a registered Operations consumer actor (34 for Part A1, 43 for Part B, FIX-GROW-006 its own)', () => {
     const partB = new Set([
       'operations.payment-capture-failed',
       'operations.payout-failed',
@@ -66,8 +68,13 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       expect(entry, s.consumer).toMatchObject({
         kind: 'consumer',
         owner: 'operations',
-        since: partB.has(s.consumer) ? 43 : 34,
       });
+      if (s.consumer === 'operations.campaign-run-failed') {
+        // FIX-GROW-006 D-6: registered after Part B (the number is the registry's at merge)
+        expect(entry?.since).toBeGreaterThan(43);
+      } else {
+        expect(entry?.since).toBe(partB.has(s.consumer) ? 43 : 34);
+      }
     }
   });
 
@@ -81,6 +88,7 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       'operations.payment-capture-failed': { payment_id: ID, work_order_id: OTHER },
       'operations.payout-failed': { payout_id: ID, payment_id: OTHER },
       'operations.claim-opened': { claim_id: ID, work_order_id: OTHER },
+      'operations.campaign-run-failed': { campaign_id: OTHER, campaign_run_id: ID },
     };
     for (const s of CASE_SIGNALS) {
       const subject = s.subjectOf(samples[s.consumer]);
