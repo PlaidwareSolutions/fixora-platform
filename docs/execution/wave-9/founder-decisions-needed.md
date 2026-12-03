@@ -195,6 +195,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 ### OD-W9-15 Minimum group size for counts and density (founder with counsel; privacy; ask, question 5; HOME6-F2)
 
 - **Decided, founder round 27 (2026-11-28): not named.** No count, rate or density is shown at any level until the owner names the minimum. The placeholder below stands.
+- **Decided by the owner, 2026-12-02 (decision card in the Management lane's thread): B with N = 10.** A count, rate or density is shown only when each count it is made of is at least 10, at service region or market level only; no breakdown below the service region in the pilot. Counsel has not reviewed the number. Not yet composed: the server still answers every figure as withheld until the Intelligence composition sets the minimum, and the differencing questions that ride with this decision (G-INT-006-1: complements inside one answer, and the same figure read at two instants) are for the lane that composes it to settle first.
 - **Question.** Below what number of households or homes must a count, rate, density or map cell be hidden on a staff dashboard?
 - **Why.** The pilot zone is two ZIPs and six communities (FD-01 F-4); small cells can identify a household. HOME6-F2 left the question open.
 - **Blocks.** FIX-INT-002 (`GetGeoDensity`, `GetDashboardProjection`), FIX-MGMT-011 (moved here by round 23) and FIX-MGMT-007's evaluation evidence.

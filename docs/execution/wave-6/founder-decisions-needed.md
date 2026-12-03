@@ -175,6 +175,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-13 Disputes, chargebacks and the evidence Fixora may send (counsel; privacy)
 
+**Decided for now 2026-12-02 (owner, decision card 16:19 UTC): the placeholder is the rule.** Staff handle each dispute and record the provider's outcome; no evidence is sent automatically. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. Counsel's answer on evidence is still open and can widen this.
+
 **2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
 
 - **Question.** When a homeowner disputes a charge with their bank, who responds, and may Fixora send the provider service evidence (photos, scope approval, sign-in records) to contest it, given the media consents of FD-14 and OD-W4-15?
@@ -192,6 +194,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Placeholder until decided (fails closed).** Deferred classes; nothing purged; erasure leaves Commerce rows (identifiers only) in place.
 
 ### OD-W6-15 Complaints: what a complaint is, who may open one, and what follows (founder with counsel; FIX-RISK-008; links FD-09)
+
+**Owner decision 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-working-risk-lists.md`; status unchanged for Production):** a working complaint category list is approved for Development and Staging only (runbook `docs/runbooks/risk-working-lists.md`, not yet activated); Production stays refused until counsel has reviewed it.
 
 **Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real category list is still open): until counsel supply it, a clearly labelled TEST list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
 
@@ -282,6 +286,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
+**Option A confirmed 2026-12-02 (owner, decision card 16:19 UTC).** A staff member starts the provider's hosted onboarding for each contractor company; no contractor screen yet. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. B and C stay open before real payouts.
+
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
 - **Question.** How does a payee get a provider account in Wave 6, and does the provider's onboarding status replace Supply's manual `PAYMENT_PENDING` confirmation?
@@ -362,6 +368,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 ### OD-COM-003-03 States the specification gives no exit or no source (founder, with counsel for disputes; raised by the FIX-COM-003 plan; links OD-W6-06, OD-W6-07, OD-W6-13, FD-11 F-6)
 
+**Decided in part 2026-12-02 (owner, decision card 16:19 UTC): the failed payout.** A staff member retries a failed payout, with a reason; two factors and a recent sign-in; audited; nothing retries by itself. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. Every other case below stays open with its placeholder.
+
 - **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a refund the provider completes after the payment became `DISPUTED` (no arrow leaves `DISPUTED`; the completion is refused and reaches reconciliation), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
 - **Why.** Outline A-1 and A-2: FIX-COM-003 builds the specification's machines exactly and invents no state or arrow.
 - **Blocks.** Automated handling of each case; live money. Not FIX-COM-002's happy paths.
@@ -415,6 +423,8 @@ Not a founder decision. An intent whose first attempt committed but whose after-
 Not a founder decision; behaviour unchanged. The bound status read a staff `READ` asks for (`resolvePaymentCall`, through `guarded` in `platform/payments/src/reads.ts`) turns ANY thrown value from the adapter into `PROVIDER_OUTCOME_UNKNOWN`: a provider that is down, but also a programming defect in the adapter or a lasting `PROVIDER_REJECTED` (bad credentials, a revoked key). Since the CI-flake fix a failed read settles nothing, so every such READ answers `resolved: false` with the intent's item open and one warning line (`commerce: a bound status read did not settle the call`, the error code only). A lasting fault would therefore look like an ordinary unclear call on every READ. **Now:** not reachable: no provider is composed in any deployable (OD-W6-17). **Owed before a provider is connected:** a counter or an alert on that warning (by error code), or a redacted `cause` carried to the log, so a lasting adapter fault is told apart from a provider that cannot answer. Owner: the lead.
 ### G-COM-002-6 No payout is created (lead item, with OD-W6-17 and OD-W6-05; raised by the FIX-COM-002 Part 3 plan, P3-1, P3-D1)
 
+**Owner decision 2026-12-02 (decision card 16:19 UTC): a card fee at or above the payee share is decided by staff, case by case.** The `PAYOUT_NOT_CREATED` item below is the decided behaviour, not a placeholder. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. The wider FD-11 F-6 question stays open.
+
 Not a founder decision by itself. A payout pays one payee share less the capture's processing fee (FD-11, FIX-COM-001 D-29). The share needs a `commerce.platform-fee` version (OD-W6-05: no percentage is decided) and the processing fee is the amount the provider reports for the capture, which no port answer carries (no provider is chosen, OD-W6-17). **Now:** nothing creates a payout in any environment; the Part 3 tests build payouts through the repositories. **Remedy:** the chosen provider's capture answer (or a balance read) carries the fee, FIX-COM-006 Part 2 normalises it, and a step after `confirmCapture` records it and creates the payout `NOT_ELIGIBLE`; the `EvaluatePayouts` job follows (P3-D12). Owner: the lead.
 
 **Built 2026-12-02 by FIX-COM-002 Part 4 (on its branch; `docs/implementation/FIX-COM-002-plan.md` P4-D1 to P4-D7).** A pass of the `commerce.reconcile-provider-facts` job reads the provider's record of each confirmed capture by its reference, records the provider's card fee and creates the payout `NOT_ELIGIBLE`. It fails closed to one `PAYOUT_NOT_CREATED` item for a person, with no payout, when the provider shows another amount, when the payee share does not exceed the fee (F-6, open), or when the fee is still unreadable 24 hours after the capture. Nothing becomes eligible or is released by it. **Still open:** no environment composes a provider or has an active fee version, so no capture and no payout exists yet; a `PAYOUT_NOT_CREATED` item has no retry command; `EvaluatePayouts` (P3-D12) and G-COM-002-8 follow.
@@ -426,6 +436,8 @@ Not a founder decision by itself. A payout pays one payee share less the capture
 **Seen by contractor administrators since FIX-CON-010 (on its branch):** while no payout exists, `/payouts` reads "No payout recorded yet" and offers no export; the amounts, states and the export were tested against payouts built through the repositories and mocked answers only (plan section 0).
 
 ### G-COM-002-7 No command records a payee's provider reference (lead item, with OD-W6-21; raised by the FIX-COM-002 Part 3 plan, P3-D4)
+
+**Owner decision 2026-12-02: staff start the onboarding** (OD-W6-21 A confirmed; record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`). The remedy below is now to build.
 
 Not a founder decision. OD-W6-21 option A has a person run the provider's hosted onboarding for each test payee; `commerce.payee_provider_references` (migration 0117) holds the resulting reference, and **the payee is active exactly when its reference is recorded**. No command writes it (section 7 names none); only tests do. A payee the provider restricts after its reference is recorded is seen only when the provider declines the payout (`FAILED`). **Remedy:** an onboarding command (`onboardPayee` through the port, a section 7 amendment) and a `getPayeeStatus` read at evaluation, outside any transaction, before any real payout. Owner: the lead.
 

@@ -299,7 +299,9 @@ test('m-4: a draft typed on the workbench survives losing the second factor and 
   // the data screen's "Enter the code" hands over to the gate; the gate may already have re-asked
   // on its own (the m-4 button itself is covered by the queue test above)
   const handOver = page.getByRole('button', { name: 'Enter the code' });
-  if ((await handOver.count()) > 0) await handOver.click();
+  // the button can leave between being seen and being clicked (the gate re-asking removes it), so
+  // a click that finds it gone is not a failure: the next line holds either way
+  if ((await handOver.count()) > 0) await handOver.click({ timeout: 2000 }).catch(() => undefined);
   await expect(heading(page, 'Enter the code from your authenticator app')).toBeVisible();
   await codeField(page).fill(TOTP_CODE);
   await page.getByRole('button', { name: 'Continue' }).click();
