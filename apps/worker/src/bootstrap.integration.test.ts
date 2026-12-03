@@ -812,6 +812,82 @@ describe('fixora-worker bootstrap against real services', () => {
 
   test.each([
     ['unset', {}, false],
+    [
+      'on',
+      {
+        APP_ENV: 'staging',
+        ENGAGEMENT_PROMOTIONAL_DELIVERY: 'test',
+        WORKER_FIXTURE_COMPOSITION: 'true',
+        WORKER_FIXTURE_AUDIENCE: JSON.stringify({
+          '5c6d7e8f-1a2b-4c3d-8e4f-000000000001': [
+            {
+              userId: '5c6d7e8f-1a2b-4c3d-8e4f-0000000000a1',
+              propertyId: '5c6d7e8f-1a2b-4c3d-8e4f-0000000000b1',
+            },
+          ],
+        }),
+        WORKER_FIXTURE_WATERMARK: '2026-12-03T09:00:00.000Z',
+      },
+      true,
+    ],
+  ] as const)(
+    'FIX-PLAT-011: with the fixture switch %s the real bootstrap composes the deployed worker or the fixture one, and the start log says which',
+    async (_name, extra, on) => {
+      if (admin === undefined) throw new Error('the suite did not start');
+      await admin.rows('DELETE FROM platform.scheduled_jobs');
+      const controller = new AbortController();
+      const memory = createMemorySink();
+      const finished = new Map<unknown, unknown>();
+      const growthJob = 'growth-evaluate-campaign-audience';
+      const observed: LogSink = {
+        write(record) {
+          memory.write(record);
+          if (record.message === 'scheduled job finished') {
+            finished.set(record.job, record.outcome);
+            if (finished.has(growthJob)) controller.abort();
+          }
+        },
+      };
+      await startWorker({
+        source: { ...SOURCE(), ...extra },
+        signal: controller.signal,
+        sink: observed,
+      });
+      expect(
+        memory.records.find(
+          (r) => r.message === 'fixora-worker started: outbox dispatcher running',
+        ),
+      ).toMatchObject({ fixture_composition: on });
+      const banner = memory.records.filter((r) => r.message.includes('FIXTURE composition'));
+      if (on) {
+        expect(banner).toHaveLength(1);
+        expect(banner[0]).toMatchObject({
+          level: 'warn',
+          fixtures: [
+            'vs011.fixture-audience-candidates',
+            'vs011.fixture-property-region',
+            'vs011.fixture-frequency',
+            'vs011.fixture-consent-freshness',
+            'vs011.fixture-promotional-delivery-test-mode',
+            'vs011.fixture-redispatch-watermark',
+          ],
+          fixture_watermark: '2026-12-03T09:00:00.000Z',
+          fixture_regions: 1,
+        });
+        // names, an instant and a count: never a homeowner or a property
+        expect(JSON.stringify(memory.records)).not.toContain(
+          '5c6d7e8f-1a2b-4c3d-8e4f-0000000000a1',
+        );
+      } else {
+        expect(banner).toEqual([]);
+      }
+      // the audience job ran either way, with no campaign to carry
+      expect(finished.get(growthJob)).toBe('succeeded');
+    },
+  );
+
+  test.each([
+    ['unset', {}, false],
     ['true', { FULFILLMENT_MATCHING_ENABLED: 'true' }, true],
   ] as const)(
     'FIX-FUL-009 D-2: with the switch %s the real bootstrap composes the matching jobs over the real ports and runs them (or defers them)',

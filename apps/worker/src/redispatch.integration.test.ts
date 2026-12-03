@@ -276,6 +276,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     });
     const sweep = (
       publisher: Pick<EventQueuePublisher, 'publish' | 'hasJob' | 'isAvailable'> = spy,
+      keepOutBefore?: { consumers: ReadonlySet<string>; publishedBefore: Date },
     ) =>
       createRedispatchJob({
         database: db(),
@@ -285,6 +286,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
         telemetry: NOOP_TELEMETRY,
         settings: SWEEP,
         maxAgeMs: MARKER_WINDOW_MS - 2 * DAY_MS,
+        ...(keepOutBefore === undefined ? {} : { keepOutBefore }),
       });
     const controller = new AbortController();
     let running: Promise<void> | undefined;
@@ -376,6 +378,46 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     ).toBe(false);
     return { owner, created };
   }
+
+  test('FIX-PLAT-011 V-5: with the fixture watermark a published, unsettled row older than the run is not handed to the held-back consumer, and is settled; the same row without it is redispatched', async () => {
+    const run = parts();
+    try {
+      const old = await publishedThenLost(run);
+      const fresh = await publishedThenLost(run);
+      run.start();
+      // the run starts after `old` and `fresh` were published: both are older than it
+      const watermark = new Date(Date.now() + 60_000);
+      const keepOut = { consumers: new Set([CONSUMER]), publishedBefore: watermark };
+      const held = await run.sweep(undefined, keepOut).run(run.context());
+      expect(held.outcome).toBe('succeeded');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(run.published).toEqual([]);
+      expect(await grants(old.created.propertyId)).toHaveLength(0);
+      expect(await grants(fresh.created.propertyId)).toHaveLength(0);
+      expect(await markers(old.created.eventId)).toHaveLength(0);
+      expect((await settledAt(old.created.eventId))?.redispatch_settled_at).not.toBeNull();
+      expect((await settledAt(fresh.created.eventId))?.redispatch_settled_at).not.toBeNull();
+    } finally {
+      await run.stop();
+    }
+  });
+
+  test('FIX-PLAT-011 V-5: a row published after the watermark is redispatched as usual', async () => {
+    const run = parts();
+    try {
+      const { created } = await publishedThenLost(run);
+      run.start();
+      const keepOut = {
+        consumers: new Set([CONSUMER]),
+        publishedBefore: new Date(Date.now() - 3_600_000),
+      };
+      await run.sweep(undefined, keepOut).run(run.context());
+      await until(async () => (await grants(created.propertyId)).length === 1);
+      expect(run.published).toEqual([created.eventId]);
+    } finally {
+      await run.stop();
+    }
+  });
 
   test('AC-01, AC-03, AC-05: a published job that vanishes from Redis is redispatched and applied once; a second sweep changes nothing; the log holds ids only', async () => {
     const run = parts();
