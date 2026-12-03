@@ -66,6 +66,10 @@ describe('the committed edge baseline (FIX-SEC-002, decisions D3 to D5)', () => 
           walk(item, key);
         });
       } else if (typeof value === 'object' && value !== null) {
+        if (key === 'accessMechanism' || key === 'originLock') {
+          // a decided mechanism, not a threshold: ADR-0015 and FIX-SEC-005 Part 3b name them
+          return;
+        }
         if ('unresolved' in value || 'value' in value || 'decided' in value) {
           thresholds.push(JSON.stringify(value));
         } else {
