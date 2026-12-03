@@ -6,8 +6,9 @@ import type { IntelligenceRuntime } from '../commands/runtime.js';
 import { getModelEvaluationAgreement } from './queries.js';
 
 /**
- * FIX-INT-006 plan D-3, over a scripted repository: each figure of `GetModelEvaluationAgreement`
- * under the composed minimum group size, term by term, and the remainder rule of the agreement.
+ * FIX-INT-006 plan D-3 and the OD-W9-15 record, over a scripted repository: each figure of
+ * `GetModelEvaluationAgreement` under the composed minimum group size, group by group in people,
+ * and the remainder rule of the agreement. The rules themselves are pinned in `suppression.test.ts`.
  */
 const SET = {
   modelVersionId: '0b0f6a52-7c7e-4f65-9d3f-5f3a1f2c9a01',
@@ -37,16 +38,25 @@ function runtimeOf(counts: EvaluationAgreementCounts, minimumGroupSize: number |
 }
 
 const tx = { query: () => Promise.reject(new Error('the query reads only its repository')) };
+/** Counts of homeowners; `evaluations` defaults to the larger of its parts. */
+const countsOf = (c: Partial<EvaluationAgreementCounts>): EvaluationAgreementCounts => {
+  const reviewed = c.reviewed ?? 0;
+  const technicianConfirmed = c.technicianConfirmed ?? 0;
+  return {
+    evaluations: c.evaluations ?? Math.max(reviewed, technicianConfirmed),
+    reviewed,
+    agreedWithReview: c.agreedWithReview ?? 0,
+    technicianConfirmed,
+  };
+};
 const read = async (
   counts: Partial<EvaluationAgreementCounts>,
   minimum: number | null,
 ): Promise<unknown[]> => {
-  const { runtime } = runtimeOf(
-    { evaluations: 0, reviewed: 0, agreedWithReview: 0, technicianConfirmed: 0, ...counts },
-    minimum,
-  );
+  const { runtime } = runtimeOf(countsOf(counts), minimum);
   const view = await getModelEvaluationAgreement(runtime, tx as never, SET);
   expect(view.minimum_group_size).toBe(minimum);
+  expect(view.rounded_to).toBe(minimum);
   return [view.evaluations, view.review_agreement, view.technician_confirmed];
 };
 
@@ -55,7 +65,7 @@ const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
 const count = (numerator: number) => ({ status: 'SHOWN', numerator, denominator: null });
 
 describe('FIX-INT-006: GetModelEvaluationAgreement under the minimum group size', () => {
-  test('no minimum named: every figure is withheld whatever the counts', async () => {
+  test('no minimum composed: every figure is withheld whatever the counts', async () => {
     for (const counts of [
       {},
       { evaluations: 1, reviewed: 1, agreedWithReview: 1, technicianConfirmed: 1 },
@@ -65,39 +75,36 @@ describe('FIX-INT-006: GetModelEvaluationAgreement under the minimum group size'
     }
   });
 
-  test('N = 5: each count is shown at N and withheld at N - 1, on its own', async () => {
-    expect(await read({ evaluations: 5 }, 5)).toEqual([count(5), below, below]);
-    expect(await read({ evaluations: 4 }, 5)).toEqual([below, below, below]);
-    expect(await read({ evaluations: 9, technicianConfirmed: 5 }, 5)).toEqual([
-      count(9),
+  test('N = 10 (OD-W9-15): each figure is shown at ten homeowners and withheld at nine, on its own, rounded down to a multiple of ten', async () => {
+    expect(await read({ evaluations: 10 }, 10)).toEqual([count(10), below, below]);
+    expect(await read({ evaluations: 9 }, 10)).toEqual([below, below, below]);
+    expect(await read({ evaluations: 19, technicianConfirmed: 10 }, 10)).toEqual([
+      count(10),
       below,
-      count(5),
+      count(10),
     ]);
-    expect(await read({ evaluations: 9, technicianConfirmed: 4 }, 5)).toEqual([
-      count(9),
+    expect(await read({ evaluations: 19, technicianConfirmed: 9 }, 10)).toEqual([
+      count(10),
       below,
       below,
     ]);
   });
 
-  test('N = 5: the agreement needs the agreeing part and the disagreeing remainder at N', async () => {
+  test('N = 10: the agreement needs the agreeing part and the disagreeing remainder at ten homeowners', async () => {
     const agreement = async (agreedWithReview: number, reviewed: number) =>
-      (await read({ evaluations: reviewed, reviewed, agreedWithReview }, 5))[1];
-    expect(await agreement(5, 10)).toEqual({ status: 'SHOWN', numerator: 5, denominator: 10 });
-    expect(await agreement(6, 11)).toEqual({ status: 'SHOWN', numerator: 6, denominator: 11 });
-    // the remainder is four households
-    expect(await agreement(6, 10)).toEqual(below);
-    expect(await agreement(10, 10)).toEqual(below);
-    // the agreeing part is four households
-    expect(await agreement(4, 10)).toEqual(below);
-    expect(await agreement(0, 10)).toEqual(below);
+      (await read({ reviewed, agreedWithReview }, 10))[1];
+    expect(await agreement(10, 20)).toEqual({ status: 'SHOWN', numerator: 10, denominator: 20 });
+    expect(await agreement(37, 52)).toEqual({ status: 'SHOWN', numerator: 30, denominator: 50 });
+    // the remainder is nine homeowners, or none
+    expect(await agreement(11, 20)).toEqual(below);
+    expect(await agreement(20, 20)).toEqual(below);
+    // the agreeing part is nine homeowners, or none
+    expect(await agreement(9, 20)).toEqual(below);
+    expect(await agreement(0, 20)).toEqual(below);
   });
 
   test('the exact set is what the repository is asked for, and a malformed id is refused before it', async () => {
-    const { runtime, asked } = runtimeOf(
-      { evaluations: 0, reviewed: 0, agreedWithReview: 0, technicianConfirmed: 0 },
-      null,
-    );
+    const { runtime, asked } = runtimeOf(countsOf({}), null);
     const view = await getModelEvaluationAgreement(runtime, tx as never, SET);
     expect(asked).toEqual([SET]);
     expect([view.model_version_id, view.prompt_version_id, view.rule_version_id]).toEqual([

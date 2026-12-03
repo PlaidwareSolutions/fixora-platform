@@ -179,3 +179,7 @@ Gates after the round:
 Re-applied onto `main` after #570 (FIX-INT-001, migration `0124`), #597 (FIX-GROW-002, migrations `0126` and `0127`) and #601 (FIX-INT-003), together with the other lanes merged since (Ecosystem, Commerce and others). The migration `0114_identity-intelligence-permissions.sql` is renumbered `0128_identity-intelligence-permissions.sql` (a file rename and its header line); its content is unchanged. The retention registry pin keeps `main`'s `growth-aggregate-operation` blocker (FIX-GROW-004) and this plan's D-14 (`intelligence-aggregate-operation` waits for FIX-INT-004).
 
 Merged with `main` again on 2026-12-02: `main` took `0128` and `0129` meanwhile, so the permissions migration is now `0130_identity-intelligence-permissions.sql`.
+
+## Amendment 2026-12-02 (OD-W9-15 and G-INT-002-1 decided)
+
+The statements above that `MINIMUM_GROUP_SIZE` is `null` and every count is withheld are history. The owner named 10 and applied it to event counts, rounded to tens; the rules are in `docs/implementation/OD-W9-15-minimum-group-size-record.md`.

@@ -39,6 +39,7 @@ import {
 } from '../../domain/value-objects/metric-catalog.js';
 import {
   type DisplayedValue,
+  agreementValues,
   displayedValue,
   withheld,
 } from '../../domain/value-objects/suppression.js';
@@ -56,10 +57,12 @@ import {
  * transaction the composition opens, reads only `intelligence` and answers a purpose-built DTO.
  * None is used by a transactional decision (invariant 1): only staff routes call them.
  *
- * - **Small groups (OD-W9-15).** Every count, rate or density is a `DisplayedValue`: withheld while
- *   the owner has not named the minimum group size (`null` on main: every value withheld), and once
- *   named, withheld when any count it is made of is below it. Nothing finer than a service region
- *   exists to return (FIX-INT-001 D-6).
+ * - **Small groups (OD-W9-15).** Every count, rate or density is a `DisplayedValue`. A metric value
+ *   is a count of events; the owner decided the minimum of 10 applies to event counts, rounded to
+ *   tens (G-INT-002-1), so the metric reads use `eventCountMinimumGroupSize` (10 on main) with
+ *   the rules of `displayedValue`: every term and a ratio's remainder reach it, and a market total
+ *   is withheld while a service region of it is. The evaluation agreement counts people under the
+ *   same 10. Nothing finer than a service region exists to return (FIX-INT-001 D-6).
  * - **Not current is never current (FIX-INT-003 D-7).** A value is shown only when its projection
  *   passes `servedAsCurrent`; otherwise it is withheld as `PROJECTION_NOT_CURRENT`, and a dashboard
  *   projection that is not `CURRENT` lists no value at all, with its state.
@@ -137,7 +140,7 @@ function shown(
   projection: EventProjection,
 ): DisplayedValue {
   if (!isServedAsCurrent(projection)) return withheld('PROJECTION_NOT_CURRENT');
-  return displayedValue(summary, runtime.minimumGroupSize);
+  return displayedValue(summary, runtime.eventCountMinimumGroupSize, summary.smallestRegionGroup);
 }
 
 /** The definition a metric read lists: the version asked for, or the newest. */
@@ -213,7 +216,7 @@ export async function getMetric(
         metric_key: selected.metricKey,
         definition_version: selected.definitionVersion,
         value_kind: selected.valueKind,
-        minimum_group_size: runtime.minimumGroupSize,
+        minimum_group_size: runtime.eventCountMinimumGroupSize,
         versions: Object.freeze(versions.map(versionView)),
         values,
         has_more: hasMore,
@@ -249,7 +252,7 @@ export async function getGeoDensity(
         metric_key: selected.metricKey,
         definition_version: selected.definitionVersion,
         level: 'SERVICE_REGION' as const,
-        minimum_group_size: runtime.minimumGroupSize,
+        minimum_group_size: runtime.eventCountMinimumGroupSize,
         regions: values as readonly RegionDensityView[],
         has_more: hasMore,
       });
@@ -311,7 +314,7 @@ export async function getDashboardProjection(
         served_as_current: current,
         state_changed_at: iso(projection.stateChangedAt),
         version: projection.version,
-        minimum_group_size: runtime.minimumGroupSize,
+        minimum_group_size: runtime.eventCountMinimumGroupSize,
         values: Object.freeze(values),
         has_more: hasMore,
       });
@@ -378,7 +381,7 @@ export async function listAnalyticsCatalog(
         );
       }
       return Object.freeze({
-        minimum_group_size: runtime.minimumGroupSize,
+        minimum_group_size: runtime.eventCountMinimumGroupSize,
         metrics: Object.freeze(metrics),
         projections: Object.freeze(projections),
       });
@@ -451,13 +454,13 @@ export interface AgreementQuery {
 /**
  * `GetModelEvaluationAgreement` (FIX-INT-006): for one exact AI version set, the evaluations
  * recorded, how many of those reviewed had a prediction outcome equal to the review's, and how many
- * a technician confirmed. Counts of what is stored now (a withdrawn or erased person's records are
- * gone), each a `DisplayedValue` under the composed minimum (OD-W9-15; `null` on main, so every
- * figure is withheld). Not audited as a person-linked read: it returns no person, case, evaluation
+ * a technician confirmed, each a number of homeowners (each counted once, by their latest evaluation
+ * under the set). Counts of what is stored now (a withdrawn or erased person's records are gone),
+ * each a `DisplayedValue` under the owner's minimum of 10 (OD-W9-15), by the rules of
+ * `agreementValues`: the disagreeing remainder is a group, and every shown count is rounded down to
+ * a multiple of the minimum (`rounded_to`), which settles G-INT-006-1. Not audited as a person-linked read: it returns no person, case, evaluation
  * or event identifier, and a set with no evaluation is indistinguishable from any small group.
- * Only the exact set is read, so the groups of two reads at one instant never overlap. The counts
- * are live: the same set read at two instants can differ by one household (G-INT-006-1, part of
- * OD-W9-15, as are the differences between the figures of one answer).
+ * Only the exact set is read, so the groups of two reads at one instant never overlap.
  */
 export async function getModelEvaluationAgreement(
   runtime: IntelligenceRuntime,
@@ -483,26 +486,16 @@ export async function getModelEvaluationAgreement(
         ruleVersionId,
       });
       const minimum = runtime.minimumGroupSize;
-      // the remainder that disagreed is as much a group as the part that agreed (plan D-3)
-      const disagreed = counts.reviewed - counts.agreedWithReview;
-      const agreement =
-        minimum !== null && disagreed < minimum
-          ? withheld('BELOW_MINIMUM_GROUP_SIZE')
-          : displayedValue(
-              { numerator: counts.agreedWithReview, denominator: counts.reviewed },
-              minimum,
-            );
+      const values = agreementValues(counts, minimum);
       return Object.freeze({
         model_version_id: modelVersionId,
         prompt_version_id: promptVersionId,
         rule_version_id: ruleVersionId,
         minimum_group_size: minimum,
-        evaluations: displayedValue({ numerator: counts.evaluations, denominator: null }, minimum),
-        review_agreement: agreement,
-        technician_confirmed: displayedValue(
-          { numerator: counts.technicianConfirmed, denominator: null },
-          minimum,
-        ),
+        rounded_to: minimum,
+        evaluations: values.evaluations,
+        review_agreement: values.reviewAgreement,
+        technician_confirmed: values.technicianConfirmed,
       });
     },
   );

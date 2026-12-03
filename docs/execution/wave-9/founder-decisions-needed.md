@@ -530,6 +530,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** `GetModelEvaluationAgreement` answers three figures of one version set. Each is withheld below the minimum group size, and the agreement also when the disagreeing remainder is. Two differences remain. Inside one answer: the evaluations minus the reviewed (not yet reviewed) and the evaluations minus the technician-confirmed (not confirmed) can be small while the figures are shown. Over time: the counts are live and the read is not audited, so the same set read before and after one review or one withdrawal differs by one household. Does the minimum group size apply to such differences?
 - **Blocks.** Nothing in the build: no figure is shown until OD-W9-15 names a size.
 - **Placeholder (fails closed).** Every figure withheld (`MINIMUM_GROUP_SIZE_UNDECIDED`). Recommended when the size is named: withhold a figure whenever a difference it allows inside the answer is below the size (the same answer the metric reads need for a market total against its regions), and serve figures bucketed by period or rounded so that two reads cannot isolate one household.
+- **Settled 2026-12-02 (lead-adopted, with OD-W9-15 decided at 10; record `docs/implementation/OD-W9-15-minimum-group-size-record.md`).** Yes, the size applies to such differences. Each homeowner counts once, by their latest evaluation under the set, so every figure is a number of homeowners (R-1); every shown count is rounded down to a multiple of 10, the agreement's two terms each on its own (R-2), so two figures of one answer differ by no exact small number, and a figure read twice changes only when its count crosses a multiple (R-3). The answer carries `rounded_to`. One limit stays: G-INT-006-2.
+
+### G-INT-006-2 A crossing of a multiple is visible to a repeated reader (lead item; raised by the OD-W9-15 record, L-1)
+
+- **Question.** The agreement figures are live and rounded to tens. Someone who reads one set repeatedly sees a figure step by 10 when a multiple is crossed, and so learns that one evaluation, review, confirmation or withdrawal happened about then (never whose; when the agreement's numerator steps, that a review agreed). A figure also appears exactly when its group reaches 10 homeowners. Is that acceptable for a staff read on `analytics.read` (administrators only), or must figures be frozen for a period?
+- **Blocks.** Nothing.
+- **Placeholder.** Accepted as built. Freezing needs stored figures, which would outlive a withdrawal (FIX-INT-006 D-7), so it is a design change with OD-W9-14, not a setting.
 
 
 
@@ -592,12 +599,22 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Blocks.** Showing any count once N is named.
 - **Options.** (A) Require both: a ratio is shown only when its complement also reaches N, and a withheld cell forces enough related cells withheld that no total reveals it. (B) Complement only. (C) Neither (the primary rule alone).
 - **Engineering recommendation.** A. **Placeholder (fails closed):** everything stays withheld (`MINIMUM_GROUP_SIZE` is `null`); naming N alone does not show a value until this is answered.
+- **Adopted 2026-12-02: A (engineering recommendation, under the owner's standing rule).** Built for the evaluation agreement read (the complement of the agreement is a group; record `docs/implementation/OD-W9-15-minimum-group-size-record.md`). Not yet built for the metric reads, which therefore stay withheld: the complement of a metric ratio, and the rule that a market total never reveals a withheld service region, are built before any event count is shown (after G-INT-002-1).
+- **Built for the metric reads 2026-12-02** (after the owner answered G-INT-002-1): a ratio's remainder reaches the minimum, and a market total is withheld while a service region value under it is below the minimum. One limit registered: G-INT-002-2.
 
-### G-INT-002-1 Event counts and the minimum group size (lead item; raised by the FIX-INT-002 plan, section 6)
+### G-INT-002-1 Event counts and the minimum group size (lead item; raised by the FIX-INT-002 plan, section 6; DECIDED 2026-12-02, see the last line)
 
 - **Question.** OD-W9-15's minimum N is about groups of people (households). Every Intelligence value is a count of canonical events per market or service region (FIX-INT-001 D-6; G-INT-001-1): one household can raise several events, so an event count of N can be fewer than N households. When the owner names N, is it applied to event counts as they are, or does a metric need a distinct-household count first?
 - **Blocks.** Showing any count once N is named. Nothing now: N is not named, so every count is withheld.
 - **Placeholder (fails closed).** `MINIMUM_GROUP_SIZE` is `null` and every value of every read is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The row that records N changes that one constant; whether event counts qualify is asked with it, in the same round as OD-W9-15.
+- **Still open after OD-W9-15 was decided (2026-12-02).** The owner named 10 for groups of homes; the card did not ask whether 10 may be applied to counts of events. It is put to the owner as its own question with the change that composes 10. Until answered, the metric reads compose no minimum (`EVENT_COUNT_MINIMUM_GROUP_SIZE` is `null`) and every metric value stays withheld; the evaluation agreement read counts homeowners and is not affected.
+- **Decided by the owner, 2026-12-02 (decision card): yes, 10 events, rounded to tens.** The card stated that ten events can come from fewer than ten homes. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-int-002-1-event-counts.md`. Composed with OD-INT-002-02 A built for the metric reads (record `docs/implementation/OD-W9-15-minimum-group-size-record.md` section 3). Counsel has not reviewed it.
+
+### G-INT-002-2 The part of a market total not covered by shown region values (lead item; raised by the OD-W9-15 record, L-6)
+
+- **Question.** A market total is withheld while a region value under it is below 10. A region with no event in the period has no row, and events of the market that carry no region are in no region value, so neither withholds the total, and the rounded total beside the shown regions bounds that remaining part to a band (never an exact number). Should a total be shown only when every service region of the market has a value at or above 10 and the regions cover it? A region value must also always name its market (no schema rule forces it; one naming none is counted under every total).
+- **Blocks.** Nothing now: every value is per market only (G-INT-004-3), so no region value exists.
+- **Placeholder.** As built. To be answered before an event carries a service region.
 
 ### G-ENG-007-1 to G-ENG-007-7 The promotional delivery gaps (lead items; raised by the FIX-ENG-007 plan, section 12; registered at the Part A build, 2026-12-02)
 
