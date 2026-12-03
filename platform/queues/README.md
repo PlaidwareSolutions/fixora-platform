@@ -34,6 +34,7 @@ and `-`, never containing `:`, at most 128 characters. `purpose` is one of the c
 | `lock`       | the capability that coordinates a step                        | required          | single-instance leases, coordination only                            |
 | `rate-limit` | FIX-SEC-002 (the rate limiter of `@fixora/platform-security`) | required          | request counters per fixed window, keyed by a digest of the identity |
 | `presence`   | service execution                                             | required          | temporary technician presence and status                             |
+| `session`    | FIX-SEC-005 Part 3c (the staff apps' sign-in layer, ADR-0022) | required          | staff sessions, sealed under a key only the cookie holds             |
 | `fanout`     | the realtime capability                                       | required          | transient SSE fan-out assistance                                     |
 
 The port refuses a key outside the namespace before any command, and every write carries an explicit

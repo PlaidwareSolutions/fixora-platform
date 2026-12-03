@@ -27,6 +27,7 @@ export function createOperationsStaffSessionLayer(
   const { staffSession } = loadServerSettings(source);
   if (staffSession === undefined) return undefined;
   return createStaffAppLayer({
+    appName: 'operations-web',
     settings: staffSession,
     cookieName: OPERATIONS_SESSION_COOKIE,
     operations: FORWARDED_OPERATIONS,

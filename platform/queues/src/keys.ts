@@ -55,6 +55,14 @@ export const REDIS_PURPOSES = Object.freeze({
     description: 'temporary presence and location that expire by themselves',
     authoritative: false,
   }),
+  session: Object.freeze({
+    owner:
+      'FIX-SEC-005 Part 3c (the staff backend-for-frontend of the Operations and Management applications; ADR-0022)',
+    ttl: 'required',
+    description:
+      'staff sign-in sessions, each sealed (AES-256-GCM) under a key derived from the cookie value and expiring with the session; the identity provider and the API stay authoritative',
+    authoritative: false,
+  }),
   fanout: Object.freeze({
     owner: 'the realtime capability (SSE fan-out assistance)',
     ttl: 'required',

@@ -46,7 +46,7 @@ describe('the key namespace (Data Architecture section 20)', () => {
       TypeError,
     );
     expect(() =>
-      redisKey('development', { purpose: 'session' as never, entity: 'a', id: 'b' }),
+      redisKey('development', { purpose: 'billing' as never, entity: 'a', id: 'b' }),
     ).toThrow(TypeError);
     for (const bad of ['', 'Upper', 'has:colon', 'has space', '-leading', 'x'.repeat(129)]) {
       expect(
@@ -65,7 +65,7 @@ describe('the key namespace (Data Architecture section 20)', () => {
     for (const foreign of [
       'session:42',
       'fixora:cache:a:b',
-      'fixora:development:session:a:b',
+      'fixora:development:billing:a:b',
       'fixora:development:cache:a',
       'fixora:development:cache:a:b:c:d',
       'other:development:cache:a:b',
@@ -89,6 +89,7 @@ describe('the key namespace (Data Architecture section 20)', () => {
       'presence',
       'queue',
       'rate-limit',
+      'session',
     ]);
     for (const [name, spec] of Object.entries(REDIS_PURPOSES)) {
       expect(spec.authoritative, name).toBe(false);
@@ -98,7 +99,7 @@ describe('the key namespace (Data Architecture section 20)', () => {
       expect(isRedisPurpose(name)).toBe(true);
     }
     expect(REDIS_PURPOSES.queue.ttl).toBe('managed-by-bullmq');
-    expect(isRedisPurpose('session')).toBe(false);
+    expect(isRedisPurpose('billing')).toBe(false);
     expect(Object.isFrozen(REDIS_PURPOSES)).toBe(true);
   });
 });

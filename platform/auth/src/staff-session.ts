@@ -12,10 +12,13 @@ export {
   createSessionStore,
   storeDigest,
 } from './staff-session/store.js';
+export { createRedisSessionStore } from './staff-session/redis-store.js';
+export type { RedisSessionStoreOptions, SessionKv } from './staff-session/redis-store.js';
 export type {
   PendingEntry,
   SessionEntry,
   SessionStore,
+  SessionStoreLike,
   SessionStoreOptions,
   StoreEntry,
 } from './staff-session/store.js';

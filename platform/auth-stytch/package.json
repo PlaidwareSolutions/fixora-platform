@@ -28,6 +28,8 @@
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-queues": "workspace:*",
     "@fixora/platform-security": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
