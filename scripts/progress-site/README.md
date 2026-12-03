@@ -165,6 +165,11 @@ description, each step a hover title, and a visually hidden list repeats every s
 and the build fails rather than approximates. Mentions of `pull request #N` in evidence,
 change-log and snapshot cells, and the evidence commit, link to the repository.
 
+**What moved, and how fast** (owner request of 2026-12-02): a status-view panel derived from the delivery
+timeline alone, so it needs no new report table and no clock: the requirements merged in the seven days
+up to the report's Last updated date, the merged count of each of the last four seven-day periods, and a
+straight-line estimate of the remaining requirements from the slowest and fastest of those periods. The
+estimate is labelled as not a commitment; it ignores scope changes, gates and owner items.
 **Open items by owner** (owner request of 2026-12-02): an optional panel in the status view, above
 the wave exits, read from the snapshot's `### Open items by owner` table (`Owner | Item | Blocks | Since | Needed by`).
 Owner is `Owner`, `Build` or `Counsel`, Since is a calendar date; the panel lists the owner's items first and
