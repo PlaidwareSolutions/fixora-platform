@@ -100,6 +100,19 @@ export function section7Commands(): string[] {
   return [...section.matchAll(/^\| `([A-Za-z]+)` \|/gm)].map((m) => m[1] ?? '');
 }
 
+/**
+ * The commands the dated amendments add to section 7 (each `**Section 7: \`Name\`` bullet inside a
+ * `# Amendment YYYY-MM-DD: ...` section).
+ */
+export function amendmentCommands(): string[] {
+  const names = new Set<string>();
+  for (const part of read(SPEC).split(/^(?=# )/m)) {
+    if (!/^# Amendment \d{4}-\d{2}-\d{2}: /.test(part)) continue;
+    for (const match of part.matchAll(/\*\*Section 7: `([A-Za-z]+)`/g)) names.add(match[1] ?? '');
+  }
+  return [...names];
+}
+
 /** The Service Execution work-order states (invariant 4: no Commerce rule names one). */
 export function workOrderStates(): string[] {
   const text = read('docs/04-domains/06-service-execution.md');

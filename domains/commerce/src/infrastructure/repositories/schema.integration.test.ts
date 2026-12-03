@@ -343,8 +343,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       'reconciliation_items USING btree (status, detected_at)',
       'provider_events_provider_event_key ON commerce.provider_events USING btree (provider, provider_event_id)',
       'aggregate_operations USING btree (recorded_at)',
-      // PR #579 HIGH review, finding 4: one release intent per payout
-      'payout_release_intents_payout_key ON commerce.payout_release_intents USING btree (payout_id)',
+      // PR #579 HIGH review, finding 4, as amended by migration 0144 (a staff member may retry a
+      // failed payout): one OPEN release intent per payout, and the attempts of a payout in order
+      'payout_release_intents_open_payout_key ON commerce.payout_release_intents USING btree (payout_id) WHERE (resolution IS NULL)',
+      'payout_release_intents_payout_idx ON commerce.payout_release_intents USING btree (payout_id, asked_at, created_at, operation_id)',
     ]) {
       expect(
         indexes.some((i) => i.includes(leading)),

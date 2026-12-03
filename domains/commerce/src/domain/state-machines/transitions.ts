@@ -37,9 +37,11 @@ export const PAYOUT_OPERATIONS = Object.freeze([
   'markPayoutEligible',
   'placePayoutHold',
   'requestPayoutRelease',
+  'retryPayoutRelease',
   'confirmPayoutRelease',
   'failPayoutRelease',
   'confirmPayoutPaid',
+  'failReleasedPayout',
 ] as const);
 export type PayoutOperation = (typeof PAYOUT_OPERATIONS)[number];
 
@@ -73,6 +75,10 @@ export const PAYOUT_TRANSITIONS: readonly Transition<PayoutState, PayoutOperatio
     row('RELEASED', 'confirmPayoutPaid', 'PAID'),
     // the branch under RELEASE_PENDING
     row('RELEASE_PENDING', 'failPayoutRelease', 'FAILED'),
+    // owner decision 2026-12-02 (OD-COM-003-03, the failed payout): the provider reports that a
+    // released payout failed, and a staff member asks again
+    row('RELEASED', 'failReleasedPayout', 'FAILED'),
+    row('FAILED', 'retryPayoutRelease', 'RELEASE_PENDING'),
   ]);
 
 /**
@@ -98,9 +104,11 @@ export const PAYOUT_ENTRY_POINTS = Object.freeze({
   markPayoutEligible: Object.freeze(['EvaluatePayoutEligibility']),
   placePayoutHold: Object.freeze(['PlacePayoutHold', 'EvaluatePayoutEligibility']),
   requestPayoutRelease: Object.freeze(['ReleasePayout']),
+  retryPayoutRelease: Object.freeze(['RetryFailedPayout']),
   confirmPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
   failPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
   confirmPayoutPaid: Object.freeze(['RecordPayoutStatus', 'ReconcilePayment']),
+  failReleasedPayout: Object.freeze(['RecordPayoutStatus']),
 } satisfies Readonly<Record<PayoutOperation, readonly string[]>>);
 
 export interface MachineDefinition<State extends string, Operation extends string> {
@@ -125,7 +133,7 @@ export const PAYOUT_MACHINE: MachineDefinition<PayoutState, PayoutOperation> = O
   aggregate: 'Payout',
   states: PAYOUT_STATES,
   initial: 'NOT_ELIGIBLE',
-  terminal: Object.freeze(['PAID', 'FAILED'] as const),
+  terminal: Object.freeze(['PAID'] as const),
   transitions: PAYOUT_TRANSITIONS,
 });
 

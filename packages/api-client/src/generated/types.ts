@@ -5784,6 +5784,12 @@ export interface OperationTypes {
     readonly body: ReleasePayoutRequest;
     readonly data: PayoutCommandResponse;
   };
+  readonly retryFailedPayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
   readonly listPendingScopeChanges: {
     readonly params: undefined;
     readonly query: { readonly after?: string; };

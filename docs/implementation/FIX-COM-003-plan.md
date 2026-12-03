@@ -70,8 +70,10 @@ Operations that write a child record without moving the payment (no row; each re
 | `RELEASE_PENDING` | `confirmPayoutRelease` | `RELEASED` | `RecordPayoutStatus`, `ReleasePayout`, `ReconcilePayment` | A confirmed provider fact (invariant 6) |
 | `RELEASE_PENDING` | `failPayoutRelease` | `FAILED` | `RecordPayoutStatus`, `ReleasePayout`, `ReconcilePayment` | A declined provider fact |
 | `RELEASED` | `confirmPayoutPaid` | `PAID` | `RecordPayoutStatus`, `ReconcilePayment` | A confirmed provider fact (invariant 6) |
+| `RELEASED` | `failReleasedPayout` | `FAILED` | `RecordPayoutStatus` | Added 2026-12-02 (owner decision, OD-COM-003-03; FIX-COM-002 Part 10): the provider reports that a released payout failed |
+| `FAILED` | `retryPayoutRelease` | `RELEASE_PENDING` | `RetryFailedPayout` | Added 2026-12-02 (same decision): a person asks again, never a job; eligibility re-evaluated as at release |
 
-Initial `NOT_ELIGIBLE`. Terminal: `PAID`, `FAILED` (the specification gives `FAILED` no exit; `RetryFailedPayout` has no edge to run, OD-COM-003-03).
+Initial `NOT_ELIGIBLE`. Terminal: `PAID`. Amended 2026-12-02: `FAILED` is no longer terminal (the two rows above). Earlier text, superseded: "Terminal: `PAID`, `FAILED` (the specification gives `FAILED` no exit; `RetryFailedPayout` has no edge to run, OD-COM-003-03)."
 
 The six section 16 jobs: `ProcessProviderWebhook` runs `RecordProviderEvent`, `ReconcilePayments` runs `ReconcilePayment`, `EvaluatePayouts` runs `EvaluatePayoutEligibility`; `ReleaseEligiblePayouts` is refused by `requestPayoutRelease` (a person only, OD-W6-07 placeholder); `RetryFailedPayout` has no edge (OD-COM-003-03); `SubscriptionRenewalProjection` is out of Wave 6 (W6-C7).
 
