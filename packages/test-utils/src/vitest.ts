@@ -32,13 +32,15 @@ export function defineFixoraTestConfig(overrides: ViteUserConfig = {}): ViteUser
 }
 
 /**
- * The bounds every integration suite gets unless its package states its own: 30 s a test, 60 s a hook.
+ * The bounds every integration suite gets unless its package states its own: 30 s a test, 180 s a hook.
  * Each file's `beforeAll` applies the whole bundled migration set; with several packages at a time on
  * one server, Vitest's defaults (5 s, 10 s) timed hooks out on a loaded machine (2026-11-28). A bound
- * on a hang only; no assertion depends on it.
+ * on a hang only; no assertion depends on it. The hook bound was 60 s until 2026-12-02, when main's CI
+ * went red on a scheduler `beforeAll` that applied the bundled migrations in more than 60 s on a loaded
+ * runner (run 46953371061); the migration set keeps growing, so the bound is now 180 s.
  */
 export const INTEGRATION_TIMEOUTS: ViteUserConfig = {
-  test: { testTimeout: 30_000, hookTimeout: 60_000 },
+  test: { testTimeout: 30_000, hookTimeout: 180_000 },
 };
 
 /** The Vitest global setup that creates and drops a package's own integration database. */

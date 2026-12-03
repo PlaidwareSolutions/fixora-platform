@@ -20,6 +20,7 @@ import {
   markPayoutEligible,
   placePayoutHold,
   requestPayoutRelease,
+  retryPayoutRelease,
   usableReleaseRule,
 } from '../../domain/state-machines/payout-operations.js';
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
@@ -380,7 +381,43 @@ export async function releasePayoutCommand(
   tx: Transaction,
   input: ReleasePayoutInput,
 ): Promise<PayoutCommandResult> {
-  const name = 'ReleasePayout';
+  return askRelease(runtime, tx, input, RELEASE);
+}
+
+/**
+ * `RetryFailedPayout` (owner decision 2026-12-02, OD-COM-003-03; plan P10-D1 to P10-D7): a staff
+ * member asks again for a payout whose release failed, with a reason. Everything a release checks
+ * is checked again: the provider composed, not a member of the payee company, the rule and the
+ * facts read afresh. `FAILED -> RELEASE_PENDING` with a new release request under a new operation
+ * id, so the provider sees a new payout and the failed attempt keeps its own record. Nothing
+ * retries on its own: this command is the only caller of `retryPayoutRelease`.
+ */
+export async function retryFailedPayoutCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReleasePayoutInput,
+): Promise<PayoutCommandResult> {
+  return askRelease(runtime, tx, input, RETRY);
+}
+
+interface ReleaseAsk {
+  readonly name: 'ReleasePayout' | 'RetryFailedPayout';
+  readonly action: 'payout.release' | 'payout.release.retry';
+}
+const RELEASE: ReleaseAsk = Object.freeze({ name: 'ReleasePayout', action: 'payout.release' });
+const RETRY: ReleaseAsk = Object.freeze({
+  name: 'RetryFailedPayout',
+  action: 'payout.release.retry',
+});
+
+/** The ask of a release and of a retry: the same checks, the same record before any call. */
+async function askRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReleasePayoutInput,
+  ask: ReleaseAsk,
+): Promise<PayoutCommandResult> {
+  const name = ask.name;
   const actor = userActor(input.actor, name);
   const payoutId = readId(input.payoutId, 'payout_id');
   return observed(runtime, name, payoutId, async () => {
@@ -392,16 +429,31 @@ export async function releasePayoutCommand(
       throw notParticipant();
     }
     if (payout.provider !== providers.provider) {
-      throw new TypeError('ReleasePayout: the composed provider is not the payout provider');
+      throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }
     const rule = await releaseRuleOf(runtime, payout, actor);
     const facts = await eligibilityFactsOf(runtime, tx, payout);
-    const asked = requestPayoutRelease(payout, {
-      facts,
-      rule,
-      now: runtime.clock(),
-      actor: personOf(actor),
-    });
+    // the attempts before this one: a retry names the last, and none may still be open
+    const earlier =
+      ask === RETRY ? await runtime.releaseIntents.listReleaseIntents(tx, payoutId) : [];
+    const asked =
+      ask === RETRY
+        ? retryPayoutRelease(payout, {
+            facts,
+            rule,
+            now: runtime.clock(),
+            actor: personOf(actor),
+          })
+        : requestPayoutRelease(payout, {
+            facts,
+            rule,
+            now: runtime.clock(),
+            actor: personOf(actor),
+          });
+    if (earlier.some((intent) => intent.resolution === null)) {
+      throw new Error('RetryFailedPayout: a failed payout with a release request still open');
+    }
+    const retried = earlier.at(-1);
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
@@ -410,7 +462,7 @@ export async function releasePayoutCommand(
       payout.provider,
     );
     if (usedRule === null || reference === undefined) {
-      throw new Error('ReleasePayout: an eligible payout without its rule or payee reference');
+      throw new Error(`${name}: an eligible payout without its rule or payee reference`);
     }
     const saved = await runtime.payoutRecords.savePayout(tx, asked.change);
     const operationId = runtime.newId();
@@ -421,7 +473,7 @@ export async function releasePayoutCommand(
       name,
     );
     // a fresh id is never a replay; a collision is a defect
-    if (!recorded) throw new Error('ReleasePayout: a fresh operation id was already recorded');
+    if (!recorded) throw new Error(`${name}: a fresh operation id was already recorded`);
     const intent = await runtime.releaseIntents.recordReleaseIntent(tx, {
       operationId,
       payoutId,
@@ -436,12 +488,13 @@ export async function releasePayoutCommand(
     await handOver(runtime, tx, name, asked.transitions, personActor(actor));
     await auditPayout(runtime, tx, {
       actor,
-      action: 'payout.release',
+      action: ask.action,
       before: payout,
       after: saved,
       reason,
       extra: {
         operation_id: intent.operationId,
+        ...(retried === undefined ? {} : { retry_of_operation_id: retried.operationId }),
         rule_policy_name: usedRule.policyName,
         rule_policy_version: usedRule.policyVersion,
       },

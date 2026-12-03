@@ -27,7 +27,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-COM-005 Part 1 (plan D-1 to D-7, D-11, D-12; section 3): every Commerce route against every
  * actor kind over the real HTTP pipeline, the real PostgreSQL, the real Customer & Identity
  * `Authorizer` with the migrated seeds, the real Service Execution, Fulfillment, Supply and Trust &
- * Risk reads, and the scripted payment provider. One row per route (18; FIX-COM-002 Part 8 added the payout reconciliation; FIX-TECH-013 added the
+ * Risk reads, and the scripted payment provider. One row per route (19; FIX-COM-002 Part 8 added the payout reconciliation, Part 10 the payout retry; FIX-TECH-013 added the
  * technician's earnings read, G-COM-002-1 the payer's card entry, FIX-CON-010 the company's payout report). Every actor kind meets every
  * route: the row names who is ALLOWED and what an allowed call answers; every other kind is DENIED
  * (401 anonymous, the staff session codes on the staff rows, 401 `AUTH_RECENT_SIGN_IN_REQUIRED` for
@@ -147,7 +147,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (18 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (19 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -578,6 +578,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (18 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
     },
     {
+      // FIX-COM-002 Part 10 (owner decision 2026-12-02): a staff member retries a failed payout
+      operationId: 'retryFailedPayout',
+      permission: 'payout.release',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}/retry`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+    },
+    {
       // FIX-COM-002 Part 8 (G-COM-002-8): the payout half of the reconciliation
       operationId: 'reconcilePayout',
       permission: 'payment.reconcile',
@@ -671,9 +683,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (18 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 18 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 19 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(18);
+    expect(ROWS).toHaveLength(19);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

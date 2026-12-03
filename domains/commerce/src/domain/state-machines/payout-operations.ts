@@ -308,34 +308,66 @@ export function requestPayoutRelease(
 }
 
 /**
+ * `RetryFailedPayout` (owner decision 2026-12-02, OD-COM-003-03): a person only, never a job, asks
+ * again for a payout whose release failed. Eligibility is evaluated again with fresh facts, as a
+ * release does. The failed attempt's provider reference is cleared: the new attempt is another
+ * payout object at the provider and records its own.
+ */
+export function retryPayoutRelease(
+  payout: Payout,
+  input: EligibilityInput & { readonly actor: unknown },
+): PayoutResult & { readonly eligibility: EligibilityResult } {
+  const operation = 'retryPayoutRelease';
+  assertPayout(payout, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requirePerson(input.actor, operation);
+  const to = moveTarget(PAYOUT_MACHINE, payout.state, operation);
+  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  return Object.freeze({
+    change: mintChange({
+      id: payout.id,
+      version: payout.version,
+      from: payout.state,
+      state: to,
+      clearProviderPayoutReference: true as const,
+    }),
+    outcome: 'APPLIED' as const,
+    transitions: Object.freeze([record(PAYOUT_MACHINE, operation, payout, payout.state, to)]),
+    eligibility,
+  });
+}
+
+/**
  * The payout states in which a repeated fact of each operation is already applied (second review
  * m-2): a release confirmed again once released or paid, a payment confirmed again once paid, a
  * decline repeated once failed.
  */
-const APPLIED_IN: Readonly<
-  Record<'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid', readonly string[]>
-> = Object.freeze({
+type ProviderOperation =
+  'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid' | 'failReleasedPayout';
+const APPLIED_IN: Readonly<Record<ProviderOperation, readonly string[]>> = Object.freeze({
   confirmPayoutRelease: Object.freeze(['RELEASED', 'PAID']),
   failPayoutRelease: Object.freeze(['FAILED']),
   confirmPayoutPaid: Object.freeze(['PAID']),
+  failReleasedPayout: Object.freeze(['FAILED']),
 });
 
 function providerMove(
   payout: Payout,
-  operation: 'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid',
+  operation: ProviderOperation,
   required: 'CONFIRMED' | 'DECLINED',
   input: ProviderMoveInput,
+  subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID' = operation === 'confirmPayoutPaid' ||
+  operation === 'failReleasedPayout'
+    ? 'PAYOUT_PAID'
+    : 'PAYOUT_RELEASE',
 ): PayoutResult | AlreadyApplied {
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    const fact = requireFact(
-      input.fact,
-      required,
-      operation,
-      operation === 'confirmPayoutPaid' ? 'PAYOUT_PAID' : 'PAYOUT_RELEASE',
-      { confirmer: input.confirmer, askedUnder: input.askedUnder },
-    );
+    const fact = requireFact(input.fact, required, operation, subject, {
+      confirmer: input.confirmer,
+      askedUnder: input.askedUnder,
+    });
     // review A1: every fact here is joined to its ask (requireFact); a confirmation's ask is the payout's
     if (required === 'CONFIRMED') {
       requireRecordedAsk(fact, payout.amount);
@@ -382,7 +414,10 @@ export const confirmPayoutRelease = (
 ): PayoutResult | AlreadyApplied =>
   providerMove(payout, 'confirmPayoutRelease', 'CONFIRMED', input);
 
-/** A declined provider fact: the release failed. `FAILED` has no exit (OD-COM-003-03). */
+/**
+ * A declined provider fact: the release failed. A staff member may ask again from `FAILED`
+ * (`retryPayoutRelease`; owner decision 2026-12-02).
+ */
 export const failPayoutRelease = (
   payout: Payout,
   input: ProviderMoveInput,
@@ -393,3 +428,23 @@ export const confirmPayoutPaid = (
   payout: Payout,
   input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied => providerMove(payout, 'confirmPayoutPaid', 'CONFIRMED', input);
+
+/**
+ * The provider reports that the payout object itself failed before Commerce applied its release
+ * (the report about the payout, not about the release call): the release failed.
+ */
+export const failPendingPayout = (
+  payout: Payout,
+  input: ProviderMoveInput,
+): PayoutResult | AlreadyApplied =>
+  providerMove(payout, 'failPayoutRelease', 'DECLINED', input, 'PAYOUT_PAID');
+
+/**
+ * The provider reports that a released payout failed (owner decision 2026-12-02, OD-COM-003-03):
+ * `RELEASED -> FAILED`, from where a staff member may ask again. A payout already `PAID` is not
+ * moved by it.
+ */
+export const failReleasedPayout = (
+  payout: Payout,
+  input: ProviderMoveInput,
+): PayoutResult | AlreadyApplied => providerMove(payout, 'failReleasedPayout', 'DECLINED', input);

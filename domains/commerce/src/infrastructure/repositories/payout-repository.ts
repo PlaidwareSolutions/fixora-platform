@@ -104,7 +104,9 @@ const toAdjustment = (row: AdjustmentRow): PayoutAdjustment =>
 const SELECT_SQL = `SELECT ${PAYOUT_COLUMNS} FROM commerce.payouts WHERE id = $1`;
 const SAVE_SQL = `UPDATE commerce.payouts SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
-  state = $2, provider_payout_reference = coalesce($3, provider_payout_reference),
+  state = $2,
+  provider_payout_reference =
+    CASE WHEN $6::boolean THEN NULL ELSE coalesce($3, provider_payout_reference) END,
   updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 AND state = $5 RETURNING version`;
 const VERSION_SQL = 'SELECT version FROM commerce.payouts WHERE id = $1';
@@ -244,6 +246,13 @@ export function createPayoutRepository(): PayoutRepository {
         'providerPayoutReference',
         'a provider reference',
       );
+      assertThat(
+        next.clearProviderPayoutReference === undefined ||
+          next.providerPayoutReference === undefined,
+        operation,
+        'clearProviderPayoutReference',
+        'true with no new reference, or absent',
+      );
       await saveVersioned(tx, {
         id: next.id,
         updateSql: SAVE_SQL,
@@ -253,6 +262,7 @@ export function createPayoutRepository(): PayoutRepository {
           next.providerPayoutReference ?? null,
           next.version,
           next.from,
+          next.clearProviderPayoutReference === true,
         ],
         notApplied: COMMERCE_WRITE_CONFLICT,
         currentVersionSql: VERSION_SQL,
