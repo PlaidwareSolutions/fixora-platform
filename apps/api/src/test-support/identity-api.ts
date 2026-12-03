@@ -156,7 +156,10 @@ import {
   type ServiceApplicationDeps,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
-import type { EngagementApplication } from '@fixora/domain-engagement/application';
+import type {
+  EngagementApplication,
+  UnsubscribeLinks,
+} from '@fixora/domain-engagement/application';
 import {
   type EcosystemApplication,
   type EcosystemApplicationDeps,
@@ -640,6 +643,12 @@ export interface StartIdentityApiOptions {
       'adapters' | 'secrets' | 'resolveDestination' | 'transitions' | 'partnerCallTimeoutMs'
     >
   >;
+  /**
+   * FIX-VS-011 (plan D-10, D-13): the keyring the anonymous unsubscribe route verifies a link with,
+   * a test key the suite derives itself. Absent, as in a deployment with no sealed key: every link
+   * is refused alike.
+   */
+  readonly engagementUnsubscribeLinks?: UnsubscribeLinks;
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -1194,6 +1203,10 @@ export async function startIdentityApi(
     database: faults,
     logger,
     outbox, // FIX-ENG-004 D-3, as the bootstrap
+    // FIX-VS-011 D-13: the suite's test keyring, when it passes one (none by default)
+    ...(options.engagementUnsubscribeLinks === undefined
+      ? {}
+      : { unsubscribeLinks: options.engagementUnsubscribeLinks }),
     contactFacts: {
       contactFacts(request) {
         contactReads += 1;

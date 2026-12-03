@@ -2,6 +2,7 @@ import {
   type StaffAppServerSettings,
   assertProviderOverrideAllowed,
   loadStaffAppKeys,
+  staffAppEdgeAccess,
   staffAppServerSettings,
 } from '@fixora/platform-auth-stytch/staff-app';
 import { loadServerConfig } from '@fixora/platform-config';
@@ -56,4 +57,14 @@ export function loadClientSettings(
   source: Record<string, string | undefined> = process.env,
 ): ClientSettings {
   return loadServerSettings(source).client;
+}
+
+/**
+ * The edge check of the request hook (ADR-0015 decision 2; FIX-SEC-005 Part 3): `undefined` when
+ * the request carries the edge's valid assertion (or the check is off, which only a local
+ * Development run is), else the refusal to answer with. Read here so the request hook, like every
+ * other module, reaches the platform composition through this loader alone.
+ */
+export function edgeAccessRefusal(headers: Headers): Promise<Response | undefined> {
+  return staffAppEdgeAccess('management-web', headers);
 }
