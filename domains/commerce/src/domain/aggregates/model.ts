@@ -377,6 +377,11 @@ export interface PayoutChange {
   readonly from: PayoutState;
   readonly state: PayoutState;
   readonly providerPayoutReference?: string;
+  /**
+   * `retryPayoutRelease` only: the failed attempt's provider reference is cleared, so the new
+   * attempt's answer records its own. The failed attempt keeps its reference on its call record.
+   */
+  readonly clearProviderPayoutReference?: true;
 }
 
 export interface PayoutAdjustment {

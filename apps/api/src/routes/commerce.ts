@@ -633,6 +633,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-002 Part 10 (owner decision 2026-12-02, OD-COM-003-03): a staff member asks again
+      // for a payout whose release failed; nothing retries on its own
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/retry',
+      operationId: 'retryFailedPayout',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.retryFailedPayout(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
       // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call; nothing
       // is sent and no state is set by hand
       method: 'POST',
