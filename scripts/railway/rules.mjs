@@ -777,6 +777,14 @@ function checkVariables(service, context, keys) {
     if (
       production &&
       service.type === 'web' &&
+      PRODUCTION_STAFF_KEYS.includes(key) &&
+      context.edge?.bound?.get(service.name) === undefined
+    ) {
+      continue;
+    }
+    if (
+      production &&
+      service.type === 'web' &&
       Object.hasOwn(PRODUCTION_HOST_KEYS, key) &&
       context.edge?.bound?.get(PRODUCTION_HOST_KEYS[key]) === undefined
     ) {
@@ -1484,6 +1492,23 @@ export const PRODUCTION_HOST_KEYS = Object.freeze({
   PUBLIC_API_BASE_URL: 'fixora-api',
   PUBLIC_TECHNICIAN_APP_ORIGIN: 'technician-web',
 });
+
+/**
+ * The keys of a staff web application that only mean something once it has a host and a sign-in
+ * (FIX-SEC-005 Part 3b): the origin it answers on, the Cloudflare Access team and audience, and the
+ * identity provider project. In Production, while the role has no host, none is required; the
+ * service answers nobody without the edge keys (the closed default of Part 3a), and a sealed name
+ * stays unlisted until the owner binds a Production host.
+ */
+export const PRODUCTION_STAFF_KEYS = Object.freeze([
+  'PUBLIC_AUTH_PROVIDER',
+  'STAFF_APP_ORIGIN',
+  'STAFF_EDGE_ACCESS_TEAM_DOMAIN',
+  'STAFF_EDGE_ACCESS_AUDIENCE',
+  'STYTCH_PROJECT_ID',
+  'STYTCH_SECRET',
+  'STYTCH_ENV',
+]);
 
 /** The storage keys a Production manifest holds none of until the owner's R2 exists (D-5). */
 const PRODUCTION_NO_STORAGE = Object.freeze([

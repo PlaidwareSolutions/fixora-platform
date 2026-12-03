@@ -17,6 +17,7 @@ import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
+import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { linkDirOf } from './apply.mjs';
 import { PRE_DEPLOY_COMMAND, manifestPathOf } from './rules.mjs';
 import {
@@ -31,6 +32,8 @@ import {
   httpAnswer,
   isReadOnlyRailway,
   logRecords,
+  STAFF_ROLES,
+  accessProblem,
   main,
   nameResolves,
   smokeTargets,
@@ -43,6 +46,22 @@ const STAGING = readJson(manifestPathOf('staging'));
 const STAGING_EDGE = readJson('deploy/cloudflare/staging.json');
 const DEVELOPMENT = readJson(manifestPathOf('development'));
 const DEVELOPMENT_EDGE = readJson('deploy/cloudflare/development.json');
+
+/**
+ * Staging as it was before the staff hosts were bound (FIX-SEC-005 Part 3b): Operations and
+ * Management with no host and no custom domain, for the paths a web service without an origin takes.
+ */
+function staffUnbound() {
+  const railway = structuredClone(STAGING);
+  const cloudflare = structuredClone(STAGING_EDGE);
+  for (const role of STAFF_ROLES) {
+    cloudflare.hosts[role] = null;
+    const service = railway.services.find((candidate) => candidate.name === role);
+    delete service.customDomains;
+    delete service.variables.PORT;
+  }
+  return { railway, cloudflare };
+}
 
 const tempDir = mkdtempSync(join(tmpdir(), 'fixora-railway-smoke-test-'));
 after(() => rmSync(tempDir, { recursive: true, force: true }));
@@ -57,7 +76,10 @@ const ENVIRONMENT = STAGING.environment.id;
 const SERVICES = STAGING.services.filter((s) => s.source !== undefined).map((s) => s.name);
 const WEB = Object.entries(STAGING_EDGE.hosts).filter(([, host]) => typeof host === 'string');
 const API_HOST = STAGING_EDGE.hosts['fixora-api'];
-const BOUND_ORIGINS = WEB.filter(([role]) => role !== 'fixora-api').map(([, h]) => `https://${h}`);
+// the API's CORS origins: the bound web roles whose browsers call it, never a staff role's
+const BOUND_ORIGINS = WEB.filter(
+  ([role]) => role !== 'fixora-api' && !STAFF_ROLES.includes(role),
+).map(([, h]) => `https://${h}`);
 const DEPLOYED = 'Deployment succeeded';
 const SKIPPED = 'No deployment needed - watched paths not modified';
 
@@ -275,6 +297,16 @@ function world(options = {}) {
     if (url.protocol === 'http:') {
       return new Response(null, { status: 301, headers: { location: `https://${url.hostname}/` } });
     }
+    if (STAFF_ROLES.includes(role)) {
+      // behind Access: a visitor with no session is sent to the team's sign-in by Cloudflare itself
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: `https://fixture-team.cloudflareaccess.com/cdn-cgi/access/login/${url.hostname}`,
+          'cf-ray': '8f00000000000000-IAD',
+        },
+      });
+    }
     if (role !== 'fixora-api') {
       return json({ status: 'ok' }, 200, edgeHeaders(role));
     }
@@ -353,7 +385,7 @@ function assertNoLeak(w) {
 }
 
 describe('smokeTargets', () => {
-  test('the real Staging configurations give eight contexts, three web hosts, one API host and three bound origins', () => {
+  test('the real Staging configurations give eight contexts, five web hosts (two behind Access), one API host and three CORS origins', () => {
     const targets = smokeTargets(STAGING, STAGING_EDGE, 'staging');
     assert.equal(targets.contextPrefix, 'Fixora Staging - ');
     assert.equal(targets.repo, REPO);
@@ -375,11 +407,23 @@ describe('smokeTargets', () => {
       [
         'fixora-staging-homeowner.nawazcoded.me',
         'fixora-staging-technician.nawazcoded.me',
+        'fixora-staging-operations.nawazcoded.me',
         'fixora-staging-contractor.nawazcoded.me',
+        'fixora-staging-management.nawazcoded.me',
       ],
+    );
+    assert.deepEqual(
+      targets.web.filter((w) => w.gated).map((w) => w.role),
+      ['operations-web', 'management-web'],
     );
     assert.equal(targets.apiHost, 'fixora-staging-api.nawazcoded.me');
     assert.deepEqual(targets.origins, BOUND_ORIGINS);
+    assert.deepEqual(targets.mustNotResolve, ['fixora-staging-smoke-undeclared.nawazcoded.me']);
+  });
+
+  test('before the staff hosts were bound their names were the ones that must not resolve', () => {
+    const { railway, cloudflare } = staffUnbound();
+    const targets = smokeTargets(railway, cloudflare, 'staging');
     assert.deepEqual(targets.mustNotResolve, [
       'fixora-staging-operations.nawazcoded.me',
       'fixora-staging-management.nawazcoded.me',
@@ -387,15 +431,24 @@ describe('smokeTargets', () => {
     ]);
   });
 
+  test('the staff roles are exactly the restricted public roles of the Deployment Manifest YAML', () => {
+    const yaml = parseYamlSubset(
+      readFileSync(
+        join(repoRoot, 'docs/06-build/railway-cloudflare-deployment-manifest.yaml'),
+        'utf8',
+      ),
+    );
+    const restricted = yaml.services
+      .filter((service) => service.public === true && service.access !== undefined)
+      .map((service) => service.name);
+    assert.deepEqual([...STAFF_ROLES].sort(), restricted.sort());
+  });
+
   test('the real Development configurations give its own names, the apex homeowner host included', () => {
     const targets = smokeTargets(DEVELOPMENT, DEVELOPMENT_EDGE, 'development');
     assert.equal(targets.contextPrefix, 'Fixora Development - ');
-    assert.equal(targets.web.length, 3);
-    assert.deepEqual(targets.mustNotResolve, [
-      'fixora-operations.nawazcoded.me',
-      'fixora-management.nawazcoded.me',
-      'fixora-smoke-undeclared.nawazcoded.me',
-    ]);
+    assert.equal(targets.web.length, 5);
+    assert.deepEqual(targets.mustNotResolve, ['fixora-smoke-undeclared.nawazcoded.me']);
   });
 
   test('refuses another environment, an unbound API host and CORS origins that differ from the bound ones', () => {
@@ -932,22 +985,23 @@ describe('smoke.mjs deliberate failures and ambiguities', () => {
   });
 
   test('a resolver failure on an unbound name is ambiguous (exit 2), never "does not resolve"', async () => {
-    const name = 'fixora-staging-operations.nawazcoded.me';
+    const name = 'fixora-staging-smoke-undeclared.nawazcoded.me';
     const w = world({ unresolvable: [name] });
     assert.equal(await w.run(), 2, w.text());
     assert.match(w.text(), new RegExp(`REFUSED \\(4\\) ${name}: the resolver failed`));
     assert.doesNotMatch(w.text(), new RegExp(`PASS \\(4\\) ${name}`));
   });
 
-  test('fixora-staging-operations or an undeclared name resolving fails (4)', async () => {
-    for (const name of [
-      'fixora-staging-operations.nawazcoded.me',
-      'fixora-staging-smoke-undeclared.nawazcoded.me',
-    ]) {
-      const w = world({ resolvesNames: [name] });
-      assert.equal(await w.run(), 1);
-      assert.match(w.text(), new RegExp(`FAIL \\(4\\) ${name}: resolves`));
-    }
+  test('an undeclared name resolving fails (4); so does an unbound staff name, before the staff hosts are bound', async () => {
+    const name = 'fixora-staging-smoke-undeclared.nawazcoded.me';
+    const w = world({ resolvesNames: [name] });
+    assert.equal(await w.run(), 1);
+    assert.match(w.text(), new RegExp(`FAIL \\(4\\) ${name}: resolves`));
+    const unbound = staffUnbound();
+    const staff = 'fixora-staging-operations.nawazcoded.me';
+    const v = world({ resolvesNames: [staff], manifests: unbound });
+    assert.equal(await v.run(), 1);
+    assert.match(v.text(), new RegExp(`FAIL \\(4\\) ${staff}: resolves`));
   });
 
   for (const state of ['CRASHED', 'FAILED']) {
@@ -1400,7 +1454,8 @@ describe('check (8): a real page on each web service, check (9): the live config
     assert.doesNotMatch(w.text(), /PUBLIC_API_BASE_URL/);
     // /health stayed healthy: the old checks alone would have passed
     assert.ok(linesOf(w, 'PASS', 2).some((l) => l.includes(`${HOMEOWNER}: /health 200`)));
-    assert.equal(linesOf(w, 'PASS', 8).length, 2);
+    // technician, contractor and the two staff hosts (behind Access) pass
+    assert.equal(linesOf(w, 'PASS', 8).length, 4);
     assertNoLeak(w);
   });
 
@@ -1418,7 +1473,7 @@ describe('check (8): a real page on each web service, check (9): the live config
   });
 
   test('a web service with no public origin gets a NOTE (8), never a silent pass', async () => {
-    const w = world();
+    const w = world({ manifests: staffUnbound() });
     assert.equal(await w.run(), 0, w.text());
     const notes = linesOf(w, 'NOTE', 8);
     assert.equal(notes.length, 2, w.text());
@@ -1432,7 +1487,8 @@ describe('check (8): a real page on each web service, check (9): the live config
   });
 
   test('a domain in the manifest of an unbound service is its origin; smokeTargets reads it', () => {
-    const none = smokeTargets(STAGING, STAGING_EDGE, 'staging');
+    const before = staffUnbound();
+    const none = smokeTargets(before.railway, before.cloudflare, 'staging');
     assert.deepEqual(
       none.unboundWeb.map((u) => [u.role, u.origin]),
       [
@@ -1440,11 +1496,11 @@ describe('check (8): a real page on each web service, check (9): the live config
         ['management-web', undefined],
       ],
     );
-    const manifest = structuredClone(STAGING);
+    const manifest = structuredClone(before.railway);
     manifest.services.find((s) => s.name === 'operations-web').customDomains = [
       { hostname: 'ops.example.test', targetPort: 8080 },
     ];
-    const targets = smokeTargets(manifest, STAGING_EDGE, 'staging');
+    const targets = smokeTargets(manifest, before.cloudflare, 'staging');
     assert.equal(targets.unboundWeb[0].origin, 'https://ops.example.test');
   });
 
@@ -1606,5 +1662,81 @@ describe('check (10): every service is current with the newest main commit (CI s
     });
     assert.equal(await w.run(), 2, w.text());
     assert.equal(linesOf(w, 'REFUSED', 10).length, SERVICES.length);
+  });
+});
+
+describe('the staff hosts behind Cloudflare Access (FIX-SEC-005 Part 3b, P3b-D6)', () => {
+  const OPERATIONS = 'fixora-staging-operations.nawazcoded.me';
+  const MANAGEMENT = 'fixora-staging-management.nawazcoded.me';
+  const on = (host, answer, path) => (url) =>
+    url.hostname === host &&
+    url.protocol === 'https:' &&
+    (path === undefined || url.pathname === path)
+      ? answer(url)
+      : undefined;
+
+  test('the Access redirect passes (2) and (8); no Railway request id is looked up for them', async () => {
+    const w = world();
+    assert.equal(await w.run(), 0, w.text());
+    for (const host of [OPERATIONS, MANAGEMENT]) {
+      assert.ok(
+        linesOf(w, 'PASS', 2).some((l) => l.includes(`${host}: /health sends a visitor`)),
+        host,
+      );
+    }
+    assert.ok(linesOf(w, 'PASS', 8).some((l) => l.includes('operations-web: / answered 302')));
+    // routing (4) read the logs of the three unrestricted hosts and the API only
+    const looked = w.calls.railway.filter((args) => args.includes('--http'));
+    assert.equal(
+      looked.some((args) => /req-(operations|management)-web/.test(args.join(' '))),
+      false,
+    );
+  });
+
+  test('an unauthenticated 200 on a staff host fails (2): the host is not behind Access', async () => {
+    const w = world({
+      fetchOverride: on(OPERATIONS, () => new Response('ok', { status: 200 }), '/health'),
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(
+      linesOf(w, 'FAIL', 2).join('\n'),
+      /operations.*\/health answered 200 to a visitor with no Access session: the host is not behind Access/s,
+    );
+  });
+
+  test('a redirect to anywhere but the team sign-in fails (2) and (8)', async () => {
+    const w = world({
+      fetchOverride: on(
+        MANAGEMENT,
+        () =>
+          new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } }),
+      ),
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(linesOf(w, 'FAIL', 2).join('\n'), /somewhere other than the team sign-in/);
+    assert.match(linesOf(w, 'FAIL', 8).join('\n'), /management-web: \/ redirected/);
+  });
+
+  test('accessProblem judges the answer alone', () => {
+    const redirect = (location, status = 302) =>
+      new Response(null, { status, headers: location === undefined ? {} : { location } });
+    assert.equal(
+      accessProblem(redirect('https://fixture-team.cloudflareaccess.com/cdn-cgi/access/login/x')),
+      undefined,
+    );
+    for (const location of [
+      undefined,
+      'not a url',
+      'https://cloudflareaccess.com.evil.example/login',
+      'https://evil-cloudflareaccess.com/login',
+    ]) {
+      assert.match(
+        accessProblem(redirect(location)) ?? '',
+        /somewhere other than/,
+        String(location),
+      );
+    }
+    assert.match(accessProblem(new Response('ok', { status: 200 })) ?? '', /not behind Access/);
+    assert.equal(accessProblem(undefined), 'no answer');
   });
 });
