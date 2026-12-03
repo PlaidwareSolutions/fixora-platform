@@ -325,7 +325,7 @@ describe('startWorker', () => {
 
   test('FIX-PLAT-011: the fixture composition switched on in production is refused before anything opens', async () => {
     // delivery `off` is also refused for its own reason; the production refusal itself is pinned by
-    // fixture-composition.test.ts (production with delivery TEST names WORKER_FIXTURE_COMPOSITION)
+    // fixture-config.test.ts (production with delivery TEST names WORKER_FIXTURE_COMPOSITION)
     const database = countingCreate();
     const error = await startWorker({
       source: {

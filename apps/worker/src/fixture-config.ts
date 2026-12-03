@@ -1,10 +1,3 @@
-import type {
-  AudienceCandidate,
-  AudienceCandidatesPort,
-  FrequencyPolicyPort,
-  PropertyRegionPort,
-} from '@fixora/domain-growth/application';
-import type { PromotionalContactPolicyPort } from '@fixora/domain-engagement/application';
 import {
   type AppEnvironment,
   ConfigError,
@@ -12,7 +5,12 @@ import {
   defineSection,
   field,
 } from '@fixora/platform-config';
-import { randomUUID } from 'node:crypto';
+
+/** One synthetic homeowner of the fixture audience (the shape of Growth's `FixtureCandidate`). */
+export interface FixtureCandidate {
+  readonly userId: string;
+  readonly propertyId: string;
+}
 
 const OWNER = 'FIX-PLAT-011';
 const SECTION = 'worker_fixtures';
@@ -71,7 +69,7 @@ export type FixtureMode =
   | { readonly on: false }
   | {
       readonly on: true;
-      readonly audience: ReadonlyMap<string, readonly AudienceCandidate[]>;
+      readonly audience: ReadonlyMap<string, readonly FixtureCandidate[]>;
       readonly watermark: Date;
     };
 
@@ -84,7 +82,7 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function audienceFrom(raw: string | undefined): ReadonlyMap<string, readonly AudienceCandidate[]> {
+function audienceFrom(raw: string | undefined): ReadonlyMap<string, readonly FixtureCandidate[]> {
   if (raw === undefined) {
     return refuse('WORKER_FIXTURE_AUDIENCE', 'is required while the fixture composition is on');
   }
@@ -97,13 +95,13 @@ function audienceFrom(raw: string | undefined): ReadonlyMap<string, readonly Aud
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return refuse('WORKER_FIXTURE_AUDIENCE', 'is not an object keyed by service region id');
   }
-  const regions = new Map<string, readonly AudienceCandidate[]>();
+  const regions = new Map<string, readonly FixtureCandidate[]>();
   const seenProperties = new Set<string>();
   for (const [regionId, list] of Object.entries(parsed)) {
     if (!UUID.test(regionId) || !Array.isArray(list)) {
       return refuse('WORKER_FIXTURE_AUDIENCE', 'needs a uuid region key and a list of homeowners');
     }
-    const people: AudienceCandidate[] = [];
+    const people: FixtureCandidate[] = [];
     for (const item of list as unknown[]) {
       const entry = item as { userId?: unknown; propertyId?: unknown } | null;
       if (
@@ -165,85 +163,3 @@ export function workerFixtureModeFrom(
 
 /** The fixtures this composition stands in for, by name, in the order the start log lists them. */
 export const fixtureList = (): readonly string[] => Object.freeze(Object.values(FIXTURE_NAMES));
-
-export interface GrowthFixtures {
-  readonly audienceCandidates: AudienceCandidatesPort;
-  readonly region: PropertyRegionPort;
-  readonly frequency: FrequencyPolicyPort;
-  /** The consent-read freshness bound (`readConsentFreshness` shape). */
-  readonly consentFreshness: {
-    readonly policyName: string;
-    readonly policyVersion: number;
-    readonly maxReadAgeMs: number;
-  };
-}
-
-/** The Growth side: a candidate source and property region over the configured audience, a frequency
- * answer that permits (the person's consent and preference are still read live), a freshness bound
- * long enough for one job run. */
-export function createGrowthFixtures(
-  audience: ReadonlyMap<string, readonly AudienceCandidate[]>,
-): GrowthFixtures {
-  const regionOfProperty = new Map<string, string>();
-  for (const [regionId, people] of audience) {
-    for (const person of people) {
-      if (person.propertyId !== null) regionOfProperty.set(person.propertyId, regionId);
-    }
-  }
-  return Object.freeze({
-    audienceCandidates: Object.freeze({
-      listCandidates: (request: {
-        readonly serviceRegionId: string;
-        readonly after: string | null;
-        readonly limit: number;
-      }) => {
-        const all = audience.get(request.serviceRegionId) ?? [];
-        const from = request.after === null ? 0 : Number(request.after);
-        const page = all.slice(from, from + request.limit);
-        const next = from + request.limit < all.length ? String(from + request.limit) : null;
-        return Promise.resolve({ candidates: page, next });
-      },
-    }),
-    region: Object.freeze({
-      readPropertyRegion: (propertyId: string) => {
-        const serviceRegionId = regionOfProperty.get(propertyId);
-        return Promise.resolve(
-          serviceRegionId === undefined
-            ? undefined
-            : { serviceRegionId, regionOpen: true, archived: false },
-        );
-      },
-    }),
-    frequency: Object.freeze({
-      evaluateFrequency: () =>
-        Promise.resolve({
-          kind: 'DECIDED' as const,
-          decision: 'PERMIT' as const,
-          policyName: FIXTURE_NAMES.frequency,
-          policyVersion: 1,
-          decisionId: randomUUID(),
-        }),
-    }),
-    consentFreshness: Object.freeze({
-      policyName: FIXTURE_NAMES.consentFreshness,
-      policyVersion: 1,
-      maxReadAgeMs: 60_000,
-    }),
-  });
-}
-
-/** The Engagement side: a promotional contact policy that permits, under the fixture name. */
-export function createEngagementPromotionalFixture(
-  clock: () => Date = () => new Date(),
-): PromotionalContactPolicyPort {
-  return Object.freeze({
-    evaluate: () =>
-      Promise.resolve({
-        policyName: FIXTURE_NAMES.frequency,
-        policyVersion: 1,
-        decision: 'PERMIT',
-        reasonCodes: [],
-        evaluatedAt: clock(),
-      }),
-  });
-}

@@ -1,14 +1,14 @@
 import { ConfigError, loadServerConfig } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
+import { createEngagementPromotionalFixture } from './engagement-fixture.js';
 import {
   FIXTURE_NAMES,
-  createEngagementPromotionalFixture,
-  createGrowthFixtures,
   fixtureList,
   workerFixtureModeFrom,
   workerFixturesSection,
-} from './fixture-composition.js';
+} from './fixture-config.js';
+import { createGrowthFixtures } from './growth-fixtures.js';
 
 const BASE = {
   APP_ENV: 'staging',
