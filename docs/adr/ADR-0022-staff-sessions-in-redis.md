@@ -20,6 +20,8 @@ Initial Deployment Specification section 15 lists the approved uses of Redis: qu
 ## Consequences and limits
 
 - A write is a read followed by a set (the port has no "set only if present"). A sign-out that lands between a renewal's read and set can bring the entry back for as long as the provider takes to answer the next renewal, which ends it (the provider was told to revoke it). Accepted; the session is also bounded by its TTL and by the staff limit.
+- Writes are not compare-and-set: two writers that read the same revision both write the next one, so a renewal that read before the second-factor step stored its session can overwrite it, and the person repeats the authenticator step. The layer's revision check narrows this to the window of one write; it does not close it.
+- A new session that Redis cannot take is revoked at the provider before the 503; a sign-out whose Redis delete fails still revokes at the provider and then answers 503, so the cookie stays and the person retries.
 - There is no capacity bound in the store (the memory store had one): Redis' memory policy and the TTLs bound it. The send route's missing rate limit stays G-SEC-005-4.
 - Two replicas that refresh the same session at once both call the provider; the later write wins. The refresh is idempotent at the provider.
 - Loss of Redis signs every staff member out; nothing else is lost (consistent with section 15: Redis is reconstructible).

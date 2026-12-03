@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BearerCredential } from '../credential.js';
 import { createStaffSessionLayer } from './layer.js';
@@ -58,14 +58,15 @@ const post = (path: string, body: unknown, cookie?: string) =>
 const valueOf = (response: Response): string =>
   /=([^;]*);/.exec(response.headers.get('set-cookie') ?? '')?.[1] ?? '';
 
-function memoryKv(): SessionKv & { down: boolean } {
+function memoryKv(): SessionKv & { down: boolean; writesDown: boolean } {
   const data = new Map<string, string>();
   const kv = {
     down: false,
+    writesDown: false,
     get: (k: string) =>
       kv.down ? Promise.reject(new Error('down')) : Promise.resolve(data.get(k) ?? null),
     setWithTtl: (k: string, v: string) => {
-      if (kv.down) return Promise.reject(new Error('down'));
+      if (kv.down || kv.writesDown) return Promise.reject(new Error('down'));
       data.set(k, v);
       return Promise.resolve(true);
     },
@@ -102,5 +103,19 @@ describe('the staff layer on the Redis store (FIX-SEC-005 Part 3c)', () => {
       post('/session/email-code/confirm', { code: '123456' }, key),
     );
     expect(response.status).toBe(503);
+  });
+
+  it('ends the provider session when Redis cannot take the new session, and answers 503', async () => {
+    const revokeSpy = vi.spyOn(provider, 'revoke');
+    const kv = memoryKv();
+    const layer = build(kv);
+    const sent = await layer.session(post('/session/email-code', { email: 'staff@example.test' }));
+    const key = valueOf(sent);
+    kv.writesDown = true;
+    const response = await layer.session(
+      post('/session/email-code/confirm', { code: '123456' }, key),
+    );
+    expect(response.status).toBe(503);
+    expect(revokeSpy).toHaveBeenCalledOnce();
   });
 });
