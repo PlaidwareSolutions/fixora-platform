@@ -593,3 +593,37 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 ## P9-4. Still open
 
 - G-COM-002-10 (a pending release never reported on), G-COM-002-7 (payee onboarding), F-6 and OD-COM-003-03 (`FAILED` has no exit, so no `RetryFailedPayout`). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 10: a staff member retries a failed payout (`RetryFailedPayout`; owner decision 2026-12-02)
+
+## P10-1. Check before building (facts read on `origin/main` after Part 9, #681)
+
+- The owner decided on 2026-12-02 (decision card, 16:19 UTC; `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 1): a staff member retries a failed payout, with a reason; two factors and a recent sign-in; audited; nothing retries by itself.
+- `FAILED` had no exit, and a payout reached it only when the release call itself was declined. With the chosen provider that is the rare case: `createPayout` answers `PENDING` (ADR-0021 SC-7), `payout.created` moves the payout to `RELEASED`, and a bank's refusal arrives later as `payout.failed`, a `PAYOUT_PAID` fact with outcome `DECLINED`. Part 5 handed that to a person and left the payout `RELEASED` (or `RELEASE_PENDING` when it arrived first). So the payouts that fail in practice could not reach the state the decision retries from.
+- A payout held one release request for good (`payout_release_intents_payout_key`, migration 0117) and its provider reference was written once (`payouts_guard`, migration 0055). A retry is another payout object at the provider, with its own reference.
+
+## P10-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P10-D1 | **The arrows** | Two arrows by dated amendment to the Commerce specification: `FAILED -> RELEASE_PENDING` (`retryPayoutRelease`, entry point `RetryFailedPayout`) and `RELEASED -> FAILED` (`failReleasedPayout`, entry point `RecordPayoutStatus`). `FAILED` is no longer terminal. A payout reported failed before its release was applied takes the existing `RELEASE_PENDING -> FAILED` | Retrying from `RELEASED` or `RELEASE_PENDING` directly (the payout would be asked for again while the record says it may still pay); a new payout row per attempt (a payout is the one amount owed for one capture) |
+| P10-D2 | **Why `RELEASED -> FAILED` belongs to this decision** | It is the engineering consequence that makes the decision usable: without it the provider's own failure report never produces a `FAILED` payout. It moves no money and sends nothing; it records a verified provider fact, as `confirmPayoutPaid` does, and publishes `PAYOUT_FAILED`. Reported to the owner with this part | Leaving the report with a person only (the retry would have nothing to run on) |
+| P10-D3 | **`PAID` stays terminal** | A failure reported after the payout was `PAID` moves nothing and opens one `PROVIDER_DECLINED` item. What follows is not decided (register, OD-COM-003-03) | `PAID -> FAILED` (a paid-then-returned payout is a recovery question, FD-11 F-6) |
+| P10-D4 | **The command** | `RetryFailedPayout`: `POST /api/v1/manage/payouts/{payoutId}/retry`, body `expected_version` and `reason`, permission `payout.release` (a retry is a release asked again), staff, a power action. It is the release's own ask with another from-state: provider composed, never a member of the payee company, the rule and the facts read again (`COMMERCE_PAYOUT_NOT_ELIGIBLE`), a person only. A new release request with a new operation id is recorded in the request transaction; the provider is asked after the commit by the same advance; a replayed key never re-sends. Audit `payout.release.retry` with the reason, the new operation id, the one it retries and the rule version | A new permission; reusing the failed request's operation id (the provider would answer with the failed payout, ADR-0019 PC-1) |
+| P10-D5 | **A replaced attempt** | Its request stays resolved, with its own call record. A report joined to it moves nothing: a repeated release decline is `ALREADY_APPLIED`; anything else opens one `PROVIDER_ANSWER_CONFLICT` item. The attempts of a payout are ordered by `asked_at`, then the row's creation time | Letting the rules compare the old report with the payout (the payout now belongs to the later attempt) |
+| P10-D6 | **The provider reference** | The retry clears the payout's provider reference, so the new attempt's answer records its own; the failed attempt's reference stays on its provider call record. The database allows a recorded reference to change in this one move only (`FAILED -> RELEASE_PENDING`, to `NULL`) | Keeping the failed reference (every report of the new payout would be refused as about another payout object) |
+| P10-D7 | **Migration 0144** | "One release request per payout" becomes "one open release request per payout" (a partial unique index); an index for a payout's attempts in order; `commerce.payouts_guard()` replaced with the exception of P10-D6. No column, no table | |
+
+## P10-3. Acceptance mapped to tests
+
+- Machines (`machines.test.ts`, `plan-table.test.ts`): the table equals section 5 plus the two amendment arrows; every (state, operation) pair runs through the real operation; `RetryFailedPayout` is a command the amendment adds; the FIX-COM-003 plan table holds both rows.
+- Commerce `payouts.integration.test.ts`, "Part 10": a released payout reported failed is `FAILED` and announced, a repeat changes nothing; a failure after `PAID` reaches a person; a payout reported failed before its release was applied; the retry (new operation id, reference cleared, audited, nothing sent in the request, the provider asked once more after the commit, then `RELEASED` and `PAID` under the new reference); reports about the replaced attempt; an open claim refuses the retry; refusals (not failed, a payee member, a system actor, no reason, a stale version); two staff at once; the database clears a reference only on the retry move; one open request per payout.
+- `sources.test.ts`: only `payout-commands.ts` names `retryPayoutRelease`, with a person; nothing else names the retry command.
+- API `routes/commerce.test.ts`: the route answers 202, asks after the commit, a replay never re-sends, no amount in the body, permission `payout.release` with a recent sign-in. `commerce-matrix.integration.test.ts`: the nineteenth row. Pins `routes.txt`, `staff-routes.txt`, `power-actions.txt`. OpenAPI `retryFailedPayout`; 403 operations.
+
+## P10-4. Still open
+
+- A payout the provider reports failed after `PAID` (P10-D3); a release the provider did not take, which stays `RELEASE_PENDING` with a person's item and is not `FAILED`; G-COM-002-10; G-COM-002-7. FIX-COM-002 stays IN PROGRESS.
+
