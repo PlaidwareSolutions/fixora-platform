@@ -26,6 +26,8 @@ import {
 import { EVENT_CONSUMER_TIMEOUT, EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { isRecord } from '@fixora/shared-types';
 
+import { type KeepOutBefore, isKeptOut } from './redispatch.js';
+
 /**
  * The consumer runner's router (FIX-ID-004 decisions D8 and D15): what an `event.dispatch` job means.
  * The BullMQ side (attempts, back-off, timeout, stalls) is `createEventJobWorker` of
@@ -103,6 +105,8 @@ export interface ConsumerRouterOptions {
   /** The consumer transaction's statement and lock timeout, in milliseconds (the job bound). */
   readonly statementTimeoutMs: number;
   readonly clock?: () => Date;
+  /** FIX-PLAT-011 (V-5): consumers not run for an event recorded before the fixture run's watermark. */
+  readonly keepOutBefore?: KeepOutBefore;
 }
 
 export interface ConsumerRouter {
@@ -350,6 +354,10 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
           unknownVersions.add(1, { consumer: consumer.name });
           line('warn', consumer.name, event, 'failed', CONTRACT_VIOLATION);
           await recordConsumer(consumer.name, event, CONTRACT_VIOLATION, job.attempt);
+          continue;
+        }
+        if (isKeptOut(options.keepOutBefore, consumer.name, event.recorded_at)) {
+          line('info', consumer.name, event, 'skipped');
           continue;
         }
         try {
