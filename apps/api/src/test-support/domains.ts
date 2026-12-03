@@ -15,6 +15,7 @@ import {
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
 import {
+  EVENT_COUNT_MINIMUM_GROUP_SIZE,
   MINIMUM_GROUP_SIZE,
   composeIntelligenceApplication,
 } from '@fixora/domain-intelligence/application';
@@ -202,6 +203,7 @@ export function stubIntelligenceRoutes(): ApiDomains['intelligence'] {
       logger,
       database: NO_DATABASE,
       minimumGroupSize: MINIMUM_GROUP_SIZE,
+      eventCountMinimumGroupSize: EVENT_COUNT_MINIMUM_GROUP_SIZE,
     }),
   });
 }

@@ -335,6 +335,7 @@ export class AiStub {
     return ok({
       ...set,
       minimum_group_size: minimum,
+      rounded_to: minimum,
       evaluations: value(held.evaluations),
       review_agreement: value(held.agreed, held.reviewed),
       technician_confirmed: value(held.technician),

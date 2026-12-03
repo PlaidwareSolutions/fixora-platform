@@ -12,6 +12,7 @@ const UNDECIDED = { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' }
 const WITHHELD: ModelEvaluationAgreementResponse = {
   ...SET,
   minimum_group_size: null,
+  rounded_to: null,
   evaluations: UNDECIDED,
   review_agreement: UNDECIDED,
   technician_confirmed: UNDECIDED,
@@ -41,6 +42,7 @@ describe('the evaluation evidence in words (FIX-MGMT-007 Part 2, D-16 to D-18)',
     const shown: ModelEvaluationAgreementResponse = {
       ...SET,
       minimum_group_size: 5,
+      rounded_to: 5,
       evaluations: { status: 'SHOWN', numerator: 12 },
       review_agreement: { status: 'SHOWN', numerator: 6, denominator: 11 },
       technician_confirmed: { status: 'SHOWN', numerator: 7 },
@@ -63,6 +65,7 @@ describe('the evaluation evidence in words (FIX-MGMT-007 Part 2, D-16 to D-18)',
     const malformed = {
       ...SET,
       minimum_group_size: 5,
+      rounded_to: 5,
       evaluations: { status: 'SHOWN', numerator: -1 },
       review_agreement: { status: 'SHOWN', numerator: 6 },
     } as unknown as ModelEvaluationAgreementResponse;
