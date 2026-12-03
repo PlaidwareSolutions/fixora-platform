@@ -165,6 +165,12 @@ description, each step a hover title, and a visually hidden list repeats every s
 and the build fails rather than approximates. Mentions of `pull request #N` in evidence,
 change-log and snapshot cells, and the evidence commit, link to the repository.
 
+**Open items by owner** (owner request of 2026-12-02): an optional panel in the status view, above
+the wave exits, read from the snapshot's `### Open items by owner` table (`Owner | Item | Blocks | Since | Needed by`).
+Owner is `Owner`, `Build` or `Counsel`, Since is a calendar date; the panel lists the owner's items first and
+oldest first, with a count per owner. A report without the sub-heading has no panel; once present, a malformed
+table fails the build with a `SITE_OWNER_ITEMS_*` code.
+
 Accessibility: semantic landmarks, a skip link, one heading hierarchy, keyboard-reachable
 navigation and table regions, captions and scoped column headers on every table, visible focus,
 system fonts, a dark palette through `prefers-color-scheme`, a print stylesheet, and no client-side

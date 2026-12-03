@@ -85,10 +85,14 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payout:placePayoutHold': PAYOUT_HELD,
   // a pending ask is no fact of the provider's (as requestCapture)
   'Payout:requestPayoutRelease': NO_EVENT,
+  // a retry is a pending ask as well; its answer announces RELEASED or FAILED again
+  'Payout:retryPayoutRelease': NO_EVENT,
   'Payout:confirmPayoutRelease': PAYOUT_RELEASED,
   'Payout:failPayoutRelease': PAYOUT_FAILED,
   // FIX-COM-002 Part 5 (P5-D5, G-COM-002-8): a provider fact about a released payout
   'Payout:confirmPayoutPaid': PAYOUT_PAID,
+  // FIX-COM-002 Part 10: a released payout the provider reports failed
+  'Payout:failReleasedPayout': PAYOUT_FAILED,
 });
 
 /** The event each fact announces. */
