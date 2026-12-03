@@ -259,6 +259,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 ### OD-W5-14 Incidents: what opens one, who may, and what follows (founder with counsel; FIX-RISK-007)
 
+**Owner decision 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-working-risk-lists.md`; status unchanged for Production):** a working incident reason list is approved for Development and Staging only (runbook `docs/runbooks/risk-working-lists.md`, not yet activated); Production stays refused until counsel has reviewed it.
+
 **Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real reason list is still open): until counsel supplies it, a clearly labelled TEST reason list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
 
 **Decided 2026-11-16 (founder, round 17): option A. Only staff open an incident, from a closed reason list the founder and counsel approve before use; nothing opens one automatically and no consequence, eligibility effect or notification follows. Reporting by technicians or homeowners is designed once counsel names the categories.**
