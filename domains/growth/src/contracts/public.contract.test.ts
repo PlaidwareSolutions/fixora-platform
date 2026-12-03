@@ -34,13 +34,14 @@ describe('FIX-GROW-001 public contract surface (AC-4, AC-5)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
-  test('the events entry exports the six registered identities and the deferred lists (FIX-GROW-004)', async () => {
+  test('the events entry exports the seven registered identities and the deferred lists (FIX-GROW-004)', async () => {
     const events = await import('./events.js');
     expect(Object.keys(events).sort()).toEqual(
       [
         'CAMPAIGN_CREATED',
         'CAMPAIGN_RECIPIENT_ELIGIBLE',
         'CAMPAIGN_RECIPIENT_SUPPRESSED',
+        'CAMPAIGN_RUN_FAILED',
         'CAMPAIGN_RUN_STARTED',
         'CAMPAIGN_SCHEDULED',
         'CAMPAIGN_SEND_REQUESTED',
