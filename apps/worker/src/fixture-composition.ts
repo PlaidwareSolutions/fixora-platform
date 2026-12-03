@@ -79,6 +79,9 @@ const refuse = (key: string, message: string): never => {
   throw new ConfigError([{ code: 'CONFIG_INVALID', section: SECTION, key, message, owner: OWNER }]);
 };
 
+/** An ISO 8601 instant with its time and zone: a lenient parse (`1`, `2026`) would make V-5 a no-op. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function audienceFrom(raw: string | undefined): ReadonlyMap<string, readonly AudienceCandidate[]> {
@@ -150,7 +153,10 @@ export function workerFixtureModeFrom(
   }
   const audience = audienceFrom(config.WORKER_FIXTURE_AUDIENCE);
   const rawWatermark = config.WORKER_FIXTURE_WATERMARK;
-  const watermark = rawWatermark === undefined ? undefined : new Date(rawWatermark);
+  const watermark =
+    rawWatermark === undefined || !ISO_INSTANT.test(rawWatermark)
+      ? undefined
+      : new Date(rawWatermark);
   if (watermark === undefined || Number.isNaN(watermark.getTime())) {
     return refuse('WORKER_FIXTURE_WATERMARK', 'is required and must be an ISO 8601 instant');
   }

@@ -276,7 +276,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     });
     const sweep = (
       publisher: Pick<EventQueuePublisher, 'publish' | 'hasJob' | 'isAvailable'> = spy,
-      keepOutBefore?: { consumers: ReadonlySet<string>; publishedBefore: Date },
+      keepOutBefore?: { consumers: ReadonlySet<string>; recordedBefore: Date },
     ) =>
       createRedispatchJob({
         database: db(),
@@ -387,7 +387,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       run.start();
       // the run starts after `old` and `fresh` were published: both are older than it
       const watermark = new Date(Date.now() + 60_000);
-      const keepOut = { consumers: new Set([CONSUMER]), publishedBefore: watermark };
+      const keepOut = { consumers: new Set([CONSUMER]), recordedBefore: watermark };
       const held = await run.sweep(undefined, keepOut).run(run.context());
       expect(held.outcome).toBe('succeeded');
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -409,7 +409,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       run.start();
       const keepOut = {
         consumers: new Set([CONSUMER]),
-        publishedBefore: new Date(Date.now() - 3_600_000),
+        recordedBefore: new Date(Date.now() - 3_600_000),
       };
       await run.sweep(undefined, keepOut).run(run.context());
       await until(async () => (await grants(created.propertyId)).length === 1);

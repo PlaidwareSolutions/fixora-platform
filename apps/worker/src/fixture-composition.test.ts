@@ -76,13 +76,25 @@ describe('FIX-PLAT-011: the fixture switch', () => {
     const noWatermark = { ...ON } as Record<string, string>;
     delete noWatermark.WORKER_FIXTURE_WATERMARK;
     expect(() => workerFixtureModeFrom(load(noWatermark), 'staging', 'TEST')).toThrow(ConfigError);
-    expect(() =>
+    for (const bad of [
+      'yesterday',
+      '1',
+      '2026',
+      '12/01/2026',
+      '2026-12-03',
+      '2026-12-03T09:00:00',
+    ]) {
+      expect(() =>
+        workerFixtureModeFrom(load({ ...ON, WORKER_FIXTURE_WATERMARK: bad }), 'staging', 'TEST'),
+      ).toThrow(ConfigError);
+    }
+    expect(
       workerFixtureModeFrom(
-        load({ ...ON, WORKER_FIXTURE_WATERMARK: 'yesterday' }),
+        load({ ...ON, WORKER_FIXTURE_WATERMARK: '2026-12-03T09:00:00+00:00' }),
         'staging',
         'TEST',
-      ),
-    ).toThrow(ConfigError);
+      ).on,
+    ).toBe(true);
     const mode = workerFixtureModeFrom(load(ON), 'development', 'TEST');
     expect(mode.on).toBe(true);
     if (mode.on) {

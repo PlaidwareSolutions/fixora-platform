@@ -136,7 +136,11 @@ import {
   eventConsumerSettingsFrom,
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
-import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+import {
+  EVENT_REDISPATCH_SETTINGS,
+  type KeepOutBefore,
+  createRedispatchJob,
+} from './redispatch.js';
 import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
@@ -798,7 +802,25 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // PART_INSTALLED version 2, through the Property aggregate's operations and this outbox
           createEquipmentFactConsumer({ outbox, logger, telemetry }),
         ];
+        // FIX-PLAT-011 (V-5): a fixture run never runs a Growth or Engagement consumer on an event
+        // recorded before the run (the sweep owes them none, and the router skips them when the
+        // job is published for another consumer)
+        const keepOutBefore: KeepOutBefore | undefined = fixtureMode.on
+          ? {
+              consumers: new Set(
+                [
+                  ...engagement.consumers,
+                  ...engagement.erasureConsumers,
+                  ...growth.consumers,
+                  ...growth.erasureConsumers,
+                  ...growth.sendOutcomeConsumers,
+                ].map((c) => c.name),
+              ),
+              recordedBefore: fixtureMode.watermark,
+            }
+          : undefined;
         const router = createConsumerRouter({
+          ...(keepOutBefore === undefined ? {} : { keepOutBefore }),
           database,
           contracts,
           consumers: eventConsumers,
@@ -840,24 +862,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           settings: EVENT_REDISPATCH_SETTINGS,
           maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
-          // FIX-PLAT-011 (V-5): a fixture run never replays history older than itself to Growth
-          // or Engagement
-          ...(fixtureMode.on
-            ? {
-                keepOutBefore: {
-                  consumers: new Set(
-                    [
-                      ...engagement.consumers,
-                      ...engagement.erasureConsumers,
-                      ...growth.consumers,
-                      ...growth.erasureConsumers,
-                      ...growth.sendOutcomeConsumers,
-                    ].map((c) => c.name),
-                  ),
-                  publishedBefore: fixtureMode.watermark,
-                },
-              }
-            : {}),
+          ...(keepOutBefore === undefined ? {} : { keepOutBefore }),
         });
         // G-PLAT-EVT-REDELIVER-1 (plan D-4): delivers an operator's requested event to the one named
         // consumer only, in this process, through the router; never publishes, never re-marks

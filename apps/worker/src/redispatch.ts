@@ -87,14 +87,33 @@ export interface RedispatchJobOptions {
   readonly clock?: () => Date;
   /**
    * FIX-PLAT-011 (V-5 of FIX-VS-011): the consumers named here are not owed a row published before
-   * the instant, so the fixture composition never replays older history to them (a row nobody else
+   * the instant it was recorded, so the fixture composition never replays older history to them (a row nobody else
    * is owed is settled, as any finished row). Absent (every deployment but a fixture run), no
    * consumer is held back.
    */
-  readonly keepOutBefore?: {
-    readonly consumers: ReadonlySet<string>;
-    readonly publishedBefore: Date;
-  };
+  readonly keepOutBefore?: KeepOutBefore;
+}
+
+/**
+ * FIX-PLAT-011 (V-5): consumers held back from every event recorded before an instant. The sweep
+ * and the consumer router apply the same predicate (`isKeptOut`), so a row older than the run is
+ * neither owed to these consumers nor run by them when its job is published for another consumer.
+ */
+export interface KeepOutBefore {
+  readonly consumers: ReadonlySet<string>;
+  readonly recordedBefore: Date;
+}
+
+export function isKeptOut(
+  keepOut: KeepOutBefore | undefined,
+  consumerName: string,
+  recordedAt: string,
+): boolean {
+  return (
+    keepOut !== undefined &&
+    keepOut.consumers.has(consumerName) &&
+    Date.parse(recordedAt) < keepOut.recordedBefore.getTime()
+  );
 }
 
 const pair = (consumer: string, eventId: string): string => `${consumer}|${eventId}`;
@@ -134,11 +153,7 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
     (byType.get(event.envelope.event_type) ?? []).filter(
       (c) =>
         c.versions.includes(event.envelope.event_version) &&
-        !(
-          keepOut !== undefined &&
-          keepOut.consumers.has(c.name) &&
-          event.publishedAt.getTime() < keepOut.publishedBefore.getTime()
-        ),
+        !isKeptOut(keepOut, c.name, event.envelope.recorded_at),
     );
 
   async function run(context: JobRunContext): Promise<JobRunResult> {

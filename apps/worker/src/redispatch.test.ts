@@ -44,7 +44,7 @@ function script(rows: readonly RowSpec[], markers: string[] = [], openFailures: 
     payload_json: { secret: 'payload-value' },
     metadata_json: {},
     occurred_at: NOW,
-    recorded_at: NOW,
+    recorded_at: new Date(NOW.getTime() - (r.ageMs ?? 60_000)),
     correlation_id: `corr-${String(r.n)}`,
     causation_id: null,
     market_id: null,
@@ -140,7 +140,7 @@ function build(
     consumers?: ReturnType<typeof consumer>[];
     pageSize?: number;
     telemetry?: Telemetry;
-    keepOutBefore?: { consumers: ReadonlySet<string>; publishedBefore: Date };
+    keepOutBefore?: { consumers: ReadonlySet<string>; recordedBefore: Date };
   } = {},
 ) {
   const sink = createMemorySink();
@@ -230,7 +230,7 @@ describe('the detection rule', () => {
 
 describe('FIX-PLAT-011 V-5: the fixture watermark', () => {
   const WATERMARK = new Date(NOW.getTime() - DAY);
-  const keepOut = { consumers: new Set([OTHER_CONSUMER]), publishedBefore: WATERMARK };
+  const keepOut = { consumers: new Set([OTHER_CONSUMER]), recordedBefore: WATERMARK };
 
   test('a published, unsettled row older than the watermark is not handed to a held-back consumer; a newer one is', async () => {
     const db = script([
