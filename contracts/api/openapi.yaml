@@ -890,6 +890,103 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/payouts/{payoutId}/retry:
+    post:
+      operationId: retryFailedPayout
+      summary: 'Retry a failed payout (staff)'
+      description: 'RetryFailedPayout (FIX-COM-002 Part 10; owner decision 2026-12-02: a staff member retries a failed payout, nothing retries on its own). FAILED -> RELEASE_PENDING. Everything a release checks is checked again: refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed, refused to a member of the payee company, and the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). A new release request under a new operation id is recorded before the provider is asked after the commit; the failed attempt keeps its own request. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: payoutId
+          in: path
+          required: true
+          description: 'The payout id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleasePayoutRequest'
+      responses:
+        '202':
+          description: 'Accepted: the new release request is recorded; the provider call follows the commit (read the outcome with getPayoutAsStaff).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PayoutCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYOUT_NOT_ELIGIBLE
+        - COMMERCE_PAYOUT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/payments/{paymentId}:
     get:
       operationId: getPayment

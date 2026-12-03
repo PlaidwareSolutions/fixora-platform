@@ -195,6 +195,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-15 Complaints: what a complaint is, who may open one, and what follows (founder with counsel; FIX-RISK-008; links FD-09)
 
+**Owner decision 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-working-risk-lists.md`; status unchanged for Production):** a working complaint category list is approved for Development and Staging only (runbook `docs/runbooks/risk-working-lists.md`, not yet activated); Production stays refused until counsel has reviewed it.
+
 **Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real category list is still open): until counsel supply it, a clearly labelled TEST list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
 
 - **Question.** Who may open a complaint (homeowner, technician, staff), against what (a work order, a technician, a contractor), with which categories and severities, and does any complaint affect quality standing, eligibility or payout?
@@ -367,6 +369,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 ### OD-COM-003-03 States the specification gives no exit or no source (founder, with counsel for disputes; raised by the FIX-COM-003 plan; links OD-W6-06, OD-W6-07, OD-W6-13, FD-11 F-6)
 
 **Decided in part 2026-12-02 (owner, decision card 16:19 UTC): the failed payout.** A staff member retries a failed payout, with a reason; two factors and a recent sign-in; audited; nothing retries by itself. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. Every other case below stays open with its placeholder.
+
+**Built 2026-12-02 by FIX-COM-002 Part 10 (on its branch; plan P10-D1 to P10-D7).** `RetryFailedPayout` (`POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`) and two arrows by dated amendment: `FAILED -> RELEASE_PENDING` and `RELEASED -> FAILED` (the provider's report that a released payout failed, without which no payout the provider fails would reach `FAILED`). Not decided: a failure reported after `PAID`.
 
 - **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a refund the provider completes after the payment became `DISPUTED` (no arrow leaves `DISPUTED`; the completion is refused and reaches reconciliation), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
 - **Why.** Outline A-1 and A-2: FIX-COM-003 builds the specification's machines exactly and invents no state or arrow.

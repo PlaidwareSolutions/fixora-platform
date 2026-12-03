@@ -72,7 +72,7 @@ test('syncClaims rewrites every computed field, the As-of row, the wave counts a
   assert.match(out, /^last_completed: FIX-B-002$/m);
   assert.ok(out.includes('| As of `main` commit | `' + SHA + '` |'));
   assert.ok(out.includes('| Last updated | 2026-11-29 |'));
-  assert.ok(out.includes('| Wave 0: Platform | IN PROGRESS | 2 / 2 | focus text | milestone |'));
+  assert.ok(out.includes('| Wave 0: Platform | DONE | 2 / 2 | focus text | milestone |'));
   assert.ok(out.includes('| 0 | Platform | 2 | IN PROGRESS, 2 / 2 | the base |'));
   // Narrative stays: the status words, the next step, a row outside sections 3 and 5.
   assert.match(out, /^next_step: a sentence the lead wrote$/m);

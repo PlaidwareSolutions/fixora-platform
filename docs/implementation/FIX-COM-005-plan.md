@@ -226,7 +226,7 @@ File keys as in section 4, plus **PCR** `payout-creation.integration`. `new` mar
 
 | Item | Waits on |
 | --- | --- |
-| `RetryFailedPayout` | OD-COM-003-03 (`FAILED` has no exit) |
+| ~~`RetryFailedPayout`~~ | Built 2026-12-02 by FIX-COM-002 Part 10 (owner decision). Its cases: a person retries through a command, audited (P "Part 10: the retry asks again ..."); concurrent retries (P "Part 10: two staff retrying at once ..."); the matrix row `retryFailedPayout` |
 | Dispute events and `ResolveDispute` | G-COM-004-7, OD-W6-13 |
 | A pending release never reported on | G-COM-002-10 (an ADR-0019 amendment) |
 

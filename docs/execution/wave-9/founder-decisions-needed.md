@@ -749,3 +749,22 @@ Raised by `docs/implementation/FIX-MGMT-011-plan.md`. No founder value is set.
 
 Related, already registered: G-INT-004-3 (values are per market only, so "By service region" lists nothing until an event carries a region) and OD-INT-002-02 (whether shown figures may reveal a withheld one; the screen adds no arithmetic and makes no promise).
 
+## 12. Raised at planning: FIX-VS-011 (lifecycle growth campaign)
+
+Raised by `docs/implementation/FIX-VS-011-plan.md` (section 5.2, on the FIX-VS-011 branch until its Part 1 merges). The two gaps that gate Part 2 and were decided on 2026-12-02 are registered here; the plan's other gaps (G-VS-011-1, 2, 4, 5, 6 and 8) are registered with its Part 1. No founder value is set.
+
+### G-VS-011-3 No Operations case for a paused campaign run (lead item; FIX-VS-011 plan, L3; FIX-GROW-004 hand-off H-6)
+
+**Decided 2026-12-02: option A** under the owner's standing rule (`docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-3-run-failure-case.md`); built as the new row FIX-GROW-006, before FIX-VS-011 Part 2.
+
+- **Gap.** OD-W9-24 A asks that, once FIX-OPS-002 is merged, a failure that needs a person opens or links an `OpsCase`. FIX-OPS-002 is merged, but a run that a Growth job pauses (`RUN_FAILED`) publishes no event, so the Operations case intake opens no case: the only trace is the audit row `growth.campaign.run_failed` and the `PAUSED` campaign.
+- **Options.** (A) A row adds a catalogued Growth run-failure signal and its Operations intake. (B) The interim person path (the audit row, the paused campaign, a staff member who completes it), recorded as a deviation.
+- **Engineering recommendation.** A, a gate for FIX-VS-011 Part 2. Part 1 proves the interim and says so.
+
+### G-VS-011-7 The deployed worker cannot deliver a campaign in any mode (lead item; FIX-VS-011 plan, L4)
+
+**Decided 2026-12-02: option A** under the owner's standing rule (`docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-7-worker-fixture-composition.md`); built as the new row FIX-PLAT-011, before FIX-VS-011 Part 2.
+
+- **Gap.** On `main` the `fixora-worker` composition has no candidate source (G-GROW-004-2), no frequency policy (G-GROW-004-1, OD-W9-05), no consent-read freshness bound (G-GROW-003-1) and an Engagement promotional contact policy port that answers only `null`, so Staging cannot show a promotional notice in an inbox.
+- **Options.** (A) Its own HIGH row: a non-production fixture composition of `fixora-worker`, refused in production at start, every fixture named `*.fixture-*` and listed in the run record, with the V-5 constraint (the event-redispatch sweep must not replay the whole outbox history on Staging). (B) No Staging delivery leg in Part 2.
+- **Engineering recommendation.** A, a gate for FIX-VS-011 Part 2. Part 2 then proves a fixture composition, not the product as deployed. Frequency, quiet hours, consent freshness and the candidate source stay fixtures; no owner value is set.

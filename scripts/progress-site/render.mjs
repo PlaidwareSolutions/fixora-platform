@@ -26,6 +26,7 @@ import {
   renderLanes,
   renderSequenceBoard,
   renderMovement,
+  renderOwnerItems,
   renderWaveExits,
 } from './render-visuals.mjs';
 import { commitUrl } from './repository.mjs';
@@ -382,6 +383,7 @@ function renderStatus(model) {
     // The wave-exits panel: why each open wave has not exited, straight from the snapshot's
     // "Wave exits" table (owner request of 2026-11-16). Absent when the report carries none.
     ...[visuals?.movement ? renderMovement(visuals.movement) : null].filter(Boolean),
+    ...[visuals?.ownerItems ? renderOwnerItems(visuals.ownerItems) : null].filter(Boolean),
     ...[visuals?.waveExits ? renderWaveExits(visuals.waveExits) : null].filter(Boolean),
     ...[visuals?.lanes ? renderLanes(visuals.lanes) : null].filter(Boolean),
     '<p class="status-links">Details below: ' +

@@ -378,3 +378,36 @@ export function renderMovement(movement) {
     '</div>',
   ].join('\n');
 }
+
+export const OWNER_ITEMS_PANEL_ID = 'owner-items-panel';
+
+/** The open items by owner: one row each, the people who must act first (Owner, Counsel, Build). */
+export function renderOwnerItems(ownerItems) {
+  if (!ownerItems || ownerItems.items.length === 0) return '';
+  const cell = (text, line) => linkPullRequests(renderInline(text, line));
+  const order = ['Owner', 'Counsel', 'Build'];
+  const items = [...ownerItems.items].sort(
+    (a, b) => order.indexOf(a.owner) - order.indexOf(b.owner) || a.since.localeCompare(b.since),
+  );
+  const summary = order
+    .filter((name) => ownerItems.counts[name] > 0)
+    .map((name) => `${ownerItems.counts[name]} ${name}`)
+    .join(' · ');
+  const rows = items.map((entry) =>
+    [
+      '<li class="lane">',
+      `<span class="lane-name">${escapeHtml(entry.owner)} · ${cell(entry.item, entry.line)}</span>`,
+      `<span class="lane-stage">Holds up: ${cell(entry.blocks, entry.line)}</span>`,
+      `<span class="lane-where">Since ${escapeHtml(entry.since)} · needed ${cell(entry.neededBy, entry.line)}</span>`,
+      '</li>',
+    ].join(''),
+  );
+  return [
+    `<div class="lanes" id="${OWNER_ITEMS_PANEL_ID}" role="group" aria-labelledby="${OWNER_ITEMS_PANEL_ID}-heading">`,
+    `<p class="lanes-heading" id="${OWNER_ITEMS_PANEL_ID}-heading">Open items by owner (${escapeHtml(summary)})</p>`,
+    '<ol class="lanes-list">',
+    ...rows,
+    '</ol>',
+    '</div>',
+  ].join('\n');
+}

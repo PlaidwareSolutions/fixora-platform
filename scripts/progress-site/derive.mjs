@@ -466,6 +466,72 @@ export function deriveMovement(timeline) {
   };
 }
 
+/**
+ * The snapshot's "Open items by owner" table: what is waiting, on whom, what it holds up, since
+ * when and by when it is needed. Optional like the lanes panel; once present its table must be
+ * well-formed. Owner is one of Owner, Build or Counsel; Since is a calendar date.
+ */
+export function deriveOwnerItems({ sections }, fail) {
+  const snapshot = sections.find((section) => section.key === 'snapshot');
+  if (!snapshot) return null;
+  const headingIndex = snapshot.tokens.findIndex(
+    (token) => token.type === 'heading' && normal(token.text) === 'open items by owner',
+  );
+  if (headingIndex === -1) return null;
+  const heading = snapshot.tokens[headingIndex];
+  const next = snapshot.tokens
+    .slice(headingIndex + 1)
+    .find((token) => token.type === 'table' || token.type === 'heading');
+  if (!next || next.type !== 'table') {
+    fail(
+      'SITE_OWNER_ITEMS_TABLE_MISSING',
+      'the "Open items by owner" sub-heading must be followed by its table',
+      heading.line,
+    );
+    return null;
+  }
+  const required = ['owner', 'item', 'blocks', 'since', 'needed by'];
+  if (next.header.length !== 5 || !required.every((name, i) => normal(next.header[i]) === name)) {
+    fail(
+      'SITE_OWNER_ITEMS_TABLE_INVALID',
+      'the owner-items table must have exactly the columns "Owner", "Item", "Blocks", "Since" and "Needed by"',
+      next.line,
+    );
+    return null;
+  }
+  const items = [];
+  for (const row of next.rows) {
+    const [owner, item, blocks, since, neededBy] = row.cells;
+    if (
+      !OWNER_NAMES.includes(plain(owner)) ||
+      !plain(item) ||
+      !plain(blocks) ||
+      !isCalendarDate(plain(since)) ||
+      !plain(neededBy)
+    ) {
+      fail(
+        'SITE_OWNER_ITEMS_ROW_INVALID',
+        `every owner-items row needs an owner (${OWNER_NAMES.join(', ')}), an item, what it blocks, a calendar date since and a needed-by`,
+        row.line,
+      );
+      return null;
+    }
+    items.push({
+      owner: plain(owner),
+      item,
+      blocks,
+      since: plain(since),
+      neededBy,
+      line: row.line,
+    });
+  }
+  const counts = Object.fromEntries(OWNER_NAMES.map((name) => [name, 0]));
+  for (const entry of items) counts[entry.owner] += 1;
+  return { line: next.line, items, counts };
+}
+
+const OWNER_NAMES = Object.freeze(['Owner', 'Build', 'Counsel']);
+
 /** Both visuals; each reports its own findings and returns null when it cannot be trusted. */
 export function deriveVisuals(model, fail) {
   const board = deriveSequenceBoard(model, fail);
@@ -476,8 +542,20 @@ export function deriveVisuals(model, fail) {
   const completed = deriveCompletedWave(progress, board);
   const lanes = deriveLanes(model, fail);
   const waveExits = deriveWaveExits(model, fail);
+  const ownerItems = deriveOwnerItems(model, fail);
   const movement = deriveMovement(timeline);
-  return { board, timeline, progress, runway, gate, completed, lanes, waveExits, movement };
+  return {
+    board,
+    timeline,
+    progress,
+    runway,
+    gate,
+    completed,
+    lanes,
+    waveExits,
+    ownerItems,
+    movement,
+  };
 }
 
 /**

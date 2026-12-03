@@ -159,6 +159,8 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
+  'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
   // row's reason and summaries follows the contact reveal's rule below (a reason and a sign-in within
   // 15 minutes); the founder is told
