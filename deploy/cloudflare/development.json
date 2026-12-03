@@ -12,9 +12,9 @@
   "hosts": {
     "homeowner-web": "nawazcoded.me",
     "technician-web": "fixora-technician.nawazcoded.me",
-    "operations-web": null,
+    "operations-web": "fixora-operations.nawazcoded.me",
     "contractor-web": "fixora-contractor.nawazcoded.me",
-    "management-web": null,
+    "management-web": "fixora-management.nawazcoded.me",
     "fixora-api": "fixora-api.nawazcoded.me"
   },
   "foreignRecords": [
@@ -60,7 +60,9 @@
       "health",
       "homeowner-site",
       "technician-site",
-      "contractor-site"
+      "operations-site",
+      "contractor-site",
+      "management-site"
     ]
   }
 }
