@@ -42297,7 +42297,7 @@
       "get": {
         "operationId": "listAnalyticsCatalog",
         "summary": "List the analytics metric list and projections (staff, administrators only)",
-        "description": "ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list in code (OD-W9-13 A), each metric with every version the list holds and the instant that version was recorded (null while it is not), and the projections the platform feeds with their state and version (null while no row exists yet), with the minimum group size as composed (null until the owner names it, OD-W9-15). It tells a staff screen which keys the other analytics reads accept. It reads no fact and no value, so it carries no count, rate or density. Read only; no query parameter. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "description": "ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list in code (OD-W9-13 A), each metric with every version the list holds and the instant that version was recorded (null while it is not), and the projections the platform feeds with their state and version (null while no row exists yet), with the minimum group size the metric reads apply to event counts (10: OD-W9-15 and G-INT-002-1, decided by the owner 2026-12-02; null when a composition states none). It tells a staff screen which keys the other analytics reads accept. It reads no fact and no value, so it carries no count, rate or density. Read only; no query parameter. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -42367,7 +42367,7 @@
       "get": {
         "operationId": "getAnalyticsMetric",
         "summary": "Read a metric of the analytics catalogue (staff, administrators only)",
-        "description": "GetMetric (FIX-INT-002 D-3, D-6, D-7): a metric of the catalogue (OD-W9-13 A) with every defined version and the stored values of one version (the one asked for, or the newest defined), newest period first, one page (limit 1 to 100, default 50; has_more when more exist). Each value names its period, its market or service region (never finer), the projection it was computed from and that projection state. Every count is withheld until the owner names the minimum group size (OD-W9-15: minimum_group_size is null and each value is WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED); once named, a value is shown only when each count it is made of is at least that size (BELOW_MINIMUM_GROUP_SIZE otherwise), and a value of a projection that is not CURRENT is never shown (PROJECTION_NOT_CURRENT). A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; a catalogued key with no defined version (or the version asked for not defined) is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. No person, no source event id, no free text. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "description": "GetMetric (FIX-INT-002 D-3, D-6, D-7): a metric of the catalogue (OD-W9-13 A) with every defined version and the stored values of one version (the one asked for, or the newest defined), newest period first, one page (limit 1 to 100, default 50; has_more when more exist). Each value names its period, its market or service region (never finer), the projection it was computed from and that projection state. The minimum group size for event counts is 10 (OD-W9-15; G-INT-002-1, decided by the owner 2026-12-02: 10 events, rounded to tens; minimum_group_size). A value is shown only when each count it is made of is at least 10 and, for a ratio whose numerator is no larger than its denominator, the remainder is too; a market total is withheld while a service region value of the same metric version, period and market is (BELOW_MINIMUM_GROUP_SIZE otherwise; a zero is a small group). Every shown count is rounded down to a multiple of 10. A composition with no minimum answers minimum_group_size null and each value WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED; a value of a projection that is not CURRENT is never shown (PROJECTION_NOT_CURRENT). A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; a catalogued key with no defined version (or the version asked for not defined) is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. No person, no source event id, no free text. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -42476,7 +42476,7 @@
       "get": {
         "operationId": "getAnalyticsGeoDensity",
         "summary": "Read the density of a metric per service region (staff, administrators only)",
-        "description": "GetGeoDensity (FIX-INT-002 D-6): the stored values of one metric version per service region only, never finer (no address, no coordinate, no community), newest period first, one page (limit 1 to 100, default 50). Every count is withheld until the owner names the minimum group size (OD-W9-15), as GetMetric. A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; no defined version is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "description": "GetGeoDensity (FIX-INT-002 D-6): the stored values of one metric version per service region only, never finer (no address, no coordinate, no community), newest period first, one page (limit 1 to 100, default 50). Every count is under the minimum group size of 10 events and rounded down to a multiple of 10 (OD-W9-15, G-INT-002-1), as GetMetric. A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; no defined version is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -42705,7 +42705,7 @@
       "get": {
         "operationId": "getAnalyticsDashboardProjection",
         "summary": "Read an analytics dashboard projection (staff, administrators only)",
-        "description": "GetDashboardProjection (FIX-INT-002 D-7; FIX-INT-003 D-7): a projection with its state and version, and, only while it is CURRENT (served_as_current), the values computed from it, newest period first, one page (limit 1 to 100, default 50). A projection that is PENDING, STALE or REBUILDING lists no value. Every count is withheld until the owner names the minimum group size (OD-W9-15). An unknown key is 404 INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "description": "GetDashboardProjection (FIX-INT-002 D-7; FIX-INT-003 D-7): a projection with its state and version, and, only while it is CURRENT (served_as_current), the values computed from it, newest period first, one page (limit 1 to 100, default 50). A projection that is PENDING, STALE or REBUILDING lists no value. Every count is under the minimum group size of 10 events and rounded down to a multiple of 10 (OD-W9-15, G-INT-002-1), as GetMetric. An unknown key is 404 INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -42925,7 +42925,7 @@
       "get": {
         "operationId": "getModelEvaluationAgreement",
         "summary": "Read the agreement figures of one AI version set (staff, administrators only)",
-        "description": "GetModelEvaluationAgreement (FIX-INT-006; OD-W9-14, OD-W9-15): for one exact AI version set (model, prompt and rule version id, all three required), three figures of the model evaluations stored now: the evaluations recorded, the evaluations whose prediction outcome equals the human review outcome over the evaluations reviewed, and the evaluations a technician confirmed (a count, not an agreement). Every figure is withheld until the owner names the minimum group size (minimum_group_size is null and each value is WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED); once named, a figure is shown only when each count it is made of is at least that size, and the agreement also only when the disagreeing remainder is (BELOW_MINIMUM_GROUP_SIZE otherwise). A set with no evaluation answers the same shape and is never reported as unknown. Never a person, a diagnostic case id, an evaluation id or a source event id. No route lists version sets. A missing, repeated, malformed or unknown query parameter is 400 INTELLIGENCE_REQUEST_INVALID. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "description": "GetModelEvaluationAgreement (FIX-INT-006; OD-W9-14, OD-W9-15): for one exact AI version set (model, prompt and rule version id, all three required), three figures of the model evaluations stored now, counted in homeowners: those evaluated, those whose prediction outcome equals the human review outcome over those reviewed, and those a technician confirmed (a count, not an agreement). The minimum group size the owner named is 10 (OD-W9-15, decided 2026-12-02; minimum_group_size), and every figure is a number of homeowners: each homeowner counts once, by their latest evaluation under the set. A figure is shown only when every group it is made of holds at least that many homeowners, and the agreement also only when those that did not agree do (BELOW_MINIMUM_GROUP_SIZE otherwise; a zero is a small group). Every shown count is rounded down to a multiple of rounded_to (the minimum), both terms of the agreement each on its own, so two figures of one answer differ by no exact small number, and a figure read twice changes only when its count crosses a multiple (G-INT-006-1). A composition with no minimum answers minimum_group_size and rounded_to null and every value WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED. A set with no evaluation answers the same shape and is never reported as unknown. Never a person, a diagnostic case id, an evaluation id or a source event id. No route lists version sets. A missing, repeated, malformed or unknown query parameter is 400 INTELLIGENCE_REQUEST_INVALID. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -62791,7 +62791,7 @@
         }
       },
       "AnalyticsMetricResponse": {
-        "description": "GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the owner has not named it (OD-W9-15: every value withheld).",
+        "description": "GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is the minimum for event counts, 10 (OD-W9-15, G-INT-002-1); null when a composition states none (every value withheld).",
         "type": "object",
         "required": [
           "metric_key",
@@ -63118,13 +63118,14 @@
         }
       },
       "ModelEvaluationAgreementResponse": {
-        "description": "GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size (OD-W9-15: minimum_group_size is null while the owner has not named it, and every value is withheld). Never a person, a diagnostic case id, an evaluation id or a source event id.",
+        "description": "GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size of 10 distinct homeowners the owner named (OD-W9-15) and, when shown, rounded down to a multiple of rounded_to (G-INT-006-1). Never a person, a diagnostic case id, an evaluation id or a source event id.",
         "type": "object",
         "required": [
           "model_version_id",
           "prompt_version_id",
           "rule_version_id",
           "minimum_group_size",
+          "rounded_to",
           "evaluations",
           "review_agreement",
           "technician_confirmed"
@@ -63144,6 +63145,14 @@
             "format": "uuid"
           },
           "minimum_group_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "rounded_to": {
+            "description": "Every shown count of this answer is rounded down to a multiple of this number (the minimum group size); null when no minimum is composed.",
             "type": [
               "integer",
               "null"

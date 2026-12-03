@@ -189,11 +189,12 @@ const ROWS: readonly Row[] = [
     path: () =>
       `/model-evaluation-agreement?model_version_id=${VERSION_SET.model}&prompt_version_id=${VERSION_SET.prompt}&rule_version_id=${VERSION_SET.rule}`,
     power: false,
-    // no minimum group size is named: the handler's withheld answer proves the caller was let through
+    // a set with no evaluation is a group below the minimum of 10 (OD-W9-15): the handler's
+    // withheld answer proves the caller was let through
     check: (got) =>
       status(got, 200) ??
       (JSON.stringify(got.data.review_agreement) ===
-      '{"status":"WITHHELD","reason":"MINIMUM_GROUP_SIZE_UNDECIDED"}'
+      '{"status":"WITHHELD","reason":"BELOW_MINIMUM_GROUP_SIZE"}'
         ? undefined
         : JSON.stringify(got.data)),
   },

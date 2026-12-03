@@ -101,6 +101,8 @@ async function evaluations(
   set: { readonly model: string; readonly prompt?: string; readonly rule?: string },
   count: number,
   stages: { readonly review?: string; readonly technician?: boolean } = {},
+  /** One homeowner for every row; absent, each row is another homeowner. */
+  subject?: string,
 ): Promise<void> {
   for (let i = 0; i < count; i += 1) {
     await api.admin.rows(
@@ -113,7 +115,7 @@ async function evaluations(
                $7, $8, $9, $10, $11, $12)`,
       [
         randomUUID(),
-        randomUUID(),
+        subject ?? randomUUID(),
         randomUUID(),
         set.model,
         set.prompt ?? set.model,
@@ -320,41 +322,62 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     ]);
   });
 
-  test('every count is withheld as the bootstrap composes it (OD-W9-15), on the metric, the geo density and the dashboard', async () => {
+  test('as the bootstrap composes it (OD-W9-15, G-INT-002-1: 10 events, rounded to tens): a count is shown rounded down and one below 10 is withheld, on the metric, the geo density and the dashboard', async () => {
     expect((await define(admin, 'SAFETY_ESCALATIONS', { reason: 'listed' })).status).toBe(201);
     const target = await projection(a(), 'CURRENT');
     const region = randomUUID();
     await value(a(), {
       metricKey: 'SAFETY_ESCALATIONS',
       projectionId: target.id,
-      numerator: 500,
+      numerator: 507,
       hour: 1,
       serviceRegionId: region,
     });
-    const withheld = { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' };
+    const small = randomUUID();
+    await value(a(), {
+      metricKey: 'SAFETY_ESCALATIONS',
+      projectionId: target.id,
+      numerator: 9,
+      hour: 0,
+      serviceRegionId: small,
+    });
+    const shown = { status: 'SHOWN', numerator: 500, denominator: null };
+    const withheld = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
     const metric = await get(admin, 'getAnalyticsMetric', `${BASE}/metrics/SAFETY_ESCALATIONS`);
     expect(metric.status, JSON.stringify(metric.body)).toBe(200);
-    expect(metric.data).toMatchObject({ minimum_group_size: null, has_more: false });
+    expect(metric.data).toMatchObject({ minimum_group_size: 10, has_more: false });
     expect(metric.data.values).toEqual([
-      expect.objectContaining({ service_region_id: region, value: withheld }),
+      expect.objectContaining({ service_region_id: region, value: shown }),
+      expect.objectContaining({ service_region_id: small, value: withheld }),
     ]);
     const geo = await get(
       admin,
       'getAnalyticsGeoDensity',
       `${BASE}/metrics/SAFETY_ESCALATIONS/geo-density`,
     );
-    expect(geo.data).toMatchObject({ level: 'SERVICE_REGION', minimum_group_size: null });
+    expect(geo.data).toMatchObject({ level: 'SERVICE_REGION', minimum_group_size: 10 });
     expect(geo.data.regions).toEqual([
-      expect.objectContaining({ service_region_id: region, value: withheld }),
+      expect.objectContaining({ service_region_id: region, value: shown }),
+      expect.objectContaining({ service_region_id: small, value: withheld }),
     ]);
     const dashboard = await get(
       admin,
       'getAnalyticsDashboardProjection',
       `${BASE}/projections/${target.key}`,
     );
-    expect(dashboard.data).toMatchObject({ state: 'CURRENT', served_as_current: true });
-    expect(dashboard.data.values).toEqual([expect.objectContaining({ value: withheld })]);
-    expect(JSON.stringify([metric.body, geo.body, dashboard.body])).not.toContain('"numerator":');
+    expect(dashboard.data).toMatchObject({
+      state: 'CURRENT',
+      served_as_current: true,
+      minimum_group_size: 10,
+    });
+    expect(dashboard.data.values).toEqual([
+      expect.objectContaining({ value: shown }),
+      expect.objectContaining({ value: withheld }),
+    ]);
+    // the exact counts never leave: not the 507, and not the 9
+    expect(JSON.stringify([metric.body, geo.body, dashboard.body])).not.toMatch(
+      /"numerator":(507|9)\b/,
+    );
     const bad = await get(
       admin,
       'getAnalyticsMetric',
@@ -376,7 +399,7 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
       }[];
       projections: { projection_key: string; state: string | null; version: number | null }[];
     };
-    expect(catalog.minimum_group_size).toBeNull();
+    expect(catalog.minimum_group_size).toBe(10);
     expect(catalog.metrics.map((m) => m.metric_key)).toEqual([
       'SAFETY_ESCALATIONS',
       'HUMAN_REVIEW_RATE',
@@ -492,19 +515,20 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     expect([malformed.status, malformed.code]).toEqual([400, 'INTELLIGENCE_REQUEST_INVALID']);
   });
 
-  test('FIX-INT-006 GetModelEvaluationAgreement: with no minimum group size every figure is withheld, a set with evaluations reads exactly as a set with none, and nothing is written', async () => {
+  test('FIX-INT-006 GetModelEvaluationAgreement as the bootstrap composes it (OD-W9-15: 10 homeowners): a set with a few evaluations reads exactly as a set with none, and nothing is written', async () => {
     const stored = randomUUID();
     const empty = randomUUID();
     await evaluations(a(), { model: stored }, 3, { review: 'RESULT_READY', technician: true });
     const before = await a().admin.rows<{ n: number }>(
       'SELECT count(*)::int AS n FROM platform.audit_events',
     );
-    const withheld = { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' };
+    const withheld = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
     const shape = (id: string) => ({
       model_version_id: id,
       prompt_version_id: id,
       rule_version_id: id,
-      minimum_group_size: null,
+      minimum_group_size: 10,
+      rounded_to: 10,
       evaluations: withheld,
       review_agreement: withheld,
       technician_confirmed: withheld,
@@ -571,7 +595,7 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
     await api?.close();
   });
 
-  test('a ratio is shown only when both counts are at least N; below it reads withheld; a STALE projection is never shown', async () => {
+  test('a ratio is shown only when both counts and its remainder are at least N; below it reads withheld; a STALE projection is never shown', async () => {
     const defined = await a().call({
       operationId: 'defineAnalyticsMetric',
       method: 'POST',
@@ -583,6 +607,8 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
     const current = await projection(a(), 'CURRENT');
     const stale = await projection(a(), 'STALE');
     const shared = { metricKey: 'HUMAN_REVIEW_RATE', projectionId: current.id };
+    await value(a(), { ...shared, numerator: 6, denominator: 11, hour: 4 });
+    // the remainder is four
     await value(a(), { ...shared, numerator: 5, denominator: 9, hour: 3 });
     await value(a(), { ...shared, numerator: 4, denominator: 9, hour: 2 });
     await value(a(), { ...shared, numerator: 6, denominator: 4, hour: 1 });
@@ -602,7 +628,8 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
     expect(read.status, JSON.stringify(read.body)).toBe(200);
     expect(read.data.minimum_group_size).toBe(5);
     expect((read.data.values as { value: unknown }[]).map((v) => v.value)).toEqual([
-      { status: 'SHOWN', numerator: 5, denominator: 9 },
+      { status: 'SHOWN', numerator: 5, denominator: 10 },
+      { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
       { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
       { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
       { status: 'WITHHELD', reason: 'PROJECTION_NOT_CURRENT' },
@@ -644,7 +671,7 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
     ]);
   });
 
-  test('FIX-INT-006 GetModelEvaluationAgreement at N = 5: a figure is shown only when every count it is made of, and the disagreeing remainder, is at least N; only the exact set is counted', async () => {
+  test('FIX-INT-006 GetModelEvaluationAgreement at N = 5: a figure is shown only when every group it is made of, and the disagreeing remainder, is at least N homeowners, rounded to a multiple of N; only the exact set is counted', async () => {
     const read = async (model: string, prompt = model, rule = model) => {
       const got = await a().call({
         operationId: 'getModelEvaluationAgreement',
@@ -654,24 +681,33 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
       });
       expect(got.status, JSON.stringify(got.body)).toBe(200);
       expect(got.data.minimum_group_size).toBe(5);
+      expect(got.data.rounded_to).toBe(5);
       return [got.data.evaluations, got.data.review_agreement, got.data.technician_confirmed];
     };
     const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
     const count = (numerator: number) => ({ status: 'SHOWN', numerator, denominator: null });
 
-    // 6 agreed, 5 disagreed, 1 not reviewed; 5 of them technician-confirmed. Provisional: 12 beside
-    // 6 of 11 says one household is not yet reviewed; whether such a difference inside one answer is
-    // withheld is OD-W9-15's (G-INT-006-1), and this expectation changes with that answer
+    // 6 agreed, 5 disagreed, 1 not reviewed; 5 of them technician-confirmed, each another
+    // homeowner. Rounded to fives (G-INT-006-1): 10 beside 5 of 10 does not say that exactly one
+    // is not yet reviewed
     const shown = randomUUID();
     await evaluations(a(), { model: shown }, 5, { review: 'RESULT_READY', technician: true });
     await evaluations(a(), { model: shown }, 1, { review: 'RESULT_READY' });
     await evaluations(a(), { model: shown }, 5, { review: 'HUMAN_REVIEW_REQUIRED' });
     await evaluations(a(), { model: shown }, 1);
     expect(await read(shown)).toEqual([
-      count(12),
-      { status: 'SHOWN', numerator: 6, denominator: 11 },
+      count(10),
+      { status: 'SHOWN', numerator: 5, denominator: 10 },
       count(5),
     ]);
+
+    // each homeowner counts once: 12 evaluations of one homeowner, all confirmed, are a group of
+    // one, and beside five other homeowners they add one to the count, not twelve
+    const one = randomUUID();
+    await evaluations(a(), { model: one }, 12, { technician: true }, randomUUID());
+    expect(await read(one)).toEqual([below, below, below]);
+    await evaluations(a(), { model: one }, 5, { technician: true });
+    expect(await read(one)).toEqual([count(5), below, count(5)]);
 
     // 9 agreed, 4 disagreed: the remainder is a group below N, so the agreement is withheld
     const remainder = randomUUID();
@@ -680,7 +716,7 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
       review: 'SAFETY_ESCALATION',
       technician: true,
     });
-    expect(await read(remainder)).toEqual([count(13), below, below]);
+    expect(await read(remainder)).toEqual([count(10), below, below]);
 
     // 4 agreed, 6 disagreed: the agreeing part is below N
     const few = randomUUID();
@@ -700,7 +736,7 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
     await evaluations(a(), { model }, 5);
     await evaluations(a(), { model, prompt }, 7);
     expect((await read(model))[0]).toEqual(count(5));
-    expect((await read(model, prompt))[0]).toEqual(count(7));
+    expect((await read(model, prompt))[0]).toEqual(count(5));
     expect((await read(model, model, prompt))[0]).toEqual(below);
   });
 });
