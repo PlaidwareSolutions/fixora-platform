@@ -1826,6 +1826,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "CAMPAIGN_RUN_FAILED",
+      "event_type": "fixora.growth.campaign_run_failed",
+      "owner": "growth",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "growth/campaign_run_failed.v1.schema.json",
+      "examples": "growth/campaign_run_failed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "CAMPAIGN_RECIPIENT_ELIGIBLE",
       "event_type": "fixora.growth.campaign_recipient_eligible",
       "owner": "growth",

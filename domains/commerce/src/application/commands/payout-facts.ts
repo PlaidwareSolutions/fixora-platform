@@ -11,6 +11,8 @@ import {
   confirmPayoutPaid,
   confirmPayoutRelease,
   failPayoutRelease,
+  failPendingPayout,
+  failReleasedPayout,
 } from '../../domain/state-machines/payout-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
@@ -150,22 +152,34 @@ export async function applyPayoutFact(
   };
 
   if (!open) {
-    // the release was applied: only a paid report moves the payout; anything else is compared
-    if (fact.subject === 'PAYOUT_PAID' && fact.outcome === 'DECLINED') {
-      // a payout that failed after its release has no state of its own (OD-COM-003-03)
-      return unlinked('PROVIDER_DECLINED');
+    // an attempt a later retry replaced (FIX-COM-002 Part 10, P10-D5): it ended in failure, so a
+    // repeated decline is already applied, and nothing else it reports may move the payout, which
+    // now belongs to the later attempt
+    const attempts = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+    if (attempts.at(-1)?.operationId !== intent.operationId) {
+      if (fact.subject === 'PAYOUT_RELEASE' && fact.outcome === 'DECLINED') {
+        return settled('ALREADY_APPLIED');
+      }
+      return unlinked('PROVIDER_ANSWER_CONFLICT');
     }
+    // the release was applied: only a paid report moves the payout; anything else is compared
+    const failedAfterRelease = fact.subject === 'PAYOUT_PAID' && fact.outcome === 'DECLINED';
     let result;
     try {
-      result =
-        fact.subject === 'PAYOUT_PAID'
+      result = failedAfterRelease
+        ? // owner decision 2026-12-02: a released payout the provider reports failed is FAILED
+          failReleasedPayout(payout, evidence)
+        : fact.subject === 'PAYOUT_PAID'
           ? confirmPayoutPaid(payout, evidence)
           : fact.outcome === 'DECLINED'
             ? failPayoutRelease(payout, evidence)
             : confirmPayoutRelease(payout, evidence);
     } catch (error) {
       if (isWriteConflict(error)) throw error;
-      if (asksReconciliation(error)) return unlinked('PROVIDER_ANSWER_CONFLICT');
+      // a failure the rules do not take (a payout already PAID) reaches a person as a decline
+      if (asksReconciliation(error)) {
+        return unlinked(failedAfterRelease ? 'PROVIDER_DECLINED' : 'PROVIDER_ANSWER_CONFLICT');
+      }
       throw error;
     }
     if (result.outcome === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
@@ -179,19 +193,19 @@ export async function applyPayoutFact(
 
   // the open intent: a fact that contradicts the call's own recorded answer is never applied
   if (await context.contradicts()) return linked('PROVIDER_ANSWER_CONFLICT', true);
-  if (fact.subject === 'PAYOUT_PAID') {
-    // a paid or failed report about a payout whose release Commerce has not applied yet
-    return linked(
-      fact.outcome === 'DECLINED' ? 'PROVIDER_DECLINED' : 'PROVIDER_FACT_REFUSED',
-      true,
-    );
+  if (fact.subject === 'PAYOUT_PAID' && fact.outcome !== 'DECLINED') {
+    // a paid report about a payout whose release Commerce has not applied yet
+    return linked('PROVIDER_FACT_REFUSED', true);
   }
   let applied;
   try {
     applied =
-      fact.outcome === 'DECLINED'
-        ? failPayoutRelease(payout, evidence)
-        : confirmPayoutRelease(payout, evidence);
+      fact.subject === 'PAYOUT_PAID'
+        ? // the payout object failed before its release was applied: the release failed
+          failPendingPayout(payout, evidence)
+        : fact.outcome === 'DECLINED'
+          ? failPayoutRelease(payout, evidence)
+          : confirmPayoutRelease(payout, evidence);
   } catch (error) {
     if (isWriteConflict(error)) throw error;
     if (asksReconciliation(error)) return linked('PROVIDER_FACT_REFUSED', true);

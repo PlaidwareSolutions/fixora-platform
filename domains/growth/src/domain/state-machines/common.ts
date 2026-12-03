@@ -18,6 +18,15 @@ import { type MachineDefinition, targetOf } from './transitions.js';
 export const PAUSE_CAUSES = Object.freeze(['STAFF', 'RUN_FAILED'] as const);
 export type PauseCause = (typeof PAUSE_CAUSES)[number];
 
+/** FIX-GROW-004 D-10: why a job paused a run (OD-W9-24 A); closed codes, never free text. */
+export const RUN_FAILURE_CODES = Object.freeze([
+  'AUDIENCE_SOURCE_UNAVAILABLE',
+  'AUDIENCE_SOURCE_REFUSED',
+  'AUDIENCE_UNREADABLE',
+  'STEP_CONTRACT_FAULT',
+] as const);
+export type RunFailureCode = (typeof RUN_FAILURE_CODES)[number];
+
 /**
  * What an operation did, for FIX-GROW-002's audit and FIX-GROW-004's events: closed values and ids
  * of Growth records only, never a user id other than the approver's, a property id, a segment value

@@ -234,6 +234,8 @@ export type {
   CampaignCreatedPayloadV1,
   CampaignRecipientEligiblePayloadV1,
   CampaignRecipientSuppressedPayloadV1,
+  CampaignRunFailedPayloadV1,
+  CampaignRunFailureCodeV1,
   CampaignRunStartedPayloadV1,
   CampaignScheduledPayloadV1,
   CampaignSendRequestedPayloadV1,

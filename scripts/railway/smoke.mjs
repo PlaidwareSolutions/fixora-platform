@@ -104,6 +104,40 @@ import {
 } from './rules.mjs';
 
 const TAG = 'railway-smoke';
+
+/**
+ * The web roles that sit behind Cloudflare Access (ADR-0015; FIX-SEC-005 Part 3b): the restricted
+ * and highly restricted roles of the Deployment Manifest YAML (a test holds the two lists together).
+ * An unauthenticated visitor to such a host is sent to the team's sign-in and sees nothing of the
+ * application, so the smoke judges it by that and never reads `/health` through the edge.
+ */
+export const STAFF_ROLES = Object.freeze(['operations-web', 'management-web']);
+
+/** The team sign-in an Access redirect points at: the team's own host, under `/cdn-cgi/access/`. */
+const ACCESS_PATH = '/cdn-cgi/access/';
+
+/**
+ * What an unauthenticated request to a host behind Access must get: a redirect whose location is
+ * the team's sign-in. A `200`, an application error or a redirect elsewhere is a host that is not
+ * behind Access. Returns the problem, or `undefined`.
+ */
+export function accessProblem(response, teamDomain) {
+  if (response === undefined) return 'no answer';
+  if (![301, 302, 303, 307, 308].includes(response.status)) {
+    return `answered ${String(response.status)} to a visitor with no Access session: the host is not behind Access (or Cloudflare refused the request)`;
+  }
+  let target;
+  try {
+    target = new URL(response.headers.get('location') ?? '');
+  } catch {
+    target = undefined;
+  }
+  return target !== undefined &&
+    target.hostname === teamDomain?.toLowerCase() &&
+    target.pathname.startsWith(ACCESS_PATH)
+    ? undefined
+    : `redirected a visitor with no Access session somewhere other than the team sign-in (${String(response.status)})`;
+}
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** The waiting budgets and retries (D6, engineering values the owner may change, OD-DEP-007-06). */
@@ -286,8 +320,15 @@ export function smokeTargets(manifest, edge, environment) {
   if (typeof apiHost !== 'string') throw new Refusal('the API host is not bound');
   const web = Object.entries(hosts)
     .filter(([role, host]) => byName.get(role)?.type === 'web' && typeof host === 'string')
-    .map(([role, host]) => ({ role, host }));
-  const origins = web.map(({ host }) => `https://${host}`);
+    .map(([role, host]) => ({
+      role,
+      host,
+      gated: STAFF_ROLES.includes(role),
+      teamDomain: (manifest.services ?? []).find((service) => service?.name === role)?.variables
+        ?.STAFF_EDGE_ACCESS_TEAM_DOMAIN,
+    }));
+  // the API's CORS origins are the bound web roles' that call it from a browser: not a staff role's
+  const origins = web.filter(({ gated }) => !gated).map(({ host }) => `https://${host}`);
   // web services with no bound host: their own manifest domain is the only other public origin
   const unboundWeb = Object.entries(hosts)
     .filter(([role, host]) => host === null && byName.get(role)?.type === 'web')
@@ -1230,6 +1271,22 @@ async function getWithColdStart(io, url) {
   return last;
 }
 
+/** A GET retried only while there is no answer or a server error; the last response or `undefined`. */
+async function getUntilAnswered(io, url) {
+  let last;
+  for (let attempt = 0; attempt < BUDGETS.coldStartAttempts; attempt += 1) {
+    try {
+      last = await request(io, url);
+      if (last.status < 500) return last;
+    } catch {
+      last = undefined;
+    }
+    const pause = BUDGETS.coldStartBackoffMs[attempt];
+    if (pause !== undefined && attempt < BUDGETS.coldStartAttempts - 1) await io.sleep(pause);
+  }
+  return last;
+}
+
 async function readJson(response) {
   try {
     return await response.json();
@@ -1295,7 +1352,20 @@ async function checkHosts(report, io, targets) {
     }
   }
 
-  for (const { role, host } of targets.web) {
+  for (const { role, host, gated, teamDomain } of targets.web) {
+    if (gated) {
+      // behind Access (FIX-SEC-005 Part 3b): Cloudflare answers, so there is no application answer to
+      // read and no Railway request id to look up (check (4)'s routing lookup skips the role)
+      const answer = await getUntilAnswered(io, `https://${host}/health`);
+      const problem = accessProblem(answer, teamDomain);
+      if (problem === undefined) {
+        report.pass(2, host, '/health sends a visitor with no session to the Access sign-in');
+      } else {
+        report.fail(2, host, `/health ${problem}`);
+      }
+      unreachable.add(role);
+      continue;
+    }
     const response = await getWithColdStart(io, `https://${host}/health`);
     if (response === undefined || response.status !== 200) {
       report.fail(
@@ -1430,10 +1500,15 @@ async function checkHosts(report, io, targets) {
  */
 async function checkPages(report, io, targets) {
   const pages = [
-    ...targets.web.map(({ role, host }) => ({ role, origin: `https://${host}` })),
+    ...targets.web.map(({ role, host, gated, teamDomain }) => ({
+      role,
+      origin: `https://${host}`,
+      gated,
+      teamDomain,
+    })),
     ...targets.unboundWeb.filter(({ origin }) => origin !== undefined),
   ];
-  for (const { role, origin } of pages) {
+  for (const { role, origin, gated, teamDomain } of pages) {
     let last;
     for (let attempt = 0; attempt < BUDGETS.coldStartAttempts; attempt += 1) {
       try {
@@ -1445,7 +1520,13 @@ async function checkPages(report, io, targets) {
       const pause = BUDGETS.coldStartBackoffMs[attempt];
       if (pause !== undefined && attempt < BUDGETS.coldStartAttempts - 1) await io.sleep(pause);
     }
-    if (last !== undefined && last.status < 500) {
+    if (gated === true && last !== undefined && last.status < 500) {
+      // a page of a host behind Access is the sign-in redirect; anything else is not behind Access
+      const problem = accessProblem(last, teamDomain);
+      if (problem === undefined)
+        report.pass(8, role, `/ answered ${String(last.status)} (Access sign-in)`);
+      else report.fail(8, role, `/ ${problem}`);
+    } else if (last !== undefined && last.status < 500) {
       report.pass(8, role, `/ answered ${String(last.status)}`);
     } else {
       report.fail(

@@ -352,3 +352,62 @@ export function renderWaveExits(waveExits) {
     '</div>',
   ].join('\n');
 }
+
+export const MOVEMENT_PANEL_ID = 'movement-panel';
+
+/** What moved in the last seven days, the weekly pace and a labelled straight-line forecast. */
+export function renderMovement(movement) {
+  if (!movement) return '';
+  const { latest, weeks, remaining, forecast } = movement;
+  const ids = latest.ids.map((id) => `<code class="req">${escapeHtml(id)}</code>`).join(' ');
+  const pace = weeks.map((week) => `${week.count}`).join(', ');
+  const outlook =
+    remaining === 0
+      ? 'Every requirement of the catalog is merged.'
+      : forecast
+        ? `${remaining} requirements remain. At the slowest to fastest of the last ${weeks.length} weeks (${forecast.slowest} to ${forecast.fastest} a week) they finish between ${escapeHtml(forecast.earliest)} and ${escapeHtml(forecast.latest)}. A straight-line estimate from merged counts only: it ignores scope changes, gates and owner items, and is not a commitment.`
+        : `${remaining} requirements remain; nothing merged in the last ${weeks.length} weeks, so no estimate is given.`;
+  return [
+    `<div class="lanes" id="${MOVEMENT_PANEL_ID}" role="group" aria-labelledby="${MOVEMENT_PANEL_ID}-heading">`,
+    `<p class="lanes-heading" id="${MOVEMENT_PANEL_ID}-heading">What moved, and how fast</p>`,
+    '<ol class="lanes-list">',
+    `<li class="lane"><span class="lane-name">Last 7 days (${escapeHtml(latest.from)} to ${escapeHtml(latest.to)})</span><span class="lane-stage">${latest.count} merged${latest.count ? `: ${ids}` : ''}</span><span class="lane-where"></span></li>`,
+    `<li class="lane"><span class="lane-name">Weekly pace, oldest to newest</span><span class="lane-stage">${escapeHtml(pace)} merged</span><span class="lane-where"></span></li>`,
+    `<li class="lane"><span class="lane-name">Outlook</span><span class="lane-stage">${outlook}</span><span class="lane-where"></span></li>`,
+    '</ol>',
+    '</div>',
+  ].join('\n');
+}
+
+export const OWNER_ITEMS_PANEL_ID = 'owner-items-panel';
+
+/** The open items by owner: one row each, the people who must act first (Owner, Counsel, Build). */
+export function renderOwnerItems(ownerItems) {
+  if (!ownerItems || ownerItems.items.length === 0) return '';
+  const cell = (text, line) => linkPullRequests(renderInline(text, line));
+  const order = ['Owner', 'Counsel', 'Build'];
+  const items = [...ownerItems.items].sort(
+    (a, b) => order.indexOf(a.owner) - order.indexOf(b.owner) || a.since.localeCompare(b.since),
+  );
+  const summary = order
+    .filter((name) => ownerItems.counts[name] > 0)
+    .map((name) => `${ownerItems.counts[name]} ${name}`)
+    .join(' · ');
+  const rows = items.map((entry) =>
+    [
+      '<li class="lane">',
+      `<span class="lane-name">${escapeHtml(entry.owner)} · ${cell(entry.item, entry.line)}</span>`,
+      `<span class="lane-stage">Holds up: ${cell(entry.blocks, entry.line)}</span>`,
+      `<span class="lane-where">Since ${escapeHtml(entry.since)} · needed ${cell(entry.neededBy, entry.line)}</span>`,
+      '</li>',
+    ].join(''),
+  );
+  return [
+    `<div class="lanes" id="${OWNER_ITEMS_PANEL_ID}" role="group" aria-labelledby="${OWNER_ITEMS_PANEL_ID}-heading">`,
+    `<p class="lanes-heading" id="${OWNER_ITEMS_PANEL_ID}-heading">Open items by owner (${escapeHtml(summary)})</p>`,
+    '<ol class="lanes-list">',
+    ...rows,
+    '</ol>',
+    '</div>',
+  ].join('\n');
+}

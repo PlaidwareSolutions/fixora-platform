@@ -52,6 +52,8 @@ import {
   markPayoutEligible,
   placePayoutHold,
   requestPayoutRelease,
+  retryPayoutRelease,
+  failReleasedPayout,
 } from './payout-operations.js';
 import { amendmentEdges, edgesOf, specificationEdges } from './spec-states.test-support.js';
 import {
@@ -79,7 +81,8 @@ import {
  */
 
 const PAYMENT_EDGES = specificationEdges('Payment');
-const PAYOUT_EDGES = specificationEdges('Payout');
+// section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
+const PAYOUT_EDGES = [...specificationEdges('Payout'), ...amendmentEdges()];
 
 function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
   try {
@@ -109,7 +112,7 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
   });
 
   test('the Payout arrows are parsed as drawn: 6 edges, FAILED under RELEASE_PENDING', () => {
-    expect([...PAYOUT_EDGES].sort()).toEqual(
+    expect([...specificationEdges('Payout')].sort()).toEqual(
       [
         'NOT_ELIGIBLE>ELIGIBLE',
         'ELIGIBLE>HOLD',
@@ -132,8 +135,8 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add no arrow (FIX-COM-003 adds none, D-18)', () => {
-    expect(amendmentEdges()).toEqual([]);
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02)', () => {
+    expect(amendmentEdges().sort()).toEqual(['FAILED>RELEASE_PENDING', 'RELEASED>FAILED']);
   });
 
   test.each([
@@ -211,7 +214,7 @@ describe('every machine is well formed', () => {
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
     expect([...PAYMENT_MACHINE.terminal]).toEqual(['AUTH_FAILED', 'REFUNDED', 'DISPUTED']);
-    expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID', 'FAILED']);
+    expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
   });
 
   test('every operation names at least one row', () => {
@@ -311,6 +314,13 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
       askedUnder: OPERATION_ID,
       fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n) }),
     }),
+  retryPayoutRelease: (p) =>
+    retryPayoutRelease(p, { actor: STAFF, facts: favourable(), rule: RULE, now: NOW }),
+  failReleasedPayout: (p) =>
+    failReleasedPayout(p, {
+      askedUnder: OPERATION_ID,
+      fact: declined({ subject: 'PAYOUT_PAID' }),
+    }),
 };
 
 function expectMove(
@@ -337,6 +347,7 @@ function expectMove(
 const ALREADY_APPLIED_PAIRS = new Set([
   'AUTH_FAILED|failAuthorization',
   'FAILED|failPayoutRelease',
+  'FAILED|failReleasedPayout',
   'RELEASED|confirmPayoutRelease',
   'PAID|confirmPayoutRelease',
   'PAID|confirmPayoutPaid',

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import * as fixtureModule from '../test-support/progress-report-fixture.mjs';
 import { makeReport } from '../test-support/progress-report-fixture.mjs';
-import { dayNumber, dayOf, isCalendarDate } from './derive.mjs';
+import { dateOfDay, dayNumber, dayOf, deriveMovement, isCalendarDate } from './derive.mjs';
 import { ALLOWED_LINK_TAGS, REQUIRED_RESPONSE_HEADERS, guardOutput } from './output-guard.mjs';
 import {
   STATUS_CLASSES,
@@ -24,6 +24,8 @@ import {
   renderLanes,
   LANES_PANEL_ID,
   renderSequenceBoard,
+  renderMovement,
+  renderOwnerItems,
   renderWaveExits,
   WAVE_EXITS_PANEL_ID,
 } from './render-visuals.mjs';
@@ -572,5 +574,125 @@ describe('the wave-exits panel', () => {
 
   test('renders nothing without a table', () => {
     assert.equal(renderWaveExits(null), '');
+  });
+});
+
+describe('the movement panel', () => {
+  const timeline = {
+    start: '2026-11-01',
+    end: '2026-12-02',
+    total: 20,
+    final: 8,
+    steps: [
+      { date: '2026-11-04', merged: 1, ids: ['FIX-A-001'], cumulative: 1 },
+      { date: '2026-11-20', merged: 2, ids: ['FIX-A-002', 'FIX-A-003'], cumulative: 3 },
+      { date: '2026-11-28', merged: 1, ids: ['FIX-A-004'], cumulative: 4 },
+      {
+        date: '2026-12-01',
+        merged: 3,
+        ids: ['FIX-A-005', 'FIX-A-006', 'FIX-A-007'],
+        cumulative: 7,
+      },
+      { date: '2026-12-02', merged: 1, ids: ['FIX-A-008'], cumulative: 8 },
+    ],
+  };
+
+  test('counts the last seven days and the weekly pace from dated merges', () => {
+    const movement = deriveMovement(timeline);
+    assert.equal(movement.latest.from, '2026-11-26');
+    assert.equal(movement.latest.to, '2026-12-02');
+    assert.equal(movement.latest.count, 5);
+    assert.deepEqual(
+      movement.weeks.map((week) => week.count),
+      [0, 0, 2, 5],
+    );
+    assert.equal(movement.remaining, 12);
+  });
+
+  test('forecasts from the slowest and fastest week and labels it an estimate', () => {
+    const movement = deriveMovement(timeline);
+    assert.equal(movement.forecast.fastest, 5);
+    assert.equal(movement.forecast.slowest, 2);
+    assert.equal(movement.forecast.earliest, '2026-12-19');
+    assert.equal(movement.forecast.latest, '2027-01-13');
+    const html = renderMovement(movement);
+    assert.ok(html.includes('not a commitment'));
+    assert.ok(html.includes('FIX-A-008'));
+  });
+
+  test('no merges in the window gives no estimate, and a finished catalog says so', () => {
+    const idle = deriveMovement({ ...timeline, steps: [], final: 0 });
+    assert.equal(idle.forecast, null);
+    assert.ok(renderMovement(idle).includes('no estimate'));
+    const done = deriveMovement({ ...timeline, total: 8 });
+    assert.ok(renderMovement(done).includes('Every requirement'));
+  });
+
+  test('dateOfDay inverts dayOf', () => {
+    for (const date of ['1970-01-01', '2024-02-29', '2026-12-02', '2100-03-01']) {
+      assert.equal(dateOfDay(dayOf(date)), date);
+    }
+  });
+});
+
+describe('the open items by owner panel', () => {
+  const OWNER_MARKDOWN = [
+    '### Open items by owner',
+    '',
+    '| Owner | Item | Blocks | Since | Needed by |',
+    '|---|---|---|---|---|',
+    '| Build | Fix the queue | Merges | 2026-12-02 | Today |',
+    '| Owner | Set the secret | Payments | 2026-12-01 | Before the test run |',
+  ].join('\n');
+  const { FIXTURE_SECTIONS } = fixtureModule;
+  const withItems = (markdown = OWNER_MARKDOWN) =>
+    parseReport(
+      makeReport({ sections: { snapshot: `${FIXTURE_SECTIONS.snapshot}\n\n${markdown}` } }),
+    );
+
+  test('derives the rows and counts per owner', () => {
+    const { model: parsed, findings } = withItems();
+    assert.deepEqual(findings, []);
+    assert.equal(parsed.visuals.ownerItems.items.length, 2);
+    assert.deepEqual(parsed.visuals.ownerItems.counts, { Owner: 1, Build: 1, Counsel: 0 });
+  });
+
+  test('renders the owner first, oldest first, with a count summary', () => {
+    const { model: parsed } = withItems();
+    const html = renderOwnerItems(parsed.visuals.ownerItems);
+    assert.ok(html.indexOf('Set the secret') < html.indexOf('Fix the queue'));
+    assert.ok(html.includes('1 Owner · 1 Build'));
+  });
+
+  test('a report without the sub-heading has no panel and no finding', () => {
+    const { model: parsed, findings } = parseReport(makeReport());
+    assert.deepEqual(findings, []);
+    assert.equal(parsed.visuals.ownerItems, null);
+  });
+
+  test('a missing table, wrong columns and a bad row fail closed', () => {
+    const cases = [
+      ['### Open items by owner\n\nProse only.', 'SITE_OWNER_ITEMS_TABLE_MISSING'],
+      [
+        '### Open items by owner\n\n| Who | Item | Blocks | Since | Needed by |\n|---|---|---|---|---|\n| a | b | c | d | e |',
+        'SITE_OWNER_ITEMS_TABLE_INVALID',
+      ],
+      [
+        '### Open items by owner\n\n| Owner | Item | Blocks | Since | Needed by |\n|---|---|---|---|---|\n| Nobody | b | c | 2026-12-02 | e |',
+        'SITE_OWNER_ITEMS_ROW_INVALID',
+      ],
+      [
+        '### Open items by owner\n\n| Owner | Item | Blocks | Since | Needed by |\n|---|---|---|---|---|\n| Owner | b | c | soon | e |',
+        'SITE_OWNER_ITEMS_ROW_INVALID',
+      ],
+    ];
+    for (const [markdown, code] of cases) {
+      const { model: parsed, findings } = withItems(markdown);
+      assert.equal(parsed, null);
+      assert.ok(
+        findings.some((finding) => finding.code === code),
+        code,
+      );
+    }
   });
 });

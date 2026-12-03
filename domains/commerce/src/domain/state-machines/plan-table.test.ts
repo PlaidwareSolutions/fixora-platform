@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, test } from 'vitest';
 
-import { section7Commands } from './spec-states.test-support.js';
+import { amendmentCommands, section7Commands } from './spec-states.test-support.js';
 import {
   PAYMENT_ENTRY_POINTS,
   PAYMENT_TRANSITIONS,
@@ -64,8 +64,10 @@ describe('the plan tables and the code', () => {
   );
 
   test('every entry point is a section 7 command of the specification', () => {
-    const commands = section7Commands();
-    expect(commands).toHaveLength(15);
+    expect(section7Commands()).toHaveLength(15);
+    // with the commands the dated amendments add (RetryFailedPayout, owner decision 2026-12-02)
+    const commands = [...section7Commands(), ...amendmentCommands()];
+    expect(commands).toContain('RetryFailedPayout');
     for (const list of [
       ...Object.values(PAYMENT_ENTRY_POINTS),
       ...Object.values(PAYOUT_ENTRY_POINTS),
@@ -76,6 +78,6 @@ describe('the plan tables and the code', () => {
 
   test('the tables hold the planned number of rows, independent of the plan file', () => {
     expect(PAYMENT_TRANSITIONS).toHaveLength(8);
-    expect(PAYOUT_TRANSITIONS).toHaveLength(6);
+    expect(PAYOUT_TRANSITIONS).toHaveLength(8);
   });
 });

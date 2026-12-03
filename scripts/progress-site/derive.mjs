@@ -409,6 +409,129 @@ export function deriveWaveExits({ sections }, fail) {
   return { line: next.line, exits };
 }
 
+/** ISO date of a day number (inverse of dayNumber; integers only, no clock). */
+export function dateOfDay(days) {
+  const z = days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+  );
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp < 10 ? mp + 3 : mp - 9;
+  const year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+const MOVEMENT_WEEKS = 4;
+
+/**
+ * What moved and how fast, from the delivery timeline alone (so every figure traces to a dated
+ * ledger row): the requirements completed in the seven days up to the report's Last updated date,
+ * the merged count of each of the last four seven-day periods, and a straight-line forecast of
+ * the remaining requirements from the fastest and slowest of those periods. A forecast is not a
+ * commitment and is labelled so. Null when there is no timeline.
+ */
+export function deriveMovement(timeline) {
+  if (!timeline) return null;
+  const endDay = dayOf(timeline.end);
+  const weeks = [];
+  for (let index = MOVEMENT_WEEKS - 1; index >= 0; index -= 1) {
+    const to = endDay - index * 7;
+    const from = to - 6;
+    const ids = timeline.steps
+      .filter((step) => dayOf(step.date) >= from && dayOf(step.date) <= to)
+      .flatMap((step) => step.ids);
+    weeks.push({ from: dateOfDay(from), to: dateOfDay(to), count: ids.length, ids });
+  }
+  const latest = weeks[weeks.length - 1];
+  const remaining = timeline.total - timeline.final;
+  const rates = weeks.map((week) => week.count).filter((count) => count > 0);
+  const fastest = rates.length ? Math.max(...rates) : 0;
+  const slowest = rates.length ? Math.min(...rates) : 0;
+  const finishBy = (rate) =>
+    rate > 0 ? dateOfDay(endDay + Math.ceil((remaining / rate) * 7)) : null;
+  return {
+    end: timeline.end,
+    latest,
+    weeks,
+    remaining,
+    total: timeline.total,
+    forecast:
+      remaining === 0 || fastest === 0
+        ? null
+        : { earliest: finishBy(fastest), latest: finishBy(slowest), fastest, slowest },
+  };
+}
+
+/**
+ * The snapshot's "Open items by owner" table: what is waiting, on whom, what it holds up, since
+ * when and by when it is needed. Optional like the lanes panel; once present its table must be
+ * well-formed. Owner is one of Owner, Build or Counsel; Since is a calendar date.
+ */
+export function deriveOwnerItems({ sections }, fail) {
+  const snapshot = sections.find((section) => section.key === 'snapshot');
+  if (!snapshot) return null;
+  const headingIndex = snapshot.tokens.findIndex(
+    (token) => token.type === 'heading' && normal(token.text) === 'open items by owner',
+  );
+  if (headingIndex === -1) return null;
+  const heading = snapshot.tokens[headingIndex];
+  const next = snapshot.tokens
+    .slice(headingIndex + 1)
+    .find((token) => token.type === 'table' || token.type === 'heading');
+  if (!next || next.type !== 'table') {
+    fail(
+      'SITE_OWNER_ITEMS_TABLE_MISSING',
+      'the "Open items by owner" sub-heading must be followed by its table',
+      heading.line,
+    );
+    return null;
+  }
+  const required = ['owner', 'item', 'blocks', 'since', 'needed by'];
+  if (next.header.length !== 5 || !required.every((name, i) => normal(next.header[i]) === name)) {
+    fail(
+      'SITE_OWNER_ITEMS_TABLE_INVALID',
+      'the owner-items table must have exactly the columns "Owner", "Item", "Blocks", "Since" and "Needed by"',
+      next.line,
+    );
+    return null;
+  }
+  const items = [];
+  for (const row of next.rows) {
+    const [owner, item, blocks, since, neededBy] = row.cells;
+    if (
+      !OWNER_NAMES.includes(plain(owner)) ||
+      !plain(item) ||
+      !plain(blocks) ||
+      !isCalendarDate(plain(since)) ||
+      !plain(neededBy)
+    ) {
+      fail(
+        'SITE_OWNER_ITEMS_ROW_INVALID',
+        `every owner-items row needs an owner (${OWNER_NAMES.join(', ')}), an item, what it blocks, a calendar date since and a needed-by`,
+        row.line,
+      );
+      return null;
+    }
+    items.push({
+      owner: plain(owner),
+      item,
+      blocks,
+      since: plain(since),
+      neededBy,
+      line: row.line,
+    });
+  }
+  const counts = Object.fromEntries(OWNER_NAMES.map((name) => [name, 0]));
+  for (const entry of items) counts[entry.owner] += 1;
+  return { line: next.line, items, counts };
+}
+
+const OWNER_NAMES = Object.freeze(['Owner', 'Build', 'Counsel']);
+
 /** Both visuals; each reports its own findings and returns null when it cannot be trusted. */
 export function deriveVisuals(model, fail) {
   const board = deriveSequenceBoard(model, fail);
@@ -419,7 +542,20 @@ export function deriveVisuals(model, fail) {
   const completed = deriveCompletedWave(progress, board);
   const lanes = deriveLanes(model, fail);
   const waveExits = deriveWaveExits(model, fail);
-  return { board, timeline, progress, runway, gate, completed, lanes, waveExits };
+  const ownerItems = deriveOwnerItems(model, fail);
+  const movement = deriveMovement(timeline);
+  return {
+    board,
+    timeline,
+    progress,
+    runway,
+    gate,
+    completed,
+    lanes,
+    waveExits,
+    ownerItems,
+    movement,
+  };
 }
 
 /**

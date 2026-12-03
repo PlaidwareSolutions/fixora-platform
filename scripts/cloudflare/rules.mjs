@@ -274,10 +274,18 @@ export function boundHosts(config) {
   return new Map(Object.entries(hosts).filter(([, host]) => typeof host === 'string'));
 }
 
-/** The exact `https://<host>` origins of the bound web roles (D12), in the configuration's order. */
+/**
+ * The exact `https://<host>` origins of the bound web roles that call the API or the object store
+ * from a browser (D12), in the configuration's order. A restricted role (the two staff applications)
+ * is not one: its browser calls only its own origin, the backend-for-frontend calls the API from the
+ * server (FIX-SEC-005 D12, Part 3b), so it has no CORS entry on the API or on the bucket.
+ */
 export function webOrigins(config, publicRoles) {
   return [...boundHosts(config)]
-    .filter(([role]) => publicRoles.get(role)?.type === 'web')
+    .filter(([role]) => {
+      const entry = publicRoles.get(role);
+      return entry?.type === 'web' && entry.access === 'unrestricted';
+    })
     .map(([, host]) => `https://${host}`);
 }
 

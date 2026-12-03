@@ -381,10 +381,12 @@
       "kind": "web",
       "access": "restricted",
       "originLock": {
-        "unresolved": "OD-SEC-002-07"
+        "value": "cloudflare-access-jwt",
+        "decided": "OD-SEC-002-07"
       },
       "accessMechanism": {
-        "unresolved": "OD-SEC-002-06"
+        "value": "cloudflare-access",
+        "decided": "OD-SEC-002-06"
       },
       "surfaces": [
         {
@@ -442,10 +444,12 @@
       "kind": "web",
       "access": "highly_restricted",
       "originLock": {
-        "unresolved": "OD-SEC-002-07"
+        "value": "cloudflare-access-jwt",
+        "decided": "OD-SEC-002-07"
       },
       "accessMechanism": {
-        "unresolved": "OD-SEC-002-06"
+        "value": "cloudflare-access",
+        "decided": "OD-SEC-002-06"
       },
       "surfaces": [
         {
