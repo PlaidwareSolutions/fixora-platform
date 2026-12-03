@@ -801,3 +801,19 @@ Built on `main` at `daf61817c`. **Changed:** `platform/security/edge/baseline.js
 **Checks run.** `workspace:test` (1722 tests: one fails, `spend.test.mjs` "a report that cannot be written", which fails the same on unmodified `main` in this container), `lint:root`, workspace validation, the secret scan, formatting.
 
 **Not done, and why.** The recorded bypass check, the smoke against the live hosts, the Access application's own settings and the first sign-in (section 15.2): they need the owner's Railway and Cloudflare credentials and network access to the hosts, which this build container does not have (its network policy refuses `nawazcoded.me` and `cloudflareaccess.com`). They are the runbook's steps 2 to 6. **AC-14 is not met, rule R-1 stands and the requirement stays IN PROGRESS** until its record table is filled.
+
+## 16. Part 3c: staff sessions in Redis (2026-12-03)
+
+**Decision (owner, 2026-12-03, through the Wave 8 lead):** the sessions move from process memory to Redis, with no extra spend. Recorded in ADR-0022 (Proposed until the owner confirms the record), which also lists the limits.
+
+| Id | Decision |
+| --- | --- |
+| P3c-D1 | `SessionStoreLike` (each call may be synchronous or a promise) is the layer's contract; the memory store stays, a `RedisSessionStore` joins it. Every write stamps a `revision`, and the layer's "did the entry change while the provider answered" check compares revisions, not object identity (identity cannot hold across Redis reads). |
+| P3c-D2 | Each Redis value is sealed: AES-256-GCM, a fresh 12-byte IV, a key derived (HKDF-SHA-256) from the cookie value. The Redis key is `fixora:{environment}:session:{application}:{SHA-256 hex of the cookie value}`, a new `session` purpose of the key namespace (TTL required, never authoritative). Redis alone yields no cookie, bearer, session token or person id. |
+| P3c-D3 | A store that cannot answer rejects and the routes answer 503 (fail closed). A new provider session that Redis cannot take is revoked at the provider first; a sign-out whose Redis delete fails still revokes at the provider. The renewal no longer turns a store failure into "provider unavailable", so a stale bearer is never forwarded on a guess. |
+| P3c-D4 | `REDIS_URL` is optional on both staff apps (`.env.example`, commented). The Development and Staging manifests give both staff services the private reference; `REDIS_WEB_DIRS` lets only those two web services carry the key. Production staff services have no host yet and carry nothing. No new service, no spend. |
+| P3c-D5 | The apps import `@fixora/platform-queues/redis` (the adapter, the key builder and the section; no BullMQ). `next build` of Operations passes and the server bundle holds no BullMQ code. |
+
+**Proof.** `redis-store.test.ts` (round trip, sealed contents, TTL, tamper and swap, absence, outage), `layer-redis.test.ts` (sign-in, state, sign-out through Redis; 503 and revoke on an outage), the unchanged layer and stream suites on the memory store, `staff-app.test.ts` (setting present, blank, malformed without the value in the message), `manifest.test.mjs` (the reference on exactly the two staff services), `keys.test.ts`.
+
+**Not proven here.** A session surviving a real redeploy against the real Redis: the owner's check after the apply is to sign in, redeploy the service and reload (the page must still be signed in). Review fixes: an independent review found the layer rewritten from a stale base (stream passthrough dropped); restored and re-tested before this record.

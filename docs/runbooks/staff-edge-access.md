@@ -25,6 +25,8 @@ Merging the change does not touch Railway or Cloudflare. Until the steps below a
 5. **The smoke.** `node scripts/railway/smoke.mjs --environment <environment>`: a staff host must show `PASS (2)` "sends a visitor with no session to the Access sign-in" and `PASS (8)` "(Access sign-in)". The smoke proves only the gate (Cloudflare answered with the team's sign-in); it passes with the application down, so step 6 is the page check. A `FAIL` saying "not behind Access" means the host answers without the gate: stop and fix the Access application before anything else.
 6. **First sign-in.** As one of the named staff, open each host: the Access one-time PIN first, then the application's own sign-in and second factor. Record that each loaded.
 
+7. **Sessions survive a redeploy (Part 3c, ADR-0022).** After the apply, sign in on a staff host, redeploy that service in Railway, and reload: the page must still be signed in. If it signs you out, `REDIS_URL` is missing on the service (`verify` lists it) or Redis is unreachable (the session routes then answer 503, never a signed-in page).
+
 ## Record (filled in by whoever runs the steps)
 
 | Date (UTC) | Environment | Host | `/` | page | `/api/v1/me` | static | `/health` | Smoke (2) and (8) | Sign-in |
