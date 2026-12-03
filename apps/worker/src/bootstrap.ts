@@ -136,7 +136,11 @@ import {
   eventConsumerSettingsFrom,
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
-import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+import {
+  EVENT_REDISPATCH_SETTINGS,
+  type KeepOutBefore,
+  createRedispatchJob,
+} from './redispatch.js';
 import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
@@ -172,6 +176,9 @@ import {
   engagementPromotionalSection,
 } from './engagement-promotional-config.js';
 import { composeGrowthWorker } from './growth-composition.js';
+import { createEngagementPromotionalFixture } from './engagement-fixture.js';
+import { fixtureList, workerFixtureModeFrom, workerFixturesSection } from './fixture-config.js';
+import { createGrowthFixtures } from './growth-fixtures.js';
 import { composeIntelligenceWorker } from './intelligence-composition.js';
 import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import {
@@ -351,6 +358,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       fulfillmentMatchingSection,
       emailProviderSection,
       engagementPromotionalSection,
+      workerFixturesSection,
       engagementUnsubscribeSection,
       paymentsSection,
     ],
@@ -361,6 +369,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   const promotionalDelivery = engagementPromotionalModeFrom(
     config.engagement_promotional,
     config.runtime.APP_ENV,
+  );
+  // FIX-PLAT-011: the non-production fixture composition; off unless set, refused in production
+  // (and without promotional delivery `test`) here, before anything opens
+  const fixtureMode = workerFixtureModeFrom(
+    config.worker_fixtures,
+    config.runtime.APP_ENV,
+    promotionalDelivery,
   );
   // FIX-ENG-007 D-10: the unsubscribe link's keyring, lifetime and addresses; a malformed key or
   // address is refused here, before anything opens. Absent, no promotional email is handed off
@@ -668,6 +683,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           },
           ...(emailChannel === undefined ? {} : { emailChannel }),
           promotionalDelivery,
+          ...(fixtureMode.on ? { promotionalPolicy: createEngagementPromotionalFixture() } : {}),
           ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
           // FIX-ENG-007 D-11: the opt-out an unsubscribe link asked for reaches Customer & Identity
           // through its own command, in its own transaction (Engagement never writes `identity`)
@@ -733,6 +749,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           logger,
           telemetry,
           outbox,
+          ...(fixtureMode.on ? { fixtures: createGrowthFixtures(fixtureMode.audience) } : {}),
         });
         const eventConsumers = [
           ...customerIdentity.consumers,
@@ -781,7 +798,25 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // PART_INSTALLED version 2, through the Property aggregate's operations and this outbox
           createEquipmentFactConsumer({ outbox, logger, telemetry }),
         ];
+        // FIX-PLAT-011 (V-5): a fixture run never runs a Growth or Engagement consumer on an event
+        // recorded before the run (the sweep owes them none, and the router skips them when the
+        // job is published for another consumer)
+        const keepOutBefore: KeepOutBefore | undefined = fixtureMode.on
+          ? {
+              consumers: new Set(
+                [
+                  ...engagement.consumers,
+                  ...engagement.erasureConsumers,
+                  ...growth.consumers,
+                  ...growth.erasureConsumers,
+                  ...growth.sendOutcomeConsumers,
+                ].map((c) => c.name),
+              ),
+              recordedBefore: fixtureMode.watermark,
+            }
+          : undefined;
         const router = createConsumerRouter({
+          ...(keepOutBefore === undefined ? {} : { keepOutBefore }),
           database,
           contracts,
           consumers: eventConsumers,
@@ -823,6 +858,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           settings: EVENT_REDISPATCH_SETTINGS,
           maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
+          ...(keepOutBefore === undefined ? {} : { keepOutBefore }),
         });
         // G-PLAT-EVT-REDELIVER-1 (plan D-4): delivers an operator's requested event to the one named
         // consumer only, in this process, through the router; never publishes, never re-marks
@@ -902,6 +938,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           jobs: ecosystem.integrationJobs,
         });
+        if (fixtureMode.on) {
+          // FIX-PLAT-011: the run record shows every fixture; names and instants only, no identity
+          logger.warn('fixora-worker started with the FIXTURE composition (not the product)', {
+            fixtures: fixtureList(),
+            fixture_watermark: fixtureMode.watermark.toISOString(),
+            fixture_regions: fixtureMode.audience.size,
+          });
+        }
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
           batch_size: settings.batchSize,
@@ -914,6 +958,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           flag_source: flagSource.name, // FIX-PLAT-010 D-4
           fulfillment_matching: matchingMode.wired, // FIX-FUL-009 D-2: the switch, at every start
           promotional_delivery: promotionalDelivery, // FIX-ENG-007 D-12
+          fixture_composition: fixtureMode.on, // FIX-PLAT-011: the switch, at every start
         });
         logger.info('fixora-worker consumer runner running', {
           consumers: Object.values(router.routes).flat(),

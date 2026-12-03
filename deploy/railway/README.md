@@ -57,11 +57,20 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA`, so every start line carries the commit.
 - `PORT` on `fixora-worker` is the literal `8080`, equal to `WORKER_HEALTH_PORT`, so Railway's
   check reaches the worker's private listener (D9). On a service with a custom domain
-  (`homeowner-web`, `technician-web`, `contractor-web`, `fixora-api`) it is the literal `8080`, and
+  (`homeowner-web`, `technician-web`, `operations-web`, `contractor-web`, `management-web`,
+  `fixora-api`) it is the literal `8080`, and
   each custom domain's `targetPort` equals it (FIX-DEP-004 D8, amended at provisioning: Railway left
   the target port of a domain created without `--port` `null`, so the port is declared and verified;
-  `RAILWAY_PORT`). Elsewhere (`operations-web`, `management-web`) Railway injects it, and a `PORT`
-  variable there is a `RAILWAY_PORT` finding.
+  `RAILWAY_PORT`). Elsewhere Railway injects it, and a `PORT` variable there is a `RAILWAY_PORT`
+  finding.
+- The staff web applications (`operations-web`, `management-web`; FIX-SEC-005 Part 3b): the Cloudflare
+  Access team domain and audience tag (`STAFF_EDGE_ACCESS_TEAM_DOMAIN`, `STAFF_EDGE_ACCESS_AUDIENCE`,
+  neither a secret, the same four times: one Access application), `STAFF_APP_ORIGIN` (their own
+  origin), `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER=stytch`, and the sealed `STYTCH_PROJECT_ID`,
+  `STYTCH_SECRET`, `STYTCH_ENV` the owner sets to the same values as the environment's `fixora-api`.
+  In Production, while a staff role has no host, none of these is required
+  (`PRODUCTION_STAFF_KEYS`); the service answers nobody without the edge keys. The staff origins are
+  not CORS origins of the API or the bucket (their browsers call only their own origin).
 - Web clients: `PUBLIC_APP_ENV=development` and `NEXT_TELEMETRY_DISABLED=1`.
 - `fixora-api`: `AUTH_PROVIDER=stytch` (FIX-HO-001 D5); `homeowner-web`: `PUBLIC_API_BASE_URL`,
   the API domain already bound in the environment (`https://fixora-api.nawazcoded.me` here,
@@ -630,9 +639,12 @@ line carrying the commit and the environment; (8) a real page: `GET /` on each w
 origin must answer below 500 (a 200 or a redirect passes, only the status is printed), because
 `/health` answers from the server process alone and cannot see a client that fails on a missing
 required variable; a 5xx or no answer is retried like a cold start (three attempts, `BUDGETS`) and
-then fails. A web service with no public origin (no bound host and no domain in its manifest:
-Operations and Management today) gets `NOTE (8)` saying its page could not be checked, never a
-silent pass (operations-web's `/health` also loads its configuration and answers 503 when it does not, a FIX-OPSW-001 deviation from FIX-OBS-001 D7; when a host is bound, this check must point at `/ops`); (9) the live configuration: `node scripts/railway/apply.mjs verify --environment
+then fails. A web service with no public origin (no bound host and no domain in its manifest) gets
+`NOTE (8)` saying its page could not be checked, never a silent pass. A host behind Cloudflare Access
+(`operations-web`, `management-web`; `STAFF_ROLES`) is judged by what a visitor with no session gets:
+a redirect to the team's `*.cloudflareaccess.com` sign-in and nothing of the application, on `/` and
+on `/health` (an unauthenticated 200, or a redirect elsewhere, fails (2) and (8)); it has no Railway
+request id, so check (4)'s routing lookup skips it; (9) the live configuration: `node scripts/railway/apply.mjs verify --environment
 <environment>` run read-only with the same Railway login and link, any finding failing the smoke
 (a required variable missing or changed live is `RAILWAY_DRIFT`; names only, no value). Not in the
 smoke: the signed upload through the

@@ -13,6 +13,8 @@ import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 
+import type { GrowthFixtures } from './growth-fixtures.js';
+
 /**
  * The Growth side of `fixora-worker` (FIX-GROW-004 Part A plan D-5, D-7, D-9, D-10, D-13; Part B
  * plan section 13): the six Part A consumers, the two send-outcome consumers of Part B and the two
@@ -52,6 +54,11 @@ export function composeGrowthWorker(options: {
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   readonly outbox: Outbox;
+  /**
+   * FIX-PLAT-011: the non-production fixture inputs (`vs011.fixture-*`); absent (the default
+   * everywhere, and always in production), the composition is the deployed one, unchanged.
+   */
+  readonly fixtures?: GrowthFixtures;
 }): GrowthWorker {
   const identity = createCustomerIdentityFacade({ database: options.decisionDatabase });
   const trustRisk = createTrustRiskFacade({
@@ -68,10 +75,16 @@ export function composeGrowthWorker(options: {
     outbox: options.outbox,
     ports: Object.freeze({
       contact: createMarketingContactAdapter(identity),
-      region: refusingRegion,
-      frequency: createFrequencyPolicyAdapter(trustRisk),
+      region: options.fixtures?.region ?? refusingRegion,
+      frequency: options.fixtures?.frequency ?? createFrequencyPolicyAdapter(trustRisk),
       staffGrants: refusingStaffGrants,
     }),
     jobs: GROWTH_JOB_SETTINGS,
+    ...(options.fixtures === undefined
+      ? {}
+      : {
+          audienceCandidates: options.fixtures.audienceCandidates,
+          consentFreshness: options.fixtures.consentFreshness,
+        }),
   });
 }

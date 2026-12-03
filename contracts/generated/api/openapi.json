@@ -59614,12 +59614,14 @@
               "NOTIFICATION_FAILURE",
               "SAFETY",
               "COMPLAINT_CLAIM",
-              "PAYMENT"
+              "PAYMENT",
+              "CAMPAIGN"
             ]
           },
           "subject_type": {
             "type": "string",
             "enum": [
+              "CAMPAIGN_RUN",
               "CLAIM",
               "COMPLAINT",
               "CONTRACTOR",

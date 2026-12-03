@@ -10,6 +10,8 @@ import { isCode } from './checks.js';
 describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
   test('the kinds are those OD-W8-15 A lists whose producers are merged; payment since FIX-OPS-004 Part B', () => {
     expect(CASE_KINDS.map((e) => e.kind).sort()).toEqual([
+      // FIX-GROW-006 (plan D-4; OD-W9-24 A): a campaign run that failed
+      'CAMPAIGN',
       'COMPLAINT_CLAIM',
       'CREDENTIAL',
       'DISPATCH',
@@ -20,6 +22,8 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
     ]);
     // FIX-OPS-004 D-22: a payment case is about Commerce's payment or payout record
     expect(caseKindEntry('PAYMENT')?.subjectTypes).toEqual(['PAYMENT', 'PAYOUT']);
+    // FIX-GROW-006 D-4: a campaign case is about Growth's run record, never a person
+    expect(caseKindEntry('CAMPAIGN')?.subjectTypes).toEqual(['CAMPAIGN_RUN']);
   });
 
   test('one queue per kind, the queue key equal to the kind; every code is a schema code', () => {
@@ -32,14 +36,15 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
   });
 
   test('the queue migrations seed exactly the catalogue queue keys', () => {
-    // 0101 (FIX-OPS-002) seeds the first six; operations-payment-queue (FIX-OPS-004 D-22) the payment one
+    // 0101 (FIX-OPS-002) seeds the first six; operations-payment-queue (FIX-OPS-004 D-22) the payment one;
+    // operations-campaign-queue (FIX-GROW-006 D-4) the campaign one
     const migrations = fileURLToPath(
       new URL('../../../../../platform/database/migrations/', import.meta.url),
     );
     const files = readdirSync(migrations).filter((f) =>
       /^\d{4}_operations-.*queues?\.sql$/.test(f),
     );
-    expect(files).toHaveLength(2);
+    expect(files).toHaveLength(3);
     const sql = files.map((f) => readFileSync(`${migrations}${f}`, 'utf8')).join('\n');
     const seeded = [...sql.matchAll(/^\s+\('([A-Z_]+)'\)/gm)].map((m) => m[1]).sort();
     expect(seeded).toEqual(CASE_KINDS.map((e) => e.queueKey).sort());
@@ -47,6 +52,8 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
 
   test('a subject type is a record kind, never a fact about a person', () => {
     expect(SUBJECT_TYPES).toEqual([
+      // FIX-GROW-006 D-4: Growth's campaign run by reference (no recipient, no audience, no failure)
+      'CAMPAIGN_RUN',
       'CLAIM',
       'COMPLAINT',
       // FIX-OPS-004 D-13: a credential that names no technician is the contractor's

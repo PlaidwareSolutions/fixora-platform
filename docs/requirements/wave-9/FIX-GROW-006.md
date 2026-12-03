@@ -1,6 +1,6 @@
 # FIX-GROW-006 - Growth & Demand Orchestration: a failed campaign run opens an Operations case
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** unnumbered row, before 16 (FIX-VS-011 Part 2) (added on 2026-12-02 under the owner's standing rule, gap G-VS-011-3; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0

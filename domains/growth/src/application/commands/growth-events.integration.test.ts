@@ -31,7 +31,7 @@ import {
 
 /**
  * FIX-GROW-004 Part A (plan section 3, D-1 to D-4; AC-1, AC-2) on a real PostgreSQL: each of the six
- * events is written to the outbox in the transaction of its state change, with the envelope the
+ * events of that row (the seventh, CAMPAIGN_RUN_FAILED of FIX-GROW-006, is in `jobs.integration.test.ts`) is written to the outbox in the transaction of its state change, with the envelope the
  * registered contract admits; the operations that announce nothing write no row; a refused append
  * rolls the change back; `CAMPAIGN_SEND_REQUESTED` carries exactly the interface agreed with
  * FIX-ENG-007 (I-1), one per recipient.
