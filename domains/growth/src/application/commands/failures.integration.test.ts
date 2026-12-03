@@ -145,6 +145,12 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     const staffPause = await auditCount(r.campaignId, 'growth.campaign.paused', actors());
     const jobPause = await auditCount(r.campaignId, 'growth.campaign.run_failed', actors());
     expect(staffPause + jobPause).toBe(1);
+    // FIX-GROW-006 AC-1, AC-2: the event is the job's pause and only that: one when the job won, none
+    // when the staff member did
+    const failed = (await readOutboxEvents(handle.db(), { aggregateId: r.campaignId })).filter(
+      (e) => e.event_type === 'fixora.growth.campaign_run_failed',
+    );
+    expect(failed).toHaveLength(jobPause);
   });
 
   test('a pause racing a completion of a running campaign: exactly one commits', async () => {

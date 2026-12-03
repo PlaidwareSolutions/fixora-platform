@@ -33,6 +33,26 @@ export interface CampaignRunStartedPayloadV1 {
   readonly started_at: string;
 }
 
+/** Why a job paused a campaign run (FIX-GROW-004 D-10): closed codes, never free text. */
+export type CampaignRunFailureCodeV1 =
+  | 'AUDIENCE_SOURCE_UNAVAILABLE'
+  | 'AUDIENCE_SOURCE_REFUSED'
+  | 'AUDIENCE_UNREADABLE'
+  | 'STEP_CONTRACT_FAULT';
+
+/**
+ * FIX-GROW-006: a job paused the campaign's open run on a terminal failure (`RUNNING -> PAUSED`,
+ * cause `RUN_FAILED`). The Operations case intake opens a case about the run.
+ */
+export interface CampaignRunFailedPayloadV1 {
+  readonly campaign_id: string;
+  readonly campaign_type: CampaignTypeV1;
+  readonly campaign_version_id: string;
+  readonly campaign_run_id: string;
+  readonly failure_code: CampaignRunFailureCodeV1;
+  readonly failed_at: string;
+}
+
 export interface CampaignRecipientEligiblePayloadV1 {
   readonly campaign_recipient_id: string;
   readonly campaign_id: string;

@@ -960,6 +960,15 @@ export function sectionRange(lines, number) {
   return { start: start + 1, end };
 }
 
+/** The status a dashboard wave row must show for its computed counts (DONE, IN PROGRESS, NOT STARTED). */
+export function expectedWaveStatus(bucket) {
+  if (bucket.total > 0 && bucket.done === bucket.total) return 'DONE';
+  if (bucket.done > 0 || bucket.inProgress > 0 || bucket.blocked > 0) return 'IN PROGRESS';
+  return 'NOT STARTED';
+}
+
+const PREPARED_ON_ROW = /^\| Prepared on \| (.*) \|$/m;
+
 /** Every visible wave count row of sections 3 and 5, parsed. */
 export function waveCountRows(text) {
   const lines = text.split('\n');
@@ -978,6 +987,7 @@ export function waveCountRows(text) {
           kind,
           index,
           wave: Number(match[2]),
+          status: match[1].split('|')[2]?.trim() ?? '',
           done: Number(match[3]),
           total: Number(match[4]),
         });
@@ -1102,10 +1112,28 @@ export function checkReport(text, metrics) {
         'PROGRESS_COUNT_MISMATCH',
         `${where} shows "${row.done} / ${row.total}", evidence says "${bucket.done} / ${bucket.total}"`,
       );
+    if (row.kind === 'dashboard') {
+      const expected = expectedWaveStatus(bucket);
+      if (row.status !== expected && !(row.status === 'BLOCKED' && bucket.blocked > 0))
+        fail(
+          'PROGRESS_WAVE_STATUS_CONTRADICTION',
+          `${where} is shown as "${row.status}" but ${bucket.done} of ${bucket.total} are merged and ${bucket.inProgress} in progress, which reads "${expected}"`,
+        );
+    }
     if (row.kind === 'roadmap' && row.count !== bucket.total)
       fail(
         'PROGRESS_COUNT_MISMATCH',
         `${where} lists ${row.count} requirements, evidence says ${bucket.total}`,
+      );
+  }
+
+  // The "Prepared on" row may quote the merged count; a stale quote is a contradiction in the page.
+  const prepared = PREPARED_ON_ROW.exec(text)?.[1] ?? '';
+  for (const quote of prepared.matchAll(/\b(\d+) of (\d+)\b/g)) {
+    if (Number(quote[1]) !== metrics.totals.done || Number(quote[2]) !== metrics.catalogTotal)
+      fail(
+        'PROGRESS_PREPARED_ON_STALE',
+        `the "Prepared on" row says "${quote[0]}" but the evidence says ${metrics.totals.done} of ${metrics.catalogTotal}`,
       );
   }
 

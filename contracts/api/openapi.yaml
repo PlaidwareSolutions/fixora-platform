@@ -41474,11 +41474,13 @@ components:
               SAFETY,
               COMPLAINT_CLAIM,
               PAYMENT,
+              CAMPAIGN,
             ]
         subject_type:
           type: string
           enum:
             [
+              CAMPAIGN_RUN,
               CLAIM,
               COMPLAINT,
               CONTRACTOR,

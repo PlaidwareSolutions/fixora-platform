@@ -140,6 +140,7 @@ Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather t
 | `CAMPAIGN_CREATED` | v1 | Published after authoritative state change where applicable |
 | `CAMPAIGN_SCHEDULED` | v1 | Published after authoritative state change where applicable |
 | `CAMPAIGN_RUN_STARTED` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_RUN_FAILED` | v1 | Published in the transaction of a job's `RUN_FAILED` pause (FIX-GROW-006) |
 | `CAMPAIGN_RECIPIENT_ELIGIBLE` | v1 | Published after authoritative state change where applicable |
 | `CAMPAIGN_RECIPIENT_SUPPRESSED` | v1 | Published after authoritative state change where applicable |
 | `CAMPAIGN_SEND_REQUESTED` | v1 | Published after authoritative state change where applicable |
@@ -413,3 +414,10 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 17 (failure and ambiguity).** A send that is never settled stays `SEND_REQUESTED`, also after its campaign completes, and a late outcome is still recorded. No wait turns an unsettled send into a failure (no such value is decided).
 - **Section 16 (`AttributionProjection`).** Still not built, with the `WORK_COMPLETED` consumer and the conversion event: OD-W9-10 is deferred, so no rule relates a completed work to a send (G-GROW-004-9).
 
+
+# Amendment 2026-12-02: FIX-GROW-006 (the run failure event)
+
+Recorded under the owner's standing rule (gap G-VS-011-3, option A) when FIX-GROW-006 was planned (`docs/implementation/FIX-GROW-006-plan.md`, decisions D-1 to D-3 and D-8), for the lead to ratify at review. The text above reads together with this note; the one change to it is the `CAMPAIGN_RUN_FAILED` row in the table of section 9. It adds no state and no arrow.
+
+- **Section 9 (published events).** `CAMPAIGN_RUN_FAILED` v1 is registered and written through the outbox in the transaction of a job's `RUN_FAILED` pause, with the pause's audit row. Payload exactly `campaign_id`, `campaign_type`, `campaign_version_id`, `campaign_run_id`, `failure_code` (the job's closed code) and `failed_at`. A staff pause publishes nothing. A campaign already paused publishes nothing, so a run fails at most once.
+- **Section 17 (failure and ambiguity).** Operations opens a case about the run from the event (OD-W9-24 A). The case changes nothing in Growth: the campaign stays paused, and completing it stays a Growth staff step (G-GROW-003-2). If the intake is down, the audit row and the paused campaign remain the record.

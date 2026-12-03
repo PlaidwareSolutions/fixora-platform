@@ -28,16 +28,19 @@ export const GROWTH_PRODUCER = 'growth';
 export const CAMPAIGN_CREATED = identity('CAMPAIGN_CREATED');
 export const CAMPAIGN_SCHEDULED = identity('CAMPAIGN_SCHEDULED');
 export const CAMPAIGN_RUN_STARTED = identity('CAMPAIGN_RUN_STARTED');
+/** FIX-GROW-006: a job paused the open run on a terminal failure; Operations opens a case. */
+export const CAMPAIGN_RUN_FAILED = identity('CAMPAIGN_RUN_FAILED');
 export const CAMPAIGN_RECIPIENT_ELIGIBLE = identity('CAMPAIGN_RECIPIENT_ELIGIBLE');
 export const CAMPAIGN_RECIPIENT_SUPPRESSED = identity('CAMPAIGN_RECIPIENT_SUPPRESSED');
 /** The send request Engagement consumes (FIX-ENG-007 plan draft I-1, agreed 2026-12-01). */
 export const CAMPAIGN_SEND_REQUESTED = identity('CAMPAIGN_SEND_REQUESTED');
 
-/** The six registered events, in the specification's order. */
+/** The seven registered events, in the specification's order (the run failure after the start). */
 export const GROWTH_EVENTS: readonly GrowthEventIdentity[] = Object.freeze([
   CAMPAIGN_CREATED,
   CAMPAIGN_SCHEDULED,
   CAMPAIGN_RUN_STARTED,
+  CAMPAIGN_RUN_FAILED,
   CAMPAIGN_RECIPIENT_ELIGIBLE,
   CAMPAIGN_RECIPIENT_SUPPRESSED,
   CAMPAIGN_SEND_REQUESTED,
