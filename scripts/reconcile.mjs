@@ -40,6 +40,7 @@ import {
   REPORT_PATH,
   checkReport,
   compute,
+  expectedWaveStatus,
   computedClaims,
   ledgerRows,
   sectionRange,
@@ -64,7 +65,16 @@ const COMPUTED_KEYS = [
 /** Today's UTC calendar date. */
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
-/** Rewrites the section 3 and section 5 wave counts. */
+/** The dashboard row's status cell rewritten to what its computed counts read (a BLOCKED row stays). */
+function syncStatusCell(prefix, bucket) {
+  const cells = prefix.split('|');
+  const status = cells[2]?.trim();
+  if (status === undefined || (status === 'BLOCKED' && bucket.blocked > 0)) return prefix;
+  cells[2] = ` ${expectedWaveStatus(bucket)} `;
+  return cells.join('|');
+}
+
+/** Rewrites the section 3 and section 5 wave counts and the section 3 wave statuses. */
 export function syncWaveRows(text, metrics) {
   const lines = text.split('\n');
   for (const [number, pattern, kind] of [
@@ -80,7 +90,7 @@ export function syncWaveRows(text, metrics) {
       if (!bucket) continue;
       lines[index] =
         kind === 'dashboard'
-          ? `${match[1]}${bucket.done} / ${bucket.total}${match[5]}`
+          ? `${syncStatusCell(match[1], bucket)}${bucket.done} / ${bucket.total}${match[5]}`
           : `${match[1]}${bucket.total}${match[4]}${bucket.done} / ${bucket.total}${match[7]}`;
     }
   }

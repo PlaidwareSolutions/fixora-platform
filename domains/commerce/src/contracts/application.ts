@@ -67,6 +67,7 @@ import {
   evaluatePayoutEligibilityCommand,
   getPayoutAsStaff,
   releasePayoutCommand,
+  retryFailedPayoutCommand,
 } from '../application/commands/payout-commands.js';
 import {
   type ReconcilePayoutInput,
@@ -407,6 +408,14 @@ export interface CommerceApplication {
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
     /**
+     * FIX-COM-002 Part 10 (owner decision 2026-12-02): a staff member asks again for a payout
+     * whose release failed; never automatic.
+     */
+    readonly retryFailedPayout: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+    /**
      * FIX-COM-002 Part 8 (G-COM-002-8): a person's `READ` or `CONFIRM` for one release's provider
      * call; nothing is sent and no state is set by hand.
      */
@@ -605,6 +614,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
+      retryFailedPayout: (tx, input) => retryFailedPayoutCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     payoutCalls: Object.freeze({

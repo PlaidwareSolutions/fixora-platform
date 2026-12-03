@@ -99,9 +99,12 @@ describe('FIX-COM-004 D-3: the record table', () => {
       ['markPayoutEligible', PAYOUT_ELIGIBLE],
       ['placePayoutHold', PAYOUT_HELD],
       ['requestPayoutRelease', NO_EVENT],
+      // FIX-COM-002 Part 10: a retry is a pending ask; a released payout reported failed is FAILED
+      ['retryPayoutRelease', NO_EVENT],
       ['confirmPayoutRelease', PAYOUT_RELEASED],
       ['failPayoutRelease', PAYOUT_FAILED],
       ['confirmPayoutPaid', PAYOUT_PAID],
+      ['failReleasedPayout', PAYOUT_FAILED],
     ]);
     expect(EVENT_OF_RECORD['Payment:confirmAuthorization']).toEqual({
       by: BY_FACT,

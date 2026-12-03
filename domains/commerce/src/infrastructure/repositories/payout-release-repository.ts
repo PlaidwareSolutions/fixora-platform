@@ -258,7 +258,7 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
       const { rows } = await tx.query<IntentRow>(
         `SELECT ${INTENT_COLUMNS} FROM commerce.payout_release_intents WHERE payout_id = $1
-           ORDER BY asked_at, operation_id`,
+           ORDER BY asked_at, created_at, operation_id`,
         [payoutId],
       );
       return Object.freeze(rows.map(toIntent));

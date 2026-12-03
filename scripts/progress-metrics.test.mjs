@@ -698,7 +698,7 @@ describe('a pull request that completes its own requirement (owner decision 2026
       checkReport(placeholder, compute(tmp)).some((f) => f.code === 'PROGRESS_BASE_INVALID'),
     );
     sync(tmp, { today: TODAY });
-    assert.match(read(REPORT), /\| Wave 0: Foundation \| IN PROGRESS \| 0 \/ 2 \|/);
+    assert.match(read(REPORT), /\| Wave 0: Foundation \| NOT STARTED \| 0 \/ 2 \|/);
     assert.match(read(REPORT), /\| 1 \| Identity \| 1 \| NOT STARTED, 0 \/ 1 \|/);
     beforeA = commitAll('docs: report synchronised');
     assert.deepEqual(failing(), []);
@@ -795,7 +795,7 @@ describe('a pull request that completes its own requirement (owner decision 2026
     );
     // A fresh finding of its own still fails the branch.
     setStatus('FIX-B-001', 'IN_PROGRESS');
-    assert.deepEqual(failing(), ['PROGRESS_STATUS_MISMATCH']);
+    assert.deepEqual(failing(), ['PROGRESS_STATUS_MISMATCH', 'PROGRESS_WAVE_STATUS_CONTRADICTION']);
     sync(tmp, { today: TODAY });
     result = evaluate(tmp);
     assert.deepEqual(result.failures, []);
@@ -862,6 +862,14 @@ describe('a pull request that completes its own requirement (owner decision 2026
           ),
       ),
       ['PROGRESS_COUNT_MISMATCH'],
+    );
+    assert.deepEqual(
+      only(text.replace('| Wave 0: Foundation | DONE |', '| Wave 0: Foundation | NOT STARTED |')),
+      ['PROGRESS_WAVE_STATUS_CONTRADICTION'],
+    );
+    assert.deepEqual(
+      only(text.replace(/^(\| Last updated .*)$/m, '$1\n| Prepared on | a branch at 1 of 9 |')),
+      ['PROGRESS_PREPARED_ON_STALE'],
     );
     assert.deepEqual(
       only(text.replace('completed by pull request #12 on', 'completed by pull request #13 on')),

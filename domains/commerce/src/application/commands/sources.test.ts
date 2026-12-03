@@ -268,6 +268,27 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
     }
   });
 
+  test('FIX-COM-002 Part 10: only the person-initiated RetryFailedPayout names retryPayoutRelease; no job, sweep or consumer does', () => {
+    const naming = sources
+      .filter(({ text }) => /\bretryPayoutRelease\s*\(/.test(text))
+      .map(({ name }) => name)
+      .sort();
+    expect(naming).toEqual(['commands/payout-commands.ts']);
+    const command = find('commands/payout-commands.ts');
+    expect(command.text).toMatch(
+      /retryPayoutRelease\(payout, \{\s*facts,\s*rule,\s*now: runtime\.clock\(\),\s*actor: personOf\(actor\),\s*\}\)/,
+    );
+    // the retry and the release share one ask, which takes the route's user actor
+    expect(command.text).toMatch(
+      /export async function retryFailedPayoutCommand\([^)]*\): Promise<PayoutCommandResult> \{\s*return askRelease\(runtime, tx, input, RETRY\);/,
+    );
+    const callers = sources
+      .filter(({ text }) => /\bretryFailedPayoutCommand\b/.test(text))
+      .map(({ name }) => name)
+      .sort();
+    expect(callers).toEqual(['commands/payout-commands.ts']);
+  });
+
   test('the release records its intent in the ask transaction and names no provider call', () => {
     const command = find('commands/payout-commands.ts');
     expect(command.text).not.toMatch(/callPaymentProvider|resolvePaymentCall/);
