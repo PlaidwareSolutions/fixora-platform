@@ -4,6 +4,7 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import type { Outbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -15,6 +16,7 @@ import {
 } from '../../infrastructure/repositories/growth.test-support.js';
 import {
   PERMIT,
+  REASON,
   type Scheduled,
   TEST_FRESHNESS,
   UNDECIDED,
@@ -23,6 +25,7 @@ import {
   jobContext,
   job,
   newStaff,
+  staff,
   running,
   withContext,
 } from './application.test-support.js';
@@ -94,8 +97,100 @@ describe('FIX-GROW-004: the Growth jobs', () => {
       action: 'growth.campaign.run_failed',
       reason: 'AUDIENCE_SOURCE_UNAVAILABLE',
     });
-    // a paused campaign is not run again
+    // FIX-GROW-006 AC-1: the pause wrote exactly one CAMPAIGN_RUN_FAILED, with the job as its actor
+    const failed = async () =>
+      (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).filter(
+        (e) => e.event_type === 'fixora.growth.campaign_run_failed',
+      );
+    const events = await failed();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      event_version: 1,
+      aggregate_type: 'Campaign',
+      actor_type: 'system',
+      actor_id: systemActorId(EVALUATE_AUDIENCE_JOB, SYSTEM_ACTORS),
+    });
+    const payload = events[0]?.payload_json as Record<string, unknown>;
+    // AC-4: identifiers, the closed code and the instant; no person, recipient or content
+    expect(Object.keys(payload).sort()).toEqual([
+      'campaign_id',
+      'campaign_run_id',
+      'campaign_type',
+      'campaign_version_id',
+      'failed_at',
+      'failure_code',
+    ]);
+    expect(payload).toMatchObject({
+      campaign_id: run.campaignId,
+      campaign_run_id: run.runId,
+      campaign_version_id: run.versionId,
+      failure_code: 'AUDIENCE_SOURCE_UNAVAILABLE',
+    });
+    // a paused campaign is not run again, and announces nothing more
     expect((await runJob(w, 'evaluate')).summary).toMatchObject({ paused: 0 });
+    expect(await failed()).toHaveLength(1);
+  });
+
+  test('FIX-GROW-006 AC-1: a refused append rolls the run-failure pause back: the campaign stays RUNNING, no audit row and no event', async () => {
+    const good = composeWorkerFor(handle.db());
+    const run = await running(good.app, inTx, newStaff(good.scripted));
+    const refusing = {
+      append: () => Promise.reject(new Error('the outbox refused the append')),
+    } as unknown as Outbox;
+    const broken = composeWorkerFor(handle.db(), { outbox: refusing });
+    // the run is partial: it does not report a pause it could not announce
+    const result = await runJob(broken, 'evaluate');
+    expect(result.outcome).toBe('partial');
+    expect(result.summary).toMatchObject({ paused: 0 });
+    expect(await campaignState(good, run)).toBe('RUNNING');
+    const audit = await readAuditEvents(handle.db(), {
+      actorId: systemActorId(EVALUATE_AUDIENCE_JOB, SYSTEM_ACTORS),
+    });
+    expect(audit.filter((a) => a.resource_id === run.campaignId)).toEqual([]);
+    expect(
+      (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).map(
+        (e) => e.event_type,
+      ),
+    ).not.toContain('fixora.growth.campaign_run_failed');
+    // the next run, with the outbox back, pauses and announces it once
+    await runJob(good, 'evaluate');
+    expect(await campaignState(good, run)).toBe('PAUSED');
+    expect(
+      (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).filter(
+        (e) => e.event_type === 'fixora.growth.campaign_run_failed',
+      ),
+    ).toHaveLength(1);
+    const after = await readAuditEvents(handle.db(), {
+      actorId: systemActorId(EVALUATE_AUDIENCE_JOB, SYSTEM_ACTORS),
+    });
+    expect(after.filter((a) => a.resource_id === run.campaignId).map((a) => a.action)).toEqual([
+      'growth.campaign.run_failed',
+    ]);
+  });
+
+  test("FIX-GROW-006 AC-1: a campaign a staff member paused first is not the job's to fail: no event, no run-failure audit row", async () => {
+    const w = composeWorkerFor(handle.db());
+    const people = newStaff(w.scripted);
+    const run = await running(w.app, inTx, people);
+    await inTx((tx) =>
+      w.app.commands.pauseCampaign(tx, {
+        actor: staff(people.approver),
+        campaignId: run.campaignId,
+        expectedVersion: run.version,
+        reason: REASON,
+      }),
+    );
+    await runJob(w, 'evaluate');
+    await runJob(w, 'process');
+    expect(
+      (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).map(
+        (e) => e.event_type,
+      ),
+    ).not.toContain('fixora.growth.campaign_run_failed');
+    const audit = await readAuditEvents(handle.db(), {
+      actorId: systemActorId(EVALUATE_AUDIENCE_JOB, SYSTEM_ACTORS),
+    });
+    expect(audit.filter((a) => a.resource_id === run.campaignId)).toEqual([]);
   });
 
   test('D-10: a scripted source creates the candidates of the region page by page, skips a tombstoned person, and evaluates under recorded derived keys', async () => {
@@ -173,6 +268,36 @@ describe('FIX-GROW-004: the Growth jobs', () => {
     expect((await w.app.queries.getRecipientStatus(id)).state).toBe('ELIGIBLE');
     const events = await readOutboxEvents(handle.db(), { aggregateId: id });
     expect(events.map((e) => e.event_type)).toEqual(['fixora.growth.campaign_recipient_eligible']);
+  });
+
+  test('FIX-GROW-006 AC-1: the send job pausing a run on a contract fault writes one CAMPAIGN_RUN_FAILED under its own actor', async () => {
+    // a step that breaks its contract (a TypeError, here from the send request's append) is a
+    // terminal failure of the run (FIX-GROW-004 D-10); every other append goes through
+    const real = composeWorkerFor(handle.db()).outbox;
+    const faulty = {
+      append: (tx: Transaction, event: Parameters<Outbox['append']>[1]) =>
+        event.event_type === 'fixora.growth.campaign_send_requested'
+          ? Promise.reject(new TypeError('the send request is not a send request'))
+          : real.append(tx, event),
+    };
+    const w = composeWorkerFor(handle.db(), { consentFreshness: TEST_FRESHNESS, outbox: faulty });
+    const run = await running(w.app, inTx, newStaff(w.scripted));
+    const id = await eligibleRecipient(w, run);
+    await runJob(w, 'process');
+    expect(await campaignState(w, run)).toBe('PAUSED');
+    expect((await w.app.queries.getRecipientStatus(id)).state).toBe('ELIGIBLE');
+    const failed = (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).filter(
+      (e) => e.event_type === 'fixora.growth.campaign_run_failed',
+    );
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      actor_type: 'system',
+      actor_id: systemActorId(PROCESS_RECIPIENTS_JOB, SYSTEM_ACTORS),
+    });
+    expect(failed[0]?.payload_json).toMatchObject({
+      campaign_run_id: run.runId,
+      failure_code: 'STEP_CONTRACT_FAULT',
+    });
   });
 
   test('with a test freshness bound the send job requests the send with CAMPAIGN_SEND_REQUESTED, under its own actor', async () => {
@@ -302,6 +427,13 @@ describe('FIX-GROW-004: the Growth jobs', () => {
     expect(audit.find((a) => a.resource_id === run.campaignId)).toMatchObject({
       reason: 'STEP_CONTRACT_FAULT',
     });
+    // FIX-GROW-006: the event carries the same closed code as the audit row
+    const failed = (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).filter(
+      (e) => e.event_type === 'fixora.growth.campaign_run_failed',
+    );
+    expect(failed.map((e) => (e.payload_json as Record<string, unknown>).failure_code)).toEqual([
+      'STEP_CONTRACT_FAULT',
+    ]);
     const next = composeWorkerFor(handle.db(), { audienceCandidates: scriptedSource([[]]) });
     await running(next.app, inTx, newStaff(next.scripted));
     expect((await runJob(next, 'evaluate', true)).outcome).toBe('interrupted');

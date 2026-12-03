@@ -442,3 +442,11 @@ Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the speci
 Recorded under the owner's standing rule. The text above is unchanged and reads together with this note, which records `docs/implementation/FIX-OPS-004-plan.md` section 11.7 (D-26 to D-28).
 
 - **Published events (section 9).** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` v1 are registered and written through the outbox in the transaction of their state change: the proposal, and the recorded finish of the owning-domain call (`SUCCEEDED` is executed; `FAILED` and `REJECTED` are failed, the state named). Authorizing and claiming the execution publish nothing. Identifiers, closed codes, the state and the versions only; never the recorded input. `SLA_AT_RISK` stays pending while no SLA target exists (OD-W8-05).
+
+# Amendment 2026-12-02: FIX-GROW-006 (a failed campaign run opens a case)
+
+Recorded under the owner's standing rule (gap G-VS-011-3, option A; OD-W9-24 A, OD-W8-14 A, OD-W8-15 A). The text above is unchanged and reads together with this note, which records `docs/implementation/FIX-GROW-006-plan.md` (decisions D-4 to D-8). It adds one case kind and its queue (an expand migration), one consumer and its system actor; no route, permission, event or job.
+
+- **Section 3, queues (OD-W8-15 A).** The `CAMPAIGN` queue joins the seven, for the `CAMPAIGN` case kind, whose subject is a Growth campaign run by reference (never a recipient, an audience or a failure code).
+- **Consumed events (section 10; OD-W8-14 A).** The case intake also consumes `CAMPAIGN_RUN_FAILED` (a `CAMPAIGN` case about the run), with the linking rule of Part A1. A case changes nothing in Growth; the paused campaign stays paused.
+- **The timeline (Part A2).** A campaign run has no timeline source: Growth's other events that name a run include one per recipient and are not projected. The case shows its own history.
