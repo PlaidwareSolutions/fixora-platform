@@ -548,10 +548,10 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
       'Reached the technician stage (a count, not agreement)',
     ]);
     await expect(figures.locator('tbody td')).toHaveText(
-      Array(3).fill('Withheld: the smallest group that may be shown is not named'),
+      Array(3).fill('Withheld: no smallest group is set'),
     );
     await expect(page.getByTestId('active-agreement-minimum')).toHaveText(
-      'Every figure is withheld until the owner names the smallest group that may be shown.',
+      'Every figure is withheld: the server gave no smallest group that may be shown.',
     );
     const html = await page.locator('main').innerHTML();
     for (const held of ['947', '853', '761', '673']) expect(html).not.toContain(held);
@@ -564,7 +564,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
       'Evaluation figures of the proposed versions',
     );
     await expect(page.getByTestId('pending-agreement').locator('tbody td')).toHaveText(
-      Array(3).fill('Withheld: the smallest group that may be shown is not named'),
+      Array(3).fill('Withheld: no smallest group is set'),
     );
     expect(ai.agreementReads.at(-1)).toEqual({ ...ACTIVE, prompt_version_id: PROMPT_2 });
     await axe(page);
@@ -590,7 +590,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
       'Withheld: too few to show',
     ]);
     await expect(page.getByTestId('active-agreement-minimum')).toContainText(
-      'A figure is shown only when each count it is made of is at least 5; for agreement that includes the number that did not agree.',
+      'A figure is shown only when it is made of at least 5 distinct homes, and a figure that is shown is rounded down to a multiple of 5; for agreement that includes the number that did not agree.',
     );
     // 36 of 37 agreed leaves one who did not: the server withholds it, and so does the page
     ai.evaluations.set(setKey(ACTIVE), {

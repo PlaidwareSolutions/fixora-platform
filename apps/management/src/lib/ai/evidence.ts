@@ -83,11 +83,17 @@ export function agreementRows(answer: ModelEvaluationAgreementResponse): readonl
 const isMinimum = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-/** What the composed minimum means for these figures (OD-W9-15: none is named on main). */
-export const agreementMinimumText = (answer: ModelEvaluationAgreementResponse): string =>
-  isMinimum(answer.minimum_group_size)
-    ? `A figure is shown only when each count it is made of is at least ${String(answer.minimum_group_size)}; for agreement that includes the number that did not agree. A smaller one is withheld. This page adds no arithmetic of its own.`
-    : 'Every figure is withheld until the owner names the smallest group that may be shown.';
+/** What the composed minimum means for these figures (OD-W9-15: the server composes 10 at region or market level). */
+export const agreementMinimumText = (answer: ModelEvaluationAgreementResponse): string => {
+  if (!isMinimum(answer.minimum_group_size)) {
+    return 'Every figure is withheld: the server gave no smallest group that may be shown.';
+  }
+  const size = String(answer.minimum_group_size);
+  const rounding = isMinimum(answer.rounded_to)
+    ? `, and a figure that is shown is rounded down to a multiple of ${String(answer.rounded_to)}`
+    : '';
+  return `A figure is shown only when it is made of at least ${size} distinct homes${rounding}; for agreement that includes the number that did not agree. A smaller one is withheld. This page adds no arithmetic of its own.`;
+};
 
 export const EVIDENCE_STANDING_TEXT =
   'Evaluation figures are shown beside each version set as the server answers them: counts from consenting households only, each shown or withheld by the server, and nothing is worked out from them here. They are of the exact set of three versions named, so a set that has not run yet has no figures of its own: before it runs, the evidence is what the evidence reference names. The figures inform the person deciding and decide nothing.';

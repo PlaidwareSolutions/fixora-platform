@@ -107,7 +107,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await enter(page, analytics);
     await homeReady(page, 'CURRENT');
     await expect(page.getByTestId('minimum')).toContainText(
-      'Every count, rate and density is withheld until the owner names',
+      'Every count, rate and density is withheld while the server gives no',
     );
     await expect(page.getByTestId('counts-state')).toHaveText('Up to date');
     const rows = page.getByTestId('metrics').locator('tbody tr');
@@ -122,7 +122,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     const shown = await figures(page, 'newest-figures');
     expect(shown).toHaveLength(5);
     for (const figure of shown) {
-      expect(figure).toBe('Withheld: the smallest group that may be shown is not named');
+      expect(figure).toBe('Withheld: no smallest group is set');
     }
     await expect(page.locator('[data-shown="yes"]')).toHaveCount(0);
     const text = await mainText(page);

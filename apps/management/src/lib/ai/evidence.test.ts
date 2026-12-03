@@ -22,9 +22,7 @@ const texts = (answer: ModelEvaluationAgreementResponse) =>
 
 describe('the evaluation evidence in words (FIX-MGMT-007 Part 2, D-16 to D-18)', () => {
   it('a withheld figure is the words of why, never zero and never a number, even when a number is sent with it (B7)', () => {
-    expect(texts(WITHHELD)).toEqual(
-      Array(3).fill('Withheld: the smallest group that may be shown is not named'),
-    );
+    expect(texts(WITHHELD)).toEqual(Array(3).fill('Withheld: no smallest group is set'));
     const leaking = {
       ...WITHHELD,
       evaluations: { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE', numerator: 3 },
@@ -33,7 +31,7 @@ describe('the evaluation evidence in words (FIX-MGMT-007 Part 2, D-16 to D-18)',
     expect(texts(leaking)).toEqual([
       'Withheld: too few to show',
       'Withheld',
-      'Withheld: the smallest group that may be shown is not named',
+      'Withheld: no smallest group is set',
     ]);
     expect(texts(leaking).join(' ')).not.toMatch(/[0-9]/);
   });
@@ -54,10 +52,10 @@ describe('the evaluation evidence in words (FIX-MGMT-007 Part 2, D-16 to D-18)',
       'technician_confirmed',
     ]);
     expect(agreementMinimumText(shown)).toContain(
-      'at least 5; for agreement that includes the number that did not agree',
+      'at least 5 distinct homes, and a figure that is shown is rounded down to a multiple of 5; for agreement that includes the number that did not agree',
     );
     expect(agreementMinimumText(WITHHELD)).toBe(
-      'Every figure is withheld until the owner names the smallest group that may be shown.',
+      'Every figure is withheld: the server gave no smallest group that may be shown.',
     );
   });
 
