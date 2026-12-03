@@ -1,9 +1,17 @@
 import {
   type ForwardedOperation,
   type StaffSessionLayer,
+  createRedisSessionStore,
   createStaffSessionLayer,
 } from '@fixora/platform-auth/staff-session';
 import { defineSection, field, loadServerConfig } from '@fixora/platform-config';
+import { createLogger, createStdoutSink } from '@fixora/platform-observability';
+import {
+  type RedisConfig,
+  createRedisStore,
+  redisKey,
+  redisSection,
+} from '@fixora/platform-queues/redis';
 import {
   type StaffEdgeAccessGuard,
   createMisconfigurationLog,
@@ -110,6 +118,11 @@ export interface StaffAppServerSettings {
   readonly apiOrigin: string;
   readonly stytch: StytchConfig;
   readonly providerApiOrigin?: string;
+  /**
+   * The Redis the sessions live in (FIX-SEC-005 Part 3c, ADR-0022), present only when `REDIS_URL` is
+   * set. Without it the sessions live in the process memory and a restart signs everyone out.
+   */
+  readonly redis?: RedisConfig;
 }
 
 export interface StaffAppServerSettingsInput {
@@ -131,6 +144,12 @@ export function staffAppServerSettings(input: StaffAppServerSettingsInput): Staf
   const stytch = loadServerConfig({ source: input.source, sections: [stytchSection] }).config
     .stytch;
   stytchSettingsFrom({ ...stytch, AUTH_PROVIDER: 'stytch' }, input.appEnv);
+  // a blank value is no value (the platform's rule); a malformed one is refused here, naming the key
+  const redisUrl = input.source.REDIS_URL;
+  const redis =
+    redisUrl === undefined || redisUrl.trim() === ''
+      ? undefined
+      : loadServerConfig({ source: input.source, sections: [redisSection] }).config.redis;
   return Object.freeze({
     appEnv: input.appEnv,
     origin: input.origin,
@@ -139,11 +158,17 @@ export function staffAppServerSettings(input: StaffAppServerSettingsInput): Staf
     ...(input.providerApiOrigin === undefined
       ? {}
       : { providerApiOrigin: input.providerApiOrigin }),
+    ...(redis === undefined ? {} : { redis }),
   });
 }
 
+/** An engineering bound, not policy: a session command waits this long before the layer answers 503. */
+const REDIS_COMMAND_TIMEOUT_MS = 2000;
+
 export interface StaffAppLayerInput {
   readonly settings: StaffAppServerSettings;
+  /** The application's name (`operations-web`): the Redis key entity of its sessions. */
+  readonly appName: string;
   /** The application's own `__Host-` cookie (D5). */
   readonly cookieName: string;
   /** The operations this application calls (D8). */
@@ -161,7 +186,28 @@ export function createStaffAppLayer(input: StaffAppLayerInput): StaffSessionLaye
     ...(settings.providerApiOrigin === undefined ? {} : { apiOrigin: settings.providerApiOrigin }),
     ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
   });
+  const store =
+    settings.redis === undefined
+      ? undefined
+      : createRedisSessionStore({
+          kv: createRedisStore({
+            config: settings.redis,
+            // the connection's failures are logged by code and description only, never the URL
+            logger: createLogger({
+              identity: {
+                service_name: input.appName,
+                service_version: '0.0.0',
+                environment: settings.appEnv,
+              },
+              sink: createStdoutSink(),
+            }),
+            commandTimeoutMs: REDIS_COMMAND_TIMEOUT_MS,
+          }),
+          keyFor: (id) =>
+            redisKey(settings.appEnv, { purpose: 'session', entity: input.appName, id }),
+        });
   return createStaffSessionLayer({
+    ...(store === undefined ? {} : { store }),
     provider,
     origin: settings.origin,
     cookieName: input.cookieName,

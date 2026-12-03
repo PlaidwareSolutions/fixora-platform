@@ -169,6 +169,13 @@ export function templateOfImage(image) {
   return Object.keys(TEMPLATE_IMAGES).find((template) => TEMPLATE_IMAGES[template].test(name));
 }
 
+/**
+ * The web clients whose server may hold sessions in Redis (FIX-SEC-005 Part 3c, ADR-0022): the two
+ * staff applications, by `apps/` directory. They may carry `REDIS_URL` (the private reference of
+ * `ALLOWED_REFERENCES`, never a literal) although their `.env.example` lists it only as optional.
+ */
+export const REDIS_WEB_DIRS = Object.freeze(['operations', 'management']);
+
 /** A Railway reference, `${{service.KEY}}` or `${{KEY}}`, assembled so no source line holds one. */
 export const reference = (target) => `$${'{{'}${target}}}`;
 
@@ -501,7 +508,11 @@ function serviceKeys(root, deployable) {
     const keys = templateKeys(readRepo(root, `apps/${deployable.dir}/.env.example`));
     return {
       required: new Set(keys),
-      allowed: new Set([...keys, ...PLATFORM_KEYS.web]),
+      allowed: new Set([
+        ...keys,
+        ...PLATFORM_KEYS.web,
+        ...(REDIS_WEB_DIRS.includes(deployable.dir) ? ['REDIS_URL'] : []),
+      ]),
       fields: new Map(),
     };
   }

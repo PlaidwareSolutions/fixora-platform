@@ -74,6 +74,7 @@ describe('the shared staff-app composition (FIX-SEC-005 Part 2, P2-D1)', () => {
   test('the adapter still accepts the override only as http on loopback', () => {
     expect(() =>
       createStaffAppLayer({
+        appName: 'operations-web',
         settings: settings(LOCAL, 'https://evil.example'),
         cookieName: '__Host-fixora-x',
         operations: [],
@@ -103,13 +104,23 @@ describe('the shared staff-app composition (FIX-SEC-005 Part 2, P2-D1)', () => {
 
   test('one layer per application per process; a failed build is retried', () => {
     const build = vi.fn(() =>
-      createStaffAppLayer({ settings: settings(), cookieName: '__Host-fixora-a', operations: [] }),
+      createStaffAppLayer({
+        appName: 'operations-web',
+        settings: settings(),
+        cookieName: '__Host-fixora-a',
+        operations: [],
+      }),
     );
     const first = heldStaffAppLayer('test-app-a', build);
     expect(heldStaffAppLayer('test-app-a', build)).toBe(first);
     expect(build).toHaveBeenCalledOnce();
     const other = heldStaffAppLayer('test-app-b', () =>
-      createStaffAppLayer({ settings: settings(), cookieName: '__Host-fixora-b', operations: [] }),
+      createStaffAppLayer({
+        appName: 'operations-web',
+        settings: settings(),
+        cookieName: '__Host-fixora-b',
+        operations: [],
+      }),
     );
     expect(other).not.toBe(first);
     let calls = 0;
@@ -147,6 +158,7 @@ describe('the shared staff-app composition (FIX-SEC-005 Part 2, P2-D1)', () => {
       return Promise.resolve(new Response(JSON.stringify({ email_id: 'e' }), { status: 200 }));
     });
     const layer = createStaffAppLayer({
+      appName: 'operations-web',
       settings: settings(LOCAL, PROVIDER),
       cookieName: '__Host-fixora-mgmt',
       operations: [{ method: 'GET', path: '/api/v1/me' }],
@@ -166,5 +178,36 @@ describe('the shared staff-app composition (FIX-SEC-005 Part 2, P2-D1)', () => {
     expect(
       (await layer.forward(new Request('http://127.0.0.1:5600/api/v1/manage/policies'))).status,
     ).toBe(404);
+  });
+});
+
+describe('sessions in Redis (FIX-SEC-005 Part 3c, ADR-0022)', () => {
+  const URL_FIXTURE = 'redis://:fixture-password-0000@127.0.0.1:6390';
+
+  test('without REDIS_URL the sessions live in the process; a blank value is no value', () => {
+    expect(settings().redis).toBeUndefined();
+    expect(settings({ ...LOCAL, REDIS_URL: '   ' }).redis).toBeUndefined();
+  });
+
+  test('with REDIS_URL the settings carry it, and a malformed one is refused naming the key only', () => {
+    expect(settings({ ...LOCAL, REDIS_URL: URL_FIXTURE }).redis).toBeDefined();
+    let message = '';
+    try {
+      settings({ ...LOCAL, REDIS_URL: 'http://fixture-password-0000@x' });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toMatch(/REDIS_URL/);
+    expect(message).not.toContain('fixture-password-0000');
+  });
+
+  test('the layer builds over Redis without connecting until a command runs', () => {
+    const layer = createStaffAppLayer({
+      appName: 'operations-web',
+      settings: settings({ ...LOCAL, REDIS_URL: URL_FIXTURE }),
+      cookieName: '__Host-fixora-r',
+      operations: [],
+    });
+    expect(typeof layer.session).toBe('function');
   });
 });

@@ -7,7 +7,7 @@ import { applicationOrigin, sameOriginRequest } from './origin.js';
 import type { ProviderSession, ServerSignInFailureReason, ServerSignInProvider } from './port.js';
 import {
   type SessionEntry,
-  type SessionStore,
+  type SessionStoreLike,
   type StoreEntry,
   createSessionStore,
   storeDigest,
@@ -56,7 +56,7 @@ export interface StaffSessionLayerOptions {
   readonly apiOrigin: string;
   /** The only operations forwarded (D8). */
   readonly operations: readonly ForwardedOperation[];
-  readonly store?: SessionStore;
+  readonly store?: SessionStoreLike;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
 }
@@ -246,9 +246,11 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     return Math.min(session.startedAt, now()) + STAFF_SESSION_MAX_AGE_MS;
   }
 
-  function entryOf(request: Request): { key: string; entry: StoreEntry | undefined } | undefined {
+  async function entryOf(
+    request: Request,
+  ): Promise<{ key: string; entry: StoreEntry | undefined } | undefined> {
     const key = readCookie(request.headers.get('cookie'), cookieName);
-    return key === undefined ? undefined : { key, entry: store.get(key) };
+    return key === undefined ? undefined : { key, entry: await store.get(key) };
   }
 
   type Renewal =
@@ -272,18 +274,25 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     if (running !== undefined) return running;
     const task: Promise<Renewal> = Promise.resolve()
       .then(async (): Promise<Renewal> => {
-        const answer = await provider.refresh(entry.session.sessionToken);
+        // only the provider's failure is "unavailable"; a store that cannot answer rejects, so the
+        // caller answers 503 and never forwards an old bearer on a guess
+        let answer: Awaited<ReturnType<typeof provider.refresh>>;
+        try {
+          answer = await provider.refresh(entry.session.sessionToken);
+        } catch {
+          return { kind: 'unavailable', entry };
+        }
         if (answer.kind === 'ended') {
-          store.delete(key);
           endStreams(key);
+          await store.delete(key);
           return { kind: 'ended' };
         }
         if (answer.kind === 'failed') return { kind: 'unavailable', entry };
         // the entry changed while the provider answered (the authenticator step stored a session
         // holding the factor): keep it, never overwrite it with the older answer (re-review F3)
-        const current = store.get(key);
+        const current = await store.get(key);
         if (current === undefined) return { kind: 'ended' };
-        if (current !== entry) {
+        if (current.revision !== entry.revision) {
           return current.kind === 'session' ? { kind: 'live', entry: current } : { kind: 'ended' };
         }
         const next: SessionEntry = {
@@ -292,9 +301,8 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           bearerAt: now(),
           endsAt: Math.min(entry.endsAt, endOf(answer.session)),
         };
-        return store.update(key, next) ? { kind: 'live', entry: next } : { kind: 'ended' };
+        return (await store.update(key, next)) ? { kind: 'live', entry: next } : { kind: 'ended' };
       })
-      .catch((): Renewal => ({ kind: 'unavailable', entry }))
       .finally(() => {
         if (renewing.get(id) === task) renewing.delete(id);
       });
@@ -303,24 +311,45 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   }
 
   async function end(key: string, entry: StoreEntry | undefined): Promise<boolean> {
-    store.delete(key);
     endStreams(key);
-    if (entry?.kind !== 'session') return true;
+    let failure: unknown;
     try {
-      return await provider.revoke(entry.session.sessionToken);
-    } catch {
-      return false;
+      await store.delete(key);
+    } catch (error) {
+      // the provider is still told to end the session; the request then fails closed (503)
+      failure = error;
     }
+    let revoked = true;
+    if (entry?.kind === 'session') {
+      try {
+        revoked = await provider.revoke(entry.session.sessionToken);
+      } catch {
+        revoked = false;
+      }
+    }
+    if (failure !== undefined)
+      throw failure instanceof Error ? failure : new Error('session store failed');
+    return revoked;
   }
 
   async function state(request: Request): Promise<Response> {
-    const found = entryOf(request);
+    let found: Awaited<ReturnType<typeof entryOf>>;
+    try {
+      found = await entryOf(request);
+    } catch {
+      return json(503, { state: 'unavailable' });
+    }
     if (found === undefined) return json(200, { state: 'signed_out' });
     if (found.entry?.kind !== 'session') {
       // a pending sign-in keeps its cookie; a key the store does not hold is removed
       return json(200, { state: 'signed_out' }, found.entry === undefined ? cleared() : undefined);
     }
-    const renewal = await renew(found.key, found.entry, true);
+    let renewal: Renewal;
+    try {
+      renewal = await renew(found.key, found.entry, true);
+    } catch {
+      return json(503, { state: 'unavailable' });
+    }
     if (renewal.kind === 'ended') return json(200, { state: 'signed_out' }, cleared());
     // the provider could not answer: say so and keep the session (the person is not let in)
     if (renewal.kind === 'unavailable') return json(503, { state: 'unavailable' });
@@ -335,7 +364,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     const input = closedBody(body, ['email']);
     if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
     const email = input.email ?? '';
-    const previous = entryOf(request);
+    const previous = await entryOf(request);
     if (previous !== undefined) await end(previous.key, previous.entry);
     if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email)) {
       return json(200, failed('invalid'), previous === undefined ? undefined : cleared());
@@ -345,7 +374,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       return json(200, failed(sent.reason), previous === undefined ? undefined : cleared());
     }
     const endsAt = now() + PENDING_SIGN_IN_MS;
-    const key = store.create({
+    const key = await store.create({
       kind: 'pending',
       ...(sent.attempt === undefined ? {} : { attempt: sent.attempt }),
       endsAt,
@@ -357,7 +386,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   async function confirmCode(request: Request, body: string): Promise<Response> {
     const input = closedBody(body, ['code']);
     if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
-    const found = entryOf(request);
+    const found = await entryOf(request);
     if (found?.entry?.kind !== 'pending') return json(200, failed('expired'), cleared());
     const code = input.code ?? '';
     if (!CODE.test(code)) return json(200, failed('invalid'));
@@ -367,19 +396,31 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     const answer = await provider.confirmEmailCode(attempt, code);
     if (answer.kind === 'failed') {
       if (answer.reason === 'expired') {
-        store.delete(found.key);
+        await store.delete(found.key);
         return json(200, failed('expired'), cleared());
       }
       return json(200, failed(answer.reason));
     }
-    store.delete(found.key);
+    await store.delete(found.key);
     const endsAt = endOf(answer.session);
     if (endsAt <= now()) {
       await provider.revoke(answer.session.sessionToken).catch(() => false);
       return json(200, failed('expired'), cleared());
     }
     // a new key at sign-in: a value seen before it is worthless after it (D5)
-    const key = store.create({ kind: 'session', session: answer.session, bearerAt: now(), endsAt });
+    let key: string | undefined;
+    try {
+      key = await store.create({
+        kind: 'session',
+        session: answer.session,
+        bearerAt: now(),
+        endsAt,
+      });
+    } catch (error) {
+      // the store could not take it: the provider's new session is ended, never left alive unseen
+      await provider.revoke(answer.session.sessionToken).catch(() => false);
+      throw error;
+    }
     if (key === undefined) {
       await provider.revoke(answer.session.sessionToken).catch(() => false);
       return json(200, failed('unavailable'), cleared());
@@ -387,13 +428,15 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     return json(200, { outcome: 'signed_in' }, sessionCookie(cookieName, key, secondsLeft(endsAt)));
   }
 
-  function liveSession(request: Request): { key: string; entry: SessionEntry } | undefined {
-    const found = entryOf(request);
+  async function liveSession(
+    request: Request,
+  ): Promise<{ key: string; entry: SessionEntry } | undefined> {
+    const found = await entryOf(request);
     return found?.entry?.kind === 'session' ? { key: found.key, entry: found.entry } : undefined;
   }
 
   async function secondFactorStatus(request: Request): Promise<Response> {
-    const live = liveSession(request);
+    const live = await liveSession(request);
     if (live === undefined) return json(200, { status: 'unknown' });
     try {
       return json(200, { status: await provider.secondFactorStatus(live.entry.session.subject) });
@@ -404,7 +447,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
 
   async function startEnrolment(request: Request, body: string): Promise<Response> {
     if (closedBody(body, []) === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
-    const live = liveSession(request);
+    const live = await liveSession(request);
     if (live === undefined) return json(200, failed('expired'));
     const answer = await provider.startEnrolment(live.entry.session.subject);
     if (answer.kind === 'failed') return json(200, failed(answer.reason));
@@ -422,7 +465,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   async function totp(request: Request, body: string): Promise<Response> {
     const input = closedBody(body, ['code']);
     if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
-    const live = liveSession(request);
+    const live = await liveSession(request);
     if (live === undefined) return json(200, failed('expired'));
     const code = input.code ?? '';
     if (!CODE.test(code)) return json(200, failed('invalid'));
@@ -436,12 +479,12 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       bearerAt: now(),
       endsAt: Math.min(live.entry.endsAt, endOf(answer.session)),
     };
-    if (!store.update(live.key, next)) return json(200, failed('expired'), cleared());
+    if (!(await store.update(live.key, next))) return json(200, failed('expired'), cleared());
     return json(200, { outcome: 'verified' });
   }
 
   async function signOut(request: Request): Promise<Response> {
-    const found = entryOf(request);
+    const found = await entryOf(request);
     const revoked = found === undefined ? true : await end(found.key, found.entry);
     return json(200, { outcome: 'signed_out', revoked }, cleared());
   }
@@ -492,13 +535,13 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
    * it is an event stream is passed; anything else under a 200 is refused as unavailable. The
    * upstream call ends when the browser leaves or the session the stream was opened under ends.
    */
-  function passStream(
+  async function passStream(
     request: Request,
     upstream: Response,
     controller: AbortController,
     key: string | undefined,
     setCookie: string | undefined,
-  ): Response {
+  ): Promise<Response> {
     const source = upstream.body;
     if (source === null || !EVENT_STREAM.test(upstream.headers.get('content-type') ?? '')) {
       controller.abort();
@@ -511,7 +554,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     }
     // the session ended while the API answered (a sign-out, the age refusal of another call): its
     // streams were ended then, and this one must not start under a key nothing will end
-    const entry = key === undefined ? undefined : store.get(key);
+    const entry = key === undefined ? undefined : await store.get(key);
     if (key !== undefined && entry?.kind !== 'session') {
       controller.abort();
       return apiError(503, 'API_NOT_READY', true, cleared());
@@ -614,7 +657,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
         if (value !== null) headers.set(name, value);
       }
       let setCookie: string | undefined;
-      const found = entryOf(request);
+      const found = await entryOf(request);
       let live: { key: string; entry: SessionEntry } | undefined;
       if (found?.entry?.kind === 'session') {
         const renewal = await renew(found.key, found.entry, false);
@@ -642,7 +685,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           // the deadline covered the wait for the answer; an open stream has none here (the API
           // ends it at its lifetime)
           clearTimeout(timer);
-          return passStream(request, upstream, controller, live?.key, setCookie);
+          return await passStream(request, upstream, controller, live?.key, setCookie);
         }
         const read = await readBody(upstream, MAX_UPSTREAM_BODY_BYTES);
         if (read === undefined) return apiError(503, 'API_NOT_READY', true, setCookie);

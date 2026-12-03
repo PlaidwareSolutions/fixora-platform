@@ -64,6 +64,7 @@ import {
   LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
+  REDIS_WEB_DIRS,
   PORT_KEY,
   PRE_DEPLOY_COMMAND,
   RAILWAY_CODES,
@@ -579,6 +580,7 @@ describe('deploy/railway/development.json', () => {
       );
       const extra = [
         ...(PLATFORM_KEYS[app.kind === 'web' ? 'web' : app.service] ?? []),
+        ...(app.kind === 'web' && REDIS_WEB_DIRS.includes(app.dir) ? ['REDIS_URL'] : []),
         ...((service.customDomains ?? []).length > 0 ? [PORT_KEY] : []),
       ];
       for (const key of Object.keys(service.variables)) {
@@ -4099,5 +4101,43 @@ describe('Production staff services without a host (FIX-SEC-005 Part 3b)', () =>
         key,
       );
     }
+  });
+});
+
+describe('staff sessions in Redis (FIX-SEC-005 Part 3c, ADR-0022)', () => {
+  const STAFF = ['operations-web', 'management-web'];
+  const manifests = () =>
+    ['development', 'staging'].map((environment) =>
+      JSON.parse(readFileSync(join(repoRoot, `deploy/railway/${environment}.json`), 'utf8')),
+    );
+
+  test('both staff services in both environments hold the private Redis reference, and no other web service does', () => {
+    for (const manifest of manifests()) {
+      for (const service of manifest.services) {
+        if (service.type !== 'web') continue;
+        assert.equal(
+          service.variables.REDIS_URL,
+          STAFF.includes(service.name) ? reference('redis.REDIS_URL') : undefined,
+          service.name,
+        );
+      }
+    }
+  });
+
+  test('a literal or a public reference on a staff service is refused, and any other web service may not carry the key', () => {
+    const [development] = manifests();
+    byName(development, 'operations-web').variables.REDIS_URL = reference('redis.REDIS_PUBLIC_URL');
+    assert.ok(
+      checkManifest(development, { ...context }).some(
+        (item) => item.code === 'RAILWAY_VARIABLE_REFERENCE' && item.service === 'operations-web',
+      ),
+    );
+    const [other] = manifests();
+    byName(other, 'homeowner-web').variables.REDIS_URL = reference('redis.REDIS_URL');
+    assert.ok(
+      checkManifest(other, { ...context }).some(
+        (item) => item.code === 'RAILWAY_VARIABLE_UNKNOWN' && item.service === 'homeowner-web',
+      ),
+    );
   });
 });

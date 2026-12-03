@@ -186,6 +186,7 @@
         "STAFF_APP_ORIGIN": "https://fixora-operations.nawazcoded.me",
         "STAFF_EDGE_ACCESS_TEAM_DOMAIN": "solutions-db3.cloudflareaccess.com",
         "STAFF_EDGE_ACCESS_AUDIENCE": "1dfb9a5dd8cdc4ba79163e29c39eef7a5760457325641f771478879eed52d70b",
+        "REDIS_URL": "${{redis.REDIS_URL}}",
         "PORT": "8080"
       },
       "customDomains": [
@@ -304,6 +305,7 @@
         "STAFF_APP_ORIGIN": "https://fixora-management.nawazcoded.me",
         "STAFF_EDGE_ACCESS_TEAM_DOMAIN": "solutions-db3.cloudflareaccess.com",
         "STAFF_EDGE_ACCESS_AUDIENCE": "1dfb9a5dd8cdc4ba79163e29c39eef7a5760457325641f771478879eed52d70b",
+        "REDIS_URL": "${{redis.REDIS_URL}}",
         "PORT": "8080"
       },
       "customDomains": [
