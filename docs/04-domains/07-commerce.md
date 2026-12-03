@@ -535,3 +535,23 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Job `EvaluatePayouts`.** It runs inside each run of `ReconcilePayments`, after its sweeps. Each payout still `NOT_ELIGIBLE` is evaluated with the inputs and the rule of `EvaluatePayoutEligibility`, 100 a run. An eligible payout moves to `ELIGIBLE` and then `HOLD` in one transaction, with `PAYOUT_ELIGIBLE`, `PAYOUT_HELD` and one audit row `payout.eligibility.evaluate` under the job's system actor. A payout that is not eligible is left as it is and nothing is written.
 - **It never releases.** A held payout waits for a person's `ReleasePayout`. `ReleaseEligiblePayouts` stays not built.
 - **Fail closed.** No active release rule, or a block state that cannot be read, leaves the payout `NOT_ELIGIBLE`.
+
+---
+
+# Amendment 2026-12-02: a failed payout and its retry (owner decision; sections 5, 7, 9 and 15)
+
+Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 1: OD-COM-003-03, the failed payout) and `docs/implementation/FIX-COM-002-plan.md`, decisions P10-D1 to P10-D7. OD-W6-07 option A is unchanged: a person sends every payout. The text above is unchanged; this amendment adds to it.
+
+- **Section 5: two arrows are added to the Payout machine.**
+
+```text
+RELEASED -> FAILED -> RELEASE_PENDING
+```
+
+- **`RELEASED -> FAILED`.** The provider reports that a released payout failed (a verified report about the payout, joined to its release). `PAYOUT_FAILED` is published. A payout already `PAID` is not moved: that report reaches a person as one reconciliation item.
+- **A payout reported failed before its release was applied** is `RELEASE_PENDING -> FAILED`, the release request resolved.
+- **Section 7: `RetryFailedPayout` (Mutation).** `FAILED -> RELEASE_PENDING`. A staff member with two factors within 15 minutes, never a member of the payee company, asks again with a reason. Every input and the release rule are read again and anything not eligible is refused (`COMMERCE_PAYOUT_NOT_ELIGIBLE`). A new release request with a new operation id is recorded in the request transaction, and the provider is asked after the commit, as for `ReleasePayout`. The failed attempt keeps its own request and call record; its provider reference leaves the payout, which records the new attempt's. Route `POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`. **No job, consumer or sweep retries a payout.**
+- **One open release request per payout.** A payout may carry several release requests over time, at most one of them unresolved.
+- **A report about a replaced attempt moves nothing.** A repeated failure is already applied; anything else reaches a person as one reconciliation item.
+- **Section 15.** `payout.release.retry`, with the reason, the new operation id, the operation id it retries and the release rule's name and version.
+- **Not decided.** A payout the provider reports failed after it was `PAID`; every other case of OD-COM-003-03.

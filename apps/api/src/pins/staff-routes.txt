@@ -181,6 +181,7 @@ retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills

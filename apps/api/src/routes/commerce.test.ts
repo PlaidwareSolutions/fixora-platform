@@ -39,6 +39,8 @@ const OPERATIONS = [
   // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
   'evaluatePayoutEligibility',
   'releasePayout',
+  // FIX-COM-002 Part 10 (owner decision 2026-12-02): a staff member retries a failed payout
+  'retryFailedPayout',
   'getPayoutAsStaff',
   // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call
   'reconcilePayout',
@@ -132,6 +134,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
+    'retryFailedPayout',
     'reconcilePayout',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
@@ -157,6 +160,11 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
       recentAuthentication: true,
     });
     expect(access.releasePayout).toMatchObject({
+      permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    // Part 10: a retry is a release asked again, on the same key
+    expect(access.retryFailedPayout).toMatchObject({
       permission: { key: 'payout.release' },
       recentAuthentication: true,
     });
@@ -264,6 +272,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'refundPayment',
       // FIX-COM-002 Part 3 (P3-D7): the release's createPayout call, never re-sent on a replay
       'releasePayout',
+      // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
+      'retryFailedPayout',
     ]);
   });
 });
@@ -275,6 +285,13 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
   const application = {
     commands: {
       releasePayout: () =>
+        Promise.resolve({
+          outcome: 'changed',
+          aggregateId: 'x',
+          data: { payout: {}, request: { operation_id: OPERATION, status: 'WAITING' } },
+          followUp: { operationId: OPERATION },
+        }),
+      retryFailedPayout: () =>
         Promise.resolve({
           outcome: 'changed',
           aggregateId: 'x',
@@ -350,6 +367,28 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
     expect(advances.at(-1)).toEqual([{ operationId: OPERATION }, { noResend: true }]);
     await expect(
       byId('releasePayout').handle(
+        request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
+      ),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+  });
+
+  test('Part 10: a retry answers 202, asks the provider only after its commit, and a replay never re-sends', async () => {
+    const before = committed.length;
+    const response = await byId('retryFailedPayout').handle(
+      request({ expected_version: 3, reason: 'bank details corrected' }),
+    );
+    expect(response.status).toBe(202);
+    expect(committed).toHaveLength(before + 1);
+    advances.length = 0;
+    await committed.at(-1)?.();
+    expect(advances).toEqual([[{ operationId: OPERATION }]]);
+    await byId('retryFailedPayout').afterReplay?.(request({}), {
+      payout: {},
+      request: { operation_id: OPERATION, status: 'WAITING' },
+    });
+    expect(advances.at(-1)).toEqual([{ operationId: OPERATION }, { noResend: true }]);
+    await expect(
+      byId('retryFailedPayout').handle(
         request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
       ),
     ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
