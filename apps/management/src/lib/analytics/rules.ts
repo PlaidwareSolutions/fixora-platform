@@ -17,13 +17,13 @@ export const METRIC_DEFINE_PERMISSION = 'analytics-metric.define';
 export const PROJECTION_REBUILD_PERMISSION = 'analytics-projection.rebuild';
 
 export const WITHHELD_STANDING_TEXT =
-  'Every count, rate and density is withheld until the owner names the smallest group that may be shown. Until then these pages show what is measured and whether it is up to date, and no figure.';
+  'Every count, rate and density is withheld while the server gives no smallest group that may be shown. These pages then show what is measured and whether it is up to date, and no figure.';
 
 /** What the composed minimum means for a reader. */
 export function minimumText(minimum: number | null): string {
   return minimum === null
     ? WITHHELD_STANDING_TEXT
-    : `A figure is shown only when each count it is made of is at least ${String(minimum)}. A smaller one is withheld. These pages add no arithmetic of their own.`;
+    : `A figure is shown only when each count it is made of is at least ${String(minimum)}, and it is shown rounded down to a multiple of ${String(minimum)}. A smaller one is withheld. A count is of events: ${String(minimum)} events can come from fewer than ${String(minimum)} homes. These pages add no arithmetic of their own.`;
 }
 
 const METRIC_WORDS: Readonly<Record<string, string>> = Object.freeze({
@@ -76,7 +76,7 @@ export const mayRebuild = (state: ProjectionState): boolean =>
   state === 'CURRENT' || state === 'STALE';
 
 const WITHHELD_WORDS: Readonly<Record<string, string>> = Object.freeze({
-  MINIMUM_GROUP_SIZE_UNDECIDED: 'Withheld: the smallest group that may be shown is not named',
+  MINIMUM_GROUP_SIZE_UNDECIDED: 'Withheld: no smallest group is set',
   BELOW_MINIMUM_GROUP_SIZE: 'Withheld: too few to show',
   PROJECTION_NOT_CURRENT: 'Withheld: the counts are not up to date',
 });
