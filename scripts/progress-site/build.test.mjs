@@ -119,6 +119,14 @@ describe('the page carries the report content and navigation', () => {
     assert.equal(panelRows('wave-exits-panel'), model.visuals.waveExits.exits.length);
   });
 
+  test('the status view shows the open items by owner, one row per report row', () => {
+    assert.ok(
+      model.visuals.ownerItems,
+      'the real report must carry the "Open items by owner" table',
+    );
+    assert.equal(panelRows('owner-items-panel'), model.visuals.ownerItems.items.length);
+  });
+
   test('the status view shows the lanes panel with one row per report lane', () => {
     assert.ok(model.visuals.lanes, 'the real report must carry the "Lanes in flight" table');
     assert.ok(html.includes('id="lanes-panel"'));
