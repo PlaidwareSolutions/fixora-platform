@@ -2418,7 +2418,7 @@ describe('custom domains (FIX-DEP-004 D8)', () => {
       'CLOUDFLARE_INTERIM',
     ],
     [
-      'binding Operations while its access mechanism is open',
+      'binding Operations while its access mechanism is open (the baseline is opened below)',
       (edge) => edge,
       'CLOUDFLARE_ACCESS_UNRESOLVED',
     ],
@@ -4073,5 +4073,31 @@ describe('Production staff services without a host (FIX-SEC-005 Part 3b)', () =>
     const manifest = production();
     byName(manifest, 'operations-web').sealedVariables = ['STYTCH_SECRET'];
     assert.ok(findings(manifest).includes('RAILWAY_PRODUCTION operations-web'));
+  });
+
+  test('once a Production staff role is bound its keys are required again', () => {
+    const manifest = production();
+    const bound = new Map([['operations-web', 'ops.example.com']]);
+    const found = checkManifest(manifest, {
+      ...productionContext,
+      edge: { ...productionContext.edge, bound },
+    }).map((item) => `${item.code} ${item.service} ${item.message}`);
+    for (const key of [
+      'PUBLIC_AUTH_PROVIDER',
+      'STAFF_APP_ORIGIN',
+      'STAFF_EDGE_ACCESS_TEAM_DOMAIN',
+      'STAFF_EDGE_ACCESS_AUDIENCE',
+      'STYTCH_PROJECT_ID',
+      'STYTCH_SECRET',
+      'STYTCH_ENV',
+    ]) {
+      assert.ok(
+        found.some(
+          (line) =>
+            line.startsWith('RAILWAY_VARIABLE_MISSING operations-web') && line.includes(key),
+        ),
+        key,
+      );
+    }
   });
 });

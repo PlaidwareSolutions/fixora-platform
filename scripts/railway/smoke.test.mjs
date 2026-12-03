@@ -302,7 +302,7 @@ function world(options = {}) {
       return new Response(null, {
         status: 302,
         headers: {
-          location: `https://fixture-team.cloudflareaccess.com/cdn-cgi/access/login/${url.hostname}`,
+          location: `https://solutions-db3.cloudflareaccess.com/cdn-cgi/access/login/${url.hostname}`,
           'cf-ray': '8f00000000000000-IAD',
         },
       });
@@ -1721,7 +1721,10 @@ describe('the staff hosts behind Cloudflare Access (FIX-SEC-005 Part 3b, P3b-D6)
     const redirect = (location, status = 302) =>
       new Response(null, { status, headers: location === undefined ? {} : { location } });
     assert.equal(
-      accessProblem(redirect('https://fixture-team.cloudflareaccess.com/cdn-cgi/access/login/x')),
+      accessProblem(
+        redirect('https://team.cloudflareaccess.com/cdn-cgi/access/login/x'),
+        'team.cloudflareaccess.com',
+      ),
       undefined,
     );
     for (const location of [
@@ -1729,9 +1732,11 @@ describe('the staff hosts behind Cloudflare Access (FIX-SEC-005 Part 3b, P3b-D6)
       'not a url',
       'https://cloudflareaccess.com.evil.example/login',
       'https://evil-cloudflareaccess.com/login',
+      'https://other-team.cloudflareaccess.com/cdn-cgi/access/login/x',
+      'https://team.cloudflareaccess.com/elsewhere',
     ]) {
       assert.match(
-        accessProblem(redirect(location)) ?? '',
+        accessProblem(redirect(location), 'team.cloudflareaccess.com') ?? '',
         /somewhere other than/,
         String(location),
       );
