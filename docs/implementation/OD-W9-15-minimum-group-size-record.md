@@ -67,3 +67,7 @@ Filled in by the pull request description: unit tests of the rules (boundary, an
 One independent review of the first draft. Major 1 (the scaled numerator stepped inside a multiple and told a review's outcome): fixed by R-2 as now written. Major 2 (groups gated in people but shown in records): fixed by R-1 as now written. Major 5 (the record called the read dormant; the worker binds the consent reader): section 1 corrected. Minors and nits: the threshold transition added to L-1; the pure rule refuses a part above its group; sweep tests for R-2 and R-3 and a minimum of 1; contract and comment wording corrected. Left for the Management lane: `/manage/ai` does not yet say the figures are rounded down.
 
 A second independent review covered the event-count change (section 3): no Major finding. Answered: a region value naming no market now withholds every total of its period (m2); the SQL mirror of `smallestGroup` is tested shape by shape, and the region rule through the dashboard read (m3, m4); L-6 and G-INT-002-2 widened (m1). Not built: the metric answers carry no `rounded_to` field; the rounding base is their `minimum_group_size`, which the contract descriptions state, and the Management lane words it (m5).
+
+## 7. Delivery note
+
+This branch also carries the three FIX-PLAT-011 commits and the architecture-split fix (a branching slip on 2026-12-03, disclosed in the pull request description). FIX-PLAT-011 is delivered by its own pull request; whichever merges first, the other's diff on those files reduces to nothing.
