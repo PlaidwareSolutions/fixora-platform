@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 260  
+**Total catalog items:** 262  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -45,6 +45,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-PLAT-008` | Provider adapter conventions | Platform | 0 | platform | - | - | P0 |
 | `FIX-PLAT-010` | Feature flag store and governed write path (W9-C4) | Platform | 9 | platform | - | FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004 | P1 |
 | `FIX-PLAT-009` | Staff reads of platform records: audit events and job failures (W8-C4) | Platform | 8 | platform | - | FIX-SEC-003, FIX-EVT-003, FIX-ID-005 | P1 |
+| `FIX-PLAT-011` | Worker: non-production fixture composition for the FIX-VS-011 Staging run | Platform | 9 | platform | - | FIX-GROW-004, FIX-GROW-005, FIX-ENG-007, FIX-EVT-003B, FIX-DEP-007 | P0 |
 | `FIX-DATA-001` | Provision PostgreSQL and logical schemas | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-002` | Migration framework and validation | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-003` | Repository transaction foundation | Data | 0 | platform | - | - | P0 |
@@ -166,6 +167,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-GROW-003` | Growth & Demand Orchestration: state-machine and invariant enforcement | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
 | `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers | Domain | 9 | growth | - | FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004 | P0 |
 | `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | Domain | 9 | growth | - | FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003 | P0 |
+| `FIX-GROW-006` | Growth & Demand Orchestration: a failed campaign run opens an Operations case | Domain | 9 | growth | Operations | FIX-GROW-004, FIX-OPS-002, FIX-OPS-004 | P0 |
 | `FIX-OPS-001` | Operations: schema, aggregate and repository foundation | Domain | 8 | operations | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001 | P0 |
 | `FIX-OPS-002` | Operations: command/query application layer | Domain | 8 | operations | - | FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008 | P0 |
 | `FIX-OPS-003` | Operations: state-machine and invariant enforcement | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
@@ -194,7 +196,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-SVC-008, FIX-HO-015 | P0 |
 | `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-OPS-006, FIX-SEC-005 | P0 |
 | `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | Homeowner | FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004 | P0 |
-| `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010 | P0 |
+| `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010, FIX-GROW-006, FIX-PLAT-011 | P0 |
 | `FIX-VS-012` | Partner integration/webhook flow | Vertical Slice | 10 | ecosystem | Management | FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006, FIX-MGMT-009, FIX-VS-004 | P0 |
 | `FIX-HO-001` | Authentication and household entry | Client | 1 | platform | Homeowner | - | P0 |
 | `FIX-HO-002` | Property onboarding | Client | 1 | platform | Homeowner | - | P0 |
@@ -314,6 +316,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-12-02 (owner's standing rule, engineering recommendation A on gap G-OPS-002-4, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`): 1 Wave 8 row added (FIX-OPS-006, manual actions with recorded input; 256 to 257, Wave 8 from 34 to 35), P0, the priority of FIX-VS-009, which depends on it; FIX-VS-009's dependency column gains it. No ID was reused or renumbered.
 - 2026-12-02 (owner-approved, the recommended option of the decision card on gap G-P2a-2 under the owner's standing rule, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-2-change-price.md`): 1 Wave 6 row added (FIX-HO-022, the price of a scope change on the homeowner's change page; 257 to 258, Wave 6 from 15 to 16), P0, the priority of FIX-VS-006, which depends on it; FIX-VS-006's dependency column gains it. No ID was reused or renumbered.
 - 2026-12-02 (owner's standing rule, engineering recommendation on gap G-MGMT-007-1, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`): 2 Wave 9 rows added (FIX-DIAG-012, the AI provider cost record and its staff read; FIX-INT-006, the model evaluation agreement read; 258 to 260, Wave 9 from 20 to 22), P1, the priority of FIX-MGMT-007, which depends on both; FIX-MGMT-007's dependency column gains them. No ID was reused or renumbered.
+- 2026-12-02 (owner's standing rule, engineering recommendation A on gaps G-VS-011-3 and G-VS-011-7 of the FIX-VS-011 plan, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-3-run-failure-case.md` and `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-7-worker-fixture-composition.md`): 2 Wave 9 rows added (FIX-GROW-006, a failed campaign run opens an Operations case, OD-W9-24 A; FIX-PLAT-011, a non-production fixture composition of `fixora-worker` for the FIX-VS-011 Staging run, refused in production; 260 to 262, Wave 9 from 22 to 24), P0, the priority of FIX-VS-011, which depends on both for its Part 2; FIX-VS-011's dependency column gains them. No ID was reused or renumbered.
 
 # 5. Implementation Order
 
