@@ -405,7 +405,7 @@ describe('deploy/cloudflare/development.json', () => {
     assert.deepEqual(findingsOf(copyConfig()), []);
   });
 
-  test('records the owner answers: the temporary zone, the apex for homeowner-web, nothing for Operations and Management', () => {
+  test('records the owner answers: the temporary zone, the apex for homeowner-web, Operations and Management behind Access (OD-W8-13)', () => {
     const config = copyConfig();
     assert.deepEqual(
       { name: config.zone.name, id: config.zone.id, dedicated: config.zone.dedicatedNonProduction },
@@ -414,9 +414,9 @@ describe('deploy/cloudflare/development.json', () => {
     assert.deepEqual(config.hosts, {
       'homeowner-web': ZONE,
       'technician-web': `fixora-technician.${ZONE}`,
-      'operations-web': null,
+      'operations-web': `fixora-operations.${ZONE}`,
       'contractor-web': `fixora-contractor.${ZONE}`,
-      'management-web': null,
+      'management-web': `fixora-management.${ZONE}`,
       'fixora-api': API_HOST,
     });
     assert.deepEqual(
@@ -508,16 +508,6 @@ describe('deploy/cloudflare/development.json', () => {
       'CLOUDFLARE_HOST technician-web',
     ],
     ['a host in upper case', set('hosts.fixora-api', `API.${ZONE}`), 'CLOUDFLARE_HOST fixora-api'],
-    [
-      'a hostname on operations-web with OD-06 open',
-      set('hosts.operations-web', `fixora-operations.${ZONE}`),
-      'CLOUDFLARE_ACCESS_UNRESOLVED operations-web',
-    ],
-    [
-      'a hostname on management-web with OD-06 open',
-      set('hosts.management-web', `fixora-management.${ZONE}`),
-      'CLOUDFLARE_ACCESS_UNRESOLVED management-web',
-    ],
     ['ssl strict', set('tls.ssl', 'strict'), 'CLOUDFLARE_TLS tls'],
     ['ssl flexible', set('tls.ssl', 'flexible'), 'CLOUDFLARE_TLS tls'],
     ['min_tls_version 1.0', set('tls.min_tls_version', '1.0'), 'CLOUDFLARE_TLS tls'],
@@ -592,6 +582,32 @@ describe('deploy/cloudflare/development.json', () => {
     ],
   ];
 
+  for (const role of ['operations-web', 'management-web']) {
+    test(`catches a hostname on ${role} while its access mechanism is open (OD-SEC-002-06)`, () => {
+      const baseline = copyBaseline();
+      baseline.roles.find((entry) => entry.role === role).accessMechanism = {
+        unresolved: 'OD-SEC-002-06',
+      };
+      assert.ok(
+        findingsOf(copyConfig(), baseline).includes(`CLOUDFLARE_ACCESS_UNRESOLVED ${role}`),
+      );
+    });
+  }
+
+  test('the baseline decides the staff roles: Cloudflare Access, with the origin check of ADR-0015', () => {
+    for (const role of ['operations-web', 'management-web']) {
+      const entry = context.baseline.roles.find((candidate) => candidate.role === role);
+      assert.deepEqual(entry.accessMechanism, {
+        value: 'cloudflare-access',
+        decided: 'OD-SEC-002-06',
+      });
+      assert.deepEqual(entry.originLock, {
+        value: 'cloudflare-access-jwt',
+        decided: 'OD-SEC-002-07',
+      });
+    }
+  });
+
   for (const [label, mutate, expected] of violations) {
     test(`catches ${label}`, () => {
       const config = copyConfig();
@@ -661,6 +677,8 @@ describe('deploy/cloudflare/development.json', () => {
       'CLOUDFLARE_FOREIGN_RULE',
       'CLOUDFLARE_PLAN_LIMIT',
       'CLOUDFLARE_ORIGIN_UNLOCKED',
+      // FIX-SEC-005 Part 3b: exercised by the tests of a staff role's open access mechanism above
+      'CLOUDFLARE_ACCESS_UNRESOLVED',
       // FIX-DEP-002 D8: a property of two configurations, exercised in "one zone, two configurations".
       'CLOUDFLARE_ZONE_SHARED',
     ];
@@ -782,7 +800,7 @@ describe('translation', () => {
     );
     assert.deepEqual(findings, []);
     assert.deepEqual(unresolved, []);
-    assert.equal(rules.length, 11);
+    assert.equal(rules.length, 13);
     for (const rule of rules) {
       assert.ok(rule.ref.startsWith('fixora-waf-cloudflare-'), rule.ref);
       assert.equal(rule.action, 'execute');
@@ -799,7 +817,13 @@ describe('translation', () => {
     const log = translateWaf(decidedBaseline({ action: 'log' }), copyConfig(), context.publicRoles);
     assert.ok(log.findings.some((item) => item.code === 'CLOUDFLARE_PLAN_LIMIT'));
     const config = copyConfig();
-    for (const role of ['technician-web', 'contractor-web', 'fixora-api'])
+    for (const role of [
+      'technician-web',
+      'operations-web',
+      'contractor-web',
+      'management-web',
+      'fixora-api',
+    ])
       config.hosts[role] = null;
     const many = translateWaf(
       decidedBaseline({ plan: 'free', action: 'default' }),
@@ -1118,7 +1142,7 @@ describe('plan and apply', () => {
 
     const verified = await run('verify', { cloudflare: fakeCloudflare(state) });
     assert.equal(verified.code, 0, verified.output);
-    assert.match(verified.output, /verify: pass \(4 bound host\(s\)\)/);
+    assert.match(verified.output, /verify: pass \(6 bound host\(s\)\)/);
     assert.match(verified.output, /STANDING CLOUDFLARE_ORIGIN_UNLOCKED/);
     const again = await run('plan', { cloudflare: fakeCloudflare(state) });
     assert.match(again.output, /plan: 0 call\(s\)/);
@@ -1824,7 +1848,7 @@ const stagingRailwayFake = () =>
   });
 
 describe('deploy/cloudflare/staging.json (FIX-DEP-002)', () => {
-  test('the committed file is the approved binding: four hosts, the Staging cache rule, CORS the three web origins', () => {
+  test('the committed file is the approved binding: six hosts, the Staging cache rule, CORS the three unrestricted web origins', () => {
     const config = copyStaging();
     assert.deepEqual(findingsOf(config), []);
     assert.deepEqual(config, stagingBound());
@@ -1834,8 +1858,8 @@ describe('deploy/cloudflare/staging.json (FIX-DEP-002)', () => {
       { ...STAGING_HOSTS },
     );
     assert.deepEqual(Object.keys(config.hosts), Object.keys(copyConfig().hosts));
-    assert.equal(config.hosts['operations-web'], null, 'OD-SEC-002-06 open');
-    assert.equal(config.hosts['management-web'], null, 'OD-SEC-002-06 open');
+    assert.equal(config.hosts['operations-web'], STAGING_HOSTS['operations-web']);
+    assert.equal(config.hosts['management-web'], STAGING_HOSTS['management-web']);
     assert.deepEqual(
       [config.interimAcceptance.decision, config.interimAcceptance.environment],
       ['OD-DEP-002-01', 'staging'],
@@ -1933,16 +1957,21 @@ describe('deploy/cloudflare/staging.json (FIX-DEP-002)', () => {
       'CLOUDFLARE_INTERIM interimAcceptance',
     ],
     [
-      'a hostname on operations-web with OD-SEC-002-06 open',
-      set((config) => (config.hosts['operations-web'] = `fixora-staging-operations.${ZONE}`)),
-      'CLOUDFLARE_ACCESS_UNRESOLVED operations-web',
-    ],
-    [
       'a binding without the API cache bypass',
       set((config) => (config.cache = [])),
       'CLOUDFLARE_CACHE cache',
     ],
   ];
+  test('catches a Staging hostname on operations-web while its access mechanism is open (OD-SEC-002-06)', () => {
+    const baseline = copyBaseline();
+    baseline.roles.find((entry) => entry.role === 'operations-web').accessMechanism = {
+      unresolved: 'OD-SEC-002-06',
+    };
+    assert.ok(
+      findingsOf(stagingBound(), baseline).includes('CLOUDFLARE_ACCESS_UNRESOLVED operations-web'),
+    );
+  });
+
   for (const [label, findings, expected] of stagingViolations) {
     test(`catches ${label}`, () => {
       const found = findings();

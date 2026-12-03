@@ -323,6 +323,45 @@ describe('startWorker', () => {
     expect(database.created()).toBe(0);
   });
 
+  test('FIX-PLAT-011: the fixture composition switched on in production is refused before anything opens', async () => {
+    // delivery `off` is also refused for its own reason; the production refusal itself is pinned by
+    // fixture-config.test.ts (production with delivery TEST names WORKER_FIXTURE_COMPOSITION)
+    const database = countingCreate();
+    const error = await startWorker({
+      source: {
+        ...COMPLETE_SOURCE(),
+        APP_ENV: 'production',
+        WORKER_FIXTURE_COMPOSITION: 'true',
+        WORKER_FIXTURE_AUDIENCE: '{}',
+        WORKER_FIXTURE_WATERMARK: '2026-12-03T09:00:00.000Z',
+      },
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(database.created()).toBe(0);
+  });
+
+  test('FIX-PLAT-011: the fixture composition outside production without promotional delivery test is refused before anything opens', async () => {
+    const database = countingCreate();
+    const error = await startWorker({
+      source: {
+        ...COMPLETE_SOURCE(),
+        APP_ENV: 'staging',
+        WORKER_FIXTURE_COMPOSITION: 'true',
+        WORKER_FIXTURE_AUDIENCE: '{}',
+        WORKER_FIXTURE_WATERMARK: '2026-12-03T09:00:00.000Z',
+      },
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((f) => f.key)).toEqual([
+      'WORKER_FIXTURE_COMPOSITION',
+    ]);
+    expect(database.created()).toBe(0);
+  });
+
   test('FIX-FUL-009 D-2: a switch that is not true or false is refused before anything opens', async () => {
     const database = countingCreate();
     const error = await startWorker({
