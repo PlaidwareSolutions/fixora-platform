@@ -176,13 +176,9 @@ import {
   engagementPromotionalSection,
 } from './engagement-promotional-config.js';
 import { composeGrowthWorker } from './growth-composition.js';
-import {
-  createEngagementPromotionalFixture,
-  createGrowthFixtures,
-  fixtureList,
-  workerFixtureModeFrom,
-  workerFixturesSection,
-} from './fixture-composition.js';
+import { createEngagementPromotionalFixture } from './engagement-fixture.js';
+import { fixtureList, workerFixtureModeFrom, workerFixturesSection } from './fixture-config.js';
+import { createGrowthFixtures } from './growth-fixtures.js';
 import { composeIntelligenceWorker } from './intelligence-composition.js';
 import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import {

@@ -13,7 +13,7 @@ import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 
-import type { GrowthFixtures } from './fixture-composition.js';
+import type { GrowthFixtures } from './growth-fixtures.js';
 
 /**
  * The Growth side of `fixora-worker` (FIX-GROW-004 Part A plan D-5, D-7, D-9, D-10, D-13; Part B

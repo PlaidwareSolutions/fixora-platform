@@ -246,7 +246,7 @@ export const SECTION_SOURCES = Object.freeze({
   engagementPromotionalSection: 'apps/worker/src/engagement-promotional-config.ts',
   // FIX-PLAT-011: the worker's non-production fixture composition; off unless set, refused in
   // production at start; never in a manifest
-  workerFixturesSection: 'apps/worker/src/fixture-composition.ts',
+  workerFixturesSection: 'apps/worker/src/fixture-config.ts',
   // FIX-ENG-007 (plan D-10): the unsubscribe link, composed by fixora-worker (signs) and fixora-api
   // (verifies); every key optional, the signing keys sealed by the owner; never in a manifest yet
   engagementUnsubscribeSection: 'platform/notifications/src/unsubscribe-config.ts',
