@@ -4,6 +4,16 @@ import {
   createStaffSessionLayer,
 } from '@fixora/platform-auth/staff-session';
 import { defineSection, field, loadServerConfig } from '@fixora/platform-config';
+import {
+  type StaffEdgeAccessGuard,
+  createMisconfigurationLog,
+  createRefusalLog,
+  createStaffEdgeAccessGuard,
+  heldStaffEdgeAccessGuard,
+  staffEdgeAccessMisconfigured,
+  staffEdgeAccessSection,
+  staffEdgeAccessSettingsFrom,
+} from '@fixora/platform-security/edge-access';
 
 import { type StytchConfig, stytchSection, stytchSettingsFrom } from './config.js';
 import { createStytchServerSignInProvider } from './sign-in.js';
@@ -205,4 +215,53 @@ export async function withStaffAppLayer(
     return staffAppLayerUnavailable(true);
   }
   return held === undefined ? staffAppLayerUnavailable(false) : step(held);
+}
+
+/** Test seam of the staff applications' request hook tests: forgets an application's held guard. */
+export { dropHeldStaffEdgeAccessGuard } from '@fixora/platform-security/edge-access';
+
+const misconfigurationLogs = new Map<string, (error: unknown) => void>();
+function misconfigurationLogOf(appName: string): (error: unknown) => void {
+  let log = misconfigurationLogs.get(appName);
+  if (log === undefined) {
+    log = createMisconfigurationLog(appName, (line) => {
+      process.stderr.write(`${line}\n`);
+    });
+    misconfigurationLogs.set(appName, log);
+  }
+  return log;
+}
+
+/**
+ * The edge check of a staff application (FIX-SEC-005 Part 3; ADR-0015 decision 2), for its request
+ * hook to run first on every request: the two `STAFF_EDGE_ACCESS_*` keys, the rule that a deployed
+ * service without them answers nobody (the hosting platform's marker again, and every environment
+ * but Development), and one guard per application for the process. A misconfiguration answers
+ * closed, with no detail in the answer and one bounded error line in the log (keys, never values),
+ * and is tried again on the next request.
+ */
+export function staffAppEdgeAccess(
+  appName: string,
+  headers: Headers,
+  source: Record<string, string | undefined> = process.env,
+): Promise<Response | undefined> {
+  let guard: StaffEdgeAccessGuard;
+  try {
+    guard = heldStaffEdgeAccessGuard(appName, () => {
+      const { config } = loadServerConfig({ source, sections: [staffEdgeAccessSection] });
+      const settings = staffEdgeAccessSettingsFrom(config.staff_edge_access, {
+        appEnv: config.runtime.APP_ENV,
+        deployed: runsOnHostingPlatform(source),
+      });
+      return createStaffEdgeAccessGuard(settings, {
+        onRefused: createRefusalLog(appName, (line) => {
+          process.stderr.write(`${line}\n`);
+        }),
+      });
+    });
+  } catch (error) {
+    misconfigurationLogOf(appName)(error);
+    return Promise.resolve(staffEdgeAccessMisconfigured());
+  }
+  return guard(headers);
 }

@@ -263,6 +263,25 @@ Development included). They are documented in comments of `.env.example` until t
 them and the manifest carries them. Without them the app shows `not_available` and calls nothing;
 `/health` still answers, and answers 503 when the provider is selected without its server keys.
 
+### The edge check (FIX-SEC-005 Part 3; ADR-0015)
+
+The request hook (`src/proxy.ts`) runs the edge check first, on every request but `/health` (the
+hosting platform's probe does not come through the edge), static assets included: the request must
+carry a valid Cloudflare Access assertion (`Cf-Access-Jwt-Assertion`: RS256, signed by a key the
+team's own endpoint publishes, issued by the team for this application's audience tag, inside its own
+validity window). Anything else is answered `403 Forbidden` with no detail, or `503` when no signing
+key could be read at all, before a page, a session route or the forwarder is reached, so a request
+that goes around the edge to the hosting platform's address gets nothing. Server-only keys, set
+together, neither a secret: `STAFF_EDGE_ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`) and
+`STAFF_EDGE_ACCESS_AUDIENCE`. Without them a deployed service (any `RAILWAY_*` variable) and every
+environment but Development refuses every request; only a local machine in Development runs with the
+check off. A refusal is written to standard error as one structured line per reason at most every ten
+seconds (`staff_edge_access_refused`, the service, a closed reason, a count), never anything of the
+request. The check stands in front of, never instead of, this application's own sign-in, second
+factor and session rules. The verifier is `@fixora/platform-security/edge-access`; the shared
+composition is `staffAppEdgeAccess` of `@fixora/platform-auth-stytch/staff-app`. No hostname is bound
+yet: binding, the manifests and the live proof follow the owner's OD-W8-13 actions.
+
 ## The backend-for-frontend (FIX-SEC-005 Part 1; ADR-0013 option C)
 
 With the identity provider the browser never holds a provider session. This application's Next.js

@@ -342,15 +342,40 @@ export async function allPages(get, path, pick = (body) => body) {
 }
 
 /** The CI state of one commit, from the runs of the CI workflow for that exact commit. */
-async function commitRuns(get, sha, event) {
+async function commitRuns(get, sha, event, recent = []) {
   const body = await get(
     `actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&event=${event}&per_page=100`,
   );
-  return body.workflow_runs;
+  return mergeRuns(body.workflow_runs, recent, sha, event);
 }
 
-async function commitCi(get, sha, event) {
-  return ciState(await commitRuns(get, sha, event));
+/**
+ * GitHub's filtered run lists (`head_sha`, `event`) can lag the unfiltered list by an hour or more
+ * (2026-12-02: a green run was invisible to the filter and its pull request was ejected for "no CI
+ * run"). So the newest unfiltered runs of the workflow are read once per pass and merged in: a run
+ * of this commit and event that only the unfiltered list shows counts, and where both show a run
+ * the unfiltered copy (the fresher one) wins.
+ */
+export function mergeRuns(filtered, recent, sha, event) {
+  const byId = new Map();
+  for (const run of Array.isArray(filtered) ? filtered : []) byId.set(Number(run.id), run);
+  for (const run of Array.isArray(recent) ? recent : []) {
+    if (run.head_sha === sha && run.event === event) byId.set(Number(run.id), run);
+  }
+  return [...byId.values()];
+}
+
+/** The newest runs of the CI workflow, unfiltered; empty when the read fails (it only adds). */
+async function recentRuns(get) {
+  try {
+    return (await get(`actions/workflows/${CI_WORKFLOW}/runs?per_page=100`)).workflow_runs ?? [];
+  } catch {
+    return [];
+  }
+}
+
+async function commitCi(get, sha, event, recent) {
+  return ciState(await commitRuns(get, sha, event, recent));
 }
 
 /** Reads the queue and `main` from GitHub into the shape `decide` takes. */
@@ -363,6 +388,7 @@ export async function readState(client, now = Date.now()) {
   const queued = pulls.filter(
     (pull) => !isBatch(pull) && (pull.labels ?? []).some((l) => l.name === QUEUE_LABEL),
   );
+  const recent = queued.length === 0 && !pulls.some(isBatch) ? [] : await recentRuns(get);
   const batches = [];
   for (const pull of pulls.filter(isBatch).sort((a, b) => a.number - b.number)) {
     const parsed = parseBatchBody(pull.body);
@@ -370,7 +396,7 @@ export async function readState(client, now = Date.now()) {
       batches.push({ number: pull.number, headRef: pull.head.ref, invalid: true, members: [] });
       continue;
     }
-    const runs = await commitRuns(get, pull.head.sha, 'pull_request');
+    const runs = await commitRuns(get, pull.head.sha, 'pull_request', recent);
     batches.push({
       number: pull.number,
       headSha: pull.head.sha,
@@ -394,7 +420,9 @@ export async function readState(client, now = Date.now()) {
   const mainSha = mainBranch.commit.sha;
   const mainAt = mainBranch.commit.commit?.committer?.date ?? null;
   const main =
-    queued.length === 0 && batches.length === 0 ? 'none' : await commitCi(get, mainSha, 'push');
+    queued.length === 0 && batches.length === 0
+      ? 'none'
+      : await commitCi(get, mainSha, 'push', recent);
   const entries = [];
   for (const listed of queued) {
     const pull = await get(`pulls/${String(listed.number)}`);
@@ -413,7 +441,7 @@ export async function readState(client, now = Date.now()) {
       behindBy: typeof compare.behind_by === 'number' ? compare.behind_by : null,
       headSha: pull.head.sha,
       headRef: pull.head.ref,
-      ci: await commitCi(get, pull.head.sha, 'pull_request'),
+      ci: await commitCi(get, pull.head.sha, 'pull_request', recent),
       unresolvedThreads: await unresolvedThreads(client, pull.number),
     });
   }
