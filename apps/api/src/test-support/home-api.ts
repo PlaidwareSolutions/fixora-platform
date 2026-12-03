@@ -206,7 +206,20 @@ export interface HomeRowCounts {
   readonly outbox: number;
 }
 
-export async function homeRowCounts(admin: DatabaseTestAdmin): Promise<HomeRowCounts> {
+export interface HomeRowCountOptions {
+  /**
+   * Leave out the `event-consumer:` markers of `platform.idempotency_records`. A suite that runs a
+   * real `fixora-worker` has consumers writing a marker, and nothing else, whenever they get to an
+   * event: a count taken while the worker is still draining the sign-up's events would see one
+   * arrive between two reads. The HTTP records, which the suite's own calls write, stay counted.
+   */
+  readonly excludeConsumerMarkers?: boolean;
+}
+
+export async function homeRowCounts(
+  admin: DatabaseTestAdmin,
+  options: HomeRowCountOptions = {},
+): Promise<HomeRowCounts> {
   const tables = await admin.rows<{ name: string }>(
     "SELECT format('%I.%I', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = 'home' AND relname NOT IN ('system_categories', 'equipment_categories') ORDER BY relname COLLATE \"C\"",
   );
@@ -220,7 +233,9 @@ export async function homeRowCounts(admin: DatabaseTestAdmin): Promise<HomeRowCo
     'SELECT count(*)::text AS n FROM platform.audit_events',
   );
   const [idempotency] = await admin.rows<{ n: string }>(
-    'SELECT count(*)::text AS n FROM platform.idempotency_records',
+    options.excludeConsumerMarkers === true
+      ? "SELECT count(*)::text AS n FROM platform.idempotency_records WHERE operation NOT LIKE 'event-consumer:%'"
+      : 'SELECT count(*)::text AS n FROM platform.idempotency_records',
   );
   const [outbox] = await admin.rows<{ n: string }>(
     'SELECT count(*)::text AS n FROM platform.outbox_events',

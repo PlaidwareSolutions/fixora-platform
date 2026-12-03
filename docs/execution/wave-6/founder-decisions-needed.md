@@ -197,6 +197,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-15 Complaints: what a complaint is, who may open one, and what follows (founder with counsel; FIX-RISK-008; links FD-09)
 
+**Owner decision 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-working-risk-lists.md`; status unchanged for Production):** a working complaint category list is approved for Development and Staging only (runbook `docs/runbooks/risk-working-lists.md`, not yet activated); Production stays refused until counsel has reviewed it.
+
 **Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real category list is still open): until counsel supply it, a clearly labelled TEST list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
 
 - **Question.** Who may open a complaint (homeowner, technician, staff), against what (a work order, a technician, a contractor), with which categories and severities, and does any complaint affect quality standing, eligibility or payout?

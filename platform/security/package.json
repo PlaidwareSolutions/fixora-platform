@@ -2,7 +2,7 @@
   "name": "@fixora/platform-security",
   "version": "0.0.0",
   "private": true,
-  "description": "Server-side security controls of the Fixora backend (FIX-SEC-002): the fixed-window rate limiter over the Redis port, keyed by a digest of the authenticated identity and failing closed; the RATE_LIMITED and RATE_LIMIT_UNAVAILABLE codes; the vendor-neutral HumanChallengeVerifier port with a Cloudflare Turnstile siteverify adapter on an injected fetch (no SDK) and a scripted test verifier. The edge baseline that FIX-DEP-004 applies at Cloudflare (edge/baseline.json, exported as ./edge/baseline.json) with its closed shape and validator. Server-only. It binds no route, reads no environment variable and holds no key or secret.",
+  "description": "Server-side security controls of the Fixora backend (FIX-SEC-002): the fixed-window rate limiter over the Redis port, keyed by a digest of the authenticated identity and failing closed; the RATE_LIMITED and RATE_LIMIT_UNAVAILABLE codes; the vendor-neutral HumanChallengeVerifier port with a Cloudflare Turnstile siteverify adapter on an injected fetch (no SDK) and a scripted test verifier. The edge baseline that FIX-DEP-004 applies at Cloudflare (edge/baseline.json, exported as ./edge/baseline.json) with its closed shape and validator. The ./edge-access entry (FIX-SEC-005 Part 3, ADR-0015): the vendor-neutral EdgeAccessVerifier port with the Cloudflare Access assertion adapter (RS256 against the team's published keys, on an injected fetch and Web Crypto, no SDK), the two-key configuration section and the request guard of the staff applications. Server-only. It binds no route, reads no environment variable and holds no key or secret.",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
+    },
+    "./edge-access": {
+      "types": "./dist/edge-access.d.ts",
+      "default": "./dist/edge-access.js"
     },
     "./edge/baseline.json": "./edge/baseline.json"
   },
