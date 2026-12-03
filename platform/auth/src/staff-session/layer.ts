@@ -7,7 +7,7 @@ import { applicationOrigin, sameOriginRequest } from './origin.js';
 import type { ProviderSession, ServerSignInFailureReason, ServerSignInProvider } from './port.js';
 import {
   type SessionEntry,
-  type SessionStoreLike,
+  type SessionStore,
   type StoreEntry,
   createSessionStore,
   storeDigest,
@@ -22,7 +22,10 @@ import {
  *   receives an HttpOnly cookie that names a store entry (D4, D5).
  * - `forward(request)` serves `/api/v1/*` on the application origin: an operation of the declared
  *   list goes to `fixora-api` server to server with `Authorization: Bearer <session JWT>` (D3, D8).
- *   The API, its CORS policy and its lack of CSRF controls do not change.
+ *   The API, its CORS policy and its lack of CSRF controls do not change. An operation declared a
+ *   stream is passed through as it arrives (FIX-OPSW-014 D-11): the bearer it was opened with is the
+ *   one the API authenticated, the API ends it at its own lifetime, and it ends here when the browser
+ *   leaves or the session it was opened under ends.
  *
  * The layer grants nothing: the API authenticates the bearer and applies the factor, age and recency
  * rules (ADR-0014). It refuses only transport faults: a foreign origin (D6), an operation the app does
@@ -35,6 +38,12 @@ export interface ForwardedOperation {
   readonly method: string;
   /** The contract path, `/api/v1/...` with `{name}` parameters. */
   readonly path: string;
+  /**
+   * A status stream (`x-fixora-stream: sse`, a GET): its 200 answer is passed to the browser as it
+   * arrives instead of being read whole (FIX-OPSW-014 D-11). Every other answer of the operation, and
+   * every other operation, is read whole as before.
+   */
+  readonly stream?: boolean;
 }
 
 export interface StaffSessionLayerOptions {
@@ -47,7 +56,7 @@ export interface StaffSessionLayerOptions {
   readonly apiOrigin: string;
   /** The only operations forwarded (D8). */
   readonly operations: readonly ForwardedOperation[];
-  readonly store?: SessionStoreLike;
+  readonly store?: SessionStore;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
 }
@@ -69,6 +78,12 @@ export const MAX_SESSION_BODY_BYTES = 4 * 1024;
 /** The most of an API answer the forwarder reads; larger is refused as unavailable. Not a policy. */
 export const MAX_UPSTREAM_BODY_BYTES = 1024 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
+/**
+ * The most forwarded streams one session holds open at a time (a few screens in a few tabs); another
+ * is refused until one ends. An implementation bound, so that one browser cannot spend the API's
+ * per-process stream cap; not a policy.
+ */
+export const MAX_STREAMS_PER_SESSION = 8;
 
 const CODE = /^\d{6}$/;
 const MAX_EMAIL_LENGTH = 254;
@@ -92,6 +107,8 @@ const RETURNED_RESPONSE_HEADERS = Object.freeze([
   'retry-after',
 ]);
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const EVENT_STREAM = /^text\/event-stream\s*(;|$)/i;
+const EVENT_STREAM_CONTENT_TYPE = 'text/event-stream; charset=utf-8';
 
 interface Failed {
   readonly outcome: 'failed';
@@ -200,7 +217,24 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     options.store ?? createSessionStore(options.now === undefined ? {} : { now: options.now });
   const now = options.now ?? Date.now;
   const http = options.fetch ?? fetch;
-  const matchers = options.operations.map(templateMatcher);
+  const operations = options.operations.map((operation) => {
+    const stream: unknown = operation.stream;
+    if (stream !== undefined && typeof stream !== 'boolean') {
+      throw new TypeError("staff session: a forwarded operation's stream is a boolean when given");
+    }
+    if (stream === true && operation.method.toUpperCase() !== 'GET') {
+      throw new TypeError('staff session: a forwarded stream operation is a GET');
+    }
+    return { matches: templateMatcher(operation), stream: stream === true };
+  });
+  /** The open streams of each session, by the store digest of its key: ended with the session. */
+  const streams = new Map<string, Set<AbortController>>();
+  function endStreams(key: string): void {
+    const id = storeDigest(key);
+    // the abort ends each stream's read, which forgets it (and its timer) by itself
+    for (const open of [...(streams.get(id) ?? [])]) open.abort();
+    streams.delete(id);
+  }
   /** One renewal at a time per session, by the store digest of its key (calls share it). */
   const renewing = new Map<string, Promise<Renewal>>();
 
@@ -212,11 +246,9 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     return Math.min(session.startedAt, now()) + STAFF_SESSION_MAX_AGE_MS;
   }
 
-  async function entryOf(
-    request: Request,
-  ): Promise<{ key: string; entry: StoreEntry | undefined } | undefined> {
+  function entryOf(request: Request): { key: string; entry: StoreEntry | undefined } | undefined {
     const key = readCookie(request.headers.get('cookie'), cookieName);
-    return key === undefined ? undefined : { key, entry: await store.get(key) };
+    return key === undefined ? undefined : { key, entry: store.get(key) };
   }
 
   type Renewal =
@@ -242,15 +274,16 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       .then(async (): Promise<Renewal> => {
         const answer = await provider.refresh(entry.session.sessionToken);
         if (answer.kind === 'ended') {
-          await store.delete(key);
+          store.delete(key);
+          endStreams(key);
           return { kind: 'ended' };
         }
         if (answer.kind === 'failed') return { kind: 'unavailable', entry };
         // the entry changed while the provider answered (the authenticator step stored a session
         // holding the factor): keep it, never overwrite it with the older answer (re-review F3)
-        const current = await store.get(key);
+        const current = store.get(key);
         if (current === undefined) return { kind: 'ended' };
-        if (current.revision !== entry.revision) {
+        if (current !== entry) {
           return current.kind === 'session' ? { kind: 'live', entry: current } : { kind: 'ended' };
         }
         const next: SessionEntry = {
@@ -259,7 +292,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           bearerAt: now(),
           endsAt: Math.min(entry.endsAt, endOf(answer.session)),
         };
-        return (await store.update(key, next)) ? { kind: 'live', entry: next } : { kind: 'ended' };
+        return store.update(key, next) ? { kind: 'live', entry: next } : { kind: 'ended' };
       })
       .catch((): Renewal => ({ kind: 'unavailable', entry }))
       .finally(() => {
@@ -270,7 +303,8 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   }
 
   async function end(key: string, entry: StoreEntry | undefined): Promise<boolean> {
-    await store.delete(key);
+    store.delete(key);
+    endStreams(key);
     if (entry?.kind !== 'session') return true;
     try {
       return await provider.revoke(entry.session.sessionToken);
@@ -280,7 +314,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   }
 
   async function state(request: Request): Promise<Response> {
-    const found = await entryOf(request);
+    const found = entryOf(request);
     if (found === undefined) return json(200, { state: 'signed_out' });
     if (found.entry?.kind !== 'session') {
       // a pending sign-in keeps its cookie; a key the store does not hold is removed
@@ -301,7 +335,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     const input = closedBody(body, ['email']);
     if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
     const email = input.email ?? '';
-    const previous = await entryOf(request);
+    const previous = entryOf(request);
     if (previous !== undefined) await end(previous.key, previous.entry);
     if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email)) {
       return json(200, failed('invalid'), previous === undefined ? undefined : cleared());
@@ -311,7 +345,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       return json(200, failed(sent.reason), previous === undefined ? undefined : cleared());
     }
     const endsAt = now() + PENDING_SIGN_IN_MS;
-    const key = await store.create({
+    const key = store.create({
       kind: 'pending',
       ...(sent.attempt === undefined ? {} : { attempt: sent.attempt }),
       endsAt,
@@ -323,7 +357,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   async function confirmCode(request: Request, body: string): Promise<Response> {
     const input = closedBody(body, ['code']);
     if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
-    const found = await entryOf(request);
+    const found = entryOf(request);
     if (found?.entry?.kind !== 'pending') return json(200, failed('expired'), cleared());
     const code = input.code ?? '';
     if (!CODE.test(code)) return json(200, failed('invalid'));
@@ -333,24 +367,19 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     const answer = await provider.confirmEmailCode(attempt, code);
     if (answer.kind === 'failed') {
       if (answer.reason === 'expired') {
-        await store.delete(found.key);
+        store.delete(found.key);
         return json(200, failed('expired'), cleared());
       }
       return json(200, failed(answer.reason));
     }
-    await store.delete(found.key);
+    store.delete(found.key);
     const endsAt = endOf(answer.session);
     if (endsAt <= now()) {
       await provider.revoke(answer.session.sessionToken).catch(() => false);
       return json(200, failed('expired'), cleared());
     }
     // a new key at sign-in: a value seen before it is worthless after it (D5)
-    const key = await store.create({
-      kind: 'session',
-      session: answer.session,
-      bearerAt: now(),
-      endsAt,
-    });
+    const key = store.create({ kind: 'session', session: answer.session, bearerAt: now(), endsAt });
     if (key === undefined) {
       await provider.revoke(answer.session.sessionToken).catch(() => false);
       return json(200, failed('unavailable'), cleared());
@@ -358,15 +387,13 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     return json(200, { outcome: 'signed_in' }, sessionCookie(cookieName, key, secondsLeft(endsAt)));
   }
 
-  async function liveSession(
-    request: Request,
-  ): Promise<{ key: string; entry: SessionEntry } | undefined> {
-    const found = await entryOf(request);
+  function liveSession(request: Request): { key: string; entry: SessionEntry } | undefined {
+    const found = entryOf(request);
     return found?.entry?.kind === 'session' ? { key: found.key, entry: found.entry } : undefined;
   }
 
   async function secondFactorStatus(request: Request): Promise<Response> {
-    const live = await liveSession(request);
+    const live = liveSession(request);
     if (live === undefined) return json(200, { status: 'unknown' });
     try {
       return json(200, { status: await provider.secondFactorStatus(live.entry.session.subject) });
@@ -377,7 +404,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
 
   async function startEnrolment(request: Request, body: string): Promise<Response> {
     if (closedBody(body, []) === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
-    const live = await liveSession(request);
+    const live = liveSession(request);
     if (live === undefined) return json(200, failed('expired'));
     const answer = await provider.startEnrolment(live.entry.session.subject);
     if (answer.kind === 'failed') return json(200, failed(answer.reason));
@@ -395,7 +422,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   async function totp(request: Request, body: string): Promise<Response> {
     const input = closedBody(body, ['code']);
     if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
-    const live = await liveSession(request);
+    const live = liveSession(request);
     if (live === undefined) return json(200, failed('expired'));
     const code = input.code ?? '';
     if (!CODE.test(code)) return json(200, failed('invalid'));
@@ -409,12 +436,12 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       bearerAt: now(),
       endsAt: Math.min(live.entry.endsAt, endOf(answer.session)),
     };
-    if (!(await store.update(live.key, next))) return json(200, failed('expired'), cleared());
+    if (!store.update(live.key, next)) return json(200, failed('expired'), cleared());
     return json(200, { outcome: 'verified' });
   }
 
   async function signOut(request: Request): Promise<Response> {
-    const found = await entryOf(request);
+    const found = entryOf(request);
     const revoked = found === undefined ? true : await end(found.key, found.entry);
     return json(200, { outcome: 'signed_out', revoked }, cleared());
   }
@@ -460,15 +487,121 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     }
   }
 
+  /**
+   * FIX-OPSW-014 D-11: the API's open stream, passed through as it arrives. Only an answer that says
+   * it is an event stream is passed; anything else under a 200 is refused as unavailable. The
+   * upstream call ends when the browser leaves or the session the stream was opened under ends.
+   */
+  function passStream(
+    request: Request,
+    upstream: Response,
+    controller: AbortController,
+    key: string | undefined,
+    setCookie: string | undefined,
+  ): Response {
+    const source = upstream.body;
+    if (source === null || !EVENT_STREAM.test(upstream.headers.get('content-type') ?? '')) {
+      controller.abort();
+      return apiError(503, 'API_NOT_READY', true, setCookie);
+    }
+    // the browser left while the API answered: nothing to pass, nothing to remember
+    if (request.signal.aborted) {
+      controller.abort();
+      return apiError(503, 'API_NOT_READY', true, setCookie);
+    }
+    // the session ended while the API answered (a sign-out, the age refusal of another call): its
+    // streams were ended then, and this one must not start under a key nothing will end
+    const entry = key === undefined ? undefined : store.get(key);
+    if (key !== undefined && entry?.kind !== 'session') {
+      controller.abort();
+      return apiError(503, 'API_NOT_READY', true, cleared());
+    }
+    const id = key === undefined ? undefined : storeDigest(key);
+    if (id !== undefined) {
+      const open = streams.get(id) ?? new Set<AbortController>();
+      if (open.size >= MAX_STREAMS_PER_SESSION) {
+        controller.abort();
+        return apiError(503, 'API_STREAM_CAPACITY', true, setCookie);
+      }
+      streams.set(id, open);
+      open.add(controller);
+    }
+    // the store drops a session at its end without a call here, so the stream ends itself then
+    const atSessionEnd =
+      entry?.kind === 'session'
+        ? setTimeout(
+            () => {
+              controller.abort();
+            },
+            Math.max(0, entry.endsAt - now()),
+          )
+        : undefined;
+    if (typeof atSessionEnd === 'object') atSessionEnd.unref();
+    const forget = (): void => {
+      clearTimeout(atSessionEnd);
+      request.signal.removeEventListener('abort', leave);
+      if (id === undefined) return;
+      const open = streams.get(id);
+      open?.delete(controller);
+      if (open?.size === 0) streams.delete(id);
+    };
+    const leave = (): void => {
+      forget();
+      controller.abort();
+    };
+    request.signal.addEventListener('abort', leave, { once: true });
+    const reader: ReadableStreamDefaultReader<Uint8Array> = source.getReader();
+    const passed = new ReadableStream<Uint8Array>({
+      async pull(sink) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            forget();
+            sink.close();
+            return;
+          }
+          sink.enqueue(value);
+        } catch {
+          // the upstream call was ended (the browser left, the session ended) or failed: the
+          // stream closes, and the screen opens another when it may
+          forget();
+          sink.close();
+        }
+      },
+      cancel() {
+        forget();
+        controller.abort();
+      },
+    });
+    const out = baseHeaders();
+    out.set('content-type', EVENT_STREAM_CONTENT_TYPE);
+    // as the API says it: a proxy in front of this application must not hold the events back
+    out.set('x-accel-buffering', 'no');
+    for (const name of ['x-request-id', 'x-correlation-id']) {
+      const value = upstream.headers.get(name);
+      if (value !== null) out.set(name, value);
+    }
+    if (setCookie !== undefined) out.append('set-cookie', setCookie);
+    return new Response(passed, { status: 200, headers: out });
+  }
+
   async function forward(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
       const method = request.method.toUpperCase();
-      if (!matchers.some((matches) => matches(method, url.pathname))) {
-        return apiError(404, 'API_ROUTE_NOT_FOUND', false);
-      }
+      const operation = operations.find((candidate) => candidate.matches(method, url.pathname));
+      if (operation === undefined) return apiError(404, 'API_ROUTE_NOT_FOUND', false);
       if (!sameOriginRequest(request, origin)) {
         return apiError(403, 'API_CORS_ORIGIN_NOT_ALLOWED', false);
+      }
+      // FIX-OPSW-014 D-11: a stream is a GET that holds a connection of the API for its lifetime, so
+      // a page of another origin may not open one with the person's cookie (a browser says where a
+      // request comes from; a caller that is not a browser carries nobody's cookie)
+      if (operation.stream) {
+        const site = request.headers.get('sec-fetch-site');
+        if (site !== null && site !== 'same-origin') {
+          return apiError(403, 'API_CORS_ORIGIN_NOT_ALLOWED', false);
+        }
       }
       let body: string | undefined;
       if (BODY_METHODS.has(method)) {
@@ -481,7 +614,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
         if (value !== null) headers.set(name, value);
       }
       let setCookie: string | undefined;
-      const found = await entryOf(request);
+      const found = entryOf(request);
       let live: { key: string; entry: SessionEntry } | undefined;
       if (found?.entry?.kind === 'session') {
         const renewal = await renew(found.key, found.entry, false);
@@ -505,6 +638,12 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           redirect: 'manual',
           signal: controller.signal,
         });
+        if (operation.stream && upstream.status === 200) {
+          // the deadline covered the wait for the answer; an open stream has none here (the API
+          // ends it at its lifetime)
+          clearTimeout(timer);
+          return passStream(request, upstream, controller, live?.key, setCookie);
+        }
         const read = await readBody(upstream, MAX_UPSTREAM_BODY_BYTES);
         if (read === undefined) return apiError(503, 'API_NOT_READY', true, setCookie);
         text = read;
@@ -520,6 +659,18 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       }
       if (upstream.status >= 300 && upstream.status < 400) {
         return apiError(503, 'API_NOT_READY', true, setCookie);
+      }
+      // FIX-OPSW-014 D-11: an API that has no such stream (its routes are mounted only where its
+      // stream settings are set) is not an error of this application: the browser is told "no
+      // stream" without a failed request in its console. Only the API's own route-not-found.
+      if (
+        operation.stream &&
+        upstream.status === 404 &&
+        errorCodeOf(text) === 'API_ROUTE_NOT_FOUND'
+      ) {
+        const none = baseHeaders();
+        if (setCookie !== undefined) none.append('set-cookie', setCookie);
+        return new Response(null, { status: 204, headers: none });
       }
       // D14: the API's refusal for the staff session's age ends the session here too
       if (
