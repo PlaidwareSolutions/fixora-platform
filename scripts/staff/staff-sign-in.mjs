@@ -99,7 +99,7 @@ async function call({ fetchImpl, projectId, secret }, path, body) {
   } catch {
     refuse('SIGNIN_UNAVAILABLE', 'the identity provider could not be reached');
   }
-  let parsed = null;
+  let parsed;
   try {
     parsed = JSON.parse(await response.text());
   } catch {
