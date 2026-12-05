@@ -30,5 +30,6 @@ export async function readStaffPaymentFacts(
   const facts = await readPaymentFacts(runtime, tx, paymentId);
   const splits = await runtime.payments.listFeeSplits(tx, paymentId);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  return Object.freeze({ ...facts, splits, items });
+  const disputes = await runtime.payments.listDisputes(tx, paymentId);
+  return Object.freeze({ ...facts, splits, items, disputes });
 }

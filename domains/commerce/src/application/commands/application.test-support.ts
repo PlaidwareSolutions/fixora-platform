@@ -22,6 +22,7 @@ import {
   type CommerceEventActor,
   type CommerceFact,
   type CommerceOutbox,
+  type PayeeCompanyPort,
   type TechnicianWorkPort,
   type TransitionSink,
   PAYOUT_RELEASE_POLICY_NAME,
@@ -168,6 +169,8 @@ export function composeFor(
     readonly telemetry?: Telemetry;
     /** FIX-HO-013 Part 2 (P2-1): the provider's public browser key of the card-entry answer. */
     readonly entryClientKey?: string;
+    /** FIX-COM-002 Part 11: Supply's `contractorExists` (absent: not composed). */
+    readonly payeeCompanies?: PayeeCompanyPort;
   } = {},
 ): CommerceApplication {
   const logger = createLogger({
@@ -214,6 +217,7 @@ export function composeFor(
           },
         }),
     ...(options.technicianWork === undefined ? {} : { technicianWork: options.technicianWork }),
+    ...(options.payeeCompanies === undefined ? {} : { payeeCompanies: options.payeeCompanies }),
     ...(options.outbox === undefined
       ? { transitions: recordingSink(world) }
       : { outbox: options.outbox }),

@@ -101,6 +101,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createTechnicianWorkAdapter,
 } from './composition/commerce.js';
@@ -591,6 +592,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       riskHolds: createPayoutRiskAdapter(
         createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
       ),
+      // FIX-COM-002 Part 11 (P11-D2): the payee company exists, Supply's facade
+      payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
       // FIX-TECH-013 (plan D-5, D-6): the technician's own completed work, Supply and Service Execution
       technicianWork: createTechnicianWorkAdapter({
         supply: fulfillmentSupply,

@@ -65,6 +65,7 @@ function readersFor(payment: Payment): SinkReaders {
       listAuthorizations: () => Promise.resolve([]),
       listCaptures: () => Promise.resolve([]),
       listRefunds: () => Promise.resolve([]),
+      listDisputes: () => Promise.resolve([]),
     },
     reconciliation: { loadReconciliationItem: () => Promise.resolve(undefined) },
   };
@@ -89,10 +90,12 @@ describe('FIX-COM-004 D-3: the record table', () => {
     expect(Object.keys(EVENT_OF_RECORD).sort()).toEqual(expected);
   });
 
-  test('the pending asks announce nothing; disputes wait for a later part', () => {
+  test('the pending asks announce nothing; a dispute is announced by its fact (Part 12)', () => {
     expect(EVENT_OF_RECORD['Payment:requestAuthorization']).toBe(NO_EVENT);
     expect(EVENT_OF_RECORD['Payment:requestCapture']).toBe(NO_EVENT);
-    expect(EVENT_OF_RECORD['Payment:openDispute']).toBe(PART_2);
+    expect(EVENT_OF_RECORD['Payment:openDispute']).toEqual({ by: BY_FACT, fact: 'DISPUTE_OPENED' });
+    // no move waits for a later part any more
+    expect(Object.values(EVENT_OF_RECORD)).not.toContain(PART_2);
     // FIX-COM-002 Part 3 (P3-D9): the person's release ask announces nothing; the four payout
     // moves announce their v1 events; Part 5 (G-COM-002-8) adds PAYOUT_PAID
     expect(PAYOUT_OPERATIONS.map((op) => [op, EVENT_OF_RECORD[`Payout:${op}`]])).toEqual([
@@ -118,6 +121,9 @@ describe('FIX-COM-004 D-3: the record table', () => {
         .map((e) => e.constant)
         .sort(),
     ).toEqual([
+      // FIX-COM-002 Part 12: a dispute the provider reported, opened or closed
+      'DISPUTE_OPENED',
+      'DISPUTE_RESOLVED',
       'PAYMENT_AUTHORIZED',
       'PAYMENT_CAPTURED',
       'PAYMENT_CAPTURE_FAILED',
@@ -138,20 +144,16 @@ describe('FIX-COM-004 D-3: the record table', () => {
     ).rejects.toThrow(/has no entry in the event table/);
   });
 
-  // FIX-COM-002 Part 5 registered PAYOUT_PAID; the dispute event still waits
-  test.each(['Payment:openDispute'])(
-    '%s is refused until Part 2 registers its event',
-    async (key) => {
-      const [aggregate, operation] = key.split(':') as [string, string];
-      await expect(
-        eventsOfChange(readersFor(paymentIn('CAPTURED')), tx, [recordOf(operation, aggregate)], {
-          operation: 'X',
-          actor: USER,
-          facts: [],
-        }),
-      ).rejects.toThrow(/Part 2 registers/);
-    },
-  );
+  // FIX-COM-002 Part 12 registered DISPUTE_OPENED: the move arrives with the dispute it opened
+  test('Payment:openDispute arriving without its dispute is a TypeError', async () => {
+    await expect(
+      eventsOfChange(readersFor(paymentIn('DISPUTED')), tx, [recordOf('openDispute')], {
+        operation: 'RecordProviderEvent',
+        actor: USER,
+        facts: [],
+      }),
+    ).rejects.toThrow(/arrived without its DISPUTE_OPENED/);
+  });
 
   test('a record announced by its fact, arriving without it, is a TypeError', async () => {
     await expect(

@@ -5,7 +5,7 @@ import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { ConfigError, loadServerConfig } from '@fixora/platform-config';
 import type { Database } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { STRIPE_API_VERSION } from '@fixora/platform-payments-stripe';
+import { STRIPE_WEBHOOK_API_VERSION } from '@fixora/platform-payments-stripe';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { UNSELECTED_PROVIDER } from '../http/authentication.js';
@@ -146,7 +146,7 @@ describe('the composed /webhooks/payments/stripe route (ADR-0019 PC-8)', () => {
     object: 'event',
     type: 'payment_intent.payment_failed',
     livemode: false,
-    api_version: STRIPE_API_VERSION,
+    api_version: STRIPE_WEBHOOK_API_VERSION,
     created: Math.floor(Date.now() / 1000),
     account: 'acct_Fixture1',
     request: { id: null, idempotency_key: null },

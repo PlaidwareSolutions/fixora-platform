@@ -1,6 +1,7 @@
 import { type MoneyWire, toWire } from '@fixora/money';
 
 import type {
+  Dispute,
   FeeSplitRecord,
   Payment,
   PaymentAuthorization,
@@ -97,12 +98,24 @@ export interface ReconciliationItemDto {
   readonly version: number;
 }
 
+/** FIX-COM-002 Part 12: a dispute as staff see it; never the provider's reference. */
+export interface DisputeDto {
+  readonly id: string;
+  readonly amount: MoneyWire;
+  readonly status: string;
+  /** The provider's outcome (WON, LOST, OTHER), once it closed the dispute. */
+  readonly outcome: string | null;
+  readonly opened_at: string;
+  readonly resolved_at: string | null;
+}
+
 export interface StaffPaymentDto extends PaymentDto {
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: readonly FeeSplitDto[];
   readonly intents: readonly IntentDto[];
   readonly reconciliation_items: readonly ReconciliationItemDto[];
+  readonly disputes: readonly DisputeDto[];
 }
 
 export interface PaymentStatusDto {
@@ -127,6 +140,7 @@ export interface PaymentFacts {
 export interface StaffPaymentFacts extends PaymentFacts {
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
+  readonly disputes: readonly Dispute[];
 }
 
 const iso = (value: Date): string => value.toISOString();
@@ -232,6 +246,18 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           resolved_by_user_id: item.resolvedByUserId,
           resolved_at: isoOrNull(item.resolvedAt),
           version: item.version,
+        }),
+      ),
+    ),
+    disputes: Object.freeze(
+      facts.disputes.map((d) =>
+        Object.freeze({
+          id: d.id,
+          amount: toWire(d.amount),
+          status: d.status,
+          outcome: d.outcome,
+          opened_at: iso(d.openedAt),
+          resolved_at: isoOrNull(d.resolvedAt),
         }),
       ),
     ),

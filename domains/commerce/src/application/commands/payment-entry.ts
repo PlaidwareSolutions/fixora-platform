@@ -153,15 +153,11 @@ async function recordedOrAsked(
   actor: UserActor,
   payment: Payment,
 ): Promise<Asked> {
-  const profile = await runtime.profiles.loadProfileReference(
-    tx,
-    payment.payerUserId,
-    payment.provider,
-    payment.payeeOrganizationId,
-  );
-  if (profile !== undefined) {
-    return { kind: 'RECORDED', customerReference: profile.providerCustomerReference };
-  }
+  // The open ask is read BEFORE the recorded reference. Each statement reads its own snapshot, and
+  // a concurrent request records the reference and resolves the ask in one commit: read the other
+  // way round, a request could miss the reference (not yet committed) and then miss the ask (just
+  // resolved), record a second ask and create a second customer at the provider. In this order, an
+  // ask that is no longer open means the later read sees its reference.
   let intent = await runtime.customerReferences.loadOpenIntent(
     tx,
     payment.payerUserId,
@@ -169,6 +165,15 @@ async function recordedOrAsked(
     payment.payeeOrganizationId,
   );
   if (intent === undefined) {
+    const profile = await runtime.profiles.loadProfileReference(
+      tx,
+      payment.payerUserId,
+      payment.provider,
+      payment.payeeOrganizationId,
+    );
+    if (profile !== undefined) {
+      return { kind: 'RECORDED', customerReference: profile.providerCustomerReference };
+    }
     const payee = await runtime.payeeReferences.loadPayeeReference(
       tx,
       payment.payeeOrganizationId,

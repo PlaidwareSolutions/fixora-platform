@@ -140,6 +140,8 @@ consumes:
   - PAYMENT_CAPTURED
   - REFUND_REQUESTED
   - REFUND_COMPLETED
+  - DISPUTE_OPENED
+  - DISPUTE_RESOLVED
   # FIX-OPS-004 Part B (plan D-24): the payout and reconciliation facts that name a payment or payout
   - PAYOUT_ELIGIBLE
   - PAYOUT_HELD

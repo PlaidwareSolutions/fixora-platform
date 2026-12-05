@@ -115,6 +115,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
@@ -1016,6 +1017,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               riskHolds: createPayoutRiskAdapter(
                 createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
               ),
+              payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
               technicianWork: createTechnicianWorkAdapter({
                 supply: fulfillmentSupply,
                 completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),

@@ -30,16 +30,18 @@ const files = readdirSync(migrations).filter(
     // FIX-COM-002 Part 3: the payee references and the payout release intents (migration 0117)
     name.endsWith('_commerce-payout-release.sql') ||
     // G-COM-002-1: the asks of a payer's customer reference (migration 0134)
-    name.endsWith('_commerce-payment-entry.sql'),
+    name.endsWith('_commerce-payment-entry.sql') ||
+    // FIX-COM-002 Part 11: the asks of a payee company's provider account (migration 0146)
+    name.endsWith('_commerce-payee-onboarding.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one deferred retention class per commerce table', () => {
-  test('the seven commerce migrations create the twenty-five tables', () => {
-    expect(files).toHaveLength(7);
-    expect(tables).toHaveLength(25);
+  test('the eight commerce migrations create the twenty-six tables', () => {
+    expect(files).toHaveLength(8);
+    expect(tables).toHaveLength(26);
   });
 
   test('every table has exactly one class, and every commerce class names a table of the migration', () => {

@@ -70,6 +70,13 @@ export const PAYOUT_RELEASE = declare({
   description: 'Release one eligible payout to the payee (staff; OD-W6-07 A: a person releases).',
 });
 
+// FIX-COM-002 Part 11 (plan P11-D5; migration `0147`): a staff key held by `platform_admin`
+export const PAYEE_ONBOARD = declare({
+  key: 'payee.onboard',
+  description:
+    "Start a contractor company's onboarding at the payment provider (staff; owner decision 2026-12-02).",
+});
+
 // FIX-TECH-013 (plan D-4; migration `0126`): organization-typed, held by the `technician` role only;
 // the query narrows it to the caller's own ACTIVE technician rows in the path's company
 export const TECHNICIAN_EARNINGS_READ = declare({
@@ -96,6 +103,7 @@ export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
+  PAYEE_ONBOARD,
   TECHNICIAN_EARNINGS_READ,
   CONTRACTOR_PAYOUT_REPORT_READ,
 ]);

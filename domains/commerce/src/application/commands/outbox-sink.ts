@@ -12,6 +12,10 @@ import {
   PAYOUT_ELIGIBLE,
   PAYOUT_FAILED,
   PAYOUT_PAID,
+  DISPUTE_OPENED,
+  DISPUTE_RESOLVED,
+  type DisputeOpenedPayloadV1,
+  type DisputeResolvedPayloadV1,
   PAYOUT_HELD,
   PAYOUT_RELEASED,
   type PaymentAuthorizationFailedPayloadV1,
@@ -78,8 +82,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payment:failAuthorization': PAYMENT_AUTHORIZATION_FAILED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
-  // DISPUTE_OPENED is registered with its producer (G-COM-004-7)
-  'Payment:openDispute': PART_2,
+  // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
+  'Payment:openDispute': Object.freeze({ by: BY_FACT, fact: 'DISPUTE_OPENED' as const }),
   // FIX-COM-002 Part 3 (P3-D9): the payout moves a person's command or the release's answer makes
   'Payout:markPayoutEligible': PAYOUT_ELIGIBLE,
   'Payout:placePayoutHold': PAYOUT_HELD,
@@ -104,13 +108,15 @@ export const EVENT_OF_FACT: Readonly<Record<CommerceFact['kind'], CommerceEventI
     CAPTURE_DECLINED: PAYMENT_CAPTURE_FAILED,
     REFUND_REQUESTED,
     REFUND_COMPLETED,
+    DISPUTE_OPENED,
+    DISPUTE_RESOLVED,
     RECONCILIATION_ITEM_OPENED: RECONCILIATION_EXCEPTION_CREATED,
   });
 
 export interface SinkReaders {
   readonly payments: Pick<
     PaymentRepository,
-    'loadPayment' | 'listAuthorizations' | 'listCaptures' | 'listRefunds'
+    'loadPayment' | 'listAuthorizations' | 'listCaptures' | 'listRefunds' | 'listDisputes'
   >;
   readonly reconciliation: Pick<ReconciliationRepository, 'loadReconciliationItem'>;
   /** FIX-COM-002 Part 3: the payout as saved by a payout move. */
@@ -245,6 +251,40 @@ async function eventOfFact(
         payment_state: 'CAPTURE_PENDING',
       };
       return envelope(PAYMENT_CAPTURE_FAILED, paymentAggregate(payment), actor, item.detectedAt, {
+        ...payload,
+      });
+    }
+    case 'DISPUTE_OPENED':
+    case 'DISPUTE_RESOLVED': {
+      const dispute = (await readers.payments.listDisputes(tx, payment.id)).find(
+        (d) => d.id === fact.disputeId,
+      );
+      if (dispute === undefined || payment.state !== 'DISPUTED') throw missing('dispute');
+      const common = {
+        payment_id: payment.id,
+        work_order_id: payment.workOrderId,
+        dispute_id: dispute.id,
+        amount: toWire(dispute.amount),
+      };
+      if (fact.kind === 'DISPUTE_OPENED') {
+        const payload: DisputeOpenedPayloadV1 = { ...common, payment_state: 'DISPUTED' };
+        return envelope(DISPUTE_OPENED, paymentAggregate(payment), actor, dispute.openedAt, {
+          ...payload,
+        });
+      }
+      if (
+        dispute.status !== 'RESOLVED' ||
+        dispute.resolvedAt === null ||
+        dispute.outcome === null
+      ) {
+        throw missing('resolved dispute with its outcome');
+      }
+      const payload: DisputeResolvedPayloadV1 = {
+        ...common,
+        outcome: dispute.outcome,
+        payment_state: 'DISPUTED',
+      };
+      return envelope(DISPUTE_RESOLVED, paymentAggregate(payment), actor, dispute.resolvedAt, {
         ...payload,
       });
     }

@@ -288,6 +288,6 @@ describe('G-COM-DEL-1: the Commerce held report in fixora-worker', () => {
     const schema = (await commerceTables()).map((table) => `commerce.${table}`).sort();
     const report = commerceHeldReport(RETENTION_CLASSES, { intentId: randomUUID(), generation: 1 });
     expect(report.tables.map((t) => t.table).sort()).toEqual(schema);
-    expect(schema).toHaveLength(25); // FIX-COM-004 Part 3: the sweep records and the read attempts; FIX-COM-002 Part 3: the payee references and the release intents; G-COM-002-1: the customer-reference asks
+    expect(schema).toHaveLength(26); // FIX-COM-004 Part 3: the sweep records and the read attempts; FIX-COM-002 Part 3: the payee references and the release intents; G-COM-002-1: the customer-reference asks; FIX-COM-002 Part 11: the payee onboarding asks
   });
 });

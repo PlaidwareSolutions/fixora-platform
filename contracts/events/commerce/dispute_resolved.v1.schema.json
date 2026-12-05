@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:dispute_resolved:v1",
+  "title": "fixora.commerce.dispute_resolved payload, version 1",
+  "description": "The payment provider reported that it closed a dispute, with its outcome: WON (the charge stands), LOST (the charge was returned to the cardholder) or OTHER (any other closing). The payment stays DISPUTED: what follows a closed dispute is not decided. Registered by FIX-COM-002 Part 12 (plan P12-D4; owner decision 2026-12-02, OD-W6-13); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payment_id", "work_order_id", "dispute_id", "amount", "outcome", "payment_state"],
+  "properties": {
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "dispute_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "object",
+      "description": "The amount in dispute (ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored.",
+      "required": ["amount_minor", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["WON", "LOST", "OTHER"]
+    },
+    "payment_state": {
+      "type": "string",
+      "enum": ["DISPUTED"]
+    }
+  }
+}

@@ -57,6 +57,8 @@ const COMMERCE_TABLES = [
   ['commerce.payout_release_intents', 'commerce-payout-release-intent'],
   // G-COM-002-1 (migration 0134)
   ['commerce.customer_reference_intents', 'commerce-customer-reference-intent'],
+  // FIX-COM-002 Part 11 (migration 0146)
+  ['commerce.payee_onboarding_intents', 'commerce-payee-onboarding-intent'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

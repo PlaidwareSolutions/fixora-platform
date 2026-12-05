@@ -52,6 +52,86 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/manage/payees/{organizationId}/onboarding:
+    post:
+      operationId: startPayeeOnboarding
+      summary: "Start a contractor company's provider onboarding (staff)"
+      description: "StartPayeeOnboarding (FIX-COM-002 Part 11; G-COM-002-7; owner decision 2026-12-02: a staff member starts the payment provider's hosted onboarding for one contractor company). The company's account at the provider is created once and its reference recorded as the payee reference (never answered); the answer carries the provider's hosted onboarding address, which the staff member passes to the company, with its validity. The address is never stored: a request answered from the record (the account was created by an earlier request whose answer was lost) carries onboarding null. Refused 404 for a company that is not a contractor company, 409 COMMERCE_PAYEE_ALREADY_ONBOARDED once the reference is recorded, 409 COMMERCE_PAYEE_ONBOARDING_HELD while an earlier request has an unclear outcome (nothing is sent again), and COMMERCE_PROVIDER_NOT_CONFIGURED while no payout provider is composed. Not idempotent by key and no Idempotency-Key: the provider is called outside any transaction and a repeated request never creates a second account. Staff, two factors, a sign-in within 15 minutes. Permission payee.onboard."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          description: 'The contractor company (organization) id.'
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartPayeeOnboardingRequest'
+      responses:
+        '201':
+          description: 'Created: the company has its account at the provider; the hosted onboarding address when this request received one.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PayeeOnboardingResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYEE_ALREADY_ONBOARDED
+        - COMMERCE_PAYEE_NOT_FOUND
+        - COMMERCE_PAYEE_ONBOARDING_HELD
+        - COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/payments/{paymentId}:
     get:
       operationId: getPaymentAsStaff
@@ -39369,6 +39449,28 @@ components:
       type: object
       additionalProperties: false
       properties: {}
+    StartPayeeOnboardingRequest:
+      description: "StartPayeeOnboarding (FIX-COM-002 Part 11): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client."
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PayeeOnboardingResponse:
+      description: "The start of a contractor company's provider onboarding (FIX-COM-002 Part 11): the company, the provider label and the provider's hosted onboarding address with its validity, or null when the request was answered from the record. Never the company's provider reference or any key."
+      type: object
+      required: [payee_organization_id, provider, onboarding]
+      additionalProperties: false
+      properties:
+        payee_organization_id: { type: string, format: uuid }
+        provider: { type: string, pattern: '^[a-z][a-z0-9-]{0,31}$' }
+        onboarding:
+          type: [object, 'null']
+          required: [url, valid_until]
+          additionalProperties: false
+          properties:
+            url: { type: string, format: uri }
+            valid_until: { type: string, format: date-time }
     PreparePaymentEntryRequest:
       description: 'PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object.'
       type: object
@@ -39856,6 +39958,7 @@ components:
           fee_splits,
           intents,
           reconciliation_items,
+          disputes,
         ]
       additionalProperties: false
       properties:
@@ -39978,6 +40081,21 @@ components:
               resolved_by_user_id: { type: [string, 'null'], format: uuid }
               resolved_at: { type: [string, 'null'], format: date-time }
               version: { type: integer, minimum: 1 }
+        disputes:
+          description: "FIX-COM-002 Part 12: the disputes the provider reported on this payment, oldest first, each with the provider's outcome once it closed. Never the provider's reference."
+          type: array
+          items:
+            type: object
+            required: [id, amount, status, outcome, opened_at, resolved_at]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              status: { type: string, enum: [OPENED, RESOLVED] }
+              outcome: { type: [string, 'null'], enum: [WON, LOST, OTHER, null] }
+              opened_at: { type: string, format: date-time }
+              resolved_at: { type: [string, 'null'], format: date-time }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
       type: object

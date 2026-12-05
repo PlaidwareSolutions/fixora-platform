@@ -123,6 +123,7 @@ export const dispute = (status: DisputeStatus = 'OPENED', amount: Money = usd(5_
     provider: 'test-provider',
     providerReference: 'dp_TEST_1',
     status,
+    outcome: null,
     openedAt: T0,
     resolvedAt: status === 'RESOLVED' ? T0 : null,
     createdAt: T0,

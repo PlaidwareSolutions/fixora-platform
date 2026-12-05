@@ -35,10 +35,20 @@ import Stripe from 'stripe';
 export const STRIPE_PROVIDER_NAME = 'stripe';
 
 /**
- * The API version the adapter and the webhook endpoint use (SC-1): the one the pinned SDK
- * (`stripe@23.1.0`) is generated against. Changing it is a reviewed change with the endpoint's.
+ * The API version the adapter's requests use (SC-1): the one the pinned SDK (`stripe@23.1.0`) is
+ * generated against. Changing it is a reviewed change with the SDK's.
  */
 export const STRIPE_API_VERSION = '2026-10-28.endive';
+
+/**
+ * The API version of the webhook endpoint the owner creates (SC-6): the only version the verifier
+ * accepts on an event. Stripe's endpoint form offers the account's current version and no earlier
+ * Endive one (owner, 2026-12-02), so it is `2026-11-18.endive` while the requests stay on the
+ * SDK's version. Both are Endive: every Endive version after the first is additive only (Stripe's
+ * changelog, read 2026-12-02), and the verifier reads named fields and ignores the rest. Changing
+ * it is a reviewed change with the endpoint's.
+ */
+export const STRIPE_WEBHOOK_API_VERSION = '2026-11-18.endive';
 
 /**
  * Plan P2-D5 (ADR-0019 PC-6), engineering constants: one request's timeout, the most requests one

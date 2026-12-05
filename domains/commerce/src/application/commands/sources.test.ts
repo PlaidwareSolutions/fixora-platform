@@ -40,6 +40,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payment-entry.ts',
   // G-COM-002-6: the payout creation sweep reads a recorded capture's fee, in no transaction
   'commands/payout-creation.ts',
+  // FIX-COM-002 Part 11 (plan P11-D4): a staff member's onboarding start, one non-money call
+  'commands/payee-onboarding.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -155,12 +157,23 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     // FIX-COM-002 Part 3 (P3-D7): the payout release's advance is the second send site, held below
     // G-COM-002-1: the card entry sends two calls that move no money and need no chargeability
     // check; held below to exactly those two operations
+    // FIX-COM-002 Part 11: the onboarding start sends one call that moves no money; held below
     expect(sends).toEqual([
       'commands/advance.ts',
+      'commands/payee-onboarding.ts',
       'commands/payment-entry.ts',
       'commands/payment-entry.ts',
       'commands/payout-advance.ts',
     ]);
+    const onboarding = sources.find((s) => s.name === 'commands/payee-onboarding.ts');
+    if (onboarding === undefined) throw new Error('scan missed payee-onboarding.ts');
+    expect(
+      [
+        ...onboarding.text.matchAll(
+          /callPaymentProvider\(\s*database,\s*providers,\s*\{\s*operation: '(\w+)'/g,
+        ),
+      ].map((m) => m[1]),
+    ).toEqual(['onboardPayee']);
     const entry = sources.find((s) => s.name === 'commands/payment-entry.ts');
     if (entry === undefined) throw new Error('scan missed payment-entry.ts');
     expect(

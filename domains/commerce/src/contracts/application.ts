@@ -43,6 +43,13 @@ import {
   type PreparePaymentEntryInput,
   preparePaymentEntryCommand,
 } from '../application/commands/payment-entry.js';
+import {
+  type PayeeOnboardingDto,
+  type PayeeOnboardingRuntime,
+  type StartPayeeOnboardingInput,
+  startPayeeOnboardingCommand,
+} from '../application/commands/payee-onboarding.js';
+import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
 import {
   type PayoutAdvanceOptions,
@@ -146,6 +153,7 @@ import {
   type CommercePolicyPort,
   type OrganizationMembershipPort,
   PENDING_TRANSITION_SINK,
+  type PayeeCompanyPort,
   type PaymentPartiesPort,
   type PayoutRiskPort,
   type TechnicianWorkPort,
@@ -203,6 +211,7 @@ export {
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
+  PAYEE_ONBOARD,
   TECHNICIAN_EARNINGS_READ,
   CONTRACTOR_PAYOUT_REPORT_READ,
   type CommercePermission,
@@ -248,6 +257,7 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
+export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -296,6 +306,7 @@ export type {
   PaymentParties,
   PaymentPartiesPort,
   PayeeBlockState,
+  PayeeCompanyPort,
   PayoutRiskPort,
   TechnicianCompletedWork,
   TechnicianWorkPort,
@@ -367,6 +378,11 @@ export interface CommerceApplicationDeps {
    */
   readonly riskHolds?: PayoutRiskPort;
   /**
+   * FIX-COM-002 Part 11 (P11-D2): Marketplace Supply's `contractorExists`, on the decision pool.
+   * Absent: starting a payee's onboarding is unavailable (fail closed).
+   */
+  readonly payeeCompanies?: PayeeCompanyPort;
+  /**
    * FIX-TECH-013 (plan D-5 to D-7): the caller's completed work in one company, Supply and Service
    * Execution on the decision pool. Absent: the earnings read is unavailable (fail closed).
    */
@@ -431,6 +447,14 @@ export interface CommerceApplication {
    */
   readonly paymentEntry: {
     readonly prepare: (input: PreparePaymentEntryInput) => Promise<PaymentEntryDto>;
+  };
+  /**
+   * FIX-COM-002 Part 11 (G-COM-002-7; owner decision 2026-12-02): `StartPayeeOnboarding`, a staff
+   * member starts one contractor company's hosted onboarding at the provider. It takes no
+   * transaction, as `paymentEntry` (ADR-0019 PC-4).
+   */
+  readonly payeeOnboarding: {
+    readonly start: (input: StartPayeeOnboardingInput) => Promise<PayeeOnboardingDto>;
   };
   /**
    * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
@@ -598,9 +622,18 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeReferences: payeeReferenceRepository,
     entryClientKey: deps.entryClientKey,
   });
+  const onboardingRuntime: PayeeOnboardingRuntime = Object.freeze({
+    ...runtime,
+    onboardingIntents: payeeOnboardingIntentRepository,
+    payeeCompanies: deps.payeeCompanies,
+  });
   return Object.freeze({
     paymentEntry: Object.freeze({
       prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
+    }),
+    payeeOnboarding: Object.freeze({
+      start: (input: StartPayeeOnboardingInput) =>
+        startPayeeOnboardingCommand(onboardingRuntime, input),
     }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),

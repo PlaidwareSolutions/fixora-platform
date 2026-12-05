@@ -74,6 +74,9 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'customer_payment_profile_references_payer_payee_key',
   'customer_reference_intents_pkey',
   'customer_reference_intents_open_key',
+  // FIX-COM-002 Part 11 (migration 0146): one open onboarding ask per payee and provider
+  'payee_onboarding_intents_pkey',
+  'payee_onboarding_intents_open_key',
   // FIX-COM-002 (migration 0071): an intent recorded twice under one operation id
   'provider_call_intents_pkey',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice

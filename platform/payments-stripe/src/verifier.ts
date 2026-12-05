@@ -20,7 +20,7 @@ import { isRecord } from '@fixora/shared-types';
 
 import { fromStripeAmount } from './amounts.js';
 import { composite, isAccountId, parseEchoedKey, parseObjectId } from './references.js';
-import { STRIPE_API_VERSION } from './transport.js';
+import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
 
 /**
  * The Stripe webhook verifier (ADR-0021 SC-5, SC-6; plan P2-D6, P2-D7), the `WebhookVerifier` of
@@ -249,9 +249,12 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
     case 'charge.dispute.funds_withdrawn':
     case 'charge.dispute.funds_reinstated':
     case 'charge.dispute.closed': {
-      const charge = parseObjectId(stringOf(object.charge) ?? stringOf(object.payment_intent), [
-        'ch',
+      // FIX-COM-002 Part 12: the PaymentIntent first. Commerce records a capture under the
+      // PaymentIntent's reference (the adapter's capture answer), so a dispute finds its payment by
+      // it; the charge is the fallback for a dispute that names no PaymentIntent.
+      const charge = parseObjectId(stringOf(object.payment_intent) ?? stringOf(object.charge), [
         'pi',
+        'ch',
       ]);
       if (charge === null) throw invalid();
       return {
@@ -336,7 +339,7 @@ export function createStripeWebhookVerifier(
         typeof event.type !== 'string' ||
         // SC-10: no live-mode event is accepted anywhere until live keys are allowed
         event.livemode !== false ||
-        event.api_version !== STRIPE_API_VERSION ||
+        event.api_version !== STRIPE_WEBHOOK_API_VERSION ||
         typeof event.created !== 'number' ||
         !Number.isSafeInteger(event.created) ||
         event.created <= 0 ||

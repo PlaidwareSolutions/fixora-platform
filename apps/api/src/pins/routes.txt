@@ -372,6 +372,7 @@ startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+startPayeeOnboarding
 startWork
 streamOpsCaseEvents
 streamOpsQueueEvents

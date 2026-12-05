@@ -1,0 +1,361 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  NEVER_CANCELLED,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import {
+  type MarketplacePayoutProvider,
+  callPaymentProvider,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  fail,
+  scriptedFailure,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type { CommerceApplication } from '../../contracts/application.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import { type World, composeFor, newWorld, person } from './application.test-support.js';
+
+/**
+ * FIX-COM-002 Part 11 (plan P11-D1 to P11-D8; G-COM-002-7; owner decision 2026-12-02) on a real
+ * PostgreSQL with the scripted provider: `StartPayeeOnboarding` creates a contractor company's
+ * provider account once, under an ask recorded before the call (ADR-0019 PC-4), records its
+ * reference as the payee reference and answers the hosted onboarding address without keeping it;
+ * the provider call is outside any transaction; every refusal comes before any write or call.
+ */
+const AT = new Date('2026-12-02T09:59:58.000Z');
+const VALID_UNTIL = new Date('2026-12-02T10:30:00.000Z');
+const ADDRESS = 'https://provider.example/onboard/one';
+
+const account = (reference: string, url: string | null = ADDRESS) =>
+  succeed({
+    payeeReference: reference,
+    onboarding: url === null ? null : { url, expiresAt: VALID_UNTIL },
+    occurredAt: AT,
+  });
+
+describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    inContext(() => handle.inTx(work));
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+  let contractors: Set<string>;
+  let supplyDown: boolean;
+  let supplyAsked: number;
+  let insideAtCall: boolean[];
+  let staff: string;
+
+  const compose = (
+    options: { readonly noSupply?: boolean; readonly noProvider?: boolean } = {},
+  ) => {
+    const onboard = fake.payouts.onboardPayee.bind(fake.payouts) as (...a: unknown[]) => unknown;
+    const payouts = Object.freeze({
+      ...fake.payouts,
+      provider: fake.payouts.provider,
+      onboardPayee: (...args: unknown[]) => {
+        insideAtCall.push(isInsideTransaction());
+        return onboard(...args);
+      },
+    }) as unknown as MarketplacePayoutProvider;
+    return composeFor(
+      db(),
+      world,
+      options.noProvider === true
+        ? undefined
+        : registerPaymentProviders({ gateway: fake.gateway, payouts }),
+      options.noSupply === true
+        ? {}
+        : {
+            payeeCompanies: {
+              contractorExists: (id: string) => {
+                supplyAsked += 1;
+                if (supplyDown) return Promise.reject(new Error('supply down'));
+                return Promise.resolve(contractors.has(id));
+              },
+            },
+          },
+    );
+  };
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    contractors = new Set();
+    supplyDown = false;
+    supplyAsked = 0;
+    insideAtCall = [];
+    staff = randomUUID();
+    app = compose();
+  });
+
+  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
+    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const company = (): string => {
+    const id = randomUUID();
+    contractors.add(id);
+    return id;
+  };
+  const start = (
+    payeeOrganizationId: unknown,
+    options: {
+      readonly as?: string;
+      readonly reason?: unknown;
+      readonly on?: CommerceApplication;
+    } = {},
+  ) =>
+    inContext(() =>
+      (options.on ?? app).payeeOnboarding.start({
+        actor: person(options.as ?? staff),
+        payeeOrganizationId,
+        reason: 'reason' in options ? options.reason : 'the company asked to be paid',
+      }),
+    );
+  const references = (id: string) =>
+    rows<{ provider_payee_reference: string; provider: string }>(
+      'SELECT provider_payee_reference, provider FROM commerce.payee_provider_references WHERE payee_organization_id = $1',
+      [id],
+    );
+  const asks = (id: string) =>
+    rows<{ operation_id: string; resolution: string | null; asked_by_user_id: string }>(
+      'SELECT operation_id, resolution, asked_by_user_id FROM commerce.payee_onboarding_intents WHERE payee_organization_id = $1 ORDER BY asked_at, created_at, operation_id',
+      [id],
+    );
+  const audit = async (id: string) =>
+    (await readAuditEvents(db(), { actorId: staff })).filter((event) => event.resource_id === id);
+
+  test("the first request creates the company's account once, records its reference and answers the hosted address only", async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(account('acct_one'));
+    const answered = await start(id);
+    expect(answered).toEqual({
+      payee_organization_id: id,
+      provider: fake.providers.provider,
+      onboarding: { url: ADDRESS, valid_until: VALID_UNTIL.toISOString() },
+    });
+    expect(insideAtCall).toEqual([false]);
+    expect(await references(id)).toEqual([
+      { provider_payee_reference: 'acct_one', provider: fake.providers.provider },
+    ]);
+    const recorded = await asks(id);
+    expect(recorded).toEqual([
+      {
+        operation_id: expect.any(String) as string,
+        resolution: 'RECORDED',
+        asked_by_user_id: staff,
+      },
+    ]);
+    expect(fake.sentOperationIds('onboardPayee')).toEqual([recorded[0]?.operation_id]);
+    const events = await audit(id);
+    expect(events.map((event) => event.action).sort()).toEqual([
+      'payee.onboarding.ask',
+      'payee.onboarding.record',
+    ]);
+    const ask = events.find((event) => event.action === 'payee.onboarding.ask');
+    expect(ask).toMatchObject({
+      actor_id: staff,
+      resource_type: 'payee',
+      reason: 'the company asked to be paid',
+    });
+    // the audit, like the ask, keeps no reference and no address
+    const kept = JSON.stringify([events, recorded]);
+    expect(kept).not.toContain('acct_one');
+    expect(kept).not.toContain(ADDRESS);
+  });
+
+  test('a company with its account is refused before any write or call', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(account('acct_two'));
+    await start(id);
+    const refused = await appRejection(start(id));
+    expect(refused).toMatchObject({ code: 'COMMERCE_PAYEE_ALREADY_ONBOARDED', status: 409 });
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    expect(await asks(id)).toHaveLength(1);
+    expect(await audit(id)).toHaveLength(2);
+  });
+
+  test('two first requests at once create one account', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(account('acct_three'), account('acct_three_b'));
+    const settled = await Promise.allSettled([start(id), start(id, { as: randomUUID() })]);
+    expect(settled.some((result) => result.status === 'fulfilled')).toBe(true);
+    for (const result of settled) {
+      if (result.status === 'rejected') {
+        expect(result.reason).toMatchObject({
+          code: expect.stringMatching(
+            /^COMMERCE_PAYEE_(ONBOARDING_UNAVAILABLE|ALREADY_ONBOARDED)$/,
+          ) as string,
+        });
+      }
+    }
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    expect(await references(id)).toHaveLength(1);
+    expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+  });
+
+  test('provider unavailable: refused retryably, the ask stays open, and the next request sends the same operation id', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'),
+      account('acct_four'),
+    );
+    const refused = await appRejection(start(id));
+    expect(refused).toMatchObject({
+      code: 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
+      retryable: true,
+    });
+    expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
+    expect(await references(id)).toEqual([]);
+    const answered = await start(id, { as: randomUUID() });
+    expect(answered.onboarding).not.toBeNull();
+    const sent = fake.sentOperationIds('onboardPayee');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+    // the ask keeps who asked first; one ask, one audit row for it
+    expect(await asks(id)).toEqual([
+      { operation_id: sent[0], resolution: 'RECORDED', asked_by_user_id: staff },
+    ]);
+  });
+
+  test('unknown outcome: the company is held, nothing is sent again, the ask stays open (PC-5)', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+    const first = await appRejection(start(id));
+    const second = await appRejection(start(id));
+    for (const refused of [first, second]) {
+      expect(refused).toMatchObject({ code: 'COMMERCE_PAYEE_ONBOARDING_HELD', retryable: false });
+    }
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
+    expect(await references(id)).toEqual([]);
+  });
+
+  test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(
+      scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'),
+      account('acct_five'),
+    );
+    expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE');
+    expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
+    await start(id);
+    const sent = fake.sentOperationIds('onboardPayee');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toBe(sent[0]);
+    expect((await asks(id)).map((ask) => ask.resolution).sort()).toEqual([
+      'NOT_APPLIED',
+      'RECORDED',
+    ]);
+    expect((await audit(id)).map((event) => event.action).sort()).toEqual([
+      'payee.onboarding.ask',
+      'payee.onboarding.ask',
+      'payee.onboarding.close',
+      'payee.onboarding.record',
+    ]);
+  });
+
+  test('an account created whose answer was never recorded (a crash) is recorded from the call record, without a second send and without an address (PC-8)', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'),
+      account('acct_six'),
+    );
+    await appRejection(start(id));
+    const [open] = await asks(id);
+    if (open === undefined) throw new Error('no ask');
+    // the earlier process sent the ask and stopped before Commerce recorded the answer
+    const outcome = await callPaymentProvider(
+      db(),
+      fake.providers,
+      {
+        operation: 'onboardPayee',
+        input: { operationId: open.operation_id, payeeOrganizationId: id },
+      },
+      { correlationId: 'crash', cancellation: NEVER_CANCELLED },
+    );
+    expect(outcome).toMatchObject({ kind: 'RESULT', result: { status: 'SUCCEEDED' } });
+    expect(await references(id)).toEqual([]);
+    const answered = await start(id);
+    expect(answered).toEqual({
+      payee_organization_id: id,
+      provider: fake.providers.provider,
+      onboarding: null,
+    });
+    expect(fake.scripts.onboardPayee.callCount).toBe(2);
+    expect(await references(id)).toEqual([
+      expect.objectContaining({ provider_payee_reference: 'acct_six' }),
+    ]);
+    expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+  });
+
+  test('a provider that answers no hosted address answers onboarding null', async () => {
+    const id = company();
+    fake.scripts.onboardPayee.script(account('acct_seven', null));
+    expect((await start(id)).onboarding).toBeNull();
+    expect(await references(id)).toHaveLength(1);
+  });
+
+  test('every refusal comes before any write or provider call', async () => {
+    const id = company();
+    const unknown = randomUUID();
+    const nothing = async (payee: string) => {
+      expect(await asks(payee)).toEqual([]);
+      expect(await references(payee)).toEqual([]);
+      expect(await audit(payee)).toEqual([]);
+    };
+    expect(await appRejection(start(unknown))).toMatchObject({
+      code: 'COMMERCE_PAYEE_NOT_FOUND',
+      status: 404,
+    });
+    await nothing(unknown);
+    for (const reason of [undefined, '', '   ', 'x'.repeat(501), 'a\u0000b', 7]) {
+      expect(await appRejection(start(id, { reason }))).toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['reason'] },
+      });
+    }
+    expect(await appRejection(start('not-a-uuid'))).toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['organization_id'] },
+    });
+    supplyDown = true;
+    expect((await appRejection(start(id))).code).toBe('COMMERCE_PORT_UNAVAILABLE');
+    supplyDown = false;
+    expect((await appRejection(start(id, { on: compose({ noSupply: true }) }))).code).toBe(
+      'COMMERCE_PORT_UNAVAILABLE',
+    );
+    const asked = supplyAsked;
+    expect((await appRejection(start(id, { on: compose({ noProvider: true }) }))).code).toBe(
+      'COMMERCE_PROVIDER_NOT_CONFIGURED',
+    );
+    // no provider: refused before another domain is read
+    expect(supplyAsked).toBe(asked);
+    await expect(
+      app.payeeOnboarding.start({
+        actor: { type: 'system' },
+        payeeOrganizationId: id,
+        reason: 'r',
+      }),
+    ).rejects.toBeInstanceOf(TypeError);
+    await nothing(id);
+    expect(fake.scripts.onboardPayee.callCount).toBe(0);
+  });
+});

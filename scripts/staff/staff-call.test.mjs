@@ -128,7 +128,10 @@ describe('what the script may call', () => {
     // FIX-MGMT-013 D-4: the audit reveal is a non-idempotent POST with a reason, as the contact reveal
     // FIX-OPSW-003 D-1: the operational search is a non-idempotent POST whose body is the search text,
     // as the email lookup (the `/ops/search` screen is its path)
+    // FIX-COM-002 Part 11: the payee onboarding start is a non-idempotent POST with a reason whose
+    // answer carries the provider's hosted onboarding address (never stored); a Management call
     const CLOSED = new Set([
+      'startPayeeOnboarding',
       'previewPolicy',
       'findUsersByEmail',
       'revealUserContactDetails',

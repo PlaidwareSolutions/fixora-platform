@@ -199,6 +199,7 @@ startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+startPayeeOnboarding
 streamOpsCaseEvents
 streamOpsQueueEvents
 submitClaimForReview

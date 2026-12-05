@@ -138,6 +138,52 @@ export const COMMERCE_PAYMENT_ENTRY_HELD = defineError({
   owner: OWNER,
 });
 
+/** FIX-COM-002 Part 11 (G-COM-002-7): the company named is not a contractor company. */
+export const COMMERCE_PAYEE_NOT_FOUND = defineError({
+  code: 'COMMERCE_PAYEE_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The contractor company was not found.',
+  owner: OWNER,
+});
+
+/** FIX-COM-002 Part 11: the company already has its account at the payment provider. */
+export const COMMERCE_PAYEE_ALREADY_ONBOARDED = defineError({
+  code: 'COMMERCE_PAYEE_ALREADY_ONBOARDED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The contractor company already has an account at the payment provider.',
+  owner: OWNER,
+});
+
+/**
+ * FIX-COM-002 Part 11 (ADR-0019 PC-3): the provider did not take the onboarding request, or
+ * another request for the same company is in flight. Nothing was created; ask again.
+ */
+export const COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE = defineError({
+  code: 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: true,
+  message: 'The onboarding could not be started now; try again.',
+  owner: OWNER,
+});
+
+/**
+ * FIX-COM-002 Part 11 (ADR-0019 PC-5): an earlier onboarding request for the company has an
+ * unclear outcome. Nothing is sent again until a person settles it.
+ */
+export const COMMERCE_PAYEE_ONBOARDING_HELD = defineError({
+  code: 'COMMERCE_PAYEE_ONBOARDING_HELD',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The onboarding is waiting for a person to check an earlier request.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
@@ -151,4 +197,8 @@ export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
   COMMERCE_PAYMENT_ENTRY_UNAVAILABLE,
   COMMERCE_PAYMENT_ENTRY_HELD,
+  COMMERCE_PAYEE_NOT_FOUND,
+  COMMERCE_PAYEE_ALREADY_ONBOARDED,
+  COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE,
+  COMMERCE_PAYEE_ONBOARDING_HELD,
 ]);

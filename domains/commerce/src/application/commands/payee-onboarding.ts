@@ -1,0 +1,327 @@
+import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { getContext } from '@fixora/platform-observability';
+import {
+  type CallOutcome,
+  type PayeeOnboardingAnswer,
+  type RegisteredPaymentProviders,
+  callPaymentProvider,
+} from '@fixora/platform-payments';
+
+import type {
+  PayeeOnboardingIntent,
+  PayeeOnboardingIntentRepository,
+} from '../../domain/aggregates/model.js';
+import {
+  COMMERCE_PAYEE_ALREADY_ONBOARDED,
+  COMMERCE_PAYEE_NOT_FOUND,
+  COMMERCE_PAYEE_ONBOARDING_HELD,
+  COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE,
+} from '../../domain/errors/commerce-application-errors.js';
+import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
+import type { PayeeCompanyPort } from '../ports/ports.js';
+import { reasonText } from './payment-commands.js';
+import {
+  type CommerceRuntime,
+  type UserActor,
+  observed,
+  portUnavailable,
+  readId,
+  requireDatabase,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+/**
+ * `StartPayeeOnboarding` (FIX-COM-002 Part 11, plan P11-D1 to P11-D8; G-COM-002-7; owner decision
+ * 2026-12-02: a staff member starts the provider's hosted onboarding for one contractor company).
+ * The company's account at the provider is created once, its reference recorded as the payee
+ * reference every payment and payout of that company reads, and the provider's hosted onboarding
+ * address is answered to the staff member, who passes it to the company. Nothing here runs in a
+ * caller's transaction: the command opens short transactions of its own (each writes `commerce` and
+ * the `platform` audit only, ADR-0011 T1), and the provider call runs through `callPaymentProvider`
+ * outside any transaction (ADR-0019 PC-4), after its ask is committed. The hosted address is never
+ * stored, logged or audited (PC-8): a request answered from the record carries none.
+ */
+
+/** What the onboarding command needs beyond the payment runtime. */
+export interface PayeeOnboardingRuntime extends CommerceRuntime {
+  readonly onboardingIntents: PayeeOnboardingIntentRepository;
+  /** Marketplace Supply's `contractorExists`; absent: the command fails closed (unavailable). */
+  readonly payeeCompanies: PayeeCompanyPort | undefined;
+}
+
+export interface StartPayeeOnboardingInput {
+  readonly actor: unknown;
+  readonly payeeOrganizationId: unknown;
+  /** A reason text, recorded in the audit only. */
+  readonly reason: unknown;
+  /** The request's deadline: a call not yet sent when it passes is not sent (ADR-0019 PC-3). */
+  readonly cancellation?: ProviderCallContext['cancellation'];
+}
+
+export interface PayeeOnboardingDto {
+  readonly payee_organization_id: string;
+  readonly provider: string;
+  /** The provider's hosted onboarding page, when this request's own call was answered with one. */
+  readonly onboarding: { readonly url: string; readonly valid_until: string } | null;
+}
+
+const unavailable = (): AppError => new AppError(COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE);
+const held = (): AppError => new AppError(COMMERCE_PAYEE_ONBOARDING_HELD);
+
+const NAME = 'StartPayeeOnboarding';
+
+function contextOf(
+  operationId: string,
+  cancellation: ProviderCallContext['cancellation'] | undefined,
+): ProviderCallContext {
+  return Object.freeze({
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: cancellation ?? NEVER_CANCELLED,
+  });
+}
+
+/** Logs a provider outcome by code only: never a reference, an address or an id. */
+function warn(runtime: CommerceRuntime, message: string, code: string): void {
+  try {
+    runtime.logger.warn(message, { operation: NAME, outcome: code });
+  } catch {
+    // telemetry never fails the work
+  }
+}
+
+/** The audit row of one onboarding step: the company, the ask's id, closed codes; no reference. */
+async function auditOnboarding(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly action: string;
+    readonly intent: PayeeOnboardingIntent;
+    readonly reason?: string;
+    readonly resolution: string | null;
+  },
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: 'user', id: input.actor.userId },
+    action: input.action,
+    resource: { type: 'payee', id: input.intent.payeeOrganizationId },
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+    after: {
+      provider: input.intent.provider,
+      operation_id: input.intent.operationId,
+      resolution: input.resolution,
+    },
+  });
+}
+
+/** The company is a contractor company (FD-11), read through Supply; any failure is unavailable. */
+async function requireContractor(
+  runtime: PayeeOnboardingRuntime,
+  payeeOrganizationId: string,
+): Promise<void> {
+  if (runtime.payeeCompanies === undefined) throw portUnavailable();
+  let exists: boolean;
+  try {
+    exists = await runtime.payeeCompanies.contractorExists(payeeOrganizationId);
+  } catch {
+    throw portUnavailable();
+  }
+  if (!exists) throw new AppError(COMMERCE_PAYEE_NOT_FOUND);
+}
+
+/**
+ * The open ask of the company at this provider, recorded now if none is open, committed before any
+ * call (ADR-0019 PC-4). A company whose reference is recorded is refused before anything is written.
+ */
+async function openAsk(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  provider: string,
+  payeeOrganizationId: string,
+  reason: string,
+): Promise<PayeeOnboardingIntent> {
+  // The open ask is read BEFORE the recorded reference (as `PreparePaymentEntry`): each statement
+  // reads its own snapshot, and a concurrent request records the reference and resolves the ask in
+  // one commit. Read the other way round, a request could miss both and create a second account.
+  const open = await runtime.onboardingIntents.loadOpenOnboardingIntent(
+    tx,
+    payeeOrganizationId,
+    provider,
+  );
+  if (open !== undefined) return open;
+  const recorded = await runtime.payeeReferences.loadPayeeReference(
+    tx,
+    payeeOrganizationId,
+    provider,
+  );
+  if (recorded !== undefined) throw new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
+  const intent = await runtime.onboardingIntents.recordOnboardingIntent(tx, {
+    operationId: runtime.newId(),
+    payeeOrganizationId,
+    provider,
+    askedByUserId: actor.userId,
+    askedAt: runtime.clock(),
+  });
+  await auditOnboarding(runtime, tx, {
+    actor,
+    action: 'payee.onboarding.ask',
+    intent,
+    reason,
+    resolution: null,
+  });
+  return intent;
+}
+
+/** Writes the answered reference once, under the ask's lock, and resolves the ask. */
+async function recordReference(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  operationId: string,
+  payeeReference: string,
+): Promise<void> {
+  const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+  if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
+  if (intent.resolution === null) {
+    await runtime.payeeReferences.recordPayeeReference(tx, {
+      payeeOrganizationId: intent.payeeOrganizationId,
+      provider: intent.provider,
+      providerPayeeReference: payeeReference,
+      recordedAt: runtime.clock(),
+    });
+    await runtime.onboardingIntents.resolveOnboardingIntent(
+      tx,
+      operationId,
+      'RECORDED',
+      runtime.clock(),
+    );
+    await auditOnboarding(runtime, tx, {
+      actor,
+      action: 'payee.onboarding.record',
+      intent,
+      resolution: 'RECORDED',
+    });
+    return;
+  }
+  // a concurrent request recorded it first under the same ask
+  if (intent.resolution !== 'RECORDED') {
+    throw new Error(`${NAME}: a succeeded ask is resolved without its reference`);
+  }
+}
+
+/** The provider refused and did not act: the ask closes and a later request asks anew. */
+async function closeAsk(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+  if (intent?.resolution !== null) return;
+  await runtime.onboardingIntents.resolveOnboardingIntent(
+    tx,
+    operationId,
+    'NOT_APPLIED',
+    runtime.clock(),
+  );
+  await auditOnboarding(runtime, tx, {
+    actor,
+    action: 'payee.onboarding.close',
+    intent,
+    resolution: 'NOT_APPLIED',
+  });
+}
+
+function viewOf(
+  payeeOrganizationId: string,
+  providers: RegisteredPaymentProviders,
+  answer: PayeeOnboardingAnswer | null,
+): PayeeOnboardingDto {
+  const hosted = answer?.onboarding ?? null;
+  return Object.freeze({
+    payee_organization_id: payeeOrganizationId,
+    provider: providers.provider,
+    onboarding:
+      hosted === null
+        ? null
+        : Object.freeze({ url: hosted.url, valid_until: hosted.expiresAt.toISOString() }),
+  });
+}
+
+/** `StartPayeeOnboarding`: a staff member starts one contractor company's provider onboarding. */
+export async function startPayeeOnboardingCommand(
+  runtime: PayeeOnboardingRuntime,
+  input: StartPayeeOnboardingInput,
+): Promise<PayeeOnboardingDto> {
+  const actor = userActor(input.actor, NAME);
+  const payeeOrganizationId = readId(input.payeeOrganizationId, 'organization_id');
+  const reason = reasonText(input.reason);
+  return observed(runtime, NAME, undefined, async () => {
+    const providers = requireProviders(runtime);
+    const database: Database = requireDatabase(runtime);
+    await requireContractor(runtime, payeeOrganizationId);
+    const ask = (): Promise<PayeeOnboardingIntent> =>
+      database.transaction((tx) =>
+        openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),
+      );
+    let intent: PayeeOnboardingIntent;
+    try {
+      intent = await ask();
+    } catch (error) {
+      // two first requests raced to record the open ask; the loser takes the winner's ask
+      if (!isAppError(error) || error.code !== COMMERCE_WRITE_CONFLICT.code) throw error;
+      intent = await ask();
+    }
+    const { operationId } = intent;
+    const outcome: CallOutcome = await callPaymentProvider(
+      database,
+      providers,
+      { operation: 'onboardPayee', input: { operationId, payeeOrganizationId } },
+      contextOf(operationId, input.cancellation),
+    );
+    switch (outcome.kind) {
+      case 'MISMATCH':
+        throw new Error(`${NAME}: the ask was claimed with another request`);
+      case 'IN_PROGRESS':
+        throw unavailable();
+      case 'RECONCILE':
+        warn(runtime, 'commerce: a payee onboarding call waits for a person', 'RECONCILE');
+        throw held();
+      case 'RESULT':
+        break;
+    }
+    const { result } = outcome;
+    if (result.status === 'SUCCEEDED' && !outcome.conflict) {
+      await database.transaction((tx) =>
+        recordReference(runtime, tx, actor, operationId, result.providerReference),
+      );
+      const answer =
+        result.operation === 'onboardPayee'
+          ? (result.answer as PayeeOnboardingAnswer | null)
+          : null;
+      return viewOf(payeeOrganizationId, providers, answer);
+    }
+    if (result.status === 'NOT_APPLIED') {
+      if (!result.retryable) {
+        await database.transaction((tx) => closeAsk(runtime, tx, actor, operationId));
+      }
+      warn(runtime, 'commerce: a payee onboarding call was not taken', result.code);
+      throw unavailable();
+    }
+    if (result.status === 'SUCCEEDED') {
+      // ADR-0019 PC-9: the provider's answer disagrees with the call record's own; a person decides
+      warn(
+        runtime,
+        'commerce: a payee onboarding answer conflicts with the call record',
+        'CONFLICT',
+      );
+      throw held();
+    }
+    warn(runtime, 'commerce: a payee onboarding call is unclear', result.status);
+    throw held();
+  });
+}
