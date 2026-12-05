@@ -409,6 +409,63 @@ export function deriveWaveExits({ sections }, fail) {
   return { line: next.line, exits };
 }
 
+/** ISO date of a day number (inverse of dayNumber; integers only, no clock). */
+export function dateOfDay(days) {
+  const z = days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+  );
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp < 10 ? mp + 3 : mp - 9;
+  const year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+const MOVEMENT_WEEKS = 4;
+
+/**
+ * What moved and how fast, from the delivery timeline alone (so every figure traces to a dated
+ * ledger row): the requirements completed in the seven days up to the report's Last updated date,
+ * the merged count of each of the last four seven-day periods, and a straight-line forecast of
+ * the remaining requirements from the fastest and slowest of those periods. A forecast is not a
+ * commitment and is labelled so. Null when there is no timeline.
+ */
+export function deriveMovement(timeline) {
+  if (!timeline) return null;
+  const endDay = dayOf(timeline.end);
+  const weeks = [];
+  for (let index = MOVEMENT_WEEKS - 1; index >= 0; index -= 1) {
+    const to = endDay - index * 7;
+    const from = to - 6;
+    const ids = timeline.steps
+      .filter((step) => dayOf(step.date) >= from && dayOf(step.date) <= to)
+      .flatMap((step) => step.ids);
+    weeks.push({ from: dateOfDay(from), to: dateOfDay(to), count: ids.length, ids });
+  }
+  const latest = weeks[weeks.length - 1];
+  const remaining = timeline.total - timeline.final;
+  const rates = weeks.map((week) => week.count).filter((count) => count > 0);
+  const fastest = rates.length ? Math.max(...rates) : 0;
+  const slowest = rates.length ? Math.min(...rates) : 0;
+  const finishBy = (rate) =>
+    rate > 0 ? dateOfDay(endDay + Math.ceil((remaining / rate) * 7)) : null;
+  return {
+    end: timeline.end,
+    latest,
+    weeks,
+    remaining,
+    total: timeline.total,
+    forecast:
+      remaining === 0 || fastest === 0
+        ? null
+        : { earliest: finishBy(fastest), latest: finishBy(slowest), fastest, slowest },
+  };
+}
+
 /**
  * The snapshot's "Open items by owner" table: what is waiting, on whom, what it holds up, since
  * when and by when it is needed. Optional like the lanes panel; once present its table must be
@@ -486,7 +543,19 @@ export function deriveVisuals(model, fail) {
   const lanes = deriveLanes(model, fail);
   const waveExits = deriveWaveExits(model, fail);
   const ownerItems = deriveOwnerItems(model, fail);
-  return { board, timeline, progress, runway, gate, completed, lanes, waveExits, ownerItems };
+  const movement = deriveMovement(timeline);
+  return {
+    board,
+    timeline,
+    progress,
+    runway,
+    gate,
+    completed,
+    lanes,
+    waveExits,
+    ownerItems,
+    movement,
+  };
 }
 
 /**

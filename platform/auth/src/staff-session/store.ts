@@ -16,6 +16,8 @@ export interface PendingEntry {
   readonly kind: 'pending';
   readonly attempt?: BearerCredential;
   readonly endsAt: number;
+  /** Stamped by the store on every write; the layer compares it to see that an entry changed. */
+  readonly revision?: number;
 }
 
 /** A live staff session. `bearerAt` is when its bearer was last renewed by the provider. */
@@ -24,6 +26,8 @@ export interface SessionEntry {
   readonly session: ProviderSession;
   readonly bearerAt: number;
   readonly endsAt: number;
+  /** Stamped by the store on every write; the layer compares it to see that an entry changed. */
+  readonly revision?: number;
 }
 
 export type StoreEntry = PendingEntry | SessionEntry;
@@ -41,12 +45,27 @@ export type StoreEntry = PendingEntry | SessionEntry;
 export const MAX_SESSION_ENTRIES = 10_000;
 export const MAX_PENDING_ENTRIES = 1_000;
 
-export interface SessionStore {
+type MaybeAsync<T> = T | Promise<T>;
+
+/**
+ * What the layer needs of a store: the process memory (synchronous) or Redis (asynchronous) both
+ * fit, and a rejection means the store could not answer (the layer then answers 503, fail closed).
+ * Every write stamps a new `revision` on the entry that a later `get` returns.
+ */
+export interface SessionStoreLike {
   /** Stores an entry under a new random key and returns the key, or `undefined` when full. */
-  create(entry: StoreEntry): string | undefined;
+  create(entry: StoreEntry): MaybeAsync<string | undefined>;
   /** The live entry of a key, or `undefined` (an ended entry is removed). */
-  get(key: string): StoreEntry | undefined;
+  get(key: string): MaybeAsync<StoreEntry | undefined>;
   /** Replaces the entry of a key that is still held; answers whether it was. */
+  update(key: string, entry: StoreEntry): MaybeAsync<boolean>;
+  delete(key: string): MaybeAsync<void>;
+}
+
+/** The process-memory store: synchronous, with its size. */
+export interface SessionStore extends SessionStoreLike {
+  create(entry: StoreEntry): string | undefined;
+  get(key: string): StoreEntry | undefined;
   update(key: string, entry: StoreEntry): boolean;
   delete(key: string): void;
   readonly size: number;
@@ -76,6 +95,11 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
   const randomKey = options.randomKey ?? (() => randomBytes(32).toString('base64url'));
   const pending = options.maps?.pending ?? new Map<string, StoreEntry>();
   const sessions = options.maps?.sessions ?? new Map<string, StoreEntry>();
+  let revisions = 0;
+  const stamped = (entry: StoreEntry): StoreEntry => {
+    revisions += 1;
+    return { ...entry, revision: revisions };
+  };
   const mapOf = (entry: StoreEntry): Map<string, StoreEntry> =>
     entry.kind === 'pending' ? pending : sessions;
 
@@ -113,7 +137,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
         }
       }
       const key = randomKey();
-      mapOf(entry).set(storeDigest(key), entry);
+      mapOf(entry).set(storeDigest(key), stamped(entry));
       return key;
     },
     get(key) {
@@ -133,7 +157,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
       if (map === undefined) return false;
       map.delete(id);
       if (entry.endsAt <= now()) return false;
-      mapOf(entry).set(id, entry);
+      mapOf(entry).set(id, stamped(entry));
       return true;
     },
     delete(key) {

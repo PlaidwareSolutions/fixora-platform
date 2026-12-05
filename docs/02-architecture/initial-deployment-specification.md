@@ -1028,6 +1028,7 @@ Approved initial uses:
 - Idempotent worker coordination where appropriate
 - Temporary technician presence/status
 - SSE/event fan-out assistance if useful
+- Staff sign-in sessions of the Operations and Management applications, sealed and expiring with the session (ADR-0022)
 
 Redis must not own:
 

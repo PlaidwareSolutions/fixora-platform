@@ -298,8 +298,10 @@ server does:
 - The browser holds one cookie, `__Host-fixora-ops`: `Secure`, `HttpOnly`, `SameSite=Strict`, host-only,
   its lifetime the time left of the 8-hour staff session. Its value is a random key of the server's
   in-memory session store, renewed at sign-in, and removed at sign-out, when the provider ends the
-  session and when the API answers `AUTH_SESSION_TOO_OLD`. A restart of the process signs every staff
-  member out (G-SEC-005-2).
+  session and when the API answers `AUTH_SESSION_TOO_OLD`. With `REDIS_URL` set the store is Redis and the
+  entries are sealed under a key only the cookie holds, so a restart or a second replica keeps the
+  sessions (FIX-SEC-005 Part 3c, ADR-0022); without it a restart of the process signs every staff member out
+  (G-SEC-005-2), and a Redis that cannot answer makes the session routes answer 503.
 - Every state-changing request (`POST` and the other non-`GET` methods) must carry `Origin` equal to
   `STAFF_APP_ORIGIN` and, when the browser sends it, `Sec-Fetch-Site: same-origin`; otherwise 403 and
   nothing is called. Every answer is `Cache-Control: no-store`. Nothing logs a token, code, secret or

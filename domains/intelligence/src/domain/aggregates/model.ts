@@ -202,7 +202,14 @@ export interface MetricValue {
  * source event ids are pseudonymous (each names a canonical event that names a person in its
  * producer's records) and never leave the domain on a read.
  */
-export type MetricValueSummary = Omit<MetricValue, 'sourceEventIds'>;
+export type MetricValueSummary = Omit<MetricValue, 'sourceEventIds'> & {
+  /**
+   * For a market total (no service region): the smallest group among the service region values of
+   * the same metric version, period and market, or `null` when there is none. `null` on a region's
+   * own value. A read withholds the total while a region of it is withheld (OD-INT-002-02 A).
+   */
+  readonly smallestRegionGroup: number | null;
+};
 
 /**
  * Which values a summary read lists (FIX-INT-002 plan D-7): exactly one of the definition version
@@ -446,9 +453,12 @@ export interface EvaluationVersionSet {
 
 /** The stored counts of one version set's evaluations (FIX-INT-006 plan D-2): counts only. */
 export interface EvaluationAgreementCounts {
-  /** Evaluations recorded under the set. */
+  /**
+   * Every count is of distinct homeowners, each counted once by their latest evaluation under the
+   * set (OD-W9-15 record R-1): the homeowners evaluated.
+   */
   readonly evaluations: number;
-  /** Those with a human review stage. */
+  /** Those whose latest evaluation has a human review stage. */
   readonly reviewed: number;
   /** Those reviewed whose prediction outcome equals the review's outcome. */
   readonly agreedWithReview: number;

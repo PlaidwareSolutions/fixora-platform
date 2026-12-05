@@ -4,6 +4,7 @@ import {
   type EngagementWorker,
   type MarketingOptOutRecorder,
   type NoticeRecipientsPort,
+  type PromotionalContactPolicyPort,
   type PromotionalDeliveryMode,
   type UnsubscribeLinks,
   createContactFactsAdapter,
@@ -79,6 +80,8 @@ export function composeEngagementWorker(options: {
   readonly emailChannel?: EmailChannel;
   /** FIX-ENG-007 D-12: absent, `OFF` (every promotional notice is refused at the recheck). */
   readonly promotionalDelivery?: PromotionalDeliveryMode;
+  /** FIX-PLAT-011: the fixture policy answer; absent, Engagement's own port (`null`: undecided). */
+  readonly promotionalPolicy?: PromotionalContactPolicyPort;
   /** FIX-ENG-007 D-10: absent, no unsubscribe link is issued, so no promotional email is sent. */
   readonly unsubscribeLinks?: UnsubscribeLinks;
   /**
@@ -101,6 +104,9 @@ export function composeEngagementWorker(options: {
     ...(options.promotionalDelivery === undefined
       ? {}
       : { promotionalDelivery: options.promotionalDelivery }),
+    ...(options.promotionalPolicy === undefined
+      ? {}
+      : { promotionalPolicy: options.promotionalPolicy }),
     ...(options.unsubscribeLinks === undefined
       ? {}
       : { unsubscribeLinks: options.unsubscribeLinks }),

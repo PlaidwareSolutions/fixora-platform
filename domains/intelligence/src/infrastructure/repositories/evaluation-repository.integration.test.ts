@@ -279,21 +279,28 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     expect(truncated.constraint).toBe('model_evaluations_no_truncate');
   });
 
-  test('FIX-INT-006: the counts of one exact version set, of what is stored now; a withdrawn person is no longer counted and a null version never matches', async () => {
+  test('FIX-INT-006, OD-W9-15: the counts of one exact version set, in homeowners (each once, by their latest evaluation), of what is stored now; a withdrawn person is no longer counted and a null version never matches', async () => {
     const set = { modelVersionId: newId(), promptVersionId: newId(), ruleVersionId: newId() };
     const record = async (
       outcome: string,
       stages: { readonly review?: string; readonly technician?: boolean } = {},
       overrides: Partial<Record<keyof typeof set, string | null>> & {
         readonly subjectUserId?: string;
+        readonly at?: Date;
       } = {},
     ) => {
-      const { subjectUserId, ...versions } = overrides;
+      const { subjectUserId, at: predictedAt, ...versions } = overrides;
       const base = newPrediction(subjectUserId === undefined ? {} : { subjectUserId });
       const { evaluation } = await inTx((tx) =>
         evaluations.recordPrediction(tx, {
           ...base,
-          prediction: { ...base.prediction, outcome, ...set, ...versions },
+          prediction: {
+            ...base.prediction,
+            outcome,
+            ...set,
+            ...versions,
+            ...(predictedAt === undefined ? {} : { at: predictedAt }),
+          },
         }),
       );
       if (stages.review !== undefined) {
@@ -320,11 +327,25 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
       technicianConfirmed: 0,
     });
     const leaving = newId();
+    const twice = newId();
     await record('RESULT_READY', { review: 'RESULT_READY', technician: true });
     await record('RESULT_READY', { review: 'HUMAN_REVIEW_REQUIRED' });
     await record('SAFETY_ESCALATION', { review: 'SAFETY_ESCALATION' }, { subjectUserId: leaving });
     await record('RESULT_READY', { technician: true });
     await record('RESULT_READY');
+    // one homeowner with three cases counts once, by the latest (OD-W9-15 record R-1): the two
+    // earlier ones, reviewed in agreement and confirmed, are not counted
+    await record(
+      'RESULT_READY',
+      { review: 'RESULT_READY', technician: true },
+      { subjectUserId: twice, at: later(1) },
+    );
+    await record('RESULT_READY', { review: 'UNSUPPORTED' }, { subjectUserId: twice, at: later(3) });
+    await record(
+      'RESULT_READY',
+      { review: 'RESULT_READY', technician: true },
+      { subjectUserId: twice, at: later(2) },
+    );
     // other sets: one id different, or a version the event did not carry
     await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: newId() });
     await record('RESULT_READY', { review: 'RESULT_READY' }, { promptVersionId: newId() });
@@ -332,15 +353,15 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     await record('RESULT_READY', { review: 'RESULT_READY' }, { ruleVersionId: null });
     await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: null });
     expect(await counts()).toEqual({
-      evaluations: 5,
-      reviewed: 3,
+      evaluations: 6,
+      reviewed: 4,
       agreedWithReview: 2,
       technicianConfirmed: 2,
     });
     await inTx((tx) => evaluations.deleteEvaluationsOfSubject(tx, leaving));
     expect(await counts()).toEqual({
-      evaluations: 4,
-      reviewed: 2,
+      evaluations: 5,
+      reviewed: 3,
       agreedWithReview: 1,
       technicianConfirmed: 2,
     });

@@ -2152,6 +2152,12 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../errors
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@fixora/platform-queues':
+        specifier: workspace:*
+        version: link:../queues
       '@fixora/platform-security':
         specifier: workspace:*
         version: link:../security

@@ -180,8 +180,22 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "operations-web",
         "PUBLIC_APP_ENV": "development",
-        "NEXT_TELEMETRY_DISABLED": "1"
-      }
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
+        "PUBLIC_AUTH_PROVIDER": "stytch",
+        "STAFF_APP_ORIGIN": "https://fixora-operations.nawazcoded.me",
+        "STAFF_EDGE_ACCESS_TEAM_DOMAIN": "solutions-db3.cloudflareaccess.com",
+        "STAFF_EDGE_ACCESS_AUDIENCE": "1dfb9a5dd8cdc4ba79163e29c39eef7a5760457325641f771478879eed52d70b",
+        "REDIS_URL": "${{redis.REDIS_URL}}",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-operations.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ],
+      "sealedVariables": ["STYTCH_PROJECT_ID", "STYTCH_SECRET", "STYTCH_ENV"]
     },
     {
       "name": "contractor-web",
@@ -285,8 +299,22 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "management-web",
         "PUBLIC_APP_ENV": "development",
-        "NEXT_TELEMETRY_DISABLED": "1"
-      }
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
+        "PUBLIC_AUTH_PROVIDER": "stytch",
+        "STAFF_APP_ORIGIN": "https://fixora-management.nawazcoded.me",
+        "STAFF_EDGE_ACCESS_TEAM_DOMAIN": "solutions-db3.cloudflareaccess.com",
+        "STAFF_EDGE_ACCESS_AUDIENCE": "1dfb9a5dd8cdc4ba79163e29c39eef7a5760457325641f771478879eed52d70b",
+        "REDIS_URL": "${{redis.REDIS_URL}}",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-management.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ],
+      "sealedVariables": ["STYTCH_PROJECT_ID", "STYTCH_SECRET", "STYTCH_ENV"]
     },
     {
       "name": "fixora-api",

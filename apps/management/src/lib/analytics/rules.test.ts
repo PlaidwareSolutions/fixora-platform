@@ -73,10 +73,12 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     expect(valueText({ status: 'OTHER' as 'SHOWN', numerator: 3 }, 'COUNT')).toBe('Withheld');
   });
 
-  it('the standing notice says nothing is shown until the minimum is named (OD-W9-15)', () => {
+  it('the standing notice says nothing is shown while no minimum is given (OD-W9-15)', () => {
     expect(minimumText(null)).toBe(WITHHELD_STANDING_TEXT);
-    expect(minimumText(null)).toContain('withheld until the owner names');
-    expect(minimumText(10)).toContain('at least 10');
+    expect(minimumText(null)).toContain('withheld while the server gives no smallest group');
+    expect(minimumText(10)).toContain(
+      'at least 10, and it is shown rounded down to a multiple of 10',
+    );
     // the minimum alone is not a guarantee (OD-INT-002-02 is open): the words promise none
     expect(minimumText(10)).not.toMatch(/cannot|never|guarantee/);
   });

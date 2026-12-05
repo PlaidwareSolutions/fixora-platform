@@ -760,3 +760,60 @@ Left open, on purpose: the trailing-slash redirect (G-SEC-005-8); the refusal lo
 
 **What merging 3a does.** Both staff services on Development and Staging answer `403` to everything but `/health` until 3b sets the two keys, which is the intended state: they have no bound host and were reachable only at the hosting platform's own address.
 
+## 15. Part 3b plan: the staff hosts, behind Access (2026-12-03)
+
+**State:** written before build, on `main` at `daf61817c` or later. The owner supplied the Cloudflare Access values through the coordinator on 2026-12-03: team domain `solutions-db3.cloudflareaccess.com`; **one** Access application (named `fixora-operations`, policy `fixora-staff`, allow, three named staff emails) covering all four hostnames, so **one audience tag**, used on all four services in both environments. Neither value is a secret (both are in every assertion). Review tier HIGH (security read). Merging this step changes the repository only: nothing reaches Railway or Cloudflare until the owner runs `apply.mjs` (section 15.2), so the live proof is not part of this pull request.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P3b-D1 | Hostnames | The existing pattern: `fixora-operations` and `fixora-management` on Development, `fixora-staging-operations` and `fixora-staging-management` on Staging, all under `nawazcoded.me`, in `deploy/cloudflare/{development,staging}.json`. Production stays `null` (FIX-PROD-001..) | Any host on Production |
+| P3b-D2 | One audience tag | The same `STAFF_EDGE_ACCESS_TEAM_DOMAIN` and `STAFF_EDGE_ACCESS_AUDIENCE` on all four services, as plain manifest variables (not secrets, and the secret scanner does not match them). The check already accepts it: it compares the assertion's `aud` with the one tag it is given | Four applications (the separation of G-SEC-005-9) |
+| P3b-D3 | The edge baseline | `operations-web` and `management-web` take `accessMechanism` = `cloudflare-access` (OD-SEC-002-06) and `originLock` = `cloudflare-access-jwt` (OD-SEC-002-07), as ADR-0015 decision 3 names them. Every other role keeps its open decisions | Deciding the lock for the other roles |
+| P3b-D4 | The services' manifest | `customDomains` of the bound host, `PORT` 8080 (the rule for a service with a custom domain), `PUBLIC_API_BASE_URL` (the environment's API origin), `PUBLIC_AUTH_PROVIDER=stytch`, `STAFF_APP_ORIGIN` (its own origin), the two edge keys; `sealedVariables`: `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV`, the same three the owner seals on `fixora-api`. The keys are uncommented in each `.env.example` (the Railway rules read the template; sealed names are exempt from "required") in the same change, as those files say | `STAFF_PROVIDER_API_ORIGIN` (never on a deployed service) |
+| P3b-D5 | CORS | The CORS derivation (`webOrigins`, which the API's `API_CORS_ALLOWED_ORIGINS` and the bucket's CORS rule both follow) leaves a restricted role out: no browser of a staff application calls the API or the bucket (the backend-for-frontend calls the API from the server, D12), so the four staff origins are in neither list and the manifests' values do not change | Listing the staff origins (an unused entry, and on the bucket a wider upload origin) |
+| P3b-D8 | The interim acceptance | The owner's interim acceptance (OD-DEP-004-05 on Development, OD-DEP-002-01 on Staging) now names the surfaces `operations-site` and `management-site`: the controls it lists (no managed WAF, no rate limit, secure headers and the Full TLS hop on provider defaults, `/health` public) run on the staff hosts as on the other hosts. **Asked of the owner and accepted on 2026-12-03**, not assumed: the staff hosts also sit behind Access and the origin check | Leaving the surfaces out (the Cloudflare tool then refuses to bind the hosts, `CLOUDFLARE_INTERIM`) |
+| P3b-D6 | The smoke | A staff host behind Access is judged by what an unauthenticated visitor gets: a redirect to the team's sign-in (`*.cloudflareaccess.com`) and nothing of the application. An unauthenticated `200`, or any other answer, fails check (2). Such a host has no Railway request id to look up (Cloudflare answered), so check (4)'s routing lookup skips it. The page check (8) takes the redirect as a pass | Reading `/health` through Access (a service token: G-SEC-005-6 says add none) |
+| P3b-D7 | The bypass check | A runbook step, not code: the origin's own address (the DNS target Railway gives the custom domain) is asked, with the staff host's name, for `/` and `/health`: `/` and every page answers `403`, `/health` answers its status word. Run by the owner or at the next session with network access to the hosts; recorded in `docs/runbooks/staff-edge-access.md` | Making the smoke resolve the origin target (it holds no Cloudflare credential) |
+
+### 15.1 Proof
+
+| Rule | Proof |
+| --- | --- |
+| The baseline names the mechanism and the lock for the two staff roles, and the manifest mirror holds | `edge-baseline-mirror.test.mjs`, `cloudflare.test.mjs` |
+| The four staff hosts are bound; the Railway manifests declare exactly the bound hosts; the staff origins are in no CORS list; the staff roles are decided in the baseline and an open mechanism still refuses a host | `manifest.test.mjs` (custom domains, "the staff web services behind Cloudflare Access"), `cloudflare.test.mjs` ("the baseline decides the staff roles", the access-mechanism tests), `r2.test.mjs` (the bucket's CORS) |
+| Production: a staff service without a host needs none of the host-dependent staff keys and seals nothing | `manifest.test.mjs` "Production staff services without a host" |
+| The two services carry the edge keys and the sealed names; no value of a sealed name is in the repository | `manifest.test.mjs`, secret scan |
+| Smoke: a staff host answering `200` unauthenticated fails; the Access redirect passes; a redirect to anywhere else (a look-alike host included) fails; routing lookup skips it; the smoke's staff list is the YAML's restricted roles | `smoke.test.mjs` "the staff hosts behind Cloudflare Access", "the staff roles are exactly the restricted public roles" |
+
+### 15.2 What the owner does after the merge (and what is still unproven)
+
+1. In Railway, on each of `operations-web` and `management-web`, in **Development** and in **Staging**: create the three sealed variables `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` with the same values as that environment's `fixora-api`. This comes **before** step 2: with `PUBLIC_AUTH_PROVIDER=stytch` and no sealed values the service answers `/health` 503 and its deployment is not promoted.
+2. Run `node scripts/railway/apply.mjs` for each environment with the owner's Railway and Cloudflare credentials: it writes the variables, the custom domains and the DNS records, and `verify` then reports any drift.
+3. In Cloudflare Access, check the application covers all four hostnames and the policy `fixora-staff` is the only policy (no bypass, no service token).
+4. Run the bypass check of P3b-D7, then the smoke, then sign in once as one of the named staff on each host; record the three results in the runbook. Until then AC-14 is not met, rule R-1 stands and the requirement stays IN PROGRESS.
+
+**Gap G-SEC-005-9 (new).** One audience tag for four hosts in two environments: an assertion for any of them is accepted by the other three at the origin, so the Access policy is the only gate between Development and Staging and between the two applications (the same three staff on all four). Closing it: one application per host, and each service gets its own tag (a manifest change only).
+
+### 15.3 Implementation record (Part 3b, 2026-12-03)
+
+Built on `main` at `daf61817c`. **Changed:** `platform/security/edge/baseline.json` (the two staff roles' `accessMechanism` and `originLock` decided); `deploy/cloudflare/{development,staging}.json` (four hosts; the interim acceptance names the two staff surfaces, accepted by the owner); `deploy/railway/{development,staging}.json` (custom domains, `PORT`, the staff variables, the three sealed names); both `.env.example` (the host-dependent keys uncommented, as those files ask); `scripts/cloudflare/rules.mjs` (`webOrigins` leaves a restricted role out); `scripts/railway/rules.mjs` (`PRODUCTION_STAFF_KEYS`); `scripts/railway/smoke.mjs` (`STAFF_ROLES`, `accessProblem`); the tests of all three tools; both deployment READMEs; `docs/runbooks/staff-edge-access.md`.
+
+**Checks run.** `workspace:test` (1722 tests: one fails, `spend.test.mjs` "a report that cannot be written", which fails the same on unmodified `main` in this container), `lint:root`, workspace validation, the secret scan, formatting.
+
+**Not done, and why.** The recorded bypass check, the smoke against the live hosts, the Access application's own settings and the first sign-in (section 15.2): they need the owner's Railway and Cloudflare credentials and network access to the hosts, which this build container does not have (its network policy refuses `nawazcoded.me` and `cloudflareaccess.com`). They are the runbook's steps 2 to 6. **AC-14 is not met, rule R-1 stands and the requirement stays IN PROGRESS** until its record table is filled.
+
+## 16. Part 3c: staff sessions in Redis (2026-12-03)
+
+**Decision (owner, 2026-12-03, through the Wave 8 lead):** the sessions move from process memory to Redis, with no extra spend. Recorded in ADR-0022 (Proposed until the owner confirms the record), which also lists the limits.
+
+| Id | Decision |
+| --- | --- |
+| P3c-D1 | `SessionStoreLike` (each call may be synchronous or a promise) is the layer's contract; the memory store stays, a `RedisSessionStore` joins it. Every write stamps a `revision`, and the layer's "did the entry change while the provider answered" check compares revisions, not object identity (identity cannot hold across Redis reads). |
+| P3c-D2 | Each Redis value is sealed: AES-256-GCM, a fresh 12-byte IV, a key derived (HKDF-SHA-256) from the cookie value. The Redis key is `fixora:{environment}:session:{application}:{SHA-256 hex of the cookie value}`, a new `session` purpose of the key namespace (TTL required, never authoritative). Redis alone yields no cookie, bearer, session token or person id. |
+| P3c-D3 | A store that cannot answer rejects and the routes answer 503 (fail closed). A new provider session that Redis cannot take is revoked at the provider first; a sign-out whose Redis delete fails still revokes at the provider. The renewal no longer turns a store failure into "provider unavailable", so a stale bearer is never forwarded on a guess. |
+| P3c-D4 | `REDIS_URL` is optional on both staff apps (`.env.example`, commented). The Development and Staging manifests give both staff services the private reference; `REDIS_WEB_DIRS` lets only those two web services carry the key. Production staff services have no host yet and carry nothing. No new service, no spend. |
+| P3c-D5 | The apps import `@fixora/platform-queues/redis` (the adapter, the key builder and the section; no BullMQ). `next build` of Operations passes and the server bundle holds no BullMQ code. |
+
+**Proof.** `redis-store.test.ts` (round trip, sealed contents, TTL, tamper and swap, absence, outage), `layer-redis.test.ts` (sign-in, state, sign-out through Redis; 503 and revoke on an outage), the unchanged layer and stream suites on the memory store, `staff-app.test.ts` (setting present, blank, malformed without the value in the message), `manifest.test.mjs` (the reference on exactly the two staff services), `keys.test.ts`.
+
+**Not proven here.** A session surviving a real redeploy against the real Redis: the owner's check after the apply is to sign in, redeploy the service and reload (the page must still be signed in). Review fixes: an independent review found the layer rewritten from a stale base (stream passthrough dropped); restored and re-tested before this record.

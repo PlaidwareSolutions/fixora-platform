@@ -356,6 +356,7 @@ Allowed:
 - Short caches
 - Temporary presence/location
 - SSE fanout assistance
+- Staff sign-in sessions, sealed and expiring with the session (ADR-0022)
 
 Prohibited as sole truth:
 

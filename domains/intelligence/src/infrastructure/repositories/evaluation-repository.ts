@@ -266,7 +266,9 @@ export function createEvaluationRepository(): EvaluationRepository {
         'a lowercase uuid',
       );
       assertThat(isUuid(versions.ruleVersionId), operation, 'ruleVersionId', 'a lowercase uuid');
-      // one aggregate row, always: a set with no evaluation counts zeros (FIX-INT-006 D-2)
+      // one aggregate row, always: a set with no evaluation counts zeros (FIX-INT-006 D-2). Each
+      // homeowner counts once, by their latest evaluation under the set (OD-W9-15 record R-1), so
+      // every count is a number of people and one homeowner moves it by at most one
       const row = (
         await tx.query<
           QueryRow & {
@@ -276,12 +278,18 @@ export function createEvaluationRepository(): EvaluationRepository {
             readonly technician: string;
           }
         >(
-          `SELECT count(*) AS evaluations,
+          `WITH latest AS (
+             SELECT DISTINCT ON (subject_user_id)
+                    prediction_outcome, review_outcome, technician_finding_code
+               FROM intelligence.model_evaluations
+              WHERE model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3
+              ORDER BY subject_user_id, predicted_at DESC, id DESC
+           )
+           SELECT count(*) AS evaluations,
                   count(review_outcome) AS reviewed,
                   count(*) FILTER (WHERE review_outcome = prediction_outcome) AS agreed,
                   count(technician_finding_code) AS technician
-             FROM intelligence.model_evaluations
-            WHERE model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3`,
+             FROM latest`,
           [versions.modelVersionId, versions.promptVersionId, versions.ruleVersionId],
         )
       ).rows[0];

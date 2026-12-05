@@ -64,6 +64,7 @@ import {
   LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
+  REDIS_WEB_DIRS,
   PORT_KEY,
   PRE_DEPLOY_COMMAND,
   RAILWAY_CODES,
@@ -579,6 +580,7 @@ describe('deploy/railway/development.json', () => {
       );
       const extra = [
         ...(PLATFORM_KEYS[app.kind === 'web' ? 'web' : app.service] ?? []),
+        ...(app.kind === 'web' && REDIS_WEB_DIRS.includes(app.dir) ? ['REDIS_URL'] : []),
         ...((service.customDomains ?? []).length > 0 ? [PORT_KEY] : []),
       ];
       for (const key of Object.keys(service.variables)) {
@@ -794,10 +796,10 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_INGRESS homeowner-web',
     ],
     [
-      'a custom domain on an unbound public role',
+      'a custom domain that is not the hostname bound to the role',
       (m) =>
         (byName(m, 'operations-web').customDomains = [
-          { hostname: 'fixora-operations.nawazcoded.me', targetPort: 8080 },
+          { hostname: 'fixora-ops.nawazcoded.me', targetPort: 8080 },
         ]),
       'RAILWAY_INGRESS operations-web',
     ],
@@ -843,7 +845,7 @@ describe('deploy/railway/development.json', () => {
     ],
     [
       'PORT on a web client without a custom domain',
-      (m) => (byName(m, 'management-web').variables.PORT = '8080'),
+      (m) => delete byName(m, 'management-web').customDomains,
       'RAILWAY_PORT management-web',
     ],
     [
@@ -2209,8 +2211,6 @@ describe('custom domains (FIX-DEP-004 D8)', () => {
         service.name,
       );
     }
-    assert.equal(byName(manifest, 'operations-web').customDomains, undefined);
-    assert.equal(byName(manifest, 'management-web').customDomains, undefined);
   });
 
   test('the CORS origins are the https origins of the bound web roles, in the configuration order', () => {
@@ -2370,7 +2370,7 @@ describe('custom domains (FIX-DEP-004 D8)', () => {
     assert.equal(created.code, 1, created.output);
     assert.match(
       created.output,
-      /FAIL homeowner-web \(nawazcoded\.me\), technician-web \(fixora-technician\.nawazcoded\.me\), contractor-web \(fixora-contractor\.nawazcoded\.me\), fixora-api \(fixora-api\.nawazcoded\.me\): the live custom domain's target port is not the declared one/,
+      /FAIL homeowner-web \(nawazcoded\.me\), technician-web \(fixora-technician\.nawazcoded\.me\), operations-web \(fixora-operations\.nawazcoded\.me\), contractor-web \(fixora-contractor\.nawazcoded\.me\), management-web \(fixora-management\.nawazcoded\.me\), fixora-api \(fixora-api\.nawazcoded\.me\): the live custom domain's target port is not the declared one/,
     );
     assert.equal(connects(fresh).length, 0);
     assert.equal(
@@ -2420,16 +2420,26 @@ describe('custom domains (FIX-DEP-004 D8)', () => {
       'CLOUDFLARE_INTERIM',
     ],
     [
-      'binding Operations while its access mechanism is open',
-      (edge) => (edge.hosts['operations-web'] = 'fixora-operations.nawazcoded.me'),
+      'binding Operations while its access mechanism is open (the baseline is opened below)',
+      (edge) => edge,
       'CLOUDFLARE_ACCESS_UNRESOLVED',
     ],
   ]) {
     test(`apply calls nothing ${label}`, () => {
       const edge = edgeConfig();
       change(edge);
+      // the access mechanism of Operations is decided in the committed baseline (FIX-SEC-005 Part 3b):
+      // the case opens it again
+      const baseline = JSON.parse(
+        readFileSync(join(repoRoot, 'platform/security/edge/baseline.json'), 'utf8'),
+      );
+      if (code === 'CLOUDFLARE_ACCESS_UNRESOLVED') {
+        baseline.roles.find((entry) => entry.role === 'operations-web').accessMechanism = {
+          unresolved: 'OD-SEC-002-06',
+        };
+      }
       const fake = fakeRailway(emptyState());
-      const result = run('apply', copy(IDS), fake, { config: edge });
+      const result = run('apply', copy(IDS), fake, { config: edge, baseline });
       assert.equal(result.code, 1, result.output);
       assert.match(result.output, new RegExp(`FAIL ${code} `));
       assert.match(result.output, /nothing was changed/);
@@ -3108,9 +3118,15 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       if (
         service.name === 'homeowner-web' ||
         service.name === 'technician-web' ||
-        service.name === 'contractor-web'
+        service.name === 'contractor-web' ||
+        service.name === 'operations-web' ||
+        service.name === 'management-web'
       ) {
         service.variables.PUBLIC_API_BASE_URL = `https://${STAGING_HOSTS['fixora-api']}`;
+      }
+      // FIX-SEC-005 Part 3b: a staff application answers on its own Staging host
+      if (service.name === 'operations-web' || service.name === 'management-web') {
+        service.variables.STAFF_APP_ORIGIN = `https://${STAGING_HOSTS[service.name]}`;
       }
       // Invitation acceptance D7 (hand-off H-B): the bounce forwards to its own environment's
       // technician origin.
@@ -3964,5 +3980,164 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
     const result = run('plan', decided(), fake, {}, ['--environment', 'staging']);
     assert.equal(result.code, 2);
     assert.deepEqual(fake.calls, []);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The staff hosts behind Cloudflare Access (FIX-SEC-005 Part 3b, OD-W8-13)
+// ---------------------------------------------------------------------------------------------
+
+describe('the staff web services behind Cloudflare Access (FIX-SEC-005 Part 3b)', () => {
+  const STAFF = ['operations-web', 'management-web'];
+  const manifests = Object.fromEntries(
+    ['development', 'staging'].map((environment) => [
+      environment,
+      JSON.parse(readFileSync(join(repoRoot, `deploy/railway/${environment}.json`), 'utf8')),
+    ]),
+  );
+  const staffServices = (environment) => STAFF.map((name) => byName(manifests[environment], name));
+
+  test('all four carry the same team domain and the same audience tag: one Access application (P3b-D2)', () => {
+    const pairs = new Set(
+      ['development', 'staging'].flatMap((environment) =>
+        staffServices(environment).map(
+          (service) =>
+            `${service.variables.STAFF_EDGE_ACCESS_TEAM_DOMAIN} ${service.variables.STAFF_EDGE_ACCESS_AUDIENCE}`,
+        ),
+      ),
+    );
+    assert.equal(pairs.size, 1);
+    const [team, audience] = [...pairs][0].split(' ');
+    assert.match(team, /^[a-z0-9-]+\.cloudflareaccess\.com$/);
+    assert.match(audience, /^[0-9a-f]{64}$/);
+  });
+
+  test('each answers on its own bound host, calls its own environment API through the server, and seals the three identity-provider names', () => {
+    for (const environment of ['development', 'staging']) {
+      const edge = JSON.parse(
+        readFileSync(join(repoRoot, `deploy/cloudflare/${environment}.json`), 'utf8'),
+      );
+      const api = byName(manifests[environment], 'fixora-api');
+      for (const service of staffServices(environment)) {
+        const host = edge.hosts[service.name];
+        assert.equal(typeof host, 'string', service.name);
+        assert.deepEqual(service.customDomains, [{ hostname: host, targetPort: 8080 }]);
+        assert.equal(service.variables.STAFF_APP_ORIGIN, `https://${host}`);
+        assert.equal(service.variables.PUBLIC_API_BASE_URL, `https://${edge.hosts['fixora-api']}`);
+        assert.equal(service.variables.PUBLIC_AUTH_PROVIDER, 'stytch');
+        assert.deepEqual(service.sealedVariables, [
+          'STYTCH_PROJECT_ID',
+          'STYTCH_SECRET',
+          'STYTCH_ENV',
+        ]);
+        // the same three names the API seals: the owner sets the same values on both (plan section 15.2)
+        for (const name of service.sealedVariables) assert.ok(api.sealedVariables.includes(name));
+        assert.equal(
+          Object.hasOwn(service.variables, 'STAFF_PROVIDER_API_ORIGIN'),
+          false,
+          'never on a deployed service',
+        );
+      }
+    }
+  });
+
+  test('no staff origin is a CORS origin of the API: their browsers call only their own origin', () => {
+    for (const environment of ['development', 'staging']) {
+      const cors = byName(manifests[environment], 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS;
+      assert.doesNotMatch(cors, /operations|management/);
+    }
+  });
+});
+
+describe('Production staff services without a host (FIX-SEC-005 Part 3b)', () => {
+  const production = () =>
+    JSON.parse(readFileSync(join(repoRoot, 'deploy/railway/production.json'), 'utf8'));
+  const productionContext = loadContext(repoRoot, { environment: 'production' });
+  const findings = (manifest) =>
+    checkManifest(manifest, { ...productionContext }).map((item) => `${item.code} ${item.service}`);
+
+  test('the committed Production manifest passes without the host-dependent staff keys', () => {
+    const manifest = production();
+    for (const name of ['operations-web', 'management-web']) {
+      for (const key of [
+        'STAFF_APP_ORIGIN',
+        'STAFF_EDGE_ACCESS_TEAM_DOMAIN',
+        'STAFF_EDGE_ACCESS_AUDIENCE',
+        'PUBLIC_AUTH_PROVIDER',
+      ]) {
+        assert.equal(Object.hasOwn(byName(manifest, name).variables, key), false, `${name} ${key}`);
+      }
+    }
+    assert.deepEqual(findings(manifest), []);
+  });
+
+  test('a Production staff service seals nothing until an adapter is switched on', () => {
+    const manifest = production();
+    byName(manifest, 'operations-web').sealedVariables = ['STYTCH_SECRET'];
+    assert.ok(findings(manifest).includes('RAILWAY_PRODUCTION operations-web'));
+  });
+
+  test('once a Production staff role is bound its keys are required again', () => {
+    const manifest = production();
+    const bound = new Map([['operations-web', 'ops.example.com']]);
+    const found = checkManifest(manifest, {
+      ...productionContext,
+      edge: { ...productionContext.edge, bound },
+    }).map((item) => `${item.code} ${item.service} ${item.message}`);
+    for (const key of [
+      'PUBLIC_AUTH_PROVIDER',
+      'STAFF_APP_ORIGIN',
+      'STAFF_EDGE_ACCESS_TEAM_DOMAIN',
+      'STAFF_EDGE_ACCESS_AUDIENCE',
+      'STYTCH_PROJECT_ID',
+      'STYTCH_SECRET',
+      'STYTCH_ENV',
+    ]) {
+      assert.ok(
+        found.some(
+          (line) =>
+            line.startsWith('RAILWAY_VARIABLE_MISSING operations-web') && line.includes(key),
+        ),
+        key,
+      );
+    }
+  });
+});
+
+describe('staff sessions in Redis (FIX-SEC-005 Part 3c, ADR-0022)', () => {
+  const STAFF = ['operations-web', 'management-web'];
+  const manifests = () =>
+    ['development', 'staging'].map((environment) =>
+      JSON.parse(readFileSync(join(repoRoot, `deploy/railway/${environment}.json`), 'utf8')),
+    );
+
+  test('both staff services in both environments hold the private Redis reference, and no other web service does', () => {
+    for (const manifest of manifests()) {
+      for (const service of manifest.services) {
+        if (service.type !== 'web') continue;
+        assert.equal(
+          service.variables.REDIS_URL,
+          STAFF.includes(service.name) ? reference('redis.REDIS_URL') : undefined,
+          service.name,
+        );
+      }
+    }
+  });
+
+  test('a literal or a public reference on a staff service is refused, and any other web service may not carry the key', () => {
+    const [development] = manifests();
+    byName(development, 'operations-web').variables.REDIS_URL = reference('redis.REDIS_PUBLIC_URL');
+    assert.ok(
+      checkManifest(development, { ...context }).some(
+        (item) => item.code === 'RAILWAY_VARIABLE_REFERENCE' && item.service === 'operations-web',
+      ),
+    );
+    const [other] = manifests();
+    byName(other, 'homeowner-web').variables.REDIS_URL = reference('redis.REDIS_URL');
+    assert.ok(
+      checkManifest(other, { ...context }).some(
+        (item) => item.code === 'RAILWAY_VARIABLE_UNKNOWN' && item.service === 'homeowner-web',
+      ),
+    );
   });
 });

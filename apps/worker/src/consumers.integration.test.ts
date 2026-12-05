@@ -549,8 +549,12 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
   });
 
   /** The router and a durable event for the tests that drive `process` and `onExhausted` directly. */
-  async function directRouter(consumers: readonly EventConsumer[]) {
+  async function directRouter(
+    consumers: readonly EventConsumer[],
+    keepOutBefore?: { consumers: ReadonlySet<string>; recordedBefore: Date },
+  ) {
     const router = createConsumerRouter({
+      ...(keepOutBefore === undefined ? {} : { keepOutBefore }),
       database: db(),
       contracts,
       consumers,
@@ -619,6 +623,37 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     await router.process({ ...job(1), data: { ...genuine, payload: reordered } });
     expect(await grants(created.propertyId)).toHaveLength(1);
     expect(owner.householdId).toBe((await grants(created.propertyId))[0]?.household_id);
+  });
+
+  test('FIX-PLAT-011 V-5: a job published for one consumer never runs a held-back consumer on an event recorded before the watermark; one recorded after runs both', async () => {
+    const ran: string[] = [];
+    const record =
+      (name: string): EventConsumer['handle'] =>
+      () => {
+        ran.push(name);
+        return Promise.resolve('applied' as const);
+      };
+    const held = fixtureConsumer('growth.fixture-held', record('held'));
+    const other = fixtureConsumer('customer-identity.fixture-other', record('other'));
+    const before = await directRouter([held, other], {
+      consumers: new Set([held.name]),
+      recordedBefore: new Date(Date.now() + 60_000),
+    });
+    await before.router.process(before.job(1));
+    expect(ran).toEqual(['other']);
+    expect(
+      await ta().rows(
+        'SELECT 1 FROM platform.idempotency_records WHERE idempotency_key = $1 AND operation = $2',
+        [before.created.eventId, `event-consumer:${held.name}`],
+      ),
+    ).toHaveLength(0);
+    ran.length = 0;
+    const after = await directRouter([held, other], {
+      consumers: new Set([held.name]),
+      recordedBefore: new Date(Date.now() - 3_600_000),
+    });
+    await after.router.process(after.job(1));
+    expect(ran.sort()).toEqual(['held', 'other']);
   });
 
   test('review C: replaying a parked job resolves its job_failures row on the first delivery', async () => {

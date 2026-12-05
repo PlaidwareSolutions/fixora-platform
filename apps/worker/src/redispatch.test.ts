@@ -44,7 +44,7 @@ function script(rows: readonly RowSpec[], markers: string[] = [], openFailures: 
     payload_json: { secret: 'payload-value' },
     metadata_json: {},
     occurred_at: NOW,
-    recorded_at: NOW,
+    recorded_at: new Date(NOW.getTime() - (r.ageMs ?? 60_000)),
     correlation_id: `corr-${String(r.n)}`,
     causation_id: null,
     market_id: null,
@@ -140,6 +140,7 @@ function build(
     consumers?: ReturnType<typeof consumer>[];
     pageSize?: number;
     telemetry?: Telemetry;
+    keepOutBefore?: { consumers: ReadonlySet<string>; recordedBefore: Date };
   } = {},
 ) {
   const sink = createMemorySink();
@@ -157,6 +158,7 @@ function build(
     settings: { ...EVENT_REDISPATCH_SETTINGS, pageSize: extra.pageSize ?? 50 },
     maxAgeMs: MAX_AGE,
     clock: () => NOW,
+    ...(extra.keepOutBefore === undefined ? {} : { keepOutBefore: extra.keepOutBefore }),
   });
   const context = {
     signal: new AbortController().signal,
@@ -223,6 +225,53 @@ describe('the detection rule', () => {
     expect(
       sink.records.filter((r) => r.message === 'event redispatched').map((l) => l.consumer),
     ).toEqual([OTHER_CONSUMER]);
+  });
+});
+
+describe('FIX-PLAT-011 V-5: the fixture watermark', () => {
+  const WATERMARK = new Date(NOW.getTime() - DAY);
+  const keepOut = { consumers: new Set([OTHER_CONSUMER]), recordedBefore: WATERMARK };
+
+  test('a published, unsettled row older than the watermark is not handed to a held-back consumer; a newer one is', async () => {
+    const db = script([
+      { n: 1, ageMs: 3 * DAY },
+      { n: 2, ageMs: 60_000 },
+    ]);
+    const pub = publisherFake();
+    const { job, context, sink } = build(db, pub, {
+      consumers: [consumer(OTHER_CONSUMER)],
+      keepOutBefore: keepOut,
+    });
+    const result = await job.run(context);
+    // the old row is owed to nobody: settled, never sent
+    expect(db.settled).toEqual([idOf(1)]);
+    expect(pub.sent).toEqual([idOf(2)]);
+    expect(result.summary).toMatchObject({ scanned: 2, settled: 1, redispatched: 1, expired: 0 });
+    expect(
+      sink.records.filter((r) => r.message === 'event redispatched').map((l) => l.consumer),
+    ).toEqual([OTHER_CONSUMER]);
+  });
+
+  test('another consumer is still owed the old row: only the held-back one is left out', async () => {
+    const db = script([{ n: 1, ageMs: 3 * DAY }]);
+    const pub = publisherFake();
+    const { job, context, sink } = build(db, pub, {
+      consumers: [consumer(PROPERTY_CONSUMER), consumer(OTHER_CONSUMER)],
+      keepOutBefore: keepOut,
+    });
+    await job.run(context);
+    expect(pub.sent).toEqual([idOf(1)]);
+    expect(
+      sink.records.filter((r) => r.message === 'event redispatched').map((l) => l.consumer),
+    ).toEqual([PROPERTY_CONSUMER]);
+  });
+
+  test('without the option (every deployment but a fixture run) the old row is redispatched as before', async () => {
+    const db = script([{ n: 1, ageMs: 3 * DAY }]);
+    const pub = publisherFake();
+    const { job, context } = build(db, pub, { consumers: [consumer(OTHER_CONSUMER)] });
+    await job.run(context);
+    expect(pub.sent).toEqual([idOf(1)]);
   });
 });
 

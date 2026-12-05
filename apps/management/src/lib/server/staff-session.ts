@@ -27,6 +27,7 @@ export function createManagementStaffSessionLayer(
   const { staffSession } = loadServerSettings(source);
   if (staffSession === undefined) return undefined;
   return createStaffAppLayer({
+    appName: 'management-web',
     settings: staffSession,
     cookieName: MANAGEMENT_SESSION_COOKIE,
     operations: FORWARDED_OPERATIONS,
