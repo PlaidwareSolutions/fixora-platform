@@ -1,0 +1,306 @@
+#!/usr/bin/env node
+/**
+ * Staff sign-in for the staff script (Development only; FIX-SEC-005 follow-up, runbook staff-script.md).
+ *
+ * Why it exists. Since FIX-SEC-005 Part 1 the Operations console keeps the provider session on its
+ * server and gives the browser only an HttpOnly cookie that is a key to it, so there is no session
+ * value to copy from the browser for `staff-call.mjs`. This helper signs a staff member in at the
+ * identity provider from their own terminal, with both factors, and hands the session to the script
+ * through the environment of a child process and nowhere else.
+ *
+ *   node scripts/staff/staff-sign-in.mjs --environment development
+ *       signs in, then starts your shell with the session set; `exit` ends the shell and revokes it
+ *   node scripts/staff/staff-sign-in.mjs --environment development -- call listPolicies --environment development
+ *       signs in, runs that one staff-call.mjs command, revokes the session
+ *
+ * Boundaries (all enforced below and in the tests):
+ * - Development only: `--environment development`; the project id must be a Stytch TEST project
+ *   (`project-test-...`) and the host is the vendor's test host. Staging and live are refused.
+ * - It asks for the project id, the project secret (hidden), your work email, the email code
+ *   (hidden) and the authenticator code (hidden). Nothing is read from arguments or files, and
+ *   nothing is written: no file, no log line, no audit line of its own (staff-call.mjs keeps the
+ *   audit). The secret and the session never appear in an argument, an error or a printed line.
+ * - The sign-in is the console's own: the login-only email code, then the authenticator code on that
+ *   same session (`/v1/otps/email/send`, `/v1/otps/authenticate`, `/v1/totps/authenticate`), so the
+ *   API sees two distinct factors exactly as for a console sign-in. It creates no provider user and
+ *   enrols nothing (enrolment stays in the console, docs/runbooks/staff-second-factor.md).
+ * - The session lasts as long as the provider's staff session (8 hours, the API enforces it). The
+ *   helper revokes it when the child ends. The project secret is dropped from the child's
+ *   environment, which holds only FIXORA_STAFF_SESSION in addition to your own.
+ */
+import { spawn } from 'node:child_process';
+import { resolve, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const TOKEN_VARIABLE = 'FIXORA_STAFF_SESSION';
+export const STYTCH_TEST_HOST = 'https://test.stytch.com';
+const PROJECT_ID = /^project-test-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const CODE = /^[0-9]{6}$/;
+const TOKEN = /^[\x21-\x7e]{1,8192}$/;
+const SESSION_MINUTES = 480;
+const TIMEOUT_MS = 30_000;
+
+export class SignInError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'SignInError';
+    this.code = code;
+  }
+}
+
+const refuse = (code, message) => {
+  throw new SignInError(code, message);
+};
+
+/** The one environment this helper serves. */
+export function checkEnvironment(value) {
+  if (value !== 'development') {
+    refuse(
+      'SIGNIN_ENVIRONMENT',
+      'this helper signs in to Development only (--environment development); Staging and Production are not served',
+    );
+  }
+  return value;
+}
+
+export function checkProjectId(value) {
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!PROJECT_ID.test(id)) {
+    refuse('SIGNIN_PROJECT', 'the project id must be a Stytch TEST project id (project-test-...)');
+  }
+  return id;
+}
+
+export function checkEmail(value) {
+  const email = typeof value === 'string' ? value.trim() : '';
+  if (!EMAIL.test(email)) refuse('SIGNIN_EMAIL', 'the email address is not readable');
+  return email;
+}
+
+export function checkCode(value) {
+  const code = typeof value === 'string' ? value.trim() : '';
+  if (!CODE.test(code)) refuse('SIGNIN_CODE', 'a code is six digits');
+  return code;
+}
+
+/** One vendor call. The answer is reduced to its status and error type; nothing else is kept in an error. */
+async function call({ fetchImpl, projectId, secret }, path, body) {
+  const pair = Buffer.from(`${projectId}:${secret}`, 'utf8').toString('base64');
+  let response;
+  try {
+    response = await fetchImpl(`${STYTCH_TEST_HOST}${path}`, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { authorization: `Basic ${pair}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    refuse('SIGNIN_UNAVAILABLE', 'the identity provider could not be reached');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(await response.text());
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    const type =
+      typeof parsed?.error_type === 'string' ? parsed.error_type.slice(0, 64) : 'unknown';
+    refuse(
+      response.status === 429 ? 'SIGNIN_RATE_LIMITED' : 'SIGNIN_REFUSED',
+      `the identity provider refused the step (status ${String(response.status)}, ${type})`,
+    );
+  }
+  if (parsed === null || typeof parsed !== 'object') {
+    refuse('SIGNIN_UNAVAILABLE', 'the identity provider answered something unreadable');
+  }
+  return parsed;
+}
+
+function tokenOf(answer, field) {
+  const value = answer[field];
+  if (typeof value !== 'string' || !TOKEN.test(value)) {
+    refuse('SIGNIN_UNAVAILABLE', `the identity provider's answer had no usable ${field}`);
+  }
+  return value;
+}
+
+/**
+ * Both factors, in the console's order. `ask(name, hidden)` returns what the person typed. Returns
+ * `{ sessionToken, revoke }`; `revoke()` ends the session at the provider and never throws.
+ */
+export async function signIn({ ask, fetchImpl = fetch }) {
+  const projectId = checkProjectId(await ask('Stytch TEST project id', false));
+  const secret = (await ask('Stytch project secret', true)).trim();
+  if (!TOKEN.test(secret)) refuse('SIGNIN_SECRET', 'the project secret is empty or unreadable');
+  const context = { fetchImpl, projectId, secret };
+  const email = checkEmail(await ask('Your staff work email', false));
+
+  // login only: an address the provider does not know creates nothing and sends nothing
+  const sent = await call(context, '/v1/otps/email/send', { email, expiration_minutes: 10 });
+  const methodId = tokenOf(sent, sent.email_id === undefined ? 'method_id' : 'email_id');
+  const code = checkCode(await ask('Email code', true));
+  const first = await call(context, '/v1/otps/authenticate', {
+    method_id: methodId,
+    code,
+    session_duration_minutes: SESSION_MINUTES,
+  });
+  const firstToken = tokenOf(first, 'session_token');
+  const userId = first.user_id ?? first.session?.user_id;
+  if (typeof userId !== 'string' || userId === '') {
+    refuse('SIGNIN_UNAVAILABLE', "the identity provider's answer had no user");
+  }
+  // no duration: the factor joins this session and must not extend it
+  const totpCode = checkCode(await ask('Authenticator app code', true));
+  let second;
+  try {
+    second = await call(context, '/v1/totps/authenticate', {
+      user_id: userId,
+      totp_code: totpCode,
+      session_token: firstToken,
+    });
+  } catch (error) {
+    await revokeQuietly(context, firstToken);
+    throw error;
+  }
+  const sessionToken = tokenOf(second, 'session_token');
+  return {
+    sessionToken,
+    revoke: () => revokeQuietly(context, sessionToken),
+  };
+}
+
+async function revokeQuietly(context, sessionToken) {
+  try {
+    await call(context, '/v1/sessions/revoke', { session_token: sessionToken });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The child's environment: the person's own, without any Stytch key, plus the session. */
+export function childEnvironment(env, sessionToken) {
+  const next = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (name.startsWith('STYTCH_') || name === TOKEN_VARIABLE) continue;
+    next[name] = value;
+  }
+  next[TOKEN_VARIABLE] = sessionToken;
+  return next;
+}
+
+/** What to run: the staff script for `-- <args>`, otherwise the person's own shell. */
+export function childCommand(rest, env, root) {
+  if (rest.length === 0) {
+    return { command: env.SHELL && env.SHELL !== '' ? env.SHELL : '/bin/sh', args: [] };
+  }
+  return {
+    command: process.execPath,
+    args: [join(root, 'scripts', 'staff', 'staff-call.mjs'), ...rest],
+  };
+}
+
+export function parseArguments(argv) {
+  const split = argv.indexOf('--');
+  const own = split === -1 ? argv : argv.slice(0, split);
+  const rest = split === -1 ? [] : argv.slice(split + 1);
+  if (own.length !== 2 || own[0] !== '--environment') {
+    refuse('SIGNIN_USAGE', USAGE);
+  }
+  return { environment: checkEnvironment(own[1]), rest };
+}
+
+function promptOnTerminal(question, hidden) {
+  return new Promise((done, fail) => {
+    const { stdin, stderr } = process;
+    if (!stdin.isTTY) {
+      fail(new SignInError('SIGNIN_USAGE', 'run this in a terminal: it asks for the codes'));
+      return;
+    }
+    stderr.write(`${question}${hidden ? ' (hidden)' : ''}: `);
+    if (hidden) stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    let value = '';
+    const finish = (error) => {
+      if (hidden) stdin.setRawMode(false);
+      stdin.removeListener('data', onData);
+      stdin.pause();
+      while (stdin.read() !== null);
+      if (hidden) stderr.write('\n');
+      if (error) fail(error);
+      else done(value);
+    };
+    function onData(chunk) {
+      for (const char of chunk) {
+        if (char === '\r' || char === '\n') return finish();
+        if (char === '\u0003') return finish(new SignInError('SIGNIN_USAGE', 'interrupted'));
+        if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
+        else value += char;
+      }
+      return undefined;
+    }
+    stdin.on('data', onData);
+  });
+}
+
+const USAGE = [
+  'Usage: node scripts/staff/staff-sign-in.mjs --environment development',
+  '       node scripts/staff/staff-sign-in.mjs --environment development -- <staff-call.mjs arguments>',
+  'Development only. It asks for the Stytch TEST project id, the project secret, your work email and',
+  'both codes at the terminal; nothing is read from arguments or files, and nothing is written.',
+].join('\n');
+
+export async function main(argv, env = process.env, deps = {}) {
+  const ask = deps.ask ?? promptOnTerminal;
+  const print = deps.print ?? ((line) => process.stderr.write(`${line}\n`));
+  const root = resolve(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+  let session;
+  try {
+    const { rest } = parseArguments(argv);
+    session = await signIn({ ask, fetchImpl: deps.fetchImpl ?? fetch });
+    print(
+      rest.length === 0
+        ? `Signed in with both factors. ${TOKEN_VARIABLE} is set in this shell only; type exit to end the session at the provider.`
+        : 'Signed in with both factors.',
+    );
+    const { command, args } = childCommand(rest, env, root);
+    const code = await (deps.run ?? runChild)(
+      command,
+      args,
+      childEnvironment(env, session.sessionToken),
+    );
+    return code;
+  } catch (error) {
+    print(
+      error instanceof SignInError
+        ? `${error.code}: ${error.message}`
+        : 'SIGNIN_UNAVAILABLE: the sign-in stopped before it finished',
+    );
+    return error instanceof SignInError && error.code === 'SIGNIN_USAGE' ? 2 : 1;
+  } finally {
+    if (session !== undefined) {
+      const revoked = await session.revoke();
+      print(
+        revoked
+          ? 'The session was revoked at the provider.'
+          : 'The session could not be revoked here: it ends by itself within 8 hours; sign out in the console or ask the owner to revoke it in the Stytch dashboard.',
+      );
+    }
+  }
+}
+
+function runChild(command, args, env) {
+  return new Promise((done) => {
+    const child = spawn(command, args, { env, stdio: 'inherit' });
+    child.on('error', () => done(1));
+    child.on('exit', (code) => done(code ?? 1));
+  });
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}
