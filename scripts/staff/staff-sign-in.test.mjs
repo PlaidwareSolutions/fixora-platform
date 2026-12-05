@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  SignInError,
+  TOKEN_VARIABLE,
+  checkEnvironment,
+  checkProjectId,
+  childCommand,
+  childEnvironment,
+  main,
+  parseArguments,
+  signIn,
+} from './staff-sign-in.mjs';
+
+const PROJECT = 'project-test-11111111-2222-4333-8444-555555555555';
+const SECRET = 'canary-project-secret-0123456789';
+const FIRST = 'canary-first-session-token';
+const SECOND = 'canary-second-session-token';
+const EMAIL = 'staff@example.test';
+
+const answers = (map) => async (name) => map[name];
+const asks = {
+  'Stytch TEST project id': PROJECT,
+  'Stytch project secret': SECRET,
+  'Your staff work email': EMAIL,
+  'Email code': '123456',
+  'Authenticator app code': '654321',
+};
+
+function provider({ failTotp = false } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body, authorization: init.headers.authorization });
+    const path = new URL(url).pathname;
+    const reply = (status, json) => ({
+      ok: status < 300,
+      status,
+      text: async () => JSON.stringify(json),
+    });
+    if (path === '/v1/otps/email/send') return reply(200, { email_id: 'email-id-1' });
+    if (path === '/v1/otps/authenticate') {
+      return reply(200, {
+        user_id: 'user-test-1',
+        session_token: FIRST,
+        session: { user_id: 'user-test-1' },
+      });
+    }
+    if (path === '/v1/totps/authenticate') {
+      return failTotp
+        ? reply(401, { error_type: 'totp_code_not_found' })
+        : reply(200, { user_id: 'user-test-1', session_token: SECOND });
+    }
+    if (path === '/v1/sessions/revoke') return reply(200, {});
+    return reply(404, {});
+  };
+  return { calls, fetchImpl };
+}
+
+describe('the arguments', () => {
+  test('Development only', () => {
+    assert.equal(checkEnvironment('development'), 'development');
+    for (const bad of ['staging', 'production', '', undefined]) {
+      assert.throws(() => checkEnvironment(bad), { code: 'SIGNIN_ENVIRONMENT' });
+    }
+    assert.deepEqual(parseArguments(['--environment', 'development']), {
+      environment: 'development',
+      rest: [],
+    });
+    assert.deepEqual(
+      parseArguments(['--environment', 'development', '--', 'call', 'listPolicies']).rest,
+      ['call', 'listPolicies'],
+    );
+    for (const bad of [
+      [],
+      ['--environment'],
+      ['development'],
+      ['--environment', 'development', 'x'],
+    ]) {
+      assert.throws(() => parseArguments(bad), SignInError);
+    }
+  });
+
+  test('only a Stytch TEST project id is accepted', () => {
+    assert.equal(checkProjectId(PROJECT), PROJECT);
+    for (const bad of ['project-live-11111111-2222-4333-8444-555555555555', 'x', '', undefined]) {
+      assert.throws(() => checkProjectId(bad), { code: 'SIGNIN_PROJECT' });
+    }
+  });
+});
+
+describe('the sign-in', () => {
+  test('email code, then the authenticator on the same session, no duration on the second', async () => {
+    const { calls, fetchImpl } = provider();
+    const session = await signIn({ ask: answers(asks), fetchImpl });
+    assert.equal(session.sessionToken, SECOND);
+    assert.deepEqual(
+      calls.map((c) => new URL(c.url).pathname),
+      ['/v1/otps/email/send', '/v1/otps/authenticate', '/v1/totps/authenticate'],
+    );
+    assert.ok(calls.every((c) => c.url.startsWith('https://test.stytch.com/')));
+    assert.equal(calls[1].body.session_duration_minutes, 480);
+    assert.equal('session_duration_minutes' in calls[2].body, false);
+    assert.equal(calls[2].body.session_token, FIRST);
+    assert.equal(
+      calls[0].authorization,
+      `Basic ${Buffer.from(`${PROJECT}:${SECRET}`).toString('base64')}`,
+    );
+    assert.equal(await session.revoke(), true);
+    assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+    assert.equal(calls.at(-1).body.session_token, SECOND);
+  });
+
+  test('a refused authenticator code revokes the first session and leaks nothing', async () => {
+    const { calls, fetchImpl } = provider({ failTotp: true });
+    await assert.rejects(signIn({ ask: answers(asks), fetchImpl }), (error) => {
+      assert.equal(error.code, 'SIGNIN_REFUSED');
+      for (const secret of [SECRET, FIRST, SECOND, '654321'])
+        assert.ok(!error.message.includes(secret));
+      return true;
+    });
+    assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+    assert.equal(calls.at(-1).body.session_token, FIRST);
+  });
+
+  test('a malformed code is refused before any call', async () => {
+    const { calls, fetchImpl } = provider();
+    await assert.rejects(signIn({ ask: answers({ ...asks, 'Email code': 'abc' }), fetchImpl }), {
+      code: 'SIGNIN_CODE',
+    });
+    assert.equal(calls.length, 1);
+  });
+});
+
+describe('the child', () => {
+  test('gets the session and no Stytch key; the parent environment is untouched', () => {
+    const env = {
+      PATH: '/bin',
+      STYTCH_SECRET: 'x',
+      STYTCH_PROJECT_ID: 'y',
+      [TOKEN_VARIABLE]: 'old',
+    };
+    const next = childEnvironment(env, SECOND);
+    assert.deepEqual(next, { PATH: '/bin', [TOKEN_VARIABLE]: SECOND });
+    assert.equal(env[TOKEN_VARIABLE], 'old');
+  });
+
+  test('a shell, or the staff script with the arguments after --', () => {
+    assert.equal(childCommand([], { SHELL: '/bin/zsh' }, '/r').command, '/bin/zsh');
+    assert.equal(childCommand([], {}, '/r').command, '/bin/sh');
+    const one = childCommand(['call', 'listPolicies'], {}, '/r');
+    assert.deepEqual(one.args, ['/r/scripts/staff/staff-call.mjs', 'call', 'listPolicies']);
+  });
+
+  test('main passes the session only in the environment, prints no secret and revokes', async () => {
+    const { calls, fetchImpl } = provider();
+    const printed = [];
+    const seen = [];
+    const code = await main(
+      ['--environment', 'development', '--', 'list'],
+      { PATH: '/bin' },
+      {
+        ask: answers(asks),
+        fetchImpl,
+        print: (line) => printed.push(line),
+        run: async (command, args, env) => {
+          seen.push({ command, args, env });
+          return 0;
+        },
+      },
+    );
+    assert.equal(code, 0);
+    assert.equal(seen[0].env[TOKEN_VARIABLE], SECOND);
+    assert.ok(!seen[0].args.some((a) => a.includes(SECOND) || a.includes(SECRET)));
+    const text = printed.join('\n');
+    for (const secret of [SECRET, FIRST, SECOND]) assert.ok(!text.includes(secret));
+    assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+  });
+
+  test('main refuses Staging before asking anything', async () => {
+    let asked = false;
+    const code = await main(
+      ['--environment', 'staging'],
+      {},
+      {
+        ask: async () => {
+          asked = true;
+          return '';
+        },
+        print: () => undefined,
+      },
+    );
+    assert.equal(code, 1);
+    assert.equal(asked, false);
+  });
+});

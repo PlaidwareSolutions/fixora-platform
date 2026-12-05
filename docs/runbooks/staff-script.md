@@ -10,20 +10,28 @@ This is the committed script those decisions name. It is for the internal alpha 
 - It may call every operation under `/api/v1/manage/`, every plain read, and four named mutations: two staff ones (`inviteToOrganization`, `revokeOrganizationInvitation`) and the technician's own two profile steps (`createTechnicianProfile`, `submitTechnicianProfile`; see "The technician's own two steps" below). `node scripts/staff/staff-call.mjs list` prints them. Anything else is refused.
 - It targets Development or Staging only, at the API host of `deploy/cloudflare/<environment>.json`. There is no production target and no host option.
 - It grants nothing. The API decides every call: the role, two factors, a session no older than 8 hours, and for power actions a sign-in within 15 minutes ([Staff second factor](staff-second-factor.md)). The API's audit row, with the actor's internal id, is the authoritative record; the local file is run evidence.
-- It never signs in, never sees a sign-in code, and never prints or stores the session.
+- It never signs in, never sees a sign-in code, and never prints or stores the session (signing in is `staff-sign-in.mjs`, a separate helper for Development; see "Before a run").
 
 ## Before a run
 
 1. **Be a staff identity.** A `platform_admin` assignment with an authenticator enrolled. A fresh environment has no first administrator: the first one is created by the owner-approved bootstrap, never by this script.
-2. **Sign in yourself, with both factors**, in the Operations console. On Staging the console has no public host yet (OD-SEC-002-06, OD-SEC-002-07 open), so it is run locally over https and the owner decides, for that session only, whether its origin is added to the Staging API's allowed origins; the origin is removed when the session ends. Never add an `http://localhost` origin, and never change a deployed service's `APP_ENV`.
-3. **Hand the session to your own terminal, not to anyone else.** In the browser's developer tools, copy the value of the `stytch_session` cookie of the console's origin. Then, in the terminal that will run the script:
+2. **Sign in yourself, with both factors, from your own terminal.** The Operations console cannot hand you a session: since FIX-SEC-005 Part 1 its browser holds only an HttpOnly `__Host-fixora-ops` cookie, a key to a session kept on the console's server, so there is nothing to copy from the browser (an earlier version of this step said to copy `stytch_session`; that no longer works). For **Development**, use the sign-in helper, which does the console's own sign-in (the login-only email code, then the authenticator code on the same session) at the identity provider and puts the session in the environment of a child process only:
+
+   ```sh
+   node scripts/staff/staff-sign-in.mjs --environment development
+   ```
+
+   It asks, at the terminal: the Stytch **test** project id (`project-test-...`), the project secret (hidden), your staff work email, the email code (hidden) and the authenticator code (hidden). The project id and secret are the Development project's, from the Stytch dashboard (the owner holds them; they are the values the API and the console use). Nothing is read from an argument or a file and nothing is written. It then starts your shell with `FIXORA_STAFF_SESSION` set for that shell only (the Stytch keys are removed from its environment); run the staff script there. `exit` ends the shell and the helper revokes the session at the provider. To run a single call instead: `node scripts/staff/staff-sign-in.mjs --environment development -- call listPolicies --environment development`. The helper refuses any environment but Development, and any project id that is not a test project; it never enrols an authenticator (that stays in the console, [Staff second factor](staff-second-factor.md)). It does not touch the console, the Cloudflare Access check or the API's allowed origins, so none of those blocks it. A power action still needs a sign-in in the last 15 minutes: sign in again when the API answers `AUTH_RECENT_SIGN_IN_REQUIRED`.
+
+   **Staging** has no helper: its sign-in is the console's, run locally over https, and the owner decides, for that session only, whether its origin is added to the Staging API's allowed origins (the origin is removed when the session ends; OD-SEC-002-06 and -07 open). Never add an `http://localhost` origin, and never change a deployed service's `APP_ENV`. Because the console does not expose the session, a Staging run needs a decision on how the script gets its session (the helper extended to the Staging project, or a console feature); until then the Staging staff legs wait.
+3. **Do not paste a session anywhere else.** With the helper you do not type a session value. If you hold one by another route, set it for one command only, never on a command line, in a file, in a chat or in a ticket:
 
    ```sh
    read -rs S   # paste, press Enter; nothing is shown. Not exported: other programs of this shell never see it
    FIXORA_STAFF_SESSION="$S" node scripts/staff/staff-call.mjs call ...
    ```
 
-   Or set nothing and paste it at the script's hidden prompt on each call (paste only after `Staff session (hidden):` appears; anything typed earlier is echoed by the terminal). Never put the value itself on a command line, in a file, in a chat or in a ticket. `unset S` when the run ends, and sign out in the console. This value is the whole session, valid until it ends, not a short-lived token.
+   Or set nothing and paste it at the script's hidden prompt on each call (paste only after `Staff session (hidden):` appears; anything typed earlier is echoed by the terminal). `unset S` when the run ends. A session value is the whole session, valid until it ends, not a short-lived token.
 
 ## Running a call
 
