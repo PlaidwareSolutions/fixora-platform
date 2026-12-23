@@ -1,0 +1,97 @@
+# FIXORA
+# Founder Decisions Needed for Wave 12
+
+**Status:** OPEN. Drafted 2026-12-23. OD-W12-01, 02, 03 and 07 are adopted at the recommended option under the owner's standing rule; the owner may change any of them. The other six are the owner's or counsel's.
+**Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Each open entry keeps its fail-closed placeholder until it is decided.
+
+## 1. What the owner must decide, and when
+
+| When | Decision | Blocks |
+| --- | --- | --- |
+| Before voice starts | OD-W12-06 (consent, with counsel) | FIX-ID-010 and every voice row after it |
+| Before a real speech vendor is connected | OD-W12-05 (vendor), OD-W12-08 (spend), OD-W12-09 (languages) | FIX-PLAT-012 Part 2 |
+| Before real users | OD-W12-04 (technicians' photos, with counsel), OD-W12-10 (accuracy); the provider terms of OD-W2-09 | Switching either feature on |
+
+Nothing here blocks the start of label reading (FIX-DIAG-013).
+
+## 2. Register
+
+### OD-W12-01 Where the wave stands and its order
+
+- **Kind.** Adopted 2026-12-23.
+- **Background.** The owner asked for both features to be planned and scheduled, and did not name a wave. Adopted: after the pilot rows in priority, label reading first, technicians before homeowners for voice.
+- **Options.** (A) A new Wave 12 that never holds the pilot. (B) Rows inside Waves 5 to 9, which would reopen their exits. (C) Before the paid pilot.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** Nothing; the owner may change it.
+
+### OD-W12-02 What reads the label
+
+- **Kind.** Adopted 2026-12-23.
+- **Background.** The approved AI provider (ADR-0016) already reads images for diagnosis, merged switched off.
+- **Options.** (A) The approved AI provider. (B) Recognition on the phone, with no photo sent, at the cost of accuracy on worn labels to be measured. (C) A new specialist vendor.
+- **Engineering recommendation.** A, measured on synthetic labels; B is the fallback if the results or the terms disappoint.
+- **Placeholder (fails closed).** The port runs on a fake only.
+
+### OD-W12-03 Is the label photo kept
+
+- **Kind.** Adopted 2026-12-23.
+- **Background.** The photo is needed only to fill the form; the saved values are the record.
+- **Options.** (A) Deleted after the read. (B) Kept with the home record as proof, which needs a retention class.
+- **Engineering recommendation.** A: the smallest amount of data; a technician can still add a photo as evidence.
+- **Placeholder (fails closed).** The photo is not stored.
+
+### OD-W12-04 Whose consent covers a technician's photo of a label in a customer's home
+
+- **Kind.** Must ask, with counsel.
+- **Background.** The photo would go to an AI vendor, and FD-14 was written for the homeowner's own media.
+- **Options.** (A) Require the homeowner's media capture consent. (B) Treat a label close-up as job data, disclosed in the terms. (C) Do not send technicians' photos to a vendor.
+- **Engineering recommendation.** A until counsel answers.
+- **Placeholder (fails closed).** Technician label reading runs on synthetic photos only.
+
+### OD-W12-05 The speech vendor
+
+- **Kind.** Must ask: vendor, spend, privacy.
+- **Background.** No speech vendor was ever chosen (OD-W2-01 chose the diagnosis provider only).
+- **Options.** (A) A contracted speech vendor behind the port, chosen on the criteria of OD-W2-01 (retention of at most 30 days, never training, US processing, a deletion route, a price Fixora can model) after a short trial on synthetic speech, with its own ADR. (B) The browser's built-in speech recognition, which may send audio to the browser's maker with no contract with Fixora. (C) No microphone button: people use the microphone key of their phone's keyboard.
+- **Engineering recommendation.** A. C costs nothing and needs no build, so it can serve until then; it has not been tested on Fixora's forms.
+- **Placeholder (fails closed).** The port runs on a fake; no microphone button is offered.
+
+### OD-W12-06 The consent for voice input
+
+- **Kind.** Must ask, with counsel.
+- **Background.** `audio_narration` was written for the diagnosis video, and technicians have no voice consent.
+- **Options.** (A) A new, separate consent for voice input, for homeowners and technicians. (B) Widen `audio_narration` to cover dictation, with a matching technician consent.
+- **Engineering recommendation.** A: each consent keeps one purpose. Counsel is asked about bystanders' voices and the biometric question already in the counsel brief.
+- **Placeholder (fails closed).** The consent cannot be granted, so voice input is not offered.
+
+### OD-W12-07 Are recordings kept
+
+- **Kind.** Adopted 2026-12-23.
+- **Background.** The recording is needed only to produce the text the person then checks.
+- **Options.** (A) Deleted once the text is returned. (B) Kept for quality checks, which needs a consent and a retention class.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** No recording is stored.
+
+### OD-W12-08 Spend limits for label reading and speech
+
+- **Kind.** Must ask: spend.
+- **Background.** The $50 monthly AI ceiling (OD-W2-12) was set for diagnosis.
+- **Options.** (A) Share that ceiling. (B) A separate ceiling for each use.
+- **Engineering recommendation.** None: a value is the owner's.
+- **Placeholder (fails closed).** No real provider call outside an approved trial.
+
+### OD-W12-09 Languages for voice input
+
+- **Kind.** Must ask, before Lane B Part 2.
+- **Background.** The vendor trial must test the languages people will speak.
+- **Options.** (A) English. (B) English and Spanish.
+- **Engineering recommendation.** None: a market choice.
+- **Placeholder (fails closed).** English only, in tests.
+
+### OD-W12-10 How accurate is good enough for real users
+
+- **Kind.** Must ask, after the trials.
+- **Background.** Each trial records results per field.
+- **Options.** (A) The owner sets the bar from the measured results. (B) No bar, relying on the person's check.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** Not switched on for real users.

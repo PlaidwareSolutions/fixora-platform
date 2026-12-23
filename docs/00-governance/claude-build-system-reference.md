@@ -383,6 +383,7 @@ Wave 8 - Operations hardening
 Wave 9 - Growth + intelligence
 Wave 10 - Ecosystem + advanced capabilities
 Wave 11 - Production hardening / controlled paid pilot
+Wave 12 - Low-typing input: label reading and voice (added 2026-12-23; never holds the pilot)
 ```
 
 A later wave may begin early only when dependencies are satisfied and architecture remains stable.
