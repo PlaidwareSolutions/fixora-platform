@@ -2358,3 +2358,84 @@ requirements:
   deps: 'FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-PROD-002'
   priority: P0
   status: PLANNED
+- id: FIX-DIAG-013
+  title: 'Diagnosis & AI: read make, model and serial number from an equipment label photo'
+  category: Domain
+  wave: 12
+  owner: diagnosis-ai
+  clients: '-'
+  deps: 'FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-DATA-004, FIX-ID-005, FIX-API-003'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-023
+  title: 'Homeowner: photograph an equipment label instead of typing it'
+  category: Client
+  wave: 12
+  owner: platform
+  clients: Homeowner
+  deps: 'FIX-DIAG-013, FIX-HO-002, FIX-HO-003, FIX-HO-005, FIX-HOME-002'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-023
+  title: 'Technician: photograph a part or equipment label instead of typing it'
+  category: Client
+  wave: 12
+  owner: platform
+  clients: Technician
+  deps: 'FIX-DIAG-013, FIX-TECH-011, FIX-TECH-016, FIX-SVC-008'
+  priority: P1
+  status: PLANNED
+- id: FIX-ID-010
+  title: 'Customer & Identity: consent to voice input for homeowners and technicians'
+  category: Domain
+  wave: 12
+  owner: customer-identity
+  clients: '-'
+  deps: 'FIX-ID-002, FIX-ID-004, FIX-ID-005'
+  priority: P1
+  status: PLANNED
+- id: FIX-PLAT-012
+  title: 'Speech-to-text for forms: provider port, vendor adapter and dictation route'
+  category: Platform
+  wave: 12
+  owner: platform
+  clients: '-'
+  deps: 'FIX-PLAT-008, FIX-DIAG-006, FIX-SEC-001, FIX-SEC-002, FIX-API-003, FIX-ID-010'
+  priority: P1
+  status: PLANNED
+- id: FIX-DIAG-014
+  title: 'Diagnosis & AI: turn a dictated note into proposed form values'
+  category: Domain
+  wave: 12
+  owner: diagnosis-ai
+  clients: '-'
+  deps: 'FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-PLAT-012'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-024
+  title: 'Technician: speak findings, tasks, parts and scope instead of typing'
+  category: Client
+  wave: 12
+  owner: platform
+  clients: Technician
+  deps: 'FIX-PLAT-012, FIX-DIAG-014, FIX-ID-010, FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-011, FIX-TECH-016, FIX-TECH-022'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-024
+  title: 'Homeowner: speak the problem description and notes instead of typing'
+  category: Client
+  wave: 12
+  owner: platform
+  clients: Homeowner
+  deps: 'FIX-PLAT-012, FIX-ID-010, FIX-HO-004, FIX-HO-014, FIX-HO-016'
+  priority: P1
+  status: PLANNED
+- id: FIX-VS-013
+  title: 'Label reading and voice input end-to-end'
+  category: Vertical Slice
+  wave: 12
+  owner: diagnosis-ai/platform
+  clients: Homeowner/Technician
+  deps: 'FIX-DIAG-013, FIX-HO-023, FIX-TECH-023, FIX-ID-010, FIX-PLAT-012, FIX-DIAG-014, FIX-TECH-024, FIX-HO-024'
+  priority: P1
+  status: PLANNED

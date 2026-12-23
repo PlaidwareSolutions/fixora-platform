@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 262  
+**Total catalog items:** 271  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -25,6 +25,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | 9 | Growth + Intelligence |
 | 10 | Ecosystem |
 | 11 | Production Hardening / Controlled Paid Pilot |
+| 12 | Low-Typing Input (label reading and voice) |
 
 # 3. Requirement Catalog
 
@@ -292,6 +293,15 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-PROD-006` | Operational runbooks and escalation ownership | Production Hardening | 11 | platform | - | FIX-DATA-006, FIX-OBS-002, FIX-OBS-003, FIX-EVT-003B, FIX-HO-001, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006, FIX-DEP-008 | P0 |
 | `FIX-PROD-007` | Paid-pilot readiness checklist | Production Hardening | 11 | platform | - | FIX-DEP-003, FIX-DEP-008, FIX-PROD-001, FIX-PROD-002, FIX-PROD-003, FIX-PROD-004, FIX-PROD-005, FIX-PROD-006, FIX-PROD-008, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008 | P0 |
 | `FIX-PROD-008` | Production activation: release gates, live providers and approved content, one switch at a time (W11-C5) | Production Hardening | 11 | platform | - | FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-PROD-002 | P0 |
+| `FIX-DIAG-013` | Diagnosis & AI: read make, model and serial number from an equipment label photo | Domain | 12 | diagnosis-ai | - | FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-DATA-004, FIX-ID-005, FIX-API-003 | P1 |
+| `FIX-HO-023` | Homeowner: photograph an equipment label instead of typing it | Client | 12 | platform | Homeowner | FIX-DIAG-013, FIX-HO-002, FIX-HO-003, FIX-HO-005, FIX-HOME-002 | P1 |
+| `FIX-TECH-023` | Technician: photograph a part or equipment label instead of typing it | Client | 12 | platform | Technician | FIX-DIAG-013, FIX-TECH-011, FIX-TECH-016, FIX-SVC-008 | P1 |
+| `FIX-ID-010` | Customer & Identity: consent to voice input for homeowners and technicians | Domain | 12 | customer-identity | - | FIX-ID-002, FIX-ID-004, FIX-ID-005 | P1 |
+| `FIX-PLAT-012` | Speech-to-text for forms: provider port, vendor adapter and dictation route | Platform | 12 | platform | - | FIX-PLAT-008, FIX-DIAG-006, FIX-SEC-001, FIX-SEC-002, FIX-API-003, FIX-ID-010 | P1 |
+| `FIX-DIAG-014` | Diagnosis & AI: turn a dictated note into proposed form values | Domain | 12 | diagnosis-ai | - | FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-PLAT-012 | P1 |
+| `FIX-TECH-024` | Technician: speak findings, tasks, parts and scope instead of typing | Client | 12 | platform | Technician | FIX-PLAT-012, FIX-DIAG-014, FIX-ID-010, FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-011, FIX-TECH-016, FIX-TECH-022 | P1 |
+| `FIX-HO-024` | Homeowner: speak the problem description and notes instead of typing | Client | 12 | platform | Homeowner | FIX-PLAT-012, FIX-ID-010, FIX-HO-004, FIX-HO-014, FIX-HO-016 | P1 |
+| `FIX-VS-013` | Label reading and voice input end-to-end | Vertical Slice | 12 | diagnosis-ai/platform | Homeowner/Technician | FIX-DIAG-013, FIX-HO-023, FIX-TECH-023, FIX-ID-010, FIX-PLAT-012, FIX-DIAG-014, FIX-TECH-024, FIX-HO-024 | P1 |
 
 # 4. Catalog Governance
 
@@ -317,6 +327,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-12-02 (owner-approved, the recommended option of the decision card on gap G-P2a-2 under the owner's standing rule, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-2-change-price.md`): 1 Wave 6 row added (FIX-HO-022, the price of a scope change on the homeowner's change page; 257 to 258, Wave 6 from 15 to 16), P0, the priority of FIX-VS-006, which depends on it; FIX-VS-006's dependency column gains it. No ID was reused or renumbered.
 - 2026-12-02 (owner's standing rule, engineering recommendation on gap G-MGMT-007-1, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`): 2 Wave 9 rows added (FIX-DIAG-012, the AI provider cost record and its staff read; FIX-INT-006, the model evaluation agreement read; 258 to 260, Wave 9 from 20 to 22), P1, the priority of FIX-MGMT-007, which depends on both; FIX-MGMT-007's dependency column gains them. No ID was reused or renumbered.
 - 2026-12-02 (owner's standing rule, engineering recommendation A on gaps G-VS-011-3 and G-VS-011-7 of the FIX-VS-011 plan, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-3-run-failure-case.md` and `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-7-worker-fixture-composition.md`): 2 Wave 9 rows added (FIX-GROW-006, a failed campaign run opens an Operations case, OD-W9-24 A; FIX-PLAT-011, a non-production fixture composition of `fixora-worker` for the FIX-VS-011 Staging run, refused in production; 260 to 262, Wave 9 from 22 to 24), P0, the priority of FIX-VS-011, which depends on both for its Part 2; FIX-VS-011's dependency column gains them. No ID was reused or renumbered.
+- 2026-12-23 (owner, `docs/01-business/founder-decisions/owner-decision-2026-12-23-label-reading-and-voice-input.md`): 9 rows added as the new Wave 12, Low-Typing Input (FIX-DIAG-013, FIX-HO-023, FIX-TECH-023, FIX-ID-010, FIX-PLAT-012, FIX-DIAG-014, FIX-TECH-024, FIX-HO-024, FIX-VS-013; 262 to 271), P1: reading equipment labels and voice input for homeowners and technicians. No row of Waves 0 to 11 depends on them. No ID was reused or renumbered.
 
 # 5. Implementation Order
 
