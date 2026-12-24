@@ -113,10 +113,10 @@ No route, migration, contract, event, permission, system actor or ADR is needed.
 | OD-W9-04 | Decided (i) | decided |
 | OD-W9-05 | Deferred: fixture ports D-3 (c) and (d); the placeholder proved once on each side | open (owner) |
 | OD-W9-06 | Decided: `platform_admin` only, second person approves | decided |
-| OD-W9-10 | Deferred: no fact, no claim (L1) | open (owner) |
+| OD-W9-10 | Decided 2026-12-24: A, facts only, no claim and no window (section 10) | decided; built |
 | OD-W9-24 | Adopted A: interim proved; the case for a run waits on G-VS-011-3 | gate |
 | OD-W7-10, OD-W7-15 | Open: no email channel can send (`QUIET_HOURS_UNCONFIGURED`) | open (owner) |
-| **G-VS-011-1** | Conversion facts not recordable on `main`; three conflicts in L1; options for the owner: (A) facts recorded per a rule the owner names (which events, which person or household, any window), with `CAMPAIGN_CONVERTED` decided separately; (B) not evidenced in Wave 9 | **owner** |
+| **G-VS-011-1** | **Closed 2026-12-24 by section 10 (option A; the household; no window; `CAMPAIGN_CONVERTED` stays pending).** As raised: conversion facts not recordable on `main`; three conflicts in L1; options for the owner: (A) facts recorded per a rule the owner names (which events, which person or household, any window), with `CAMPAIGN_CONVERTED` decided separately; (B) not evidenced in Wave 9 | **closed** |
 | **G-VS-011-2** | Growth reads no suppression list (G-GROW-005-1); a suppressed person gets a send request, refused at delivery. **Taken (L2), as a deviation.** Cost of the alternative, weighed: a Growth port over Engagement's suppressions means a new manifest port and an ADR-0011 S2 read (Growth -> Engagement, while Engagement already consumes Growth's event, so the port graph needs checking for a cycle), a suppression vocabulary and scope mapping in Growth (`ALL` versus `MARKETING`, per channel), a new suppression reason, a second read on every evaluation and send (one more port that can fail and suppress), and a new row with its own HIGH review; it gains an earlier refusal and a cleaner run count, not a safer outcome (nothing is delivered either way) | **taken; owner ratifies** |
 | **G-VS-011-3** | No `OpsCase` for a paused run (FIX-GROW-004 H-6). (A) a row adds a catalogued Growth run-failure signal and its Operations intake; (B) the interim person path. **A is a Part 2 gate (L3)** | **gate** |
 | **G-VS-011-4** | No frequency policy, Engagement's policy port answers only `null`: positive legs rest on `vs011.fixture-frequency`. Taken: fixtures; the OD-W9-05 requirement declares the real policy | taken |
@@ -276,3 +276,11 @@ Each point was checked against the code before it was applied. Commits: the stat
 **Known limits.** A fact may come from another member of the household than the person reminded; it holds the event's id and type only. A job that completes twice is two events and two facts. Reading recipients by home has no index yet; add one before volumes grow.
 
 **Break by hand.** Same home only; later only; sent only; consent; erasure tombstone; once per event; paging; port failure retried; each result in section 10.1.
+
+### 10.1 Implementation record (2026-12-24)
+
+- **Built as planned (F-1 to F-7).** `application/commands/consumers.ts` (`FACT_CONSUMERS`), the rule `factAfterReminder`, the repository read `listSentRecipientsOfProperty`, the port `ServiceRequestProperty` and its adapter. System-actor registry version 48. The worker passes Fulfillment's `requestFacts` lookup on the decision pool; `createGrowthWorker` refuses to start without it. A fixture run keeps both consumers off events recorded before it, as the other Growth consumers. No migration and no new route.
+- **Proof.** `reminder-facts.integration.test.ts` (nine tests, real PostgreSQL). Test 10 of the end-to-end suite is now positive: H1, sent a reminder, books through the real route and the fact is listed to staff; H8, of another home, has none. **The completed job there is a hand-made event**, valid against its registered contract, because no technician journey runs in that suite; its home is read from the real Fulfillment. A real completed job stays for the Staging run (Part 2).
+- **Broken by hand, each caught by a named test:** same home only; later only; sent only; consent; an unknown consent answer; erasure tombstone; once per event; paging; a failed request read retried; an unknown request skipped; the required request read.
+- **For Part 2 (section 8).** The step 1b legs move there: after a delivered reminder, a request and a completed job of the same home on Staging, read through `getCampaignAttributions`.
+- **To confirm.** F-5 (recording only while the marketing consent stands) is engineering's reading. The label "Acted on it" that the Management screens hold for the state `CONVERTED` is never reached while this decision stands; it would need new wording if a rule were ever decided.

@@ -3,9 +3,11 @@ import {
   DEFAULT_GROWTH_JOB_SETTINGS,
   type GrowthPorts,
   type GrowthWorker,
+  type ServiceRequestSource,
   createFrequencyPolicyAdapter,
   createGrowthWorker,
   createMarketingContactAdapter,
+  createServiceRequestPropertyAdapter,
   validateGrowthJobSettings,
 } from '@fixora/domain-growth/application';
 import { type DeclaredPolicies, createTrustRiskFacade } from '@fixora/domain-trust-risk';
@@ -17,8 +19,8 @@ import type { GrowthFixtures } from './growth-fixtures.js';
 
 /**
  * The Growth side of `fixora-worker` (FIX-GROW-004 Part A plan D-5, D-7, D-9, D-10, D-13; Part B
- * plan section 13): the six Part A consumers, the two send-outcome consumers of Part B and the two
- * recipient jobs over the worker's outbox. The ports read on the DECISION
+ * plan section 13): the six Part A consumers, the two send-outcome consumers of Part B, the two fact
+ * consumers of FIX-VS-011 (OD-W9-10 A) and the two recipient jobs over the worker's outbox. The ports read on the DECISION
  * pool (ADR-0011 P1) through the providers' public facades: Customer & Identity's contact facts and
  * Trust & Risk's `evaluatePolicy` (the frequency policy, OD-W9-05: undeclared, so `UNDECIDED`).
  *
@@ -54,6 +56,8 @@ export function composeGrowthWorker(options: {
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   readonly outbox: Outbox;
+  /** FIX-VS-011 F-3: Marketplace Fulfillment's request lookup, on the decision pool. */
+  readonly serviceRequests: ServiceRequestSource;
   /**
    * FIX-PLAT-011: the non-production fixture inputs (`vs011.fixture-*`); absent (the default
    * everywhere, and always in production), the composition is the deployed one, unchanged.
@@ -80,6 +84,7 @@ export function composeGrowthWorker(options: {
       staffGrants: refusingStaffGrants,
     }),
     jobs: GROWTH_JOB_SETTINGS,
+    serviceRequests: createServiceRequestPropertyAdapter(options.serviceRequests),
     ...(options.fixtures === undefined
       ? {}
       : {

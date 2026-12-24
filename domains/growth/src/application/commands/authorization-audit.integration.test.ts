@@ -626,4 +626,6 @@ const EXPECTED_SYSTEM_LITERALS: readonly string[] = [
   'growth.erasure.reopened',
   'growth.erasure.requested',
   'growth.erasure.vetoed',
+  // FIX-VS-011 (OD-W9-10 A), proved by `reminder-facts.integration.test.ts`
+  'growth.recipient.record_later_event',
 ];

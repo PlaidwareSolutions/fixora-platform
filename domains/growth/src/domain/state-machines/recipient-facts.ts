@@ -247,7 +247,7 @@ export function classifySendOutcome(outcome: unknown): SendOutcomeClass {
   }
 }
 
-/** The attribution rule (OD-W9-10, deferred): NOT DECIDED; an input, absent until a founder names it. */
+/** The attribution rule (OD-W9-10 A: facts only, no rule): NOT DECIDED; an input, absent until a founder names it. */
 export interface AttributionPolicy extends PolicyReference {
   readonly windowMs: number;
 }

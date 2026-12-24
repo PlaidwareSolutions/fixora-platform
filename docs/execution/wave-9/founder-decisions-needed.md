@@ -144,7 +144,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 ### OD-W9-10 Attribution and how a campaign is judged (founder; founder value; ask, deferred to the round that switches marketing on; not a send gate)
 
 - **Deferred in founder round 27 (2026-11-28), not asked:** asked in the round that switches marketing on. The placeholder below (facts only) stands; not a send gate.
-- **Decided 2026-12-24 (a part-owner): A.** Record facts only: the send, and a later service request or completed job of the same household. No claim that the reminder caused it, and no window. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-reminder-results-as-facts.md`. Not built yet (G-VS-011-1).
+- **Decided 2026-12-24 (a part-owner): A.** Record facts only: the send, and a later service request or completed job of the same household. No claim that the reminder caused it, and no window. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-reminder-results-as-facts.md`. Built by the FIX-VS-011 change of 2026-12-24 (its plan, section 10): two Growth consumers record the later request or completed job of the same home as a fact.
 - **Question.** What counts as a conversion (a service request, a booking, a completed job), within how many days of a send, and which of the Phase J measures (incremental completed work, satisfaction, route density, contribution) the founder wants reported?
 - **Why.** "Attribution is derived and never mutates transactional truth" (Growth invariant 5); roadmap Phase J's exit gate names four measures (outline G-12); no window exists in any source.
 - **Blocks.** FIX-VS-011's conversion step; `AttributionProjection`.
@@ -427,6 +427,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** Hand-off H-2 asked Part B to build `AttributionProjection` and the `WORK_COMPLETED` consumer "facts only". With OD-W9-10 deferred there is no rule relating a completed work to a send, so even a fact would link a person's work to a campaign by a rule nobody decided. Is leaving all three (the projection, the consumer, `CAMPAIGN_CONVERTED`) to the requirement that decides OD-W9-10 accepted?
 - **Blocks.** Conversion reporting (FIX-MGMT-010's conversion column stays empty). Nothing in sending.
 - **Placeholder (fails closed).** Nothing is recorded; `SENT` is the last state a recipient reaches. Recommended: decide OD-W9-10 (the attribution window and the qualifying event), then build the three together.
+- **Closed 2026-12-24 (OD-W9-10 A; FIX-VS-011 plan section 10).** The facts are recorded by the consumers of `SERVICE_REQUESTED` and `WORK_COMPLETED`; with no window there is nothing to recompute, so `AttributionProjection` is no scheduled job. `CAMPAIGN_CONVERTED` stays pending and the conversion column stays empty: nothing claims a conversion.
 
 ### G-GROW-005-1 Engagement's suppression list is not read by Growth (lead item; raised by the FIX-GROW-005 plan, section 8)
 

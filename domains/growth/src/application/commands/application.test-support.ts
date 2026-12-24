@@ -35,6 +35,7 @@ import type {
   GrowthPorts,
   MarketingContactFacts,
   PropertyRegionFacts,
+  ServiceRequestPropertyPort,
 } from '../ports/ports.js';
 import { REGION_ID } from '../../infrastructure/repositories/growth.test-support.js';
 
@@ -43,7 +44,7 @@ import { REGION_ID } from '../../infrastructure/repositories/growth.test-support
  * call recorded), the composition over a real database, the staff users of OD-W9-06 and a walk of a
  * campaign through the staff commands. Test-only: it imports neither the test runner nor a
  * `/testing` entry. No value here is a founder value: the frequency decision, the freshness bound
- * and the attribution rule are test policies (OD-W9-05, G-GROW-003-1, OD-W9-10 stay undecided).
+ * and the attribution rule are test policies (OD-W9-05, G-GROW-003-1 stay undecided; OD-W9-10 A names no rule).
  */
 
 /** A test system actor (a FIX-GROW-004 job will register its own). */
@@ -102,6 +103,8 @@ export class ScriptedPorts {
   frequency: Answer<FrequencyPolicyAnswer> = UNDECIDED;
   approvers = new Set<string>();
   proposers = new Set<string>();
+  /** The home of each service request (FIX-VS-011 F-3); an unknown request answers `undefined`. */
+  requestProperty = new Map<string, Answer<string | undefined>>();
   readonly calls: string[] = [];
   readonly frequencyRequests: FrequencyPolicyRequest[] = [];
   /** Run before the contact port answers: a test changes the facts between two reads. */
@@ -137,6 +140,13 @@ export class ScriptedPorts {
         this.calls.push('proposer-grant');
         return Promise.resolve(this.proposers.has(userId));
       },
+    },
+  };
+
+  readonly serviceRequests: ServiceRequestPropertyPort = {
+    readRequestProperty: (serviceRequestId) => {
+      this.calls.push('request-property');
+      return settle(this.requestProperty.get(serviceRequestId));
     },
   };
 
@@ -363,6 +373,7 @@ export function composeWorkerFor(
       level: 'debug',
     }),
     ports: harness.scripted.ports,
+    serviceRequests: harness.scripted.serviceRequests,
     outbox: harness.outbox,
     systemActors: TEST_REGISTRY,
     jobs: options.jobs ?? { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },

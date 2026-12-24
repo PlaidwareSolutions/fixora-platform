@@ -24,9 +24,11 @@ import {
   createGrowthWorker,
   createMarketingContactAdapter,
   createPropertyRegionAdapter,
+  createServiceRequestPropertyAdapter,
   validateGrowthJobSettings,
 } from '@fixora/domain-growth/application';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
 import { createOperationsCaseIntake } from '@fixora/domain-operations/application';
 import {
   createDeclaredPolicies,
@@ -77,7 +79,8 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * server-side proof of a lifecycle growth campaign. Who Fixora may contact is rechecked before the
  * send request (Growth) and again at delivery (Engagement), a person unsubscribes without a session,
  * a second person approves, a forced job failure pauses the run and changes no service record, and
- * a later service request records no conversion (OD-W9-10 open: only the negative is proved).
+ * a later service request and a later completed job of the same home are recorded as facts, with no
+ * conversion claimed (OD-W9-10 A; plan section 10).
  *
  * Over the real HTTP pipeline (`startIdentityApi`: the real `Authorizer` with the migrated seeds, the
  * real Growth staff routes and staff-grant port, the consent and preference routes, the Engagement
@@ -136,6 +139,8 @@ const CONSUMER = Object.freeze({
   preferenceChanged: 'growth.preference-changed',
   delivered: 'growth.notification-delivered',
   failed: 'growth.notification-failed',
+  serviceRequested: 'growth.service-requested',
+  workCompleted: 'growth.work-completed',
   campaignSend: 'engagement.campaign-send-requested',
   engagementPreference: 'engagement.preference-changed',
   intake: 'operations.notification-failed',
@@ -529,12 +534,13 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
   /**
    * This suite's own outbox rows (review item 1: the package database is shared with every other
    * suite of the package, run one file at a time before or after this one). A row is ours when it
-   * names one of our people (`user_id`, `recipient_user_id`), or its aggregate is one of our
+   * names one of our people (`user_id`, `recipient_user_id`, `requester_user_id`), or its aggregate is one of our
    * people's notices or campaign recipients, or one of our campaigns or runs. `$1` is the array of
    * our user ids, `$2` the array of our campaign and run ids. Read only.
    */
   const OURS = `(payload_json->>'user_id' = ANY($1::text[])
       OR payload_json->>'recipient_user_id' = ANY($1::text[])
+      OR payload_json->>'requester_user_id' = ANY($1::text[])
       OR aggregate_id::text IN (SELECT id::text FROM engagement.notifications WHERE recipient_user_id::text = ANY($1::text[]))
       OR aggregate_id::text IN (SELECT id::text FROM growth.campaign_recipients WHERE recipient_user_id::text = ANY($1::text[]))
       OR aggregate_id::text = ANY($2::text[]))`;
@@ -1294,6 +1300,10 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
         proposerStillEligible: () => Promise.resolve(false),
       }),
     });
+    // the real lookup of Marketplace Fulfillment on the decision pool, as the worker composes it
+    const serviceRequests = createServiceRequestPropertyAdapter(
+      composeFulfillmentApplication({ database: a().decision, logger, outbox }).lookups,
+    );
     const growthWith = (pageSize: number, bound: boolean) =>
       createGrowthWorker({
         database: a().database,
@@ -1303,6 +1313,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
         ...(bound ? { consentFreshness } : {}),
         jobs: validateGrowthJobSettings({ intervalMs: 60_000, runBoundMs: 45_000, pageSize }),
         audienceCandidates: candidates,
+        serviceRequests,
       });
     growth = growthWith(100, true);
     growthHeld = growthWith(100, false);
@@ -1346,6 +1357,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     consumers = [
       ...growth.consumers,
       ...growth.sendOutcomeConsumers,
+      ...growth.factConsumers,
       ...engagement.consumers,
       ...createOperationsCaseIntake({ outbox, logger }).consumers,
     ];
@@ -2531,14 +2543,101 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
   }, 180_000);
 
   // =================================================================================================
-  test('10. conversion (D-11 step 1a): H1, SENT, books a service request; no attribution, no CAMPAIGN_CONVERTED, the recipient stays SENT', async () => {
-    scenario = '10 conversion negative';
+  test('10. what followed the reminder (plan section 10; OD-W9-10 A): H1, SENT, books and later has a job completed; each is one fact, H8 of another home has none, no CAMPAIGN_CONVERTED, both stay SENT', async () => {
+    scenario = '10 facts after the reminder';
     const h1 = await recipient('C1', 'H1');
     expect(h1.state).toBe('SENT');
-    await serviceRequest('H1 books after the campaign');
+    const requestId = await serviceRequest('H1 books after the campaign');
+    const handed = await pump(CONSUMER.serviceRequested);
+    const [booked] = await sql<{ id: string; at: Date }>(
+      `SELECT id::text, occurred_at AS at FROM platform.outbox_events
+        WHERE event_type = 'fixora.marketplace_fulfillment.service_requested'
+          AND payload_json->>'service_request_id' = $1`,
+      [requestId],
+    );
+    if (booked === undefined) throw new Error('no SERVICE_REQUESTED');
+    expect(handed.at(-1)).toEqual({ eventId: booked.id, outcome: 'applied:applied' });
+    // no technician journey runs in this suite: the completed job of that request is a hand-made
+    // event, valid against its registered contract; its home is read from the real Fulfillment
+    const completedAt = new Date(booked.at.getTime() + 60_000).toISOString();
+    const workOrderId = randomUUID();
+    const completed = assertValidEvent(contracts, {
+      event_id: randomUUID(),
+      event_type: 'fixora.service_execution.work_completed',
+      event_version: 1,
+      aggregate_type: 'WorkOrder',
+      aggregate_id: workOrderId,
+      occurred_at: completedAt,
+      recorded_at: completedAt,
+      actor_type: 'user',
+      actor_id: h('H8').userId,
+      market_id: null,
+      correlation_id: randomUUID(),
+      causation_id: null,
+      payload: {
+        work_order_id: workOrderId,
+        service_request_id: requestId,
+        assignment_id: randomUUID(),
+        technician_id: randomUUID(),
+        technician_completion_id: randomUUID(),
+        policy_decision_id: null,
+        evidence_ids: [],
+        completed_at: completedAt,
+      },
+      metadata: {
+        producer: 'service-execution',
+        schema: 'fixora.service_execution.work_completed.v1',
+      },
+    });
+    const consumer = consumers.find((c) => c.name === CONSUMER.workCompleted);
+    if (consumer === undefined) throw new Error('no work-completed consumer');
+    const deliver = () =>
+      runWithContext(
+        continueCorrelation(
+          { correlation_id: completed.correlation_id },
+          { causation_id: completed.event_id },
+        ),
+        () =>
+          a().database.transaction((tx) =>
+            consumeOnce(tx, { consumer: consumer.name, event: completed }, (claim) =>
+              consumer.handle(claim, completed),
+            ),
+          ),
+      );
+    expect(await deliver()).toMatchObject({ outcome: 'applied', result: 'applied' });
+    expect((await deliver()).outcome).toBe('duplicate');
+    note(
+      'hand one completed job (a hand-made event) to the consumer, twice',
+      consumer.name,
+      'consumeOnce',
+      'applied:applied,duplicate',
+    );
+
+    const listed = await act(
+      'S-B reads what followed H1 reminder',
+      sB,
+      'getCampaignAttributions',
+      'GET',
+      `${G}/campaign-recipients/${h1.id}/attributions`,
+    );
+    ok(listed);
+    // H1 also booked while C2 was paused, after its reminder: every later request is a fact
+    const facts = (
+      listed.data as {
+        attributions: { source_event_id: string; source_event_type: string }[];
+      }
+    ).attributions.map((f) => [f.source_event_type, f.source_event_id]);
+    expect(facts).toEqual([
+      ...handed
+        .filter((x) => x.outcome === 'applied:applied')
+        .map((x) => ['SERVICE_REQUESTED', x.eventId]),
+      ['WORK_COMPLETED', completed.event_id],
+    ]);
+    const h8 = await recipient('C1', 'H8');
     expect(
-      await sql('SELECT 1 FROM growth.attributions WHERE campaign_recipient_id = $1', [h1.id]),
+      await sql('SELECT 1 FROM growth.attributions WHERE campaign_recipient_id = $1', [h8.id]),
     ).toEqual([]);
+    // facts, never a claim
     expect(
       await sql(`SELECT 1 FROM platform.outbox_events WHERE event_type = $3 AND ${OURS}`, [
         ourUsers(),
@@ -2547,15 +2646,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       ]),
     ).toEqual([]);
     expect((await recipient('C1', 'H1')).state).toBe('SENT');
-    const listed = await act(
-      'S-B reads H1 attributions',
-      sB,
-      'getCampaignAttributions',
-      'GET',
-      `${G}/campaign-recipients/${h1.id}/attributions`,
-    );
-    ok(listed);
-    expect(listed.data).toEqual({ campaign_recipient_id: h1.id, attributions: [] });
+    expect((await recipient('C1', 'H8')).state).toBe('SENT');
   }, 180_000);
 
   // =================================================================================================
@@ -2636,6 +2727,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       CONSUMER.campaignSend,
       CONSUMER.delivered,
       CONSUMER.failed,
+      CONSUMER.serviceRequested,
       CONSUMER.intake,
     ]) {
       const left = await pump(name, { except: [request.id] });
@@ -2862,8 +2954,8 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
         'fulfillment.scheduling and fulfillment.booking-blocks versions with the FIX-VS-004 suite values (test values, not decisions)',
       ],
       not_evidenced: [
-        'conversion facts (pending OD-W9-10, L1); the completed-job conversion leg is not tested (no WORK_COMPLETED consumer)',
-        'attribution and every Phase J measure (OD-W9-10, FD-12, OD-ENG-001-01)',
+        'a real completed job after a reminder (test 10 hands a hand-made WORK_COMPLETED event)',
+        'that a reminder caused anything (OD-W9-10 A claims nothing) and every Phase J measure (FD-12, OD-ENG-001-01)',
         'lifecycle state (G-GROW-004-3)',
         'the unsubscribe link in an email (G-VS-011-8)',
         'any email delivery (OD-W7-10, OD-W7-15)',

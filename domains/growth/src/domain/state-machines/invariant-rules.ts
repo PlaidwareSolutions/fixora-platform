@@ -230,7 +230,7 @@ export interface ObservedEvent {
 const SENT_STATES: readonly string[] = Object.freeze(['SENT', 'CONVERTED']);
 
 /**
- * Invariant 5 (OD-W9-10 A placeholder: facts only): the one write attribution makes is a new Growth
+ * Invariant 5 (OD-W9-10 A: facts only): the one write attribution makes is a new Growth
  * attribution fact naming the observed event by reference. The observed event is read, never
  * changed (it is not even copied by reference), and nothing of another domain is written or named
  * beyond the event's id and type.
@@ -252,4 +252,17 @@ export function attributionFact(
     sourceEventType: observed.eventType,
     occurredAt: new Date(observed.occurredAt.getTime()),
   });
+}
+
+/**
+ * OD-W9-10 A (FIX-VS-011 plan F-4): the fact of an event that happened AFTER the reminder was
+ * recorded as sent, or `undefined` when it did not. There is no upper limit, because the decision
+ * names no window, and no claim: the recipient does not move.
+ */
+export function factAfterReminder(
+  recipient: CampaignRecipient,
+  observed: ObservedEvent,
+): Omit<NewAttribution, 'id'> | undefined {
+  const fact = attributionFact(recipient, observed);
+  return fact.occurredAt.getTime() > recipient.stateChangedAt.getTime() ? fact : undefined;
 }

@@ -198,6 +198,26 @@ export function createRecipientRepository(): RecipientRepository {
       return Object.freeze(rows.map(toRecipient));
     },
 
+    async listSentRecipientsOfProperty(tx: Transaction, propertyId, limit, after) {
+      const operation = 'listSentRecipientsOfProperty';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(propertyId), operation, 'propertyId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= MAX_PAGE,
+        operation,
+        'limit',
+        `an integer from 1 to ${String(MAX_PAGE)}`,
+      );
+      assertThat(after === null || isUuid(after), operation, 'after', 'a lowercase uuid or null');
+      const { rows } = await tx.query<RecipientRow>(
+        `SELECT ${COLUMNS} FROM growth.campaign_recipients
+         WHERE property_id = $1 AND state IN ('SENT') AND ($3::uuid IS NULL OR id > $3::uuid)
+         ORDER BY id LIMIT $2`,
+        [propertyId, limit, after],
+      );
+      return Object.freeze(rows.map(toRecipient));
+    },
+
     async saveRecipientState(tx: Transaction, change) {
       const operation = 'saveRecipientState';
       assertTransaction(tx, operation);

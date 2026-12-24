@@ -92,6 +92,9 @@ consumes:
   # Amendment 2026-12-02 (FIX-GROW-004 Part B; FIX-ENG-007 I-2): the outcome of a requested send
   - NOTIFICATION_DELIVERED
   - NOTIFICATION_FAILED
+  # Amendment 2026-12-24 (FIX-VS-011 plan F-1; OD-W9-10 A): with WORK_COMPLETED above, what followed
+  # a reminder, recorded as facts
+  - SERVICE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
@@ -126,6 +129,12 @@ ports:
   - port: CampaignStaffGrants
     provider: customer-identity
     operation: GetPermissions
+    kind: query
+  # FIX-VS-011 plan F-3: the home of a completed job's request (WORK_COMPLETED names the request
+  # only), read by the worker's growth.work-completed consumer
+  - port: ServiceRequestProperty
+    provider: marketplace-fulfillment
+    operation: GetServiceRequest
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.

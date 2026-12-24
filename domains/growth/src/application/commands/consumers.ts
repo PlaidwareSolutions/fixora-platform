@@ -8,9 +8,13 @@ import {
 } from '@fixora/platform-idempotency';
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
-import type { ErasureIntent } from '../../domain/aggregates/model.js';
+import type { CampaignRecipient, ErasureIntent } from '../../domain/aggregates/model.js';
 import { GROWTH_CAMPAIGN_RUN_NOT_FOUND } from '../../domain/errors/growth-errors.js';
 import { GROWTH_ERASURE_OUT_OF_ORDER } from '../../domain/errors/growth-event-errors.js';
+import {
+  type ObservedEvent,
+  factAfterReminder,
+} from '../../domain/state-machines/invariant-rules.js';
 import {
   type ContactEventCause,
   recordSendFailure,
@@ -18,8 +22,9 @@ import {
   suppressOnContactEvent,
 } from '../../domain/state-machines/recipient-operations.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import type { ServiceRequestPropertyPort } from '../ports/ports.js';
 import { saveAndAudit } from './recipient-commands.js';
-import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.js';
+import { type GrowthRuntime, type SystemActor, auditChange, systemActorOf } from './runtime.js';
 
 /**
  * The Growth consumers (FIX-GROW-004 Part A plan D-5 to D-7; specification section 10; ADR-0017).
@@ -50,6 +55,11 @@ import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.j
  *   no longer `SEND_REQUESTED` are acknowledged with no write: an ambiguous answer never becomes
  *   `SENT` (specification section 17), and nothing here is retried forever.
  *
+ * - The fact consumers (FIX-VS-011 plan section 10; OD-W9-10 A): `growth.service-requested`
+ *   (`SERVICE_REQUESTED`) and `growth.work-completed` (`WORK_COMPLETED`) record that a home whose
+ *   reminder was sent later asked for service, or had a job completed. A fact only: the recipient
+ *   stays `SENT`, no event is published and nothing says the reminder caused it.
+ *
  * No log line, audit row or error carries the person's id.
  */
 
@@ -62,6 +72,12 @@ export const CONTACT_CONSUMERS = Object.freeze({
 export const SEND_OUTCOME_CONSUMERS = Object.freeze({
   delivered: 'growth.notification-delivered',
   failed: 'growth.notification-failed',
+} as const);
+
+/** FIX-VS-011 plan F-1: the consumers that record what followed a reminder (OD-W9-10 A). */
+export const FACT_CONSUMERS = Object.freeze({
+  serviceRequested: 'growth.service-requested',
+  workCompleted: 'growth.work-completed',
 } as const);
 
 export const ERASURE_CONSUMERS = Object.freeze({
@@ -77,6 +93,10 @@ export const ACCOUNT_SOURCE_DOMAIN = 'customer-identity';
 export const MARKETING = 'marketing';
 /** How many pending recipients are read per page while suppressing a person: an engineering bound. */
 const SUPPRESS_PAGE = 100;
+/** How many reminded recipients of one home are read per page: an engineering bound. */
+const FACT_PAGE = 100;
+/** The channel the consent is read on; the marketing consent is one per person, whatever the channel. */
+const CONSENT_READ_CHANNEL = 'in_app';
 
 const lower = (value: unknown): unknown =>
   typeof value === 'string' ? value.toLowerCase() : value;
@@ -243,6 +263,105 @@ async function onSendOutcome(
     { run },
   );
   return 'applied';
+}
+
+// what followed a reminder (FIX-VS-011 plan section 10; OD-W9-10 A) -------------------------------
+
+/**
+ * F-5: a fact about a person is recorded only while their marketing consent stands and no erasure
+ * tombstone exists. A failed read or an answer outside the vocabulary throws, so the delivery is
+ * retried and nothing is guessed.
+ */
+async function mayRecordFact(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  userId: string,
+  name: string,
+): Promise<boolean> {
+  if (await runtime.repositories.erasures.hasErasureIntent(tx, userId)) return false;
+  const facts = await runtime.ports.contact.readMarketingContact(userId, CONSENT_READ_CHANNEL);
+  // the adapter passes the answer on as read, so it is checked here
+  const consent: string = facts.consent;
+  if (consent === 'GRANTED') return true;
+  if (consent === 'NOT_GRANTED') return false;
+  throw new TypeError(`${name}: the consent answer is unknown`);
+}
+
+/** F-2, F-4 to F-6: one fact per reminded recipient of the home, each with its audit row. */
+async function recordFacts(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  name: string,
+  propertyId: string,
+  observed: ObservedEvent,
+): Promise<ConsumerEffect> {
+  const { recipients, attributions } = runtime.repositories;
+  const actor = systemActorOf(runtime, name);
+  let created = 0;
+  let after: string | null = null;
+  for (;;) {
+    const page: readonly CampaignRecipient[] = await recipients.listSentRecipientsOfProperty(
+      tx,
+      propertyId,
+      FACT_PAGE,
+      after,
+    );
+    for (const recipient of page) {
+      const fact = factAfterReminder(recipient, observed);
+      if (fact === undefined) continue;
+      if (!(await mayRecordFact(runtime, tx, recipient.recipientUserId, name))) continue;
+      const recorded = await attributions.recordAttribution(tx, fact);
+      if (!recorded.created) continue;
+      await auditChange(runtime, tx, {
+        actor,
+        action: 'growth.recipient.record_later_event',
+        resource: { type: 'campaign_recipient', id: recipient.id },
+        before: null,
+        after: { source_event_type: observed.eventType },
+      });
+      created += 1;
+    }
+    const last = page.at(-1);
+    if (last === undefined || page.length < FACT_PAGE) return created > 0 ? 'applied' : 'skipped';
+    after = last.id;
+  }
+}
+
+const observedOf = (event: EventEnvelope, eventType: string, consumer: string): ObservedEvent =>
+  Object.freeze({
+    eventId: event.event_id.toLowerCase(),
+    eventType,
+    occurredAt: dateOf(event.occurred_at, consumer),
+  });
+
+/** The home is named by the event itself. */
+async function onServiceRequested(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = FACT_CONSUMERS.serviceRequested;
+  const propertyId = uuidOf(fieldsOf(event, name, ['property_id']), 'property_id', name);
+  return recordFacts(runtime, tx, name, propertyId, observedOf(event, 'SERVICE_REQUESTED', name));
+}
+
+/** F-3: the event names the request; its home is read from Marketplace Fulfillment. */
+async function onWorkCompleted(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+  requests: ServiceRequestPropertyPort,
+): Promise<ConsumerEffect> {
+  const name = FACT_CONSUMERS.workCompleted;
+  const requestId = uuidOf(
+    fieldsOf(event, name, ['service_request_id']),
+    'service_request_id',
+    name,
+  );
+  const observed = observedOf(event, 'WORK_COMPLETED', name);
+  const propertyId = await requests.readRequestProperty(requestId);
+  if (propertyId === undefined) return 'skipped';
+  return recordFacts(runtime, tx, name, propertyId, observed);
 }
 
 // the erasure participant (D-7) ------------------------------------------------------------------
@@ -507,6 +626,27 @@ export function createSendOutcomeConsumers(runtime: GrowthRuntime): readonly Eve
       CONSUMED_EVENT_TYPES.NOTIFICATION_FAILED,
       (r, tx, e) => onSendOutcome(r, tx, e, SEND_OUTCOME_CONSUMERS.failed),
       [1, 2],
+    ),
+  ]);
+}
+
+/** The two fact consumers (FIX-VS-011 plan F-1). */
+export function createFactConsumers(
+  runtime: GrowthRuntime,
+  requests: ServiceRequestPropertyPort,
+): readonly EventConsumer[] {
+  return Object.freeze([
+    consumerOf(
+      runtime,
+      FACT_CONSUMERS.serviceRequested,
+      CONSUMED_EVENT_TYPES.SERVICE_REQUESTED,
+      onServiceRequested,
+    ),
+    consumerOf(
+      runtime,
+      FACT_CONSUMERS.workCompleted,
+      CONSUMED_EVENT_TYPES.WORK_COMPLETED,
+      (r, tx, e) => onWorkCompleted(r, tx, e, requests),
     ),
   ]);
 }

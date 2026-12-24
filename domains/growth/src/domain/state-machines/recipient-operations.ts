@@ -249,9 +249,9 @@ export function recordSendFailure(recipient: CampaignRecipient, outcome: unknown
 }
 
 /**
- * `RecordCampaignConversion`: `SENT -> CONVERTED`. OD-W9-10 is deferred, so no attribution policy
- * exists and the move is refused (`GROWTH_ATTRIBUTION_RULE_UNDECIDED`): the observed event is kept
- * as a fact only (`attributionFact`). With a policy, the event must fall in its window after the
+ * `RecordCampaignConversion`: `SENT -> CONVERTED`. OD-W9-10 A decided facts only, so no attribution
+ * policy exists and the move is refused (`GROWTH_ATTRIBUTION_RULE_UNDECIDED`): what followed a
+ * reminder is kept as a fact (`factAfterReminder`). With a policy, the event must fall in its window after the
  * send. The observed event is never changed (invariant 5).
  */
 export function recordConversion(

@@ -54,8 +54,13 @@ pinned by `deferred.test.ts`. The plan is `docs/implementation/FIX-GROW-004-plan
 `NOTIFICATION_DELIVERED` and `NOTIFICATION_FAILED` (version 2). Only the one event per promotional
 send that names the recipient is an outcome: `DELIVERED` moves the recipient to `SENT`, `REFUSED`
 and `FAILED` to `FAILED`. Anything else moves nothing, so a provider timeout never becomes `SENT`,
-and a send that is never settled stays `SEND_REQUESTED`. Attribution is still not built
-(OD-W9-10; G-GROW-004-9). Plan section 13.
+and a send that is never settled stays `SEND_REQUESTED`. Plan section 13.
+
+**FIX-VS-011 (what followed a reminder, OD-W9-10 A).** Two consumers, of `SERVICE_REQUESTED` and
+`WORK_COMPLETED`, write one `growth.attributions` row when the home of a `SENT` recipient later asks
+for service or has a job completed. A fact only: the recipient stays `SENT`, no event is published
+and nothing claims the reminder caused it. The plan is `docs/implementation/FIX-VS-011-plan.md`,
+section 10.
 
 ## Aggregates
 

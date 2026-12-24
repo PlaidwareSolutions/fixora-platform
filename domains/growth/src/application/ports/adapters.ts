@@ -10,6 +10,7 @@ import {
   type GrowthPorts,
   type MarketingContactFacts,
   type PropertyRegionFacts,
+  type ServiceRequestPropertyPort,
 } from './ports.js';
 
 /**
@@ -172,6 +173,22 @@ export function createCampaignStaffGrantsAdapter(
       staffGrants.lockActiveStaffGrant(tx, userId, CAMPAIGN_APPROVE.permission),
     proposerStillEligible: (tx: Transaction, userId: string) =>
       staffGrants.lockActiveStaffGrant(tx, userId, CAMPAIGN_DRAFT.permission),
+  });
+}
+
+/** Marketplace Fulfillment's `requestFacts` lookup (application, decision pool). */
+export interface ServiceRequestSource {
+  requestFacts(serviceRequestId: string): Promise<{ readonly propertyId: string } | undefined>;
+}
+
+/** `ServiceRequestProperty` (FIX-VS-011 plan F-3): the home only; nothing else of the request is kept. */
+export function createServiceRequestPropertyAdapter(
+  source: ServiceRequestSource,
+): ServiceRequestPropertyPort {
+  return Object.freeze({
+    async readRequestProperty(serviceRequestId: string): Promise<string | undefined> {
+      return (await source.requestFacts(serviceRequestId))?.propertyId;
+    },
   });
 }
 

@@ -7,8 +7,8 @@ import type { Transaction } from '@fixora/platform-database';
  * the decision pool. Nothing is cached: every read is current data at decision time (specification
  * invariant 2; Constitution section 24). A rejection of ANY kind means "unknown", and an unknown
  * fact suppresses the recipient (specification section 17; S6). The port graph stays acyclic (S4):
- * Growth calls Customer & Identity, Home Intelligence and Trust & Risk, and none of them declares a
- * port into Growth.
+ * Growth calls Customer & Identity, Home Intelligence, Trust & Risk and Marketplace Fulfillment, and
+ * none of them declares a port into Growth.
  */
 
 // Customer & Identity: the marketing consent and the communication preference --------------------
@@ -114,6 +114,18 @@ export interface GrowthPorts {
   readonly region: PropertyRegionPort;
   readonly frequency: FrequencyPolicyPort;
   readonly staffGrants: CampaignStaffGrants;
+}
+
+// Marketplace Fulfillment: the home a service request is about (FIX-VS-011 plan F-3) --------------
+
+/**
+ * `ServiceRequestProperty` (manifest: marketplace-fulfillment `GetServiceRequest`), read only by the
+ * worker's `growth.work-completed` consumer, because `WORK_COMPLETED` names the request and not the
+ * home. `undefined` for an unknown request (nothing is recorded); any other failure rejects and the
+ * delivery is retried. Kept apart from `GrowthPorts`: no command and no `fixora-api` path reads it.
+ */
+export interface ServiceRequestPropertyPort {
+  readRequestProperty(serviceRequestId: string): Promise<string | undefined>;
 }
 
 /** One person a run may consider: a user and the property the reminder would be about. */

@@ -749,6 +749,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           logger,
           telemetry,
           outbox,
+          // FIX-VS-011 F-3: the home of a completed job's request, for the reminder facts
+          serviceRequests: { requestFacts: decisionFulfillment.lookups.requestFacts },
           ...(fixtureMode.on ? { fixtures: createGrowthFixtures(fixtureMode.audience) } : {}),
         });
         const eventConsumers = [
@@ -772,6 +774,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...growth.erasureConsumers,
           // FIX-GROW-004 Part B: the two consumers of Engagement's settling events
           ...growth.sendOutcomeConsumers,
+          // FIX-VS-011 (OD-W9-10 A): what followed a reminder, recorded as facts
+          ...growth.factConsumers,
           // FIX-INT-004 D-2, D-7 to D-13: derived analytics only; a failure here is recorded per
           // consumer and never reaches a producer's transaction (specification section 17)
           ...intelligence.projectionConsumers,
@@ -810,6 +814,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                   ...growth.consumers,
                   ...growth.erasureConsumers,
                   ...growth.sendOutcomeConsumers,
+                  ...growth.factConsumers,
                 ].map((c) => c.name),
               ),
               recordedBefore: fixtureMode.watermark,

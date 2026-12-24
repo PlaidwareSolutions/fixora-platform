@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 47,
+  version: 48,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1246,6 +1246,26 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 47,
       description:
         "The Operations case intake of CAMPAIGN_RUN_FAILED v1 (Growth) (FIX-GROW-006, plan D-4, D-6; OD-W9-24 A, OD-W8-14 A): opens a CAMPAIGN case about the campaign run in its kind's queue, or links the signal to the working case of that kind about that run; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, changes nothing in Growth and reads no other schema.",
+    }),
+    // FIX-VS-011 (plan F-1): version 48, the facts that followed a reminder (renumbered at merge if
+    // another change takes 48)
+    Object.freeze({
+      key: 'growth.service-requested',
+      actor_id: '5aa806fa-fe19-4a14-a3dd-66413f6c151e',
+      kind: 'consumer',
+      owner: 'FIX-VS-011',
+      since: 48,
+      description:
+        'The Growth consumer of SERVICE_REQUESTED (FIX-VS-011 plan F-1, OD-W9-10 A): records, once per event and recipient, the fact that a home whose reminder was sent later asked for service. It claims no cause, moves no recipient and publishes no event.',
+    }),
+    Object.freeze({
+      key: 'growth.work-completed',
+      actor_id: '076921b6-6f8a-4372-8620-fcc746cd7f60',
+      kind: 'consumer',
+      owner: 'FIX-VS-011',
+      since: 48,
+      description:
+        'The Growth consumer of WORK_COMPLETED (FIX-VS-011 plan F-1, F-3, OD-W9-10 A): records, once per event and recipient, the fact that a home whose reminder was sent later had a job completed. It claims no cause, moves no recipient and publishes no event.',
     }),
   ]),
 });

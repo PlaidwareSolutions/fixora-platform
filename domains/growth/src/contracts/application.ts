@@ -50,6 +50,7 @@ import {
 import {
   createContactConsumers,
   createErasureConsumers,
+  createFactConsumers,
   createSendOutcomeConsumers,
 } from '../application/commands/consumers.js';
 import {
@@ -61,7 +62,11 @@ import {
   createEvaluateCampaignAudienceJob,
   createProcessCampaignRecipientsJob,
 } from '../application/commands/jobs.js';
-import type { AudienceCandidatesPort, GrowthPorts } from '../application/ports/ports.js';
+import type {
+  AudienceCandidatesPort,
+  GrowthPorts,
+  ServiceRequestPropertyPort,
+} from '../application/ports/ports.js';
 import { type GrowthQueries, createGrowthQueries } from '../application/queries/queries.js';
 import {
   attributionRepository,
@@ -90,6 +95,7 @@ export {
   ACCOUNT_SOURCE_DOMAIN,
   CONTACT_CONSUMERS,
   ERASURE_CONSUMERS,
+  FACT_CONSUMERS,
   SEND_OUTCOME_CONSUMERS,
 } from '../application/commands/consumers.js';
 export {
@@ -121,6 +127,7 @@ export {
   createFrequencyPolicyAdapter,
   createMarketingContactAdapter,
   createPropertyRegionAdapter,
+  createServiceRequestPropertyAdapter,
 } from '../application/ports/adapters.js';
 export type {
   CampaignStaffGrantChecks,
@@ -128,6 +135,7 @@ export type {
   GrowthPortSources,
   PolicyEvaluator,
   PropertyRegionSources,
+  ServiceRequestSource,
 } from '../application/ports/adapters.js';
 export type {
   AudienceCandidate,
@@ -142,6 +150,7 @@ export type {
   MarketingContactPort,
   PropertyRegionFacts,
   PropertyRegionPort,
+  ServiceRequestPropertyPort,
 } from '../application/ports/ports.js';
 export type {
   AttributionListView,
@@ -196,7 +205,7 @@ export interface GrowthApplicationDeps {
    * it, so no send is requested. A test suite passes one to prove the recheck.
    */
   readonly consentFreshness?: unknown;
-  /** OD-W9-10 (deferred): the attribution rule; omitted on `main`. A test suite may pass one. */
+  /** OD-W9-10 A (facts only): the attribution rule; omitted on `main`. A test suite may pass one. */
   readonly attributionPolicy?: unknown;
   readonly clock?: () => Date;
   /** A test registry; it reaches the audit writer, so a system actor is a registered one. */
@@ -329,6 +338,11 @@ export interface GrowthWorkerOptions extends Omit<GrowthApplicationDeps, 'databa
   readonly database: Pick<Database, 'transaction'>;
   /** Validated engineering settings of the two jobs (`validateGrowthJobSettings`). */
   readonly jobs: GrowthJobSettings;
+  /**
+   * FIX-VS-011 plan F-3: the home of a service request, for `growth.work-completed`. Required: a
+   * composition without it is refused, never left to skip completed work silently.
+   */
+  readonly serviceRequests: ServiceRequestPropertyPort;
   /** FIX-GROW-004 D-9: no composition on `main` passes one (no provider operation exists). */
   readonly audienceCandidates?: AudienceCandidatesPort;
 }
@@ -340,6 +354,8 @@ export interface GrowthWorker {
   readonly erasureConsumers: readonly EventConsumer[];
   /** The two send-outcome consumers (Part B; FIX-ENG-007 I-2). */
   readonly sendOutcomeConsumers: readonly EventConsumer[];
+  /** The two consumers that record what followed a reminder (FIX-VS-011; OD-W9-10 A). */
+  readonly factConsumers: readonly EventConsumer[];
   readonly evaluateCampaignAudienceJob: ScheduledJob;
   readonly processCampaignRecipientsJob: ScheduledJob;
   /** ADR-0017 phase 3, exposed and not scheduled (D-7; the runbook's step 2). */
@@ -350,6 +366,11 @@ export interface GrowthWorker {
 
 /** The Growth side of `fixora-worker` (FIX-GROW-004 D-10, D-13) over one runtime. */
 export function createGrowthWorker(options: GrowthWorkerOptions): GrowthWorker {
+  const requests = (options as { readonly serviceRequests?: Partial<ServiceRequestPropertyPort> })
+    .serviceRequests;
+  if (typeof requests?.readRequestProperty !== 'function') {
+    throw new TypeError('createGrowthWorker: serviceRequests is required (FIX-VS-011 plan F-3)');
+  }
   const runtime = composeGrowthRuntime({ ...options, database: options.database as Database });
   const jobDeps = {
     runtime,
@@ -363,6 +384,7 @@ export function createGrowthWorker(options: GrowthWorkerOptions): GrowthWorker {
     consumers: createContactConsumers(runtime),
     erasureConsumers: createErasureConsumers(runtime),
     sendOutcomeConsumers: createSendOutcomeConsumers(runtime),
+    factConsumers: createFactConsumers(runtime, options.serviceRequests),
     evaluateCampaignAudienceJob: createEvaluateCampaignAudienceJob(jobDeps),
     processCampaignRecipientsJob: createProcessCampaignRecipientsJob(jobDeps),
     runErasureHardDeletePass: (pass: { readonly batchSize: number }) =>

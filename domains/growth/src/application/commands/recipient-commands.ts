@@ -371,7 +371,7 @@ export interface RecordCampaignConversionInput extends RecipientCommandInput {
 }
 
 /**
- * `RecordCampaignConversion` (invariant 5; OD-W9-10 deferred): `SENT -> CONVERTED` only under an
+ * `RecordCampaignConversion` (invariant 5; OD-W9-10 A, facts only): `SENT -> CONVERTED` only under an
  * attribution rule. None is decided, so the command is refused
  * (`GROWTH_ATTRIBUTION_RULE_UNDECIDED`) and nothing is written: the placeholder "facts only, no
  * 'converted' claim". The observed event is never changed.

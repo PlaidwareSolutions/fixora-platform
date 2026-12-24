@@ -421,3 +421,13 @@ Recorded under the owner's standing rule (gap G-VS-011-3, option A) when FIX-GRO
 
 - **Section 9 (published events).** `CAMPAIGN_RUN_FAILED` v1 is registered and written through the outbox in the transaction of a job's `RUN_FAILED` pause, with the pause's audit row. Payload exactly `campaign_id`, `campaign_type`, `campaign_version_id`, `campaign_run_id`, `failure_code` (the job's closed code) and `failed_at`. A staff pause publishes nothing. A campaign already paused publishes nothing, so a run fails at most once.
 - **Section 17 (failure and ambiguity).** Operations opens a case about the run from the event (OD-W9-24 A). The case changes nothing in Growth: the campaign stays paused, and completing it stays a Growth staff step (G-GROW-003-2). If the intake is down, the audit row and the paused campaign remain the record.
+
+# Amendment 2026-12-24: what followed a reminder, recorded as facts (FIX-VS-011; OD-W9-10 A)
+
+Follows the owner decision `docs/01-business/founder-decisions/owner-decision-2026-12-24-reminder-results-as-facts.md`. It replaces the earlier notes that `AttributionProjection` and the `WORK_COMPLETED` consumer are not built. It adds no state, no arrow and no published event.
+
+- **Section 3, `Attribution`.** After a recipient is `SENT`, a later `SERVICE_REQUESTED` or `WORK_COMPLETED` of the same home is one fact per event and recipient. It says what followed, never that the reminder caused it. There is no window. A fact is recorded only while the person's marketing consent stands and no erasure is under way.
+- **Section 5.** `SENT -> CONVERTED` stays refused, and `CAMPAIGN_CONVERTED` stays `pending`: no attribution rule exists.
+- **Section 10.** Consumes `SERVICE_REQUESTED` (added) and `WORK_COMPLETED`.
+- **Section 11.** Marketplace Fulfillment, `GetServiceRequest` (a query): the home of a completed job's request, because `WORK_COMPLETED` names only the request.
+- **Section 16, `AttributionProjection`.** The two consumers do its work as events arrive; no scheduled job exists, since nothing is ever recomputed.
