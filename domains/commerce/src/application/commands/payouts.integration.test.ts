@@ -449,6 +449,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     });
 
     test('FIX-OPSW-008: the payment lists its payout, and each release request says what the provider answered', async () => {
+      // another payment's payout, older: it must not appear on this payment
+      await held();
       const s = await held();
       const statuses = async () =>
         (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests.map(
