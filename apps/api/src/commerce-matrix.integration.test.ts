@@ -528,6 +528,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
       stage: 'AUTHORIZED',
       path: (s) => `/manage/payments/${s.paymentId}/capture`,
       body: versioned,
+      // retired in place (G-COM-005-1): its body has no reason, so nobody can capture with it
+      allow: { who: STAFF_POWER, status: 400, code: 'COMMERCE_REQUEST_INVALID' },
+    },
+    {
+      operationId: 'capturePaymentV2',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/v2`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix capture' }),
       allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
@@ -710,9 +722,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 20 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 21 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(20);
+    expect(ROWS).toHaveLength(21);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -1005,10 +1017,10 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
       }),
     );
     const asked = await post(
-      'capturePayment',
-      `/manage/payments/${s.paymentId}/capture`,
+      'capturePaymentV2',
+      `/manage/payments/${s.paymentId}/capture/v2`,
       person('staff').principal,
-      versioned(s),
+      { ...versioned(s), reason: 'the work is done' },
     );
     expect(asked.status, JSON.stringify(asked.body)).toBe(202);
     await until(

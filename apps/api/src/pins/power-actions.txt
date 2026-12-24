@@ -6,6 +6,7 @@ approvePolicyVersion
 approveRoleChange
 assignRole
 capturePayment
+capturePaymentV2
 closeClaim
 closeUserAccount
 configureIntegration

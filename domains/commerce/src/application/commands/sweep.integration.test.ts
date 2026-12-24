@@ -222,6 +222,7 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
     const before = await app.queries.getPaymentAsStaff(paymentId);
     const asked = await inTx((tx) =>
       app.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(STAFF),
         paymentId,
         expectedVersion: before.version,

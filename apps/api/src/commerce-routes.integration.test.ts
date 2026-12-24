@@ -394,17 +394,19 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     ).toEqual(deny);
   });
 
-  test('capturePayment: staff only; with no active fee policy it is refused and nothing is asked (OD-W6-05)', async () => {
-    const path = `/manage/payments/${paymentId}/capture`;
+  test('capturePaymentV2: staff only; with no active fee policy it is refused and nothing is asked (OD-W6-05)', async () => {
+    const path = `/manage/payments/${paymentId}/capture/v2`;
     const before = await call('getPayment', 'GET', `/payments/${paymentId}`, owner.principal);
     const version = (before.data as { version: number }).version;
-    const homeownerTry = await call('capturePayment', 'POST', path, owner.principal, {
+    const homeownerTry = await call('capturePaymentV2', 'POST', path, owner.principal, {
       expected_version: version,
+      reason: 'the work is done',
     });
     // the staff rules (two factors, staff session age) or the Authorizer refuse a homeowner
     expect([401, 403]).toContain(homeownerTry.status);
-    const refused = await call('capturePayment', 'POST', path, staff.principal, {
+    const refused = await call('capturePaymentV2', 'POST', path, staff.principal, {
       expected_version: version,
+      reason: 'the work is done',
     });
     expect(refused.status, JSON.stringify(refused.body)).toBe(409);
     expect(refused.code).toBe('COMMERCE_POLICY_NOT_CONFIGURED');

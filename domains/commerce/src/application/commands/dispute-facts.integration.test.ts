@@ -114,6 +114,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     const before = await app.queries.getPaymentAsStaff(paymentId);
     const asked = await inTx((tx) =>
       app.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(STAFF),
         paymentId,
         expectedVersion: before.version,

@@ -2899,6 +2899,12 @@ export type AuthorizePaymentRequest = {
   readonly payment_method_reference: string;
 };
 
+/** A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server. */
+export type CapturePaymentRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A staff refund (OD-W6-06 placeholder): the version read, the positive amount to refund and a reason recorded in the audit only (OD-COM-002-02). */
 export type RefundPaymentRequest = {
   readonly expected_version: number;
@@ -5769,6 +5775,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: PaymentVersionRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly capturePaymentV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CapturePaymentRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly reconcilePayment: {
