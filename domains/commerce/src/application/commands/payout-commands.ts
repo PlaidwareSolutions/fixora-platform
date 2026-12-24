@@ -245,6 +245,8 @@ export async function eligibilityFactsOf(
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
   const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
+  const disputeReports =
+    disputes.length === 0 ? [] : await runtime.providerEvents.listDisputeReports(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
@@ -255,7 +257,13 @@ export async function eligibilityFactsOf(
     payout.provider,
   );
   return Object.freeze({
-    paymentRecords: Object.freeze({ payment, refunds, disputes, disputeReported }),
+    paymentRecords: Object.freeze({
+      payment,
+      refunds,
+      disputes,
+      disputeReported,
+      disputeReports,
+    }),
     workCompletion: completed === undefined ? null : { completedAt: completed.occurredAt },
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
     claimOpen: claims.length > 0,
