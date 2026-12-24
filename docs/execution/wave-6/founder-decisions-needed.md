@@ -88,6 +88,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 **Percentage decided 2026-12-01 (owner, decision card 20:24 UTC): 15% of the job**, deducted from the contractor's share; the contractor also absorbs the card processing fee (the round-18 shape, unchanged). Record `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`. It is the value of the first `commerce.platform-fee` policy version (`feeRateBps: 1500`); **no version is created or activated in code or migrations**: entering, approving and activating it stays an owner step in each environment, and until then capture refuses as below. Notes: the 15% was offered as an unresearched starting point; the owner can change it later with a new policy version. **Still open:** a minimum ticket; any variation by trade or market.
 
+**Decided in part 2026-12-24 (a part-owner):** a quote below the minimum job price is blocked. The amount stays open, and with no approved amount no minimum applies. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
+
 **Decided in part 2026-11-23 (founder, round 18): the shape.** Fixora's fee is a percentage of the job, deducted from what the contractor receives; the contractor absorbs the card processing fee out of their share. The percentage is not decided (FD-12): it is a policy value set later, and with no active version the fee fails closed. Minimum ticket and any trade or market variation are not decided.
 
 - **Question.** Is Fixora's fee a percentage of the job amount, a flat amount per job, or both? Is there a minimum ticket or service fee? Who bears the processor's fee? Are fees different by trade or market?
@@ -289,6 +291,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A confirmed 2026-12-02 (owner, decision card 16:19 UTC).** A staff member starts the provider's hosted onboarding for each contractor company; no contractor screen yet. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. B and C stay open before real payouts.
+
+**Option B decided 2026-12-24 (a part-owner):** contractors start the hosted sign-up from the contractor app, before real payouts. Not built; A stands until it is. C stays open. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
 
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 

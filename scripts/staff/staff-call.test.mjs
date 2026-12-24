@@ -10,7 +10,10 @@ import {
   ACTOR_OPERATION,
   EXTRA_MUTATIONS,
   StaffCallError,
+  TOKEN_ENVIRONMENT_VARIABLE,
   TOKEN_VARIABLE,
+  checkSessionEnvironment,
+  main,
   apiOrigin,
   auditRecord,
   buildRequest,
@@ -808,5 +811,31 @@ describe('the command line', () => {
     );
     assert.equal(readFileSync(file, 'utf8').includes(SESSION), false);
     assert.equal(child.stdout.includes(SESSION), false);
+  });
+});
+
+describe('the environment the session was signed in to', () => {
+  test('another environment is refused; the same one, or none named, is not', () => {
+    const env = { [TOKEN_ENVIRONMENT_VARIABLE]: 'staging' };
+    assert.throws(() => checkSessionEnvironment(env, 'development'), {
+      code: 'STAFF_SESSION_ENVIRONMENT',
+    });
+    checkSessionEnvironment(env, 'staging');
+    checkSessionEnvironment({}, 'development');
+  });
+
+  test('main refuses before the session is read or anything is sent', async () => {
+    const reads = [];
+    const env = new Proxy(
+      { [TOKEN_ENVIRONMENT_VARIABLE]: 'staging', [TOKEN_VARIABLE]: 'canary' },
+      {
+        get: (target, name) => {
+          reads.push(name);
+          return target[name];
+        },
+      },
+    );
+    assert.equal(await main(['call', 'listPolicies', '--environment', 'development'], env), 2);
+    assert.ok(!reads.includes(TOKEN_VARIABLE));
   });
 });
