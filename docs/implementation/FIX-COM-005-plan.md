@@ -314,12 +314,15 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 | --- | --- | --- |
 | L-1 | The lock | `lockPaymentOfCapture` (was `findPaymentOfCapture`) reads the disputed payment `FOR UPDATE`, before the provider event is inserted. `FOR UPDATE` is the level the save needs, because it sets a column of a unique key. The second report waits, then reads the payment as the first left it |
 | L-2 | The lock order | See the table: every path takes a call's record before the payment. A dispute has no call record and takes none later, so it cannot close a circle |
-| L-3 | Not changed | The other webhook reports keep their order (call record, event, payment). Two reports about two **different** calls of one payment could meet the same way; that was not tried here |
+| L-3 | Every joined report (independent review, 2026-12-24) | The first build covered disputes only. Two refund reports on one payment still deadlocked, and a refund report racing the payout creation was refused as a write conflict. `lockPayment` now locks the payment of every report joined to a payment call, after the call's record and before the event is inserted, so the report reads the payment as the other writer left it |
+| L-4 | Payout reports | Not locked: they save the payout, never the payment, so the shared lock is never raised to a stronger one. Raced below |
+| L-5 | A staff `CONFIRM` | It may insert an item naming the payment before it saves the payment, so it locks the payment first too and checks the version again. No race reproduced a deadlock without this lock; it is kept for the order |
 
 | Path | Takes, in order |
 | --- | --- |
 | Dispute report | platform receipt, **payment**, event, then rows of its own |
-| Capture, authorization or refund report; the advance; the sweeps; `ReconcilePayment` | (kept fact,) call intent, payment |
+| Capture, authorization or refund report; `ReconcilePayment` `CONFIRM` | call intent, **payment**, then the event or item |
+| The advance; the sweeps | (kept fact,) call intent, payment |
 | Payout report, release advance, payout sweep, `ReconcilePayout` | release intent, (event: shared lock on the payment,) payout |
 | Staff commands on a payment (authorize, capture, refund) | payment, then a new intent of their own |
 | `ReleasePayout`, `RetryFailedPayout`, evaluation | payout, then a new release intent of their own |
@@ -331,7 +334,11 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 | Neither of two reports is refused | `dispute-facts.integration`: two reports, two closings, two different disputes at once; `commerce-matrix.integration`: two closings over HTTP, both 202 |
 | No other path deadlocks with a dispute | `dispute-facts.integration`: races with a refund request, a refund's answer, payout creation and a payout release; the report is never refused |
 
-**Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once.
+| No joined report is refused, whatever else writes the payment | `report-races.integration` (12 rounds a pair): a refund report with another refund report, a dispute, another refund's answer, the sweep, a repeated capture report, a staff `READ`, two staff `CONFIRM`s, the payout creation and a payout evaluation; capture reports with the capture's own answer; payout reports with each other, the release's own answer, the evaluation job, a refund report and a dispute |
+
+**Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once. The lock of a joined report removed: "two refund reports" (a deadlock) and "a refund report and the creation of the payout" (a write conflict).
+
+**Not raced:** a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. G-COM-005-3 stays open for these two.
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 
