@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { describe, test } from 'node:test';
 
 import {
   SignInError,
+  TOKEN_ENVIRONMENT_VARIABLE,
   TOKEN_VARIABLE,
   checkEnvironment,
   checkProjectId,
@@ -28,7 +30,7 @@ const asks = {
   'Authenticator app code': '654321',
 };
 
-function provider({ failTotp = false } = {}) {
+function provider({ failTotp = false, noSecondToken = false } = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -50,7 +52,10 @@ function provider({ failTotp = false } = {}) {
     if (path === '/v1/totps/authenticate') {
       return failTotp
         ? reply(401, { error_type: 'totp_code_not_found' })
-        : reply(200, { user_id: 'user-test-1', session_token: SECOND });
+        : reply(200, {
+            user_id: 'user-test-1',
+            ...(noSecondToken ? {} : { session_token: SECOND }),
+          });
     }
     if (path === '/v1/sessions/revoke') return reply(200, {});
     return reply(404, {});
@@ -70,8 +75,8 @@ describe('the arguments', () => {
       rest: [],
     });
     assert.deepEqual(
-      parseArguments(['--environment', 'development', '--', 'call', 'listPolicies']).rest,
-      ['call', 'listPolicies'],
+      parseArguments(['--environment', 'development', '--', 'describe', 'listPolicies']).rest,
+      ['describe', 'listPolicies'],
     );
     for (const bad of [
       [],
@@ -92,6 +97,7 @@ describe('the arguments', () => {
       'staging',
     ]);
     assert.deepEqual(call('staging', 'list').rest, ['list']);
+    assert.throws(() => call('staging', 'call', 'listPolicies'), { code: 'SIGNIN_USAGE' });
     for (const child of [
       ['call', 'listPolicies', '--environment', 'development'],
       ['call', 'listPolicies', '--environment=development'],
@@ -147,6 +153,23 @@ describe('the sign-in', () => {
     assert.equal(calls.at(-1).body.session_token, FIRST);
   });
 
+  test('a mistyped, interrupted or unanswered second step revokes the first session', async () => {
+    const interrupted = async (name) => {
+      if (name === 'Authenticator app code') throw new SignInError('SIGNIN_USAGE', 'interrupted');
+      return asks[name];
+    };
+    for (const [ask, options] of [
+      [answers({ ...asks, 'Authenticator app code': '12345' }), {}],
+      [interrupted, {}],
+      [answers(asks), { noSecondToken: true }],
+    ]) {
+      const { calls, fetchImpl } = provider(options);
+      await assert.rejects(signIn({ ask, fetchImpl }), SignInError);
+      assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+      assert.equal(calls.at(-1).body.session_token, FIRST);
+    }
+  });
+
   test('a malformed code is refused before any call', async () => {
     const { calls, fetchImpl } = provider();
     await assert.rejects(signIn({ ask: answers({ ...asks, 'Email code': 'abc' }), fetchImpl }), {
@@ -164,8 +187,12 @@ describe('the child', () => {
       STYTCH_PROJECT_ID: 'y',
       [TOKEN_VARIABLE]: 'old',
     };
-    const next = childEnvironment(env, SECOND);
-    assert.deepEqual(next, { PATH: '/bin', [TOKEN_VARIABLE]: SECOND });
+    const next = childEnvironment(env, SECOND, 'staging');
+    assert.deepEqual(next, {
+      PATH: '/bin',
+      [TOKEN_VARIABLE]: SECOND,
+      [TOKEN_ENVIRONMENT_VARIABLE]: 'staging',
+    });
     assert.equal(env[TOKEN_VARIABLE], 'old');
   });
 
@@ -248,4 +275,81 @@ describe('the child', () => {
     assert.equal(code, 1);
     assert.equal(asked, false);
   });
+});
+
+describe('signals (a real helper process, a fake provider)', () => {
+  const module = new URL('./staff-sign-in.mjs', import.meta.url).href;
+  // the child is `cat` standing in for the shell: it ends when its input closes or on a signal
+  const start = (hangAt) => {
+    const source = `
+      import { main } from ${JSON.stringify(module)};
+      const asks = ${JSON.stringify(asks)};
+      const fetchImpl = async (url, init) => {
+        const path = new URL(url).pathname;
+        const body = JSON.parse(init.body);
+        console.log(path + ' ' + (body.session_token ?? ''));
+        if (path === ${JSON.stringify(hangAt ?? '')}) return new Promise(() => setInterval(() => {}, 1000));
+        const json = path.endsWith('/send') ? { email_id: 'e' }
+          : path.startsWith('/v1/otps') ? { user_id: 'u', session_token: ${JSON.stringify(FIRST)} }
+          : { user_id: 'u', session_token: ${JSON.stringify(SECOND)} };
+        return { ok: true, status: 200, text: async () => JSON.stringify(json) };
+      };
+      process.exitCode = await main(['--environment', 'staging'], { SHELL: '/bin/cat', PATH: process.env.PATH },
+        { ask: async (name) => asks[name], fetchImpl });`;
+    const helper = spawn(process.execPath, ['--input-type=module', '-e', source]);
+    let output = '';
+    const waiting = [];
+    const heard = (chunk) => {
+      output += chunk;
+      for (const each of waiting) if (output.includes(each.text)) each.done();
+    };
+    helper.stdout.on('data', heard);
+    helper.stderr.on('data', heard);
+    const ended = new Promise((done) => {
+      helper.on('close', () => done(output));
+    });
+    const says = (text) =>
+      new Promise((done) => {
+        if (output.includes(text)) done();
+        else waiting.push({ text, done });
+      });
+    return { helper, ended, says };
+  };
+  const settle = () => new Promise((done) => setTimeout(done, 200));
+
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    test(`${signal} while the shell runs ends it and revokes`, { timeout: 20_000 }, async () => {
+      const { helper, ended, says } = start();
+      await says('Signed in with both factors.');
+      await settle();
+      helper.kill(signal);
+      assert.match(await ended, new RegExp(`/v1/sessions/revoke ${SECOND}`));
+    });
+  }
+
+  test(
+    'SIGINT leaves the shell running; the session is revoked when it ends',
+    { timeout: 20_000 },
+    async () => {
+      const { helper, ended, says } = start();
+      await says('Signed in with both factors.');
+      await settle();
+      helper.kill('SIGINT');
+      await settle();
+      assert.equal(helper.exitCode, null);
+      helper.stdin.end();
+      assert.match(await ended, new RegExp(`/v1/sessions/revoke ${SECOND}`));
+    },
+  );
+
+  test(
+    'SIGINT between the two factors revokes the first session',
+    { timeout: 20_000 },
+    async () => {
+      const { helper, ended, says } = start('/v1/totps/authenticate');
+      await says('/v1/totps/authenticate');
+      helper.kill('SIGINT');
+      assert.match(await ended, new RegExp(`/v1/sessions/revoke ${FIRST}`));
+    },
+  );
 });

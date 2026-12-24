@@ -18,7 +18,9 @@
  * - Development and Staging only: both hold synthetic data and use the vendor's test tier. The
  *   project id must be a Stytch TEST project (`project-test-...`) and the host is the vendor's test
  *   host, so a live project is refused whatever the environment. Production is refused.
- * - The command after `--` must name the environment signed in to: a session never goes to another.
+ * - The command after `--` must name the environment signed in to, and the child is told which one it
+ *   is (FIXORA_STAFF_SESSION_ENVIRONMENT, not a secret): staff-call.mjs refuses another. The helper
+ *   cannot tell whether the project id typed is that environment's own; the prompt says so.
  * - It asks for the project id, the project secret (hidden), your work email, the email code
  *   (hidden) and the authenticator code (hidden). Nothing is read from arguments or files, and
  *   nothing is written: no file, no log line, no audit line of its own (staff-call.mjs keeps the
@@ -28,14 +30,16 @@
  *   API sees two distinct factors exactly as for a console sign-in. It creates no provider user and
  *   enrols nothing (enrolment stays in the console, docs/runbooks/staff-second-factor.md).
  * - The session lasts as long as the provider's staff session (8 hours, the API enforces it). The
- *   helper revokes it when the child ends. The project secret is dropped from the child's
- *   environment, which holds only FIXORA_STAFF_SESSION in addition to your own.
+ *   helper revokes it when the child ends, when a later step fails and on SIGINT, SIGTERM and SIGHUP;
+ *   a killed process (SIGKILL) cannot. The project secret is dropped from the child's
+ *   environment, which holds only those two FIXORA_STAFF_SESSION names in addition to your own.
  */
 import { spawn } from 'node:child_process';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const TOKEN_VARIABLE = 'FIXORA_STAFF_SESSION';
+export const TOKEN_ENVIRONMENT_VARIABLE = 'FIXORA_STAFF_SESSION_ENVIRONMENT';
 export const STYTCH_TEST_HOST = 'https://test.stytch.com';
 const PROJECT_ID = /^project-test-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
@@ -71,8 +75,12 @@ export function checkEnvironment(value) {
 
 /** The staff script's own `--environment`, wherever it appears, must be the one signed in to. */
 export function checkChildEnvironment(rest, environment) {
+  const names = (argument) => argument === '--environment' || argument.startsWith('--environment=');
+  if (rest[0] === 'call' && !rest.some(names)) {
+    refuse('SIGNIN_USAGE', `add --environment ${environment} to the command after --`);
+  }
   rest.forEach((argument, index) => {
-    if (argument !== '--environment' && !argument.startsWith('--environment=')) return;
+    if (!names(argument)) return;
     const named =
       argument === '--environment' ? rest[index + 1] : argument.slice('--environment='.length);
     if (named !== environment) {
@@ -150,9 +158,10 @@ function tokenOf(answer, field) {
 
 /**
  * Both factors, in the console's order. `ask(name, hidden)` returns what the person typed. Returns
- * `{ sessionToken, revoke }`; `revoke()` ends the session at the provider and never throws.
+ * `{ sessionToken, revoke }`; `revoke()` ends the session at the provider and never throws. From the
+ * first token on, any failure revokes; `onSession(revoke)` hands the same way out to a signal.
  */
-export async function signIn({ ask, fetchImpl = fetch }) {
+export async function signIn({ ask, fetchImpl = fetch, onSession = () => undefined }) {
   const projectId = checkProjectId(await ask('Stytch TEST project id', false));
   const secret = (await ask('Stytch project secret', true)).trim();
   if (!TOKEN.test(secret)) refuse('SIGNIN_SECRET', 'the project secret is empty or unreadable');
@@ -169,28 +178,27 @@ export async function signIn({ ask, fetchImpl = fetch }) {
     session_duration_minutes: SESSION_MINUTES,
   });
   const firstToken = tokenOf(first, 'session_token');
-  const userId = first.user_id ?? first.session?.user_id;
-  if (typeof userId !== 'string' || userId === '') {
-    refuse('SIGNIN_UNAVAILABLE', "the identity provider's answer had no user");
-  }
-  // no duration: the factor joins this session and must not extend it
-  const totpCode = checkCode(await ask('Authenticator app code', true));
-  let second;
+  onSession(() => revokeQuietly(context, firstToken));
   try {
-    second = await call(context, '/v1/totps/authenticate', {
+    const userId = first.user_id ?? first.session?.user_id;
+    if (typeof userId !== 'string' || userId === '') {
+      refuse('SIGNIN_UNAVAILABLE', "the identity provider's answer had no user");
+    }
+    const totpCode = checkCode(await ask('Authenticator app code', true));
+    // no duration: the factor joins this session and must not extend it
+    const second = await call(context, '/v1/totps/authenticate', {
       user_id: userId,
       totp_code: totpCode,
       session_token: firstToken,
     });
+    const sessionToken = tokenOf(second, 'session_token');
+    const revoke = () => revokeQuietly(context, sessionToken);
+    onSession(revoke);
+    return { sessionToken, revoke };
   } catch (error) {
     await revokeQuietly(context, firstToken);
     throw error;
   }
-  const sessionToken = tokenOf(second, 'session_token');
-  return {
-    sessionToken,
-    revoke: () => revokeQuietly(context, sessionToken),
-  };
 }
 
 async function revokeQuietly(context, sessionToken) {
@@ -203,13 +211,14 @@ async function revokeQuietly(context, sessionToken) {
 }
 
 /** The child's environment: the person's own, without any Stytch key, plus the session. */
-export function childEnvironment(env, sessionToken) {
+export function childEnvironment(env, sessionToken, environment) {
   const next = {};
   for (const [name, value] of Object.entries(env)) {
-    if (name.startsWith('STYTCH_') || name === TOKEN_VARIABLE) continue;
+    if (name.startsWith('STYTCH_') || name.startsWith(TOKEN_VARIABLE)) continue;
     next[name] = value;
   }
   next[TOKEN_VARIABLE] = sessionToken;
+  next[TOKEN_ENVIRONMENT_VARIABLE] = environment;
   return next;
 }
 
@@ -278,13 +287,35 @@ const USAGE = [
 
 export async function main(argv, env = process.env, deps = {}) {
   const ask = deps.ask ?? promptOnTerminal;
+  // a closed terminal (SIGHUP) must not stop the revoke
+  process.stderr.on('error', () => undefined);
   const print = deps.print ?? ((line) => process.stderr.write(`${line}\n`));
   const root = resolve(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
   let session;
+  let endSession;
+  let ending = false;
+  // While a child runs, it gets the signal and `finally` revokes once it has ended. Before that,
+  // an open session is revoked here and the helper stops.
+  const onSignal = (signal) => {
+    if (child !== undefined) {
+      if (signal !== 'SIGINT') child.kill(signal);
+      return;
+    }
+    if (ending) return;
+    ending = true;
+    void Promise.resolve(endSession?.()).then(() => process.exit(130));
+  };
+  for (const signal of SIGNALS) process.on(signal, onSignal);
   try {
     const { environment, rest } = parseArguments(argv);
     print(`Signing in to ${environment}: use that environment's own Stytch TEST project.`);
-    session = await signIn({ ask, fetchImpl: deps.fetchImpl ?? fetch });
+    session = await signIn({
+      ask,
+      fetchImpl: deps.fetchImpl ?? fetch,
+      onSession: (revoke) => {
+        endSession = revoke;
+      },
+    });
     print(
       rest.length === 0
         ? `Signed in with both factors. ${TOKEN_VARIABLE} is set in this shell only; type exit to end the session at the provider.`
@@ -294,7 +325,7 @@ export async function main(argv, env = process.env, deps = {}) {
     const code = await (deps.run ?? runChild)(
       command,
       args,
-      childEnvironment(env, session.sessionToken),
+      childEnvironment(env, session.sessionToken, environment),
     );
     return code;
   } catch (error) {
@@ -313,14 +344,22 @@ export async function main(argv, env = process.env, deps = {}) {
           : 'The session could not be revoked here: it ends by itself within 8 hours; sign out in the console or ask the owner to revoke it in the Stytch dashboard.',
       );
     }
+    for (const signal of SIGNALS) process.off(signal, onSignal);
   }
 }
 
+const SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP']);
+let child;
+
 function runChild(command, args, env) {
   return new Promise((done) => {
-    const child = spawn(command, args, { env, stdio: 'inherit' });
-    child.on('error', () => done(1));
-    child.on('exit', (code) => done(code ?? 1));
+    child = spawn(command, args, { env, stdio: 'inherit' });
+    const end = (code) => {
+      child = undefined;
+      done(code ?? 1);
+    };
+    child.on('error', () => end(1));
+    child.on('exit', end);
   });
 }
 
