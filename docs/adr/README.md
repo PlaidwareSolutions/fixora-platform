@@ -15,5 +15,6 @@ Approved/proposed Fixora ADRs belong here. Material architecture changes must no
 | [ADR-0020](ADR-0020-email-provider.md) | Transactional email provider: Resend (OD-W7-15) | Accepted 2026-11-28 (the owner merged #488) |
 | [ADR-0021](ADR-0021-stripe-connect-payments-adapter.md) | Payments and payouts through Stripe Connect behind the payments port (OD-W6-17) | Accepted 2026-12-01 by the owner (decision card: direct charges with an application fee); drafted by FIX-COM-006 Part 2 |
 | [ADR-0022](ADR-0022-staff-sessions-in-redis.md) | Staff sign-in sessions live in Redis, sealed (FIX-SEC-005 Part 3c) | Proposed 2026-12-03 (the owner chose Redis sessions with no extra spend; drafted by FIX-SEC-005 Part 3c) |
+| [ADR-0023](ADR-0023-release-a-card-hold.md) | Releasing a card hold when a job is cancelled (G-COM-004-1) | Proposed 2026-12-24; not built; an owner decides |
 
 Numbering follows the Revised Roadmap's planned list (`docs/02-architecture/revised-roadmap.md`, section on ADRs): ADR-0001 to ADR-0009 stay reserved for its other planned records, and new records continue from ADR-0013. Each record carries exactly one `**Status:**` line (Proposed, Accepted, Rejected or Superseded), which the planning-document check and the progress tooling read; a Wave 1 requirement that depends on an ADR becomes eligible only once that ADR is Accepted on `main`.

@@ -1,0 +1,51 @@
+# ADR-0023: Releasing a card hold when a job is cancelled
+
+**Status:** Proposed (drafted by engineering on 2026-12-24 for G-COM-004-1; nothing here is built, and nothing is built until an owner accepts it)
+**Date:** 2026-12-24
+**Deciders:** Owner (acceptance and the three questions below); engineering drafted the record
+
+Rules are cited as RH-1, RH-2 and so on. "PC" rules are ADR-0019's and "SC" rules are ADR-0021's.
+
+## Questions for the owner
+
+1. **When a job is cancelled before the card is charged, is the whole hold released, with nothing charged?** Recommended for test money: yes. Example: $300 is held on the homeowner's card, the job is cancelled, and the full $300 is freed. Whether a cancellation fee ever exists stays open under OD-W6-06. This record names no fee.
+2. **May Fixora release it by itself, or must a staff member press a button?** Recommended: by itself. A release only frees the homeowner's money. If the payment company's answer is unclear, a person takes over.
+3. **May Service Execution announce that a job was cancelled?** This is OD-SVC-004-01, still open. Commerce cannot know about a cancellation without it. Recommended: yes, a new event, `WORK_ORDER_CANCELLED`.
+
+If the answer to question 2 is "staff press a button", RH-3 changes to a staff command with a reason and a recent sign-in. The rest stands.
+
+## Context
+
+- The card is held when the homeowner confirms the scope on site, and charged after the work (OD-W6-03).
+- A work order can become `CANCELLED` in three ways: staff confirm the choice to stop after a rejected scope change, the job is taken over and a new work order replaces it, or staff close it after the assignment ended.
+- Since FIX-COM-004 Part 1, Commerce refuses new payments, holds and charges for a cancelled work order. **Nothing releases a hold already placed.** The payment stays `AUTHORIZED` until the card's bank lets the hold lapse. ADR-0021 records 7 days for a card that is not present.
+- Three things are missing: an event that says the work order was cancelled, a release operation on the payments port, and payment states for a released hold.
+
+## Decision (proposed)
+
+- **RH-1. What is released.** The whole current hold, once, and only while the payment is `AUTHORIZED`. No amount is charged and no fee is taken.
+- **RH-2. What is never released here.** A payment that was charged, or whose charge was asked for. Returning that money is a refund, by a staff member (OD-W6-06).
+- **RH-3. What starts it.** Commerce's consumer of `WORK_ORDER_CANCELLED`. It records the wish to release in the same transaction as the consumed event. The provider is called afterwards, never inside that transaction (ADR-0019).
+- **RH-4. How it is asked.** A new port operation, `releaseAuthorization`, under its own operation id. It is written down before it is sent and never repeated blind (PC-1 to PC-5).
+- **RH-5. Two new payment states.** `AUTHORIZED -> VOID_PENDING -> VOIDED`. `VOIDED` is final. "Void" is used because "release" already means paying a contractor.
+- **RH-6. An unclear answer** leaves the payment `VOID_PENDING` and opens an item for a person, who confirms what the provider shows (PC-5a option B). A refusal by the provider also goes to a person. The payment never returns to `AUTHORIZED` by itself.
+- **RH-7. Order against a charge.** Both lock the payment row. If the charge was asked for first, no release is asked and a person is told. If the release was asked for first, the charge is refused.
+- **RH-8. A hold that lands late.** An answer to a hold or a raise may arrive after the cancellation. Commerce keeps the cancellation, so when the hold is confirmed it asks for the release then. A raise in progress is settled first.
+- **RH-9. A hold that ended at the bank.** If the provider says the hold is already cancelled or lapsed, that is the result RH-1 wants: the payment becomes `VOIDED`, with that reason.
+- **RH-10. Stripe.** The adapter cancels the PaymentIntent on the connected account, with the idempotency key of SC-4. `payment_intent.canceled` is mapped as the matching report. SC-6 leaves it unmapped today (G-COM-006-1). **To verify in the sandbox run:** the state and the amount Stripe reports after the cancellation, and what it answers when the hold has already lapsed or been charged.
+
+## Options considered
+
+| Option | Result |
+| --- | --- |
+| A. Release by itself on the cancellation event (proposed) | The homeowner's money is freed quickly; needs the new event |
+| B. A staff member releases each hold | One more daily task, and a forgotten one keeps a homeowner's money held |
+| C. Let the hold lapse at the bank (today) | No work, but the money stays held for days after a cancelled job |
+| D. Charge a cancellation fee from the hold | Not possible to propose: no fee or rule is decided (OD-W6-06, with counsel) |
+
+## Consequences
+
+- Test money only. Live keys stay refused (SC-10).
+- A taken-over job gets a new work order. Its old hold is released and the new work order asks for its own hold, so for a short time the homeowner may see two holds.
+- The homeowner should be told that the hold was released. The words are not decided here (OD-W6-12).
+- `docs/implementation/G-COM-004-1-plan.md` lists the build and its size.
