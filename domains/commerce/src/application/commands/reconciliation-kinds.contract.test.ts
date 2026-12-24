@@ -7,7 +7,7 @@ import { RECONCILIATION_KINDS } from './advance.js';
 
 /**
  * FIX-COM-004 re-review N-2: the closed list of reconciliation kinds in code is exactly the `kind`
- * enum of the registered `RECONCILIATION_EXCEPTION_CREATED` v1 payload, so a kind added in code
+ * enum of the published `RECONCILIATION_EXCEPTION_CREATED` payload (version 2), so a kind added in code
  * without the contract (or removed from the contract) fails here, not at the outbox in production.
  */
 const NAME = '../../../../../contracts/events/commerce/reconciliation_exception_created';
@@ -21,8 +21,8 @@ const kindsOf = (version: 1 | 2): readonly string[] =>
   ).properties.kind.enum;
 
 describe('re-review N-2: RECONCILIATION_KINDS and the event contract', () => {
-  test('the code list equals the kind enum of reconciliation_exception_created.v1', () => {
-    expect([...kindsOf(1)].sort()).toEqual([...RECONCILIATION_KINDS].sort());
+  test('the code list equals the kind enum of reconciliation_exception_created.v2', () => {
+    expect([...kindsOf(2)].sort()).toEqual([...RECONCILIATION_KINDS].sort());
   });
 });
 

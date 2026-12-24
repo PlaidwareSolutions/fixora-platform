@@ -1203,16 +1203,20 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_NOT_RECORDED']);
   });
 
-  test('G-COM-005-7: a dispute that names no charge reaches no payment: no item on it, and its payout stays eligible (an open gap)', async () => {
+  test('G-COM-005-7: a dispute that names no charge reaches a person as an item of its own; no payment has it, and a payout is not stopped (an open owner question)', async () => {
     await drainCaptures();
     const job = seedJob(world);
     const { charge, reference, evt } = refs();
     const paymentId = await captured(job, charge);
     await dispute(evt, { reference, charge: null, stage: 'OPENED', amount: job.price });
     await sweepAfter(11);
-    const { evaluated } = await payable(job, paymentId, charge);
-    // records the behaviour the register entry describes; the entry's remedy changes this
+    await sweepAfter(30);
+    expect(await unmatchedOf([evt])).toEqual([
+      expect.objectContaining({ kind: 'UNMATCHED_DISPUTE', status: 'OPEN', payment_id: null }),
+    ]);
     expect(await itemsOf(paymentId)).toEqual([]);
+    // today's behaviour, kept until an owner answers (docs/implementation/G-COM-004-9-plan.md 4)
+    const { evaluated } = await payable(job, paymentId, charge);
     expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
   });
 
@@ -1271,6 +1275,103 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     await sweepAfter(60 * 24 + 1);
     expect(await listed()).toEqual([]);
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+  });
+
+  /** The items about no payment that the provider's reports with these event ids opened. */
+  const unmatchedOf = (eventIds: readonly string[]) =>
+    rows<{
+      id: string;
+      kind: string;
+      status: string;
+      payment_id: string | null;
+      payout_id: string | null;
+      version: number;
+      difference_minor: string;
+    }>(
+      `SELECT i.id, i.kind, i.status, i.payment_id, i.payout_id, i.version,
+              i.difference_minor::text AS difference_minor
+         FROM commerce.reconciliation_items i
+         JOIN commerce.provider_events e ON e.id = i.provider_event_id
+        WHERE e.provider_event_id = ANY($1) AND i.kind LIKE 'UNMATCHED_%'
+        ORDER BY i.detected_at, i.id`,
+      [eventIds],
+    );
+  const closeUnmatched = (item: { readonly id: string; readonly version: number } | undefined) =>
+    inTx((tx) =>
+      app.commands.resolveUnmatchedReconciliationItem(tx, {
+        actor: person(STAFF),
+        reconciliationItemId: item?.id,
+        reason: 'looked at the provider: no charge of ours yet',
+        expectedVersion: item?.version,
+      }),
+    );
+  const DAY = 60 * 24 + 1;
+
+  test.each([true, false])(
+    'G-COM-004-9 D-4: the item of an unmatched dispute (closed before a late capture: %s) never lets that payout go',
+    async (closed) => {
+      await drainCaptures();
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const { paymentId, answered } = await captureAsked(job, charge);
+      await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+      await sweepAfter(DAY);
+      const [item] = await unmatchedOf([evt]);
+      expect(item).toMatchObject({ kind: 'UNMATCHED_DISPUTE', status: 'OPEN', payment_id: null });
+      // the report itself is not concluded and names no item: that is what keeps it blocking
+      expect(await sweptOf(evt)).toBeUndefined();
+      if (closed) await closeUnmatched(item);
+
+      // the capture arrives late: the payout is refused before any run joins the dispute
+      await answered();
+      const { evaluated, release, stateNow } = await payable(job, paymentId, charge);
+      expect(evaluated.data.eligibility).toMatchObject({
+        eligible: false,
+        reasons: ['DISPUTE_RECORDED'],
+      });
+      await app.jobs.evaluatePayouts();
+      expect(await stateNow()).toBe('NOT_ELIGIBLE');
+      expect((await appRejection(askRefund(paymentId, 500n))).details).toEqual({
+        precondition: 'DISPUTE_REPORTED',
+      });
+
+      // and after a run joined it
+      await sweepAfter(DAY);
+      expect(await sweptOf(evt)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+      expect((await evaluatedAgain(paymentId))?.reasons).toContain('DISPUTE_RECORDED');
+      await appRejection(release());
+      expect(await stateNow()).toBe('NOT_ELIGIBLE');
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_OPENED']);
+      expect(await unmatchedOf([evt])).toHaveLength(1);
+    },
+  );
+
+  test('G-COM-004-9 row 6: many runs, runs at once and more reports of one unmatched dispute open one item', async () => {
+    const { charge, reference, evt } = refs();
+    const report = (step: string) =>
+      dispute(`${evt}_${step}`, { reference, charge, stage: 'UPDATED', amount: usd(500n) });
+    const all = ['1', '2', '3'].map((step) => `${evt}_${step}`);
+    await report('1');
+    await report('2');
+    await sweepAfter(60 * 24 - 1);
+    expect(await unmatchedOf(all)).toEqual([]);
+    await Promise.all([sweepAfter(DAY), sweepAfter(DAY), sweepAfter(DAY)]);
+    await sweepAfter(DAY + 5);
+    const [item, ...more] = await unmatchedOf(all);
+    expect(more).toEqual([]);
+    expect(item).toMatchObject({ payout_id: null, difference_minor: '0' });
+    await closeUnmatched(item);
+    await sweepAfter(DAY + 10);
+    expect(await unmatchedOf(all)).toHaveLength(1);
+
+    // a later step of the dispute, reported after the item was opened, is news: one new item
+    world.now = new Date(world.now.getTime() + 60_000);
+    await report('3');
+    await sweepAfter(DAY);
+    await sweepAfter(DAY + 5);
+    expect((await unmatchedOf(all)).map((i) => i.status)).toEqual(['RESOLVED', 'OPEN']);
   });
 
   test('G-COM-005-2: a dispute of another charge, or of another provider, stops nothing', async () => {

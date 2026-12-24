@@ -92,6 +92,15 @@ const SELECT_ITEM_SQL = `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_ite
 const RESOLVE_ITEM_SQL = `UPDATE commerce.reconciliation_items SET status = 'RESOLVED',
   resolved_by_user_id = $2, resolved_at = $3, updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 RETURNING version`;
+/**
+ * G-COM-004-9 (plan D-3): `i`, an item about no payment, covers the report `f` of the event `e`: it is
+ * the report's own, or about the same provider object and either open or opened after the report was
+ * recorded.
+ */
+const COVERS_REPORT = `i.payment_id IS NULL AND (i.provider_event_id = e.id OR (
+    e.provider_object_reference IS NOT NULL
+    AND ie.provider = e.provider AND ie.provider_object_reference = e.provider_object_reference
+    AND (i.status = 'OPEN' OR f.recorded_at <= i.detected_at)))`;
 const ITEM_VERSION_SQL = 'SELECT version FROM commerce.reconciliation_items WHERE id = $1';
 
 export function createReconciliationRepository(): ReconciliationRepository {
@@ -217,6 +226,36 @@ export function createReconciliationRepository(): ReconciliationRepository {
         [limit],
       );
       return Object.freeze(rows.map(toItem));
+    },
+
+    async lockProviderObject(tx: Transaction, provider, providerReference) {
+      const operation = 'lockProviderObject';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(isProviderReference(providerReference), operation, 'providerReference', 'a ref');
+      // no row exists to lock before the first item; released when the transaction ends
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `commerce.unmatched-item:${provider}:${providerReference}`,
+      ]);
+    },
+
+    async findUnmatchedItemFor(tx: Transaction, providerEventId, kind) {
+      const operation = 'findUnmatchedItemFor';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(providerEventId), operation, 'providerEventId', 'a lowercase uuid');
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const row = (
+        await tx.query<{ id: string } & QueryRow>(
+          `SELECT i.id FROM commerce.provider_events e
+             JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+             JOIN commerce.reconciliation_items i ON i.kind = $2
+             JOIN commerce.provider_events ie ON ie.id = i.provider_event_id
+            WHERE e.id = $1 AND ${COVERS_REPORT}
+            ORDER BY i.status, i.detected_at DESC, i.id LIMIT 1`,
+          [providerEventId, kind],
+        )
+      ).rows[0];
+      return row?.id;
     },
 
     async resolveReconciliationItem(tx: Transaction, input) {
@@ -774,6 +813,24 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.recordedBefore],
       );
       return rows[0]?.n ?? 0;
+    },
+
+    async listUntoldDisputes(tx: Transaction, input) {
+      const operation = 'listUntoldDisputes';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.recordedBefore), operation, 'recordedBefore', 'a valid Date');
+      assertThat(isLimit(input.limit), operation, 'limit', 'an integer from 1 to 1000');
+      const { rows } = await tx.query<{ id: string } & QueryRow>(
+        `SELECT e.id ${UNJOINED_DISPUTES}
+            AND NOT EXISTS (SELECT 1 FROM commerce.reconciliation_items i
+              JOIN commerce.provider_events ie ON ie.id = i.provider_event_id
+              WHERE i.kind = 'UNMATCHED_DISPUTE' AND ${COVERS_REPORT})
+          ORDER BY e.occurred_at, e.id
+          LIMIT $2`,
+        [input.recordedBefore, input.limit],
+      );
+      return Object.freeze(rows.map((row) => row.id));
     },
 
     async hasReportedDispute(tx: Transaction, paymentId) {

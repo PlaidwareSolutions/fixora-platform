@@ -27,7 +27,7 @@ import {
   RECONCILIATION_EXCEPTION_CREATED,
   REFUND_COMPLETED,
   REFUND_REQUESTED,
-  type ReconciliationExceptionCreatedPayloadV1,
+  type ReconciliationExceptionCreatedPayloadV2,
   type RefundCompletedPayloadV1,
   type RefundRequestedPayloadV1,
 } from '../../contracts/events.js';
@@ -166,10 +166,8 @@ async function eventOfFact(
 ): Promise<CommerceOutboxEventInput> {
   if (fact.kind === 'RECONCILIATION_ITEM_OPENED') {
     const item = await readers.reconciliation.loadReconciliationItem(tx, fact.reconciliationItemId);
-    if (item?.paymentId === undefined || item.paymentId === null) {
-      throw missing('reconciliation item of a payment');
-    }
-    const payload: ReconciliationExceptionCreatedPayloadV1 = {
+    if (item === undefined) throw missing('reconciliation item');
+    const payload: ReconciliationExceptionCreatedPayloadV2 = {
       reconciliation_item_id: item.id,
       payment_id: item.paymentId,
       kind: item.kind,

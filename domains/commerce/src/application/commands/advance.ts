@@ -86,6 +86,13 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // receipt is gone, or the sweep failed too often). It may be real: closed only after a person saw at
   // the provider that no dispute of the charge is open (`docs/runbooks/payment-dispute-item.md`)
   'DISPUTE_NOT_RECORDED',
+  // G-COM-004-9: a provider report that matches no payment, by what a person checks at the provider
+  // (`unmatched-items.ts`); such an item names no payment
+  'UNMATCHED_AUTHORIZATION',
+  'UNMATCHED_CAPTURE',
+  'UNMATCHED_REFUND',
+  'UNMATCHED_DISPUTE',
+  'UNMATCHED_PAYOUT',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 

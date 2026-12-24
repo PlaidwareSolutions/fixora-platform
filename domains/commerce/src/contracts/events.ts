@@ -21,11 +21,11 @@ export interface CommerceEventIdentity {
   readonly version: number;
 }
 
-const identity = (constant: string): CommerceEventIdentity =>
+const identity = (constant: string, version = 1): CommerceEventIdentity =>
   Object.freeze({
     constant,
     eventType: `fixora.commerce.${constant.toLowerCase()}`,
-    version: 1,
+    version,
   });
 
 export const PAYMENT_CREATED = identity('PAYMENT_CREATED');
@@ -35,7 +35,9 @@ export const PAYMENT_CAPTURED = identity('PAYMENT_CAPTURED');
 export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
 export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
 export const REFUND_COMPLETED = identity('REFUND_COMPLETED');
-export const RECONCILIATION_EXCEPTION_CREATED = identity('RECONCILIATION_EXCEPTION_CREATED');
+// G-COM-004-9: version 2 may name no payment. Published for every item, and only where the worker that
+// reads it is live (`docs/implementation/G-COM-004-9-plan.md` section 6)
+export const RECONCILIATION_EXCEPTION_CREATED = identity('RECONCILIATION_EXCEPTION_CREATED', 2);
 // FIX-COM-002 Part 3 (plan P3-D9): the payout events whose producers exist; Part 5 (P5-D5) adds
 // PAYOUT_PAID, produced when a provider fact about a released payout is applied (G-COM-002-8)
 export const PAYOUT_ELIGIBLE = identity('PAYOUT_ELIGIBLE');
@@ -64,6 +66,11 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYOUT_FAILED,
   PAYOUT_PAID,
   RECONCILIATION_EXCEPTION_CREATED,
+]);
+
+/** Versions no longer published; still registered, so an event already delivered validates. */
+export const RETIRED_COMMERCE_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
+  identity('RECONCILIATION_EXCEPTION_CREATED'),
 ]);
 
 /** ADR-0018 M-7 on the wire (`toWire` of `@fixora/money`, M-8): whole minor units and the code. */
@@ -140,9 +147,10 @@ export interface DisputeResolvedPayloadV1 {
   readonly payment_state: 'DISPUTED';
 }
 
-export interface ReconciliationExceptionCreatedPayloadV1 {
+export interface ReconciliationExceptionCreatedPayloadV2 {
   readonly reconciliation_item_id: string;
-  readonly payment_id: string;
+  /** Null when the provider's report matches no payment (every `UNMATCHED_*` kind). */
+  readonly payment_id: string | null;
   readonly kind: string;
   /** Signed: provider-reported minus Fixora-recorded; zero when the mismatch is not an amount. */
   readonly difference: WireAmount;

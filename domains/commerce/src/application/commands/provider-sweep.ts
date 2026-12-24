@@ -40,6 +40,7 @@ import {
   onOpenIntent,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
+import { tellPersonOfUnmatched } from './unmatched-items.js';
 
 /**
  * `ReconcilePayments`, the provider-calling half (`ReconcileProviderFacts`; FIX-COM-004 Part 3, plan
@@ -66,10 +67,12 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  * - a dispute reported before its capture was recorded (G-COM-005-2): applied to its payment as a
  *   live report is, on the first run after a capture holds its charge. Until then it is not listed,
  *   and once past the margin each run counts it as awaiting a person (`fact_awaiting_capture`,
- *   after a day `fact_awaiting_unmatched_dispute`, when `listFactsAwaitingPerson` lists it too). A
+ *   after a day `fact_awaiting_unmatched_dispute`, when one item tells a person; the report stays
+ *   unconcluded and names no item, so closing that item never frees a payout, G-COM-004-9 D-4). A
  *   failure is tried again on later runs; after five, or without a receipt, the payment gets an item;
  * - otherwise (a dispute that names no charge, a call Commerce never asked, held past the margin, no receipt): recorded
- *   `AWAITING_PERSON` with its reason; such a fact has no payment, so no item (G-COM-004-9).
+ *   `AWAITING_PERSON` with its reason, and one item that names no payment tells a person
+ *   (`unmatched-items.ts`, G-COM-004-9).
  *
  * **B. Unknown calls** (only with a provider composed; none is, OD-W6-17): an intent already with a
  * person whose call is unknown or lapsed is read with `resolvePaymentCall`, outside any transaction.
@@ -240,6 +243,7 @@ async function sweep(
     );
     if (unjoined > unmatched) outcomes.fact_awaiting_capture = unjoined - unmatched;
     if (unmatched > 0) outcomes.fact_awaiting_unmatched_dispute = unmatched;
+    interrupted = await tellOfUnmatchedDisputes(runtime, run, now, margin, count, codes);
   }
 
   const providers = runtime.providers;
@@ -426,10 +430,16 @@ async function decide(
       ? `awaiting_${(extra.reason ?? 'UNKNOWN').toLowerCase()}`
       : outcome.toLowerCase();
   };
+  /** Only a person can act: the payment's item, or one that names no payment (G-COM-004-9). */
+  const awaiting = async (reason: FactAwaitingReason, itemId: string | null = null) =>
+    write('AWAITING_PERSON', {
+      reason,
+      itemId: itemId ?? (await itemOfUnmatched(runtime, tx, kept)),
+    });
   if (fact === null) {
     // G-COM-005-2: without its receipt a dispute is never applied; the payment it names gets an item
     const itemId = await itemOfDispute(runtime, tx, kept);
-    return write('AWAITING_PERSON', { reason: 'NO_RECEIPT', itemId });
+    return awaiting('NO_RECEIPT', itemId);
   }
   if (settles(fact) && decision.settledFor !== operationOf(fact)) {
     // joined only after the settlement step looked at it: the next run settles it first
@@ -448,7 +458,7 @@ async function decide(
   };
   if (ask.kind === 'NONE') {
     const paymentId = await lockDisputedPayment(runtime, tx, kept.event.provider, fact);
-    if (paymentId === undefined) return write('AWAITING_PERSON', { reason: 'DISPUTE' });
+    if (paymentId === undefined) return awaiting('DISPUTE');
     // G-COM-005-2: reported before its capture was recorded, and applied now as a live report is
     const joined = await applyDisputeFact(runtime, tx, paymentId, fact, {
       source,
@@ -464,7 +474,7 @@ async function decide(
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
-    return write('AWAITING_PERSON', { reason: 'STILL_HELD' });
+    return awaiting('STILL_HELD');
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);
   if (intent === undefined) {
@@ -474,7 +484,7 @@ async function decide(
         ? await lockPayoutRelease(payouts, tx, ask.operationId)
         : undefined;
     if (release === undefined || payouts === undefined) {
-      return write('AWAITING_PERSON', { reason: 'NO_INTENT' });
+      return awaiting('NO_INTENT');
     }
     const applied = await applyPayoutFact(payouts, tx, release, fact, {
       source,
@@ -498,6 +508,62 @@ async function decide(
 /** G-COM-005-2: a dispute kept with no payment that names the charge it disputes. */
 const isKeptDispute = (kept: SweepFact): boolean =>
   kept.fact.disposition === 'KEPT' && (kept.fact.dispute?.disputedReference ?? null) !== null;
+
+/**
+ * G-COM-004-9: the item of a report the sweep concludes with no payment. `null` when the recorder knew
+ * the payment: that report was applied, or its item holds it, and only its settlement was owed. `null`
+ * too for a dispute that names its charge (plan D-4): a report whose own record names a closed item
+ * counts as dealt with, and a capture recorded later would then be paid out.
+ */
+async function itemOfUnmatched(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  kept: SweepFact,
+): Promise<string | null> {
+  if (kept.event.paymentId !== null || kept.fact.reconciliationItemId !== null) return null;
+  const told = await tellPersonOfUnmatched(runtime, tx, kept, RUN.actor);
+  return isKeptDispute(kept) ? null : told.itemId;
+}
+
+/**
+ * G-COM-004-9 (plan section 2, row 6): a dispute whose charge no capture holds after a day gets one
+ * item. The report itself stays as it is, unconcluded and naming no item. Answers whether the run was
+ * asked to stop.
+ */
+async function tellOfUnmatchedDisputes(
+  runtime: CommerceRuntime,
+  run: ProviderSweepRun,
+  now: Date,
+  margin: number,
+  count: (key: string) => void,
+  codes: Set<string>,
+): Promise<boolean> {
+  const database = requireDatabase(runtime);
+  const untold = await database.transaction((tx) =>
+    runtime.providerEvents.listUntoldDisputes(tx, {
+      recordedBefore: new Date(
+        now.getTime() - Math.max(margin, RECONCILE_PROVIDER_FACTS_SETTINGS.unmatchedDisputeMs),
+      ),
+      limit: run.factBatch ?? RECONCILE_PROVIDER_FACTS_SETTINGS.factBatch,
+    }),
+  );
+  for (const id of untold) {
+    if (run.shouldStop?.() === true) return true;
+    try {
+      const opened = await database.transaction(async (tx) => {
+        const kept = await runtime.providerEvents.loadSweepFact(tx, id, { lock: true });
+        if (kept === undefined || kept.swept) return false;
+        return (await tellPersonOfUnmatched(runtime, tx, kept, RUN.actor)).opened;
+      });
+      if (opened) count('unmatched_dispute_item_opened');
+    } catch (error) {
+      // nothing was written; the next run tries again
+      codes.add(isAppError(error) ? error.code : 'INTERNAL');
+      count('fact_failed');
+    }
+  }
+  return false;
+}
 
 /** The item of a dispute that cannot be applied, on the payment it names; `null` for another fact. */
 async function itemOfDispute(
@@ -572,7 +638,7 @@ async function handToPerson(
       settlement: null,
       outcome: 'AWAITING_PERSON',
       reason,
-      reconciliationItemId: null,
+      reconciliationItemId: await itemOfUnmatched(runtime, tx, kept),
       sweptAt: now,
     });
     return `awaiting_${reason.toLowerCase()}`;

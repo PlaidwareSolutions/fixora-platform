@@ -109,7 +109,7 @@ export const COMMERCE_RECONCILIATION_NOT_APPLICABLE = defineError({
   message: 'The provider call is not in a state this reconciliation action applies to.',
   owner: OWNER,
   description:
-    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear) or INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment).',
+    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear) INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment) or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
 });
 
 /**

@@ -1,0 +1,150 @@
+import { money } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type { SweepFact } from '../../domain/aggregates/model.js';
+import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
+import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import type { CommerceEventActor } from '../ports/ports.js';
+import type { ReconciliationKind } from './advance.js';
+import { reasonText } from './reason-text.js';
+import {
+  type CommandResult,
+  type CommerceRuntime,
+  handOver,
+  observed,
+  readId,
+  requireExpectedVersion,
+  userActor,
+} from './runtime.js';
+
+/**
+ * G-COM-004-9 and G-COM-005-7 (`docs/implementation/G-COM-004-9-plan.md`; ADR-0019 PC-7, PC-9;
+ * OD-W6-25 option A): a provider report that matches no payment becomes a reconciliation item that
+ * names none, and a staff member closes it with a reason. Neither changes a payment or a payout.
+ */
+
+/** The kind of a report's item: what a person checks at the provider (plan D-2). */
+const KIND_OF_SUBJECT: Readonly<Partial<Record<string, ReconciliationKind>>> = Object.freeze({
+  AUTHORIZATION: 'UNMATCHED_AUTHORIZATION',
+  AUTHORIZATION_ADJUSTMENT: 'UNMATCHED_AUTHORIZATION',
+  CAPTURE: 'UNMATCHED_CAPTURE',
+  REFUND: 'UNMATCHED_REFUND',
+  DISPUTE: 'UNMATCHED_DISPUTE',
+  PAYOUT_RELEASE: 'UNMATCHED_PAYOUT',
+  PAYOUT_PAID: 'UNMATCHED_PAYOUT',
+});
+const UNMATCHED: ReadonlySet<string | undefined> = new Set(Object.values(KIND_OF_SUBJECT));
+
+/**
+ * The item that tells a person about the report, opened once (plan D-3). The caller holds the lock of
+ * the report's row; the lock on the provider's object comes after it, on every path.
+ */
+export async function tellPersonOfUnmatched(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  kept: SweepFact,
+  actor: CommerceEventActor,
+): Promise<{ readonly itemId: string; readonly opened: boolean }> {
+  const kind = KIND_OF_SUBJECT[kept.fact.subject];
+  if (kind === undefined) throw new Error('unmatched item: a report about an unknown subject');
+  const reference = kept.event.providerObjectReference;
+  if (reference !== null) {
+    await runtime.reconciliation.lockProviderObject(tx, kept.event.provider, reference);
+  }
+  const covering = await runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  if (covering !== undefined) return Object.freeze({ itemId: covering, opened: false });
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind,
+    providerEventId: kept.event.id,
+    // nothing is compared (plan D-1); the only currency Commerce records
+    difference: money(0n, 'USD'),
+    detectedAt: runtime.clock(),
+  });
+  await handOver(runtime, tx, 'ReconcileProviderFacts', [], actor, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+  return Object.freeze({ itemId: item.id, opened: true });
+}
+
+export interface ResolveUnmatchedItemInput {
+  readonly actor: unknown;
+  readonly reconciliationItemId: unknown;
+  readonly reason: unknown;
+  readonly expectedVersion?: unknown;
+}
+
+export interface ResolveUnmatchedItemData {
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: string;
+    readonly resolved_by_user_id: string | null;
+    readonly resolved_at: string | null;
+    readonly version: number;
+  };
+}
+
+/**
+ * `ResolveUnmatchedReconciliationItem` (plan D-8): a named staff member (the route: `payment.reconcile`,
+ * two factors within 15 minutes) closes one open item of an unmatched report. An item of a payment, or
+ * of another kind, is refused: those keep their own close, which checks the payment first. Here no
+ * payment is known, so "not the payer" and "not of the company being paid" cannot be checked; the
+ * audit row names the person. Closing says what a person found: it never settles the report, so a
+ * dispute that a later capture joins still stops its payout (plan D-4).
+ */
+export async function resolveUnmatchedItemCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ResolveUnmatchedItemInput,
+): Promise<CommandResult<ResolveUnmatchedItemData>> {
+  const name = 'ResolveUnmatchedReconciliationItem';
+  const actor = userActor(input.actor, name);
+  const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
+  return observed(runtime, name, itemId, async () => {
+    const reason = reasonText(input.reason);
+    const refused = (why: string) =>
+      new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason: why } });
+    const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+    if (item === undefined) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
+    if (item.paymentId !== null || item.payoutId !== null || !UNMATCHED.has(item.kind)) {
+      throw refused('NOT_UNMATCHED');
+    }
+    requireExpectedVersion(item.version, input.expectedVersion);
+    if (item.status !== 'OPEN') throw refused('RESOLVED');
+    const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
+      id: item.id,
+      version: item.version,
+      resolvedByUserId: actor.userId,
+      resolvedAt: runtime.clock(),
+    });
+    await runtime.audit(tx, {
+      actor: { type: 'user', id: actor.userId },
+      action: 'payment.reconciliation-item.resolve',
+      resource: { type: 'reconciliation_item', id: item.id },
+      reason,
+      before: { status: item.status, version: item.version },
+      after: {
+        status: resolved.status,
+        version: resolved.version,
+        reconciliation_kind: item.kind,
+        provider_event_id: item.providerEventId,
+      },
+    });
+    return Object.freeze({
+      outcome: 'changed' as const,
+      aggregateId: item.id,
+      data: Object.freeze({
+        reconciliation_item: Object.freeze({
+          id: resolved.id,
+          kind: resolved.kind,
+          status: resolved.status,
+          resolved_by_user_id: resolved.resolvedByUserId,
+          resolved_at: resolved.resolvedAt?.toISOString() ?? null,
+          version: resolved.version,
+        }),
+      }),
+    });
+  });
+}
