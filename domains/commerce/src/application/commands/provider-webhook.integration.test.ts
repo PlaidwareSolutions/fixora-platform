@@ -481,7 +481,8 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       expect.objectContaining({ actor_id: WEBHOOK_ACTOR }),
     ]);
     expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
-    // a later webhook about the same call: the intent is with a person, the fact is KEPT
+    // FIX-COM-005 (plan R-12): a charge reported for the declined call is not kept silently with the
+    // item that says it was declined: it gets an item of its own, and nothing moves
     const later = await deliver('evt_decl_2', {
       subject: 'CAPTURE',
       outcome: 'CONFIRMED',
@@ -489,10 +490,11 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       amount: job.price,
       operationId,
     });
-    expect(later.outcome).toMatchObject({
-      disposition: 'KEPT',
-      reconciliationItemId: items[0]?.id,
-    });
+    expect(later.outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect((await itemsOf(paymentId)).map((i) => i.kind).sort()).toEqual([
+      'PROVIDER_ANSWER_CONFLICT',
+      'PROVIDER_DECLINED',
+    ]);
     expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
   });
 

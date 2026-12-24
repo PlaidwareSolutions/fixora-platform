@@ -58,7 +58,7 @@ The code tables are `domains/commerce/src/domain/state-machines/transitions.ts`;
 
 Initial `CREATED`. Terminal: `AUTH_FAILED`, `REFUNDED`, `DISPUTED` (the specification gives none of them an exit; section 7, OD-COM-003-03).
 
-Operations that write a child record without moving the payment (no row; each refuses outside the states named, `COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE`): `prepareAuthorizationAdjustment` and `confirmAuthorizationAdjustment` (`AUTHORIZED`; `AdjustAuthorization`, D-7), `prepareRefund` (`CAPTURED`, `PARTIALLY_REFUNDED`; `RefundPayment`, D-9), `completeRefund` when the refund leaves the payment `PARTIALLY_REFUNDED` (`PARTIALLY_REFUNDED`), `resolveDispute` (`DISPUTED`; `ResolveDispute`, D-10). `preparePayment` (`CreatePayment`, D-13) creates the payment in `CREATED`.
+Operations that write a child record without moving the payment (no row; each refuses outside the states named, `COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE`): `prepareAuthorizationAdjustment` and `confirmAuthorizationAdjustment` (`AUTHORIZED`; `AdjustAuthorization`, D-7), `prepareRefund` (`CAPTURED`, `PARTIALLY_REFUNDED`; `RefundPayment`, D-9), `completeRefund` when the refund leaves the payment `PARTIALLY_REFUNDED` (`PARTIALLY_REFUNDED`), `resolveDispute` (`DISPUTED`; `ResolveDispute`, D-10), and since 2026-12-24 `retryDeclinedCapture` (`CAPTURE_PENDING`; `RetryDeclinedCapture`, OD-COM-003-03, FIX-COM-005 plan R-3). `preparePayment` (`CreatePayment`, D-13) creates the payment in `CREATED`.
 
 ### Payout
 

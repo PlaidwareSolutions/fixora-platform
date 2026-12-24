@@ -433,6 +433,11 @@ export function requestCapture(
   assertThat(isRecord(input), operation, 'input', 'an object');
   requireOperator(payment, input.actor, operation);
   const result = move(payment, operation);
+  return Object.freeze({ ...result, capture: heldPrice(payment, input, operation) });
+}
+
+/** The latest hold, which must be the current approved price, and the amount exactly it (D-8). */
+function heldPrice(payment: Payment, input: RequestCaptureInput, operation: string): CapturedHold {
   const latest = currentHold(payment, input.authorizations, operation);
   const price = requireApprovedPrice(
     input.currentApprovedPrice,
@@ -445,7 +450,52 @@ export function requestCapture(
   }
   const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
   if (!equals(amount, latest.amount)) throw amountRefused('CAPTURE_NOT_HELD_PRICE');
-  return Object.freeze({ ...result, capture: capturedHold(latest) });
+  return capturedHold(latest);
+}
+
+/** What Fixora knows about the earlier attempts to charge a payment (plan R-4 to R-6). */
+export interface CaptureStanding {
+  /** At least one attempt, and the provider's own answer to every one is that it took no money. */
+  readonly everyDeclineProven: boolean;
+  /** Something said that an attempt did charge, or may have: never tried again. */
+  readonly chargeReported: boolean;
+  /** An open item that is not about a declined charge. */
+  readonly otherItemOpen: boolean;
+}
+
+/**
+ * How long the chosen provider keeps a card hold (ADR-0021: 7 days, and a raise does not extend it).
+ * A fact about the provider, not a business rule.
+ */
+export const HOLD_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * `RetryDeclinedCapture` (owner's answer of 2026-12-24, OD-COM-003-03; test money): a person, never
+ * the payer and never a job, asks for the same charge again after the provider proved that the
+ * earlier ones took no money. The payment stays `CAPTURE_PENDING`.
+ */
+export function retryDeclinedCapture(
+  payment: Payment,
+  input: RequestCaptureInput & { readonly standing: CaptureStanding; readonly now: Date },
+): PaymentResult & { readonly capture: CapturedHold } {
+  const operation = 'retryDeclinedCapture';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  requireNoCharge(input.standing);
+  if (input.standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
+  const capture = heldPrice(payment, input, operation);
+  const first = Math.min(...input.authorizations.map((a) => a.authorizedAt.getTime()));
+  if (!(input.now.getTime() - first < HOLD_VALIDITY_MS)) throw precondition('HOLD_LAPSED');
+  return Object.freeze({ ...keep(payment), capture });
+}
+
+/** The part of the rule that must still hold when the second call is about to be sent (R-9). */
+export function requireNoCharge(standing: CaptureStanding): void {
+  // the reported charge first: it is the more important thing for a person to know
+  if (standing.chargeReported) throw precondition('CHARGE_REPORTED');
+  if (!standing.everyDeclineProven) throw precondition('DECLINE_NOT_PROVEN');
 }
 
 const capturedHold = (latest: PaymentAuthorization): CapturedHold =>

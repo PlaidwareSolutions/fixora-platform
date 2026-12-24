@@ -162,7 +162,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -546,6 +546,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
+      // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
+      operationId: 'retryDeclinedCapture',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/retry`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix retry' }),
+      allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    },
+    {
       operationId: 'refundPayment',
       permission: 'payment.refund',
       staff: true,
@@ -725,9 +737,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 21 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 22 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(21);
+    expect(ROWS).toHaveLength(22);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

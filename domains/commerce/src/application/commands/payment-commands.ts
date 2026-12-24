@@ -18,6 +18,7 @@ import {
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
   latestHold,
+  retryDeclinedCapture,
   prepareAuthorizationAdjustment,
   preparePayment,
   prepareRefund,
@@ -30,6 +31,8 @@ import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import type { PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
+import { closeItem } from './advance.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -436,6 +439,99 @@ export async function capturePaymentCommand(
       reason,
       extra: {
         operation_id: intent.operationId,
+        fee_policy_name: fee.policyName,
+        fee_policy_version: fee.policyVersion,
+      },
+    });
+    return respond(runtime, tx, 'changed', paymentId, intent);
+  });
+}
+
+// RetryDeclinedCapture --------------------------------------------------------------------------
+
+/** The attempt a retry follows: the last one asked. */
+function latestOf(attempts: readonly ProviderCallIntent[]): string | null {
+  const order = (i: ProviderCallIntent) => [i.askedAt.getTime(), i.createdAt.getTime()] as const;
+  let latest: ProviderCallIntent | undefined;
+  for (const attempt of attempts) {
+    if (latest === undefined) latest = attempt;
+    else {
+      const [asked, created] = order(attempt);
+      const [lastAsked, lastCreated] = order(latest);
+      if (asked > lastAsked || (asked === lastAsked && created > lastCreated)) latest = attempt;
+    }
+  }
+  return latest?.operationId ?? null;
+}
+
+/**
+ * `RetryDeclinedCapture` (FIX-COM-005; owner's answer of 2026-12-24, OD-COM-003-03; test money): a
+ * staff member asks for the same charge again, with a reason, after the provider proved that every
+ * earlier attempt took no money. Everything `CapturePayment` checks is checked again. A new ask under
+ * a new operation id; the earlier ones keep their own. The open item of the declined attempt is
+ * closed by this person: a declined retry opens its own. No job retries.
+ *
+ * The locks: the earlier asks, then the payment, as a report and an advance take them. The version is
+ * compared under the payment's lock, so of two presses at once one is refused.
+ */
+export async function retryDeclinedCaptureCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: CapturePaymentInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'RetryDeclinedCapture';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    const reason = reasonText(input.reason);
+    requireProviders(runtime);
+    const read = await loadPayment(runtime, tx, paymentId);
+    requireExpectedVersion(read.version, input.expectedVersion);
+    const price = await approvedPriceOf(runtime, read.workOrderId, read.currency);
+    const fee = await feePolicyOf(runtime, read, actor);
+    const attempts: ProviderCallIntent[] = [];
+    for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+      if (!isCaptureAttempt(intent)) continue;
+      const locked = await runtime.intents.lockIntent(tx, intent.operationId);
+      if (locked !== undefined) attempts.push(locked);
+    }
+    const payment = await runtime.payments.lockPayment(tx, paymentId);
+    if (payment === undefined) throw new Error(`${name}: the payment vanished`);
+    // an ask added since the list was read moved the version (its command saved the payment)
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
+    const held = latestHold(authorizations);
+    const asked = retryDeclinedCapture(payment, {
+      actor: personOf(actor),
+      authorizations,
+      currentApprovedPrice: price,
+      amount: held?.amount ?? price.amount,
+      standing: await readCaptureStanding(runtime, tx, payment, authorizations, attempts),
+      now: runtime.clock(),
+    });
+    const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+    const closed = items.filter((i) => i.status === 'OPEN');
+    for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
+    const saved = await runtime.payments.savePayment(tx, asked.change);
+    const intent = await recordIntent(runtime, tx, {
+      paymentId,
+      command: 'CapturePayment',
+      amount: asked.capture.amount,
+      paymentAuthorizationId: asked.capture.paymentAuthorizationId,
+      feePolicy: fee,
+      askedByUserId: actor.userId,
+    });
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.capture.retry',
+      before: payment,
+      after: saved,
+      reason,
+      extra: {
+        operation_id: intent.operationId,
+        retried_operation_id: latestOf(attempts),
+        attempt: attempts.length + 1,
+        closed_reconciliation_item_id: closed.at(-1)?.id ?? null,
         fee_policy_name: fee.policyName,
         fee_policy_version: fee.policyVersion,
       },

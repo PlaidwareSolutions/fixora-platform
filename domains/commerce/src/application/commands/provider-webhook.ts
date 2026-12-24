@@ -253,7 +253,8 @@ export async function onAppliedIntent(
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
- * (PC-9: nothing is applied; a person compares).
+ * (PC-9: nothing is applied; a person compares). A charge reported for a declined attempt does so at
+ * once, because staff may be about to try that charge again (FIX-COM-005).
  */
 export async function onIntentWithPerson(
   runtime: CommerceRuntime,
@@ -267,7 +268,13 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-  if (linked?.status === 'OPEN') return settled('KEPT', linked.id);
+  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined is not kept
+  // silently under the item that says it was declined: it gets an item of its own
+  const chargeAfterDecline =
+    intent.providerOperation === 'capture' &&
+    linked?.kind === 'PROVIDER_DECLINED' &&
+    fact.outcome !== 'DECLINED';
+  if (linked?.status === 'OPEN' && !chargeAfterDecline) return settled('KEPT', linked.id);
   // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
   // kept with the resolved item rather than opened as a conflict
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {

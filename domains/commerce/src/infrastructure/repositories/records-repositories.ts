@@ -685,6 +685,34 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
+    async hasReportedCharge(tx: Transaction, input) {
+      const operation = 'hasReportedCharge';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(input.operationIds.every(isUuid), operation, 'operationIds', 'lowercase uuids');
+      assertThat(
+        input.holdReferences.every(isProviderReference),
+        operation,
+        'holdReferences',
+        'opaque provider references',
+      );
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+            WHERE f.subject = 'CAPTURE' AND f.outcome <> 'DECLINED'
+              AND (e.payment_id = $1
+                OR f.ask_operation_id = ANY($2::uuid[])
+                OR f.echoed_operation_id = ANY($2::uuid[])
+                OR (e.provider = $3 AND e.provider_object_reference = ANY($4::text[])))
+         ) AS found`,
+        [input.paymentId, [...input.operationIds], input.provider, [...input.holdReferences]],
+      );
+      return rows[0]?.found === true;
+    },
+
     async loadProviderEventFact(tx: Transaction, providerEventId) {
       const operation = 'loadProviderEventFact';
       assertTransaction(tx, operation);

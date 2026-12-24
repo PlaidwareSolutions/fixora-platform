@@ -186,7 +186,11 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
     expect(advance.text).toMatch(
-      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*outcome = await callPaymentProvider\(/,
+      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+    );
+    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send
+    expect(advance.text).toMatch(
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -300,6 +304,19 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
       .map(({ name }) => name)
       .sort();
     expect(callers).toEqual(['commands/payout-commands.ts']);
+  });
+
+  test('FIX-COM-005: only the person-initiated RetryDeclinedCapture names retryDeclinedCapture; no job, sweep, report or advance does', () => {
+    const naming = (pattern: RegExp) =>
+      sources
+        .filter(({ text }) => pattern.test(text))
+        .map(({ name }) => name)
+        .sort();
+    expect(naming(/\bretryDeclinedCapture\s*\(/)).toEqual(['commands/payment-commands.ts']);
+    expect(naming(/\bretryDeclinedCaptureCommand\b/)).toEqual(['commands/payment-commands.ts']);
+    expect(find('commands/payment-commands.ts').text).toMatch(
+      /retryDeclinedCapture\(payment, \{\s*actor: personOf\(actor\),/,
+    );
   });
 
   test('the release records its intent in the ask transaction and names no provider call', () => {

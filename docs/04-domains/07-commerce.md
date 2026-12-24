@@ -628,3 +628,22 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
+# Amendment 2026-12-24: a declined charge may be tried again (OD-COM-003-03; sections 5, 7, 9, 15 and 17)
+
+**Status: in force for test money only, on a part-owner's answer of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`).** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined charge may be tried again". The text above is unchanged; this amendment adds to it.
+
+- **The invariant.** A payment has at most one successful capture, whatever order the answers and the reports arrive in. An unknown answer to any attempt blocks every further attempt.
+- **Section 5.** No state and no arrow is added. A declined capture stays `CAPTURE_PENDING`, and so does the payment while it is tried again.
+- **Section 7: `RetryDeclinedCapture` (Mutation).** A staff member with two factors within 15 minutes, never the payer, asks for the same charge again with a reason. Route `POST /api/v1/manage/payments/{paymentId}/capture/retry`, permission `payment.capture`. **No job, consumer or sweep tries again.** Everything `CapturePayment` checks is checked again. It is the same hold and exactly the held amount, under a new operation id; earlier attempts keep their own records. It is refused unless all of these hold:
+  - a. The provider's own answer to every earlier attempt was a decline (`DECLINE_NOT_PROVEN`). An unclear or missing answer, a rejection for another reason, and a decline learned only from a status read are not that.
+  - b. Nothing ever said that an attempt charged the card (`CHARGE_REPORTED`). Closing the alert does not change this.
+  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
+  - d. The hold is still the approved price (`HOLD_NOT_CURRENT`) and was made less than 7 days ago (`HOLD_LAPSED`). Seven days is how long the chosen provider keeps a hold (ADR-0021), not a business rule.
+- **Just before the call is sent, a and b are checked again.** If they no longer hold, nothing is sent and a person gets an item (`PROVIDER_CALL_NOT_SENT`).
+- **The declined item.** The staff member who tries again closes it. A second decline opens its own.
+- **Section 9.** `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only, because Trust & Risk records a fraud signal for each one.
+- **Section 15.** `payment.capture.retry`: the reason, the new operation id, the one it follows, the attempt number, the closed item and the fee policy version.
+- **Section 17.** A charge reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, also while the declined one is open. Nothing is applied.
+- **Words for people.** "The charge did not go through". Nothing says that the bank declined it unless the provider's code says so.
+- **Not decided.** Another card, what follows when the second try fails too, and what the homeowner is told. No command yet records a charge that worked although its attempt reads declined (G-COM-005-10).

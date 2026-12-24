@@ -728,6 +728,21 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * FIX-COM-005 (a declined charge may be tried again, plan R-5): whether the provider ever reported
+   * a capture of this payment as anything but declined. Found by the payment, by one of the asks (the
+   * one joined or the one echoed) or by the hold's own reference; applied or not, joined or not, and
+   * whatever became of its item.
+   */
+  hasReportedCharge(
+    tx: Transaction,
+    input: {
+      readonly paymentId: string;
+      readonly provider: string;
+      readonly operationIds: readonly string[];
+      readonly holdReferences: readonly string[];
+    },
+  ): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,

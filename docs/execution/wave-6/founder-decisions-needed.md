@@ -382,6 +382,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Built 2026-12-02 by FIX-COM-002 Part 10 (on its branch; plan P10-D1 to P10-D7).** `RetryFailedPayout` (`POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`) and two arrows by dated amendment: `FAILED -> RELEASE_PENDING` and `RELEASED -> FAILED` (the provider's report that a released payout failed, without which no payout the provider fails would reach `FAILED`). Not decided: a failure reported after `PAID`.
 
+**Answered in part 2026-12-24, for test money only: a declined charge.** Staff may try it again, same card and same amount, with a reason each time; Fixora never tries by itself (part-owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`). Built by FIX-COM-005 as `RetryDeclinedCapture` (Commerce specification, amendment of that date). Still open: another card, and what follows when the second try fails too.
+
 - **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a refund the provider completes after the payment became `DISPUTED` (no arrow leaves `DISPUTED`; the completion is refused and reaches reconciliation), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
 - **Why.** Outline A-1 and A-2: FIX-COM-003 builds the specification's machines exactly and invents no state or arrow.
 - **Blocks.** Automated handling of each case; live money. Not FIX-COM-002's happy paths.
@@ -789,6 +791,23 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
+
+### G-COM-005-10 A charge that worked although its attempt reads declined or unknown has no way to be recorded (lead item; raised by the declined-charge plan of 2026-12-24). **Blocks live keys.**
+
+Three cases stop at a person with no command that finishes them. (a) The provider reports a charge for an attempt it had declined, and nobody tried again: the attempt is closed, so `ReconcilePayment` refuses it. (b) The second attempt's answer is unknown and no report of it arrives: the chosen provider's status read finds nothing for a capture (ADR-0021 SC-7), so `READ` settles nothing. This is also what a hold that is gone looks like (`payment_intent_unexpected_state`). (c) A capture the provider rejected for another reason than the card stays `CAPTURE_PENDING`. **Placeholder (fails closed):** the payment stays `CAPTURE_PENDING`, a person has an item, no further attempt is possible and no payout exists. **Remedy to design:** a staff `READ` of the hold itself that shows a completed or cancelled charge, confirmed by a person, as an amendment to ADR-0019 PC-5 and ADR-0021 SC-7. **Deadline:** before live keys, with G-COM-005-11. Owner: the lead.
+
+### G-COM-005-11 What a declined capture does at the provider is not proven (lead item; raised by the declined-charge plan of 2026-12-24; links ADR-0021 SC-8). **Blocks live keys.**
+
+The provider's public documentation does not say what a refused capture answers, what happens to the hold, or whether it can be charged again. The mapping is tested with recorded examples only. **Run in the provider's sandbox, on a connected test account, before live keys:**
+
+1. Hold an amount with a test card whose later capture is refused. If the provider offers no such card, ask the vendor in writing and record the answer in the evidence table.
+2. Capture it. Record the HTTP status, the error's `type` and `code`, and whether the error names the same PaymentIntent. Expected by SC-8: 402, `card_error`, the same id.
+3. Read the PaymentIntent. Record its `status` and `amount_capturable`.
+4. Capture again with a new idempotency key. Record the answer: charged, refused the same way, or `payment_intent_unexpected_state`.
+5. List the account's events for the PaymentIntent. Record each type, its idempotency key and its order. Fixora's webhook check refuses a `payment_intent.payment_failed` event that carries a capture's key today; if one arrives, ADR-0021 SC-6 needs a row.
+6. If step 3 or 4 shows that a refused capture ends the hold, a second try can never work: switch the command off and put the choice back to the owner (another card, or a new hold).
+
+Owner: the lead, with whoever holds the sandbox access.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

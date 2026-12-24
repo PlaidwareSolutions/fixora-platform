@@ -40,6 +40,8 @@ import {
   prepareRefund,
   requestAuthorization,
   requestCapture,
+  HOLD_VALIDITY_MS,
+  retryDeclinedCapture,
   resolveDispute,
 } from './payment-operations.js';
 
@@ -341,6 +343,73 @@ describe('D-8: a person charges exactly the current held approved price (OD-W6-0
       code: 'COMMERCE_PRECONDITION_NOT_MET',
       details: { precondition: 'HOLD_NOT_CURRENT' },
     });
+  });
+});
+
+describe('FIX-COM-005: a person tries a declined charge again (OD-COM-003-03)', () => {
+  const PROVEN = { everyDeclineProven: true, chargeReported: false, otherItemOpen: false };
+  const again = (overrides: Record<string, unknown> = {}) => ({
+    actor: STAFF as unknown,
+    authorizations: [authorization(1)],
+    currentApprovedPrice: PRICE_1,
+    amount: PRICE_1.amount,
+    standing: PROVEN,
+    now: authorization(1).authorizedAt,
+    ...overrides,
+  });
+  const run = (overrides: Record<string, unknown> = {}) =>
+    retryDeclinedCapture(payment('CAPTURE_PENDING'), again(overrides));
+  const unmet = (name: string) => ({
+    code: 'COMMERCE_PRECONDITION_NOT_MET',
+    details: { precondition: name },
+  });
+
+  test('the same hold and amount; the payment keeps its state', () => {
+    const result = run();
+    expect(result.capture).toEqual({
+      paymentAuthorizationId: AUTH_1,
+      scopeVersionId: PRICE_1.scopeVersionId,
+      amount: PRICE_1.amount,
+    });
+    expect(result.change).toMatchObject({ from: 'CAPTURE_PENDING', state: 'CAPTURE_PENDING' });
+    expect(result.transitions).toEqual([]);
+  });
+
+  test('never a job, never the payer', () => {
+    for (const actor of [JOB, PAYER]) {
+      expect(refusal(() => run({ actor }))).toEqual({ code: 'COMMERCE_ACTOR_NOT_PERMITTED' });
+    }
+  });
+
+  test('a reported charge is named first, then an unproven decline, then another open alert', () => {
+    const worst = { everyDeclineProven: false, chargeReported: true, otherItemOpen: true };
+    expect(refusal(() => run({ standing: worst }))).toEqual(unmet('CHARGE_REPORTED'));
+    expect(refusal(() => run({ standing: { ...worst, chargeReported: false } }))).toEqual(
+      unmet('DECLINE_NOT_PROVEN'),
+    );
+    expect(refusal(() => run({ standing: { ...PROVEN, otherItemOpen: true } }))).toEqual(
+      unmet('RECONCILIATION_ITEM_OPEN'),
+    );
+  });
+
+  test('exactly the held price, and the age counts from the first hold: a raise does not extend it', () => {
+    expect(refusal(() => run({ amount: usd(9_999n) }))).toEqual({
+      code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+      details: { rule: 'CAPTURE_NOT_HELD_PRICE' },
+    });
+    const first = authorization(1);
+    const lapsed = new Date(first.authorizedAt.getTime() + HOLD_VALIDITY_MS);
+    const raised = { ...authorization(2, PRICE_2), authorizedAt: lapsed };
+    const input = {
+      authorizations: [first, raised],
+      currentApprovedPrice: PRICE_2,
+      amount: PRICE_2.amount,
+    };
+    expect(refusal(() => run({ ...input, now: lapsed }))).toEqual(unmet('HOLD_LAPSED'));
+    expect(run({ ...input, now: new Date(lapsed.getTime() - 1) }).capture.amount).toEqual(
+      PRICE_2.amount,
+    );
+    expect(refusal(() => run({ now: new Date(Number.NaN) }))).toEqual(unmet('HOLD_LAPSED'));
   });
 });
 

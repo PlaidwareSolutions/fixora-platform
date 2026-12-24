@@ -189,6 +189,11 @@ export const PRECONDITIONS = Object.freeze([
   'DISPUTE_UNKNOWN',
   // G-COM-005-2: a dispute of the capture was reported and is not joined to the payment yet
   'DISPUTE_REPORTED',
+  // FIX-COM-005 (a declined charge may be tried again): why a second try is refused
+  'CHARGE_REPORTED',
+  'DECLINE_NOT_PROVEN',
+  'RECONCILIATION_ITEM_OPEN',
+  'HOLD_LAPSED',
   // review m3: the provider names another payout object than the one recorded
   'PROVIDER_REFERENCE_MISMATCH',
 ] as const);
