@@ -96,6 +96,17 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
   - **When a read settles it.** Only if it finds the operation's own subject declined, or succeeded with exactly the asked amount. A read that finds nothing is not proof that nothing happened. A pending operation, another subject, another reference or another amount leaves the call unclear.
   - **Without criterion 13,** a call whose answer was lost before the provider named its reference can be settled by neither a read nor a webhook: the record holds only Fixora's id, and the provider cannot be asked by it. Every such call goes to a person.
   - **A pending answer** (the provider accepted the request but will tell the final result later) keeps its row "pending". The final result arrives as a webhook joined by the reference the row holds, or as an observed provider fact, and is applied without a person, because the answer was not lost. A read does not change a pending row.
+
+    **Proposed amendment 2026-12-24 (engineering, G-COM-002-10; NOT in force until the owner accepts it): a person may ask about a payout the provider never reported on.** It replaces "A read does not change a pending row" for this one case. Every condition must hold:
+    1. The call is a payout, its row is "pending" and holds the provider's reference, and the payout sweep has already handed it to a person.
+    2. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job does this.
+    3. The read is bound to the recorded reference and sends nothing that could move money.
+    4. It settles the row only when the provider shows that payout as paid or failed, with exactly the asked amount and the same payee account. Still pending, not found, another amount or another account changes nothing, and the item stays open.
+    5. The payout moves only after a staff member confirms what the read found, as under PC-5a option B. Nobody types a result.
+    6. A webhook that arrives first, or later, is applied or recognised as already applied. If it disagrees with the read, a person reconciles it (PC-9).
+
+    Holds, charges and refunds are not covered: their pending rows still change only by a webhook.
+
   - **Every unsettled call reaches a person** through a reconciliation item (OD-W6-25 option A, lead-adopted: every mismatch reaches a person).
   - **Starting again.** A person may start a NEW operation under a new id only once the provider can no longer act on the old one: after the provider's stated memory of Fixora's id has passed, or once its list of recent operations shows the old one absent (criteria 4 and 14). If the provider offers neither, no new operation is started until the provider confirms in writing that the old one cannot act. The person follows the staff procedure of OD-W6-08 (a named engineer's audited script, test money only). Starting again is never offered while Commerce has already recorded a step for that operation id: then the call did happen as far as Fixora's books go, and only the reconciliation of that step applies. Nobody sets a payment state by hand (invariant 6).
   - **Operations that move no money** (creating a customer reference, onboarding a payee, creating a payment entry) cannot be settled by a read. An unclear one goes to a person, who starts a new operation when the condition above holds.
