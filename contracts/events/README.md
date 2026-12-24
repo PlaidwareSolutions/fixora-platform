@@ -171,7 +171,7 @@ status and source, subject and attribute key, and the fact it superseded with it
 event of `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id`,
 `state` (`CANCELLED`), `cause` (`REJECTED_SCOPE_CHANGE`, `SUPERSEDED` or `ASSIGNMENT_ENDED`) and
 `cancelled_at`. It is written in the transaction of every move into `CANCELLED`. It never carries the
-staff reason. Nothing consumes it yet.
+staff reason. Its one consumer is the Operations timeline (FIX-OPS-004 D-14).
 
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
