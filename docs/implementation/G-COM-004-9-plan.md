@@ -1,6 +1,6 @@
 # G-COM-004-9: a provider report that matches no payment reaches a person (plan)
 
-**Status:** in progress. Two pull requests, in the order of section 6.
+**Status:** both halves built, not merged. Step 1 is pull request #760. Step 2 (this branch) must not be released before section 6 is satisfied.
 **Register:** G-COM-004-9 and G-COM-005-7. **Decisions it follows:** ADR-0019 PC-7 and PC-9, ADR-0021 SC-11, OD-W6-08 option A, OD-W6-25 option A.
 **Review tier:** HIGH for both (a money record and its event contract). Money is test money only. No deployed service composes a payment provider and the webhook address is off, so no such report exists in any environment.
 
@@ -41,12 +41,12 @@ One report can therefore never open two items. A new report about the same objec
 
 - **D-1. An item with no payment.** A row of `commerce.reconciliation_items` with `payment_id` and `payout_id` empty, `provider_event_id` set, and a difference of zero, because nothing is compared. No migration: the columns already allow it.
 - **D-2. Five kinds, one for each thing a person checks at the provider:** `UNMATCHED_AUTHORIZATION` (a hold or a raise), `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE`, `UNMATCHED_PAYOUT`. The technical reason stays on the sweep record.
-- **D-3. One open item for each provider object.** Under a transaction lock named by the provider and its object reference, a report is covered when an item of the same kind about the same object exists and the report was recorded before that item was closed, or it is still open. A covered report opens nothing. A report with no reference is covered only by an item that names the same event.
+- **D-3. One open item for each provider object.** Under a transaction lock named by the provider and its object reference, a report is covered when an item of the same kind about the same object is open, or was opened after the report was recorded. A report that came while the item was open, and was not yet joined to it when it was closed, therefore opens one new item: nobody has looked since it arrived. A covered report opens nothing. A report with no reference is covered only by an item that names the same event.
 - **D-4. An item never releases a payout by itself.** The rule that stops a payout reads the item the *report's own record* names. For row 6 the record names none, so closing the item does not mark the dispute as dealt with. If its capture arrives later, the dispute is applied and the payout is refused as today. A test holds this.
 - **D-5. The event.** `RECONCILIATION_EXCEPTION_CREATED` version 2 is version 1 with `payment_id` nullable (still required) and the five kinds. An `UNMATCHED_*` kind never names a payment; every other kind may name one or none, because a contractor's onboarding item will have none either. Commerce publishes version 2 for every item, so a consumer reads one version; version 1 stays registered.
 - **D-6. Operations reads versions 1 and 2** through the timeline consumer that exists. An event with no payment names no case subject, so it writes no timeline entry and is finished. Staff see these items in the list, not on a case.
-- **D-7. One staff list.** `listReconciliationItems` (FIX-OPSW-008) is the only list, agreed with its builder. It holds both ids empty for these items.
-- **D-8. The staff close.** A new command on the item's id and version, for items with no payment only; an item of a payment keeps today's close. It needs a reason, the payment permission today's close uses, and a sign-in with two steps in the last 15 minutes. It writes one audit row. It changes the item and nothing else. The checks "not the payer" and "not a member of the company being paid" cannot run, because no payment is known; the audit row names the person.
+- **D-7. One staff list.** `listReconciliationItems` (FIX-OPSW-008, pull request #761, in review and not on `main`) is the only list, agreed with its builder. It holds both ids empty for these items.
+- **D-8. The staff close.** A new command on the item's id and version, for items with no payment only; an item of a payment keeps today's close. `ResolveUnmatchedReconciliationItem`, `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/resolve`. It needs a reason, the payment permission today's close uses (`payment.reconcile`), and a sign-in with two steps in the last 15 minutes. It writes one audit row. It changes the item and nothing else. The checks "not the payer" and "not a member of the company being paid" cannot run, because no payment is known; the audit row names the person.
 
 ## 4. Not decided here: the question for the lead
 
@@ -78,9 +78,21 @@ This is a money rule for an owner. Until it is answered the behaviour stays as i
 | 1 | Operations reads first | Version 2 registered; the timeline consumer lists versions 1 and 2. Commerce still publishes version 1 |
 | 2 | Commerce publishes | The items, version 2, the staff close, the list's use. Built on the list of FIX-OPSW-008 |
 
-**Step 1 must be merged AND its `fixora-worker` live in an environment before step 2 is deployed there.** A worker built before step 1 does not know version 2. It refuses the event, and its sweep marks the event finished within about a minute, so the new worker does not pick it up by itself.
+**Step 1 must be merged, its `fixora-worker` live, and every older `fixora-worker` stopped in an environment before step 2 is deployed there.** A worker built before step 1 does not know version 2. It refuses the event, and its sweep marks the event finished within about a minute, so the new worker does not pick it up by itself.
 
-**What the wrong order loses:** timeline entries of payments, because step 2 publishes version 2 for every item. No item is lost: the staff list reads Commerce's own table, never the event. Repair by redelivery to `ops-timeline.commerce.reconciliation_exception_created` within 30 days less one hour (`docs/runbooks/event-redelivery.md`).
+**What the wrong order loses:** timeline entries of payments, because step 2 publishes version 2 for every item. No item is lost: the staff list will read Commerce's own table, never the event (it is not on `main` yet, #761).
+
+**How to find and repair an event that an old worker refused**
+
+- The refusal happens before any consumer is chosen (`envelopeOf` in `apps/worker/src/consumers.ts`). The record has the job type `event-router`, the code `EVENT_CONTRACT_VIOLATION` and the event id as its `job_id`. It names no consumer, so a search for `event-consumer:<consumer>` finds nothing:
+
+  ```sh
+  node scripts/staff/staff-call.mjs call listJobFailures --environment <env> \
+    --query status=open --query job_type=event-router
+  ```
+
+- Redeliver that event id to `ops-timeline.commerce.reconciliation_exception_created` within 30 days less one hour (`docs/runbooks/event-redelivery.md`).
+- **The `event-router` record stays open after a successful redelivery.** A delivery resolves only the consumer's own record, and no command closes this one. The redelivery's own status is the proof. Registered as G-PLAT-EVT-ROUTER-1.
 
 **How a person checks it, for each environment, before step 2 is released there**
 
@@ -91,7 +103,7 @@ This is a money rule for an owner. Until it is answered the behaviour stays as i
      --environment <environment.id> --limit 20 --json
    ```
 
-2. Take the newest entry whose state is `SUCCESS` or `SLEEPING`. If a newer one is `CRASHED`, the check fails. Its commit is `meta.commitHash`.
+2. Take the newest entry whose state is `SUCCESS` or `SLEEPING`. If a newer one is `CRASHED`, the check fails. If any older entry is still `SUCCESS`, `SLEEPING` or `REMOVING`, an old worker may be running: wait and read the list again. The entry's commit is `meta.commitHash`.
 3. With `<step-1>` the commit that merged step 1 into `main`, run:
 
    ```sh
@@ -101,3 +113,15 @@ This is a money rule for an owner. Until it is answered the behaviour stays as i
 4. Only the printed line is a pass. If the list cannot be read or nothing is printed, step 2 is not released there.
 
 Once step 2 is live, never roll `fixora-worker` back past step 1. This is the check of `docs/runbooks/claim-withdrawal.md`, which had the same order.
+
+## 7. Built in step 2, and what stays open
+
+| Plan | Test |
+| --- | --- |
+| Section 2, rows 1 to 4, 7 and 8, with their repeats | `unmatched-items.integration.test.ts` |
+| Rows 5 and 6, and D-4 (written first) | `dispute-facts.integration.test.ts`, "G-COM-005-7", "G-COM-004-9 row 6" and "G-COM-004-9 D-4" |
+| D-8, the staff close | `unmatched-items.integration.test.ts`; its route in `commerce-routes.integration.test.ts` and the permission matrix |
+
+- **A report of a known payment that the sweep fails on opens nothing here.** It was applied when it arrived, or its payment already has the item; only a repeated settlement was owed.
+- **Open: staff cannot see which record at the provider an item is about.** The list shows the kind and the time. The provider's own reference is never shown, and the reported amount is not on the list. A later read could add the amount and the provider's time. Registered at G-COM-004-9.
+- **Open: the payout question of section 4.**

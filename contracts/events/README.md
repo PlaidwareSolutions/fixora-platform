@@ -236,9 +236,11 @@ no longer published (`RETIRED_TRUST_RISK_EVENTS`), still registered so delivered
 nullable and five more kinds for a provider report that matches no payment (`UNMATCHED_AUTHORIZATION`,
 `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE`, `UNMATCHED_PAYOUT`), which always carry a
 null `payment_id`. `CONFIDENTIAL`, `delivered-outbox-event`. The Operations timeline reads versions 1
-and 2; an event with no payment names no case subject and adds no entry. Commerce still publishes
-version 1. It moves to version 2 only where the worker that reads it is already live: an older worker
-refuses the event and its sweep settles the row (`docs/implementation/G-COM-004-9-plan.md` section 6).
+and 2; an event with no payment names no case subject and adds no entry. Commerce publishes
+version 2 for every item and is deployed only where the worker that reads it is live and every older
+one has stopped: an older worker refuses the event and its sweep settles the row
+(`docs/implementation/G-COM-004-9-plan.md` section 6). Version 1 is retired: no longer published
+(`RETIRED_COMMERCE_EVENTS`), still registered so delivered events validate.
 
 ## Operations case events (FIX-OPS-004 Part A1)
 

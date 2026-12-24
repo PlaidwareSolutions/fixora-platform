@@ -326,6 +326,10 @@ describe('G-COM-004-9: the Operations timeline reads version 2 of a reconciliati
       expect(await timelineOf(event.event_id)).toEqual([]);
       expect(await next.router.redeliver(event, CONSUMER)).toEqual({ status: 'DELIVERED' });
       expect(await next.router.redeliver(event, CONSUMER)).toEqual({ status: 'ALREADY_APPLIED' });
+      // G-PLAT-EVT-ROUTER-1: the refusal named no consumer, so the delivery leaves its record open
+      expect(await failuresOf(event.event_id)).toEqual([
+        { job_type: 'event-router', status: 'open', last_error_code: 'EVENT_CONTRACT_VIOLATION' },
+      ]);
       expect(await timelineOf(event.event_id)).toHaveLength(1);
     } finally {
       await next.stop();

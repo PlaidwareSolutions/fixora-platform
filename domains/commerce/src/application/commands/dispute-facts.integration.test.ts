@@ -27,7 +27,10 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
-import { providerEventRepository } from '../../infrastructure/repositories/repositories.js';
+import {
+  paymentRepository,
+  providerEventRepository,
+} from '../../infrastructure/repositories/repositories.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { COMMERCE_SYSTEM_ACTORS, RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import { reconcileProviderFactsSweep } from './provider-sweep.js';
@@ -1299,6 +1302,34 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         ORDER BY i.detected_at, i.id`,
       [eventIds],
     );
+  /** A dispute kept with no payment although its capture is recorded: the race the sweep joins. */
+  async function recordKeptDispute(
+    tx: Transaction,
+    input: { readonly eventId: string; readonly reference: string; readonly charge: string },
+  ): Promise<void> {
+    await recordTestWebhookReceipt(tx, fake.providers.provider, input.eventId);
+    const event = await providerEventRepository.recordProviderEvent(tx, {
+      provider: fake.providers.provider,
+      providerEventId: input.eventId,
+      eventKind: 'DISPUTE_CONFIRMED',
+      providerObjectReference: input.reference,
+      occurredAt: AT,
+      receivedAt: world.now,
+    });
+    await providerEventRepository.recordProviderEventFact(tx, {
+      providerEventId: event.id,
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      amount: usd(500n),
+      echoedOperationId: null,
+      ask: { kind: 'NONE' },
+      dispute: { stage: 'OPENED', disputedReference: input.charge },
+      needsConfirmation: false,
+      disposition: 'KEPT',
+      reconciliationItemId: null,
+      recordedAt: world.now,
+    });
+  }
   const closeUnmatched = (item: { readonly id: string; readonly version: number } | undefined) =>
     inTx((tx) =>
       app.commands.resolveUnmatchedReconciliationItem(tx, {
@@ -1350,6 +1381,26 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       expect(await unmatchedOf([evt])).toHaveLength(1);
     },
   );
+
+  test('G-COM-004-9 D-4: a dispute that names its charge and is concluded with no payment never names its item, so closing it does not free the payout', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    // reported while no capture is found (as before the capture), and concluded by a run that still
+    // cannot find it
+    const blind = {
+      ...runtimeFor(db(), world, fake.providers),
+      payments: { ...paymentRepository, lockPaymentOfCapture: () => Promise.resolve(undefined) },
+    };
+    await inTx((tx) => recordKeptDispute(tx, { eventId: evt, reference, charge }));
+    await reconcileProviderFactsSweep(blind, { now: new Date(world.now.getTime() + 11 * 60_000) });
+    expect(await sweptOf(evt)).toEqual({ outcome: 'AWAITING_PERSON', awaiting_code: 'DISPUTE' });
+    const [item] = await unmatchedOf([evt]);
+    await closeUnmatched(item);
+    const { evaluated } = await payable(job, paymentId, charge);
+    expect(evaluated.data.eligibility?.reasons).toContain('DISPUTE_RECORDED');
+  });
 
   test('G-COM-004-9 row 6: many runs, runs at once and more reports of one unmatched dispute open one item', async () => {
     const { charge, reference, evt } = refs();

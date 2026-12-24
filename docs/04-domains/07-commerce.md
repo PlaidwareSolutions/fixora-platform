@@ -637,3 +637,14 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 - **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
 - **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline. `needs_confirmation` says that a person must confirm the answer first (ADR-0019 PC-5a).
 - **Never answered:** a provider reference, event or text, card data, a person's name.
+
+# Amendment 2026-12-24: a provider report that matches no payment (G-COM-004-9, G-COM-005-7; sections 7, 9, 16 and 17)
+
+Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implementation/G-COM-004-9-plan.md`. The text above is unchanged and reads together with this note. It replaces, in the amendment of 2026-12-01 (FIX-COM-004 Part 3), the statement that a fact with no payment has no reconciliation item. No state, arrow, table or permission changes.
+
+- **Section 17.** The provider sweep opens one reconciliation item, naming no payment and no payout, for a report it concludes with no payment: a refund, capture, hold, raise or payout report that joins nothing after the margin, a call Commerce never asked, a dispute that names no charge, a report without its receipt and one the sweep failed on. A dispute whose charge no capture holds after a day gets one too, and stays unconcluded so a later capture still joins it. The kinds are `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`; the difference is zero, because nothing is compared.
+- **One report never opens two items.** Reports about the same provider object join its open item. A report that arrives later opens a new one.
+- **Section 7: `ResolveUnmatchedReconciliationItem`.** A staff member with two factors within 15 minutes and `payment.reconcile` closes such an item with a reason and one audit row. It changes no payment and no payout. No payment is known, so the payer and payee checks of `ResolveReconciliationItem` cannot be made.
+- **Closing an item never frees a payout.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
+- **Not decided:** whether a payout waits while an unmatched dispute is open (G-COM-005-7). Today it does not.

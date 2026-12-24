@@ -32,16 +32,22 @@ Each step is its own pull request.
 | 1 | Service Execution publishes `WORK_ORDER_CANCELLED`; catalog, registry, schema and examples | One new event contract. No migration expected |
 | 2 | `releaseAuthorization` on the payments port, the scripted provider and its suite, and the Stripe adapter with the `payment_intent.canceled` mapping | A package contract change. A migration: the call record allows a fixed list of operations |
 | 3 | Commerce: the states `VOID_PENDING` and `VOIDED`, a release intent, the consumer, the advance, the sweep and the person's confirmation | A migration (state check, transition guard, intents). The published payment status gains two values, and one new event says a hold was released |
+| 3, same pull request | **Required.** A regular check that finds every payment still `AUTHORIZED` on a cancelled work order and starts its release. It is also the one-time read of old holds | A bounded Commerce job, with its own test. No migration of its own |
 | 4 | Homeowner and staff screens show a released hold | Text waits for OD-W6-12 |
 
 Step 3 is deployed after step 1 is live, and every screen that reads the payment status must accept the two new values before Commerce publishes them.
 
-**Hard condition of step 3 (lead, 2026-12-24).** In each environment, in this order:
+**Hard condition of step 3 (lead, 2026-12-24).** A worker that has step 1 but not Commerce's consumer marks `WORK_ORDER_CANCELLED` finished **with no failure record** (reproduced in the review of #753). The card hold stays and nobody is told. In each environment, in this order:
 
-1. The `fixora-worker` that holds Commerce's consumer of `WORK_ORDER_CANCELLED` is live.
-2. Then the one-time read of section 2 runs: every payment still `AUTHORIZED` on a cancelled work order.
+1. The `fixora-worker` that holds Commerce's consumer is live.
+2. **Every older `fixora-worker` has stopped.** While one still runs, it can finish another event unseen.
+3. The regular check then completes one full run. Step 3 is not complete in an environment before that, and until each payment it found is released or with a person.
 
-A worker without that consumer marks the event finished, and it never reaches Commerce by itself. Without the read afterwards, a card hold from such a job would stay on the homeowner's card. Step 3 is not complete in an environment until the read has run there and each payment it found is released or with a person.
+**A regular check, not a single read.** Decided for this plan:
+
+- A single read must be timed after the last old worker stops, by hand, in every environment, and again after any roll back. A check that runs again needs no timing: whatever a run missed, the next one finds.
+- It is a Commerce job on the `payments` queue. It reads payments in `AUTHORIZED`, oldest first and bounded, asks Service Execution for the state of each work order through the port Commerce uses today, and starts the same release the consumer starts. The release is asked once for each payment, so the check and the consumer together never release twice.
+- A work order whose state cannot be read is left for the next run. How often it runs is an engineering setting; the plan of step 3 sets it.
 
 ## 4. What the tests must prove
 
@@ -53,6 +59,8 @@ A worker without that consumer marks the event finished, and it never reaches Co
 6. A lost answer sends nothing twice and reaches a person. A webhook that arrives first is joined to the same call.
 7. A hold that already lapsed ends as `VOIDED`, not as an error.
 8. No later charge, raise or new hold is possible on a `VOIDED` payment.
+9. The regular check releases the hold of a job cancelled while no consumer read the event, once, also beside the consumer; it leaves every other payment alone, and it takes up an unreadable work order again on the next run.
+10. Step 3 or earlier: a list of every place in the code that saves a work order's state, held by a test, so that no later command can save `CANCELLED` without its event.
 
 ## 5. Not decided here
 
