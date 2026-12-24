@@ -2,13 +2,13 @@
 -- owner: platform
 --
 -- What the provider's own record showed when a staff member asked about a payout it accepted
--- ("pending") and never reported on (ADR-0019 PC-5, amendment of 2026-12-24; plan
+-- and never reported paid or failed (ADR-0019 PC-5, amendment of 2026-12-24; plan
 -- docs/implementation/FIX-COM-002-plan.md, Part 13). Expand only: one new table; no row is changed.
 -- Only SQL valid on PostgreSQL 16 and 18.
 --
--- Kept apart from platform.payment_provider_calls on purpose: the call's row stays PENDING and
--- settled by its own answer, so a later webhook about the payout stays the ordinary flow and needs no
--- person because of this read. One row per completed read; the row whose read STARTED last is the
+-- Kept apart from platform.payment_provider_calls on purpose: a read never changes the call's
+-- row, which is PENDING or, once its answer or the created report settled it, SUCCEEDED. So a later
+-- webhook about the payout is handled as it would have been without this read. One row per completed read; the row whose read STARTED last is the
 -- latest answer, so a slow older read never replaces a newer one. PAID and FAILED are written only
 -- when the provider showed exactly the recorded reference and the asked amount; every other answer,
 -- a failed read included, is NOTHING. The reference and the amount are therefore the call row's and

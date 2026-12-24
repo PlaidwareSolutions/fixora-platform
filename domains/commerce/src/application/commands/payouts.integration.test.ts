@@ -2129,6 +2129,58 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
       });
 
+      test('second review N2: only the latest attempt can be asked about: the first one is refused once a retry is released', async () => {
+        const { s, operationId, reference } = await releasedSilent();
+        await ask(s.payout.id, operationId, shows('DECLINED', reference));
+        await reconcile(s.payout.id, operationId, 'CONFIRM');
+        expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+        const firstRead = (await readShown(s.payout.id))?.id;
+
+        const again = followUpOf(await retry(s.payout.id));
+        const second = `po_${randomUUID().slice(0, 8)}`;
+        fake.scripts.createPayout.script(
+          succeed({
+            status: 'PENDING',
+            providerReference: second,
+            amount: null,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        await app.payoutCalls.advance(again);
+        await created(second, again.operationId);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+
+        const reads = fake.scripts.getPayoutStatus.callCount;
+        for (const [action, readId] of [
+          ['READ', null],
+          ['CONFIRM', firstRead],
+        ] as const) {
+          expect(
+            await appRejection(reconcile(s.payout.id, operationId, action, STAFF, readId)),
+            action,
+          ).toMatchObject({
+            code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+            details: { reason: 'RESOLVED' },
+          });
+        }
+        expect(fake.scripts.getPayoutStatus.callCount).toBe(reads);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      });
+
+      test('second review N3: a read named on the ordinary confirmation of a lost answer is refused, and nothing moves', async () => {
+        const { s, operationId } = await lostAnswer();
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', `po_${randomUUID().slice(0, 8)}`));
+        expect(
+          await appRejection(reconcile(s.payout.id, operationId, 'CONFIRM', STAFF, randomUUID())),
+        ).toMatchObject({
+          code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+          details: { reason: 'READ_REPLACED' },
+        });
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+        await reconcile(s.payout.id, operationId, 'CONFIRM', STAFF, null);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      });
+
       test('review L1: a release that already has an item of another kind keeps that one item, and the confirmation closes it', async () => {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));

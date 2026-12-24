@@ -741,7 +741,7 @@ Each gap was first shown by a failing test on the old code (15 failed):
 - Payments package `calls.integration.test.ts`, "G-COM-002-10": findings, answers that count for nothing, order by start, only an accepted payout call, append only.
 - `provider-path.test.ts`: `releasePaidPayout` obeys the amount rules and asks reconciliation when refused.
 - OpenAPI `PayoutReleaseRequestStatus.provider_read` and the optional `ReconcilePayoutRequest.provider_read_id` (a published request may not gain a required property; the command requires it where it applies).
-- Review findings: the tests whose titles start "review H1", "review M1", "review M3" and "review L1".
+- Review findings: the tests whose titles start "review H1", "review M1", "review M3" and "review L1". The second review added "only the latest attempt can be asked about" and "a read named on an ordinary confirmation is refused"; each check was broken by hand and caught.
 
 **Broken by hand, each caught and restored.** Thirteen: the disagreement check on an open release, and on a released payout; the kept report at `CONFIRM`; asking before a release is handed over; asking about a released payout; the paid-first move; the version check after the lock; the sweep telling a person once, and its margin; the amount and the reference compared; the latest read by its start; an unclear read kept. The version check, the once-only sweep and the reference comparison were not caught at first; each now has a test. **After the review, five more:** the waiting failure ignored; only `PENDING` calls asked about; a replaced read confirmed; no read named; the release's own item ignored.
 
@@ -749,5 +749,5 @@ Each gap was first shown by a failing test on the old code (15 failed):
 
 - Corrected after the review (M1): the first text listed a release settled by a read as not covered. It is covered; see the correction to ADR-0019 PC-5, condition 1.
 - A payout returned by the bank after it was recorded as paid cannot be retried and goes to a person (OD-COM-003-03), as the part-owner was told.
-- If a report keeps disagreeing with every read, nothing can be confirmed and a person reconciles the two at the provider (PC-9). No command ends that case, and once staff close the items nothing raises it again: G-COM-002-11, blocks live keys.
+- If a report keeps disagreeing with every read, nothing can be confirmed and a person reconciles the two at the provider (PC-9). No command ends that case, and once staff close the items nothing raises it again: G-COM-002-12, blocks live keys.
 - FIX-COM-002 stays IN PROGRESS.
