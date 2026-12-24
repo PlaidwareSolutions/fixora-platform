@@ -598,7 +598,7 @@ Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) an
   - without a receipt, refunds wait until staff close the item;
   - after five failures, the same;
   - when the rules refuse the report, refunds are allowed again once the sweep has concluded it, while the payout stays refused until staff close the item.
-- **Reasons of money actions.** A reason needs a visible character and is refused when it holds something shaped like a card number (13 to 19 digits). One rule for every command that takes a reason.
+- **Reasons of money actions.** A reason needs a visible character and is refused when it holds a payment card number: a known number range and length, with a valid check digit, written whole or in groups. The refusal says so (`details.problem`). One rule for every command that takes a reason. It looks for card numbers only: bank account numbers, social security numbers, security codes and keys are not detected and must never be typed.
 
 # Amendment 2026-12-24: a payout the provider never reported on (G-COM-002-10; sections 7, 14 and 15)
 

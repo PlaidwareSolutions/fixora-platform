@@ -324,11 +324,16 @@ describe('FIX-COM-001: the record repositories', () => {
             }),
           );
         expect(await failed('INTERNAL')).toBe(1);
-        // less than the spacing after the last one recorded, or before it: not counted
+        // less than the spacing from the last one recorded, on either side: not counted
         expect(await failed('INTERNAL', 29)).toBe(1);
-        expect(await failed('INTERNAL', 5)).toBe(1);
+        expect(await failed('INTERNAL', 11)).toBe(1);
         expect(await failed('DATABASE_SERIALIZATION_FAILURE', 30)).toBe(2);
         expect(await failed('INTERNAL', 39)).toBe(2);
+        // recorded by a clock that was a year ahead: the count goes on from the right time
+        expect(await failed('INTERNAL', 365 * 24 * 60)).toBe(3);
+        expect(await failed('INTERNAL', 50)).toBe(4);
+        expect(await failed('INTERNAL', 59)).toBe(4);
+        expect(await failed('INTERNAL', 60)).toBe(5);
         await expect(failed('not a code')).rejects.toThrow(/errorCode/);
         for (const sql of [
           'UPDATE commerce.provider_event_fact_sweep_failures SET attempt = 9 WHERE provider_event_id = $1',

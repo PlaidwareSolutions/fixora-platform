@@ -1182,6 +1182,34 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     await heldUntilClosed(job, paymentId, charge, 'DISPUTE_NOT_RECORDED');
   });
 
+  test('G-COM-005-2: a clock that was once a year ahead does not stop a failing sweep from telling a person', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    await answered();
+    const id = (await eventRow(evt))?.id;
+    await failingSweep(1, lostConnection, 365 * 24 * 60, id);
+    for (const minutes of [0, 30, 60]) await failingSweep(1, lostConnection, minutes, id);
+    expect(await sweptOf(evt)).toBeUndefined();
+    await failingSweep(1, lostConnection, 90, id);
+    expect(await sweptOf(evt)).toMatchObject({ awaiting_code: 'SWEEP_FAILED' });
+    expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_NOT_RECORDED']);
+  });
+
+  test('G-COM-005-7: a dispute that names no charge reaches no payment: no item on it, and its payout stays eligible (an open gap)', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    await dispute(evt, { reference, charge: null, stage: 'OPENED', amount: job.price });
+    await sweepAfter(11);
+    const { evaluated } = await payable(job, paymentId, charge);
+    // records the behaviour the register entry describes; the entry's remedy changes this
+    expect(await itemsOf(paymentId)).toEqual([]);
+    expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
+  });
+
   test('G-COM-005-2: a dispute whose receipt is gone is never applied: its payment gets an item', async () => {
     await drainCaptures();
     const job = seedJob(world);
