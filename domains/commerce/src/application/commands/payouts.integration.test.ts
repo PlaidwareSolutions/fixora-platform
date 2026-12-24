@@ -766,6 +766,55 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(items).toHaveLength(1);
     });
 
+    // G-COM-004-3 review: no answer just before the send is not a reason to end the request
+    test.each([
+      ['no answer about claims', 'claim'],
+      ['no answer about a risk hold', 'risk'],
+    ] as const)(
+      '%s just before the send: nothing is sent, a person has one item, the request stays open and is sent once Trust & Risk answers',
+      async (_n, what) => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const answers = (known: boolean) => {
+          if (what === 'claim') world.claims.set(s.workOrderId, known ? 'NONE' : 'UNKNOWN');
+          else world.risk.set(s.payeeOrganizationId, known ? 'CLEAR' : 'UNKNOWN');
+        };
+        answers(false);
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        // asked twice while there is no answer: still nothing sent, and still one item
+        for (let n = 0; n < 2; n += 1) {
+          expect(await app.payoutCalls.advance(followUp, { noResend: true })).toMatchObject({
+            kind: 'RECONCILIATION',
+            reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+            resolved: false,
+          });
+        }
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(await intents(s.payout.id)).toEqual([expect.objectContaining({ resolution: null })]);
+        answers(true);
+        expect((await app.payoutCalls.advance(followUp, { noResend: true })).kind).toBe('APPLIED');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        expect(
+          await rows('SELECT id FROM commerce.reconciliation_items WHERE payout_id = $1', [
+            s.payout.id,
+          ]),
+        ).toHaveLength(1);
+      },
+    );
+
+    test('no answer about claims, and a dispute: the dispute decides, so the request is closed and nothing is sent', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      await openDispute(s);
+      world.claims.set(s.workOrderId, 'UNKNOWN');
+      expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+    });
+
     // PR #579 HIGH review, finding 2: a payout item is not closed by hand while its intent is open
     test('ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved', async () => {
       const resolveItem = (paymentId: string, itemId: string) =>

@@ -16,6 +16,7 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { applyResult, openReconciliation } from './advance.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -52,20 +53,6 @@ export interface ReconcilePaymentInput {
 
 const notApplicable = (reason: string): AppError =>
   new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason } });
-
-const MAX_REASON_LENGTH = 500;
-
-function reasonText(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    value.trim() === '' ||
-    value.length > MAX_REASON_LENGTH ||
-    /\p{Cc}/u.test(value)
-  ) {
-    throw requestInvalid(['reason']);
-  }
-  return value;
-}
 
 async function intentOf(
   runtime: CommerceRuntime,

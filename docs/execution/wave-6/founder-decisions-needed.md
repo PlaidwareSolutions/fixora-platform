@@ -701,7 +701,7 @@ Not a founder decision. The dispatcher completes an event with no consumer, so a
 
 **Half built 2026-12-01 by FIX-COM-002 Part 3 (on its branch, P3-D3):** a missing completion or sign-off fact is unknown, never "not completed", so such a payout is never eligible. **Still open:** Trust & Risk's own read of a work order's non-closed claims, for a claim opened before the consumer was deployed; not reachable while no payout exists (G-COM-002-6).
 
-**Built 2026-12-24 (on its branch):** payout eligibility also asks Trust & Risk whether the work order has a claim that is not closed (`GetOpenClaimState`). Yes blocks the payout; no answer is unknown and blocks it too. Nothing is left of this item once that branch merges.
+**Built 2026-12-24 (on its branch):** payout eligibility also asks Trust & Risk whether the work order has a claim that is not closed (`GetOpenClaimState`). Yes blocks the payout; no answer is unknown and blocks it too. **Still open, before real money:** a time limit for this read and for the risk-hold read beside it. Only the wait for a database connection is limited, so a query that hangs holds the payout command until the request or the job gives up; it can never release a payout. Owner: the lead.
 
 ### G-COM-004-5 A reconciliation item keeps the kind it was opened with (lead item; raised by the FIX-COM-004 review fix round, MAJOR-3)
 
@@ -750,6 +750,20 @@ Not a founder decision: OD-W6-07 option A already says a payout with an open dis
 Not a founder decision. The insert of the provider event takes a shared lock on the payment through its foreign key; the payment's save then needs a stronger one. Two receipts at once each wait for the other, PostgreSQL ends one, and that request is answered 503 with nothing kept (`DATABASE_SERIALIZATION_FAILURE`). It is applied only if the provider delivers it again. **Remedy:** lock the payment row before the event is inserted, after checking the lock order against the capture, refund, payout and sweep paths. Owner: the lead.
 
 **Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-3, on its branch).** The payment is locked before the event is inserted, for a dispute and for every report joined to a payment call (capture, authorization, refund). Two simultaneous reports are both accepted on their first delivery; each pair raced is listed in the plan. **Still open:** a raise of a hold and the reports of a retried payout were not raced. The entry closes when they are.
+
+### G-COM-005-4 Closing one item can free a payout although the dispute is real (lead item with an owner question; raised by the third review of G-COM-005-2). **Blocks live keys.**
+
+When Fixora cannot record a reported dispute (its webhook receipt is gone, or the sweep failed five times), the payment shows no dispute and a person gets a `DISPUTE_NOT_RECORDED` item. **The same holds for a `PROVIDER_FACT_REFUSED` item:** a report the rules refused can also be a real dispute, for example one that states no amount, or one cent more than was charged. Closing either item lets the payout be evaluated and released. If the person closed it without checking, or by mistake, the contractor is paid while the homeowner's bank may take the money back.
+
+**Now:** the item has a kind of its own, and `docs/runbooks/payment-dispute-item.md` says to close it only after seeing at the provider that no dispute of the charge is open. The payout stays refused and refunds are refused until then. The close is audited with its reason. Nothing checks it.
+
+**Question for the owner (a new rule, so not built).** Should the person who closed such an item be refused the release of that payout, so that two people look? **Recommended: yes, before real money.** Today one staff member may close the item, evaluate the payout and release it. The question covers both kinds of item.
+
+### G-COM-005-7 A dispute that names no charge does not stop its payout (lead item; raised by the review of #739; older than that pull request). **Blocks live keys.**
+
+(G-COM-005-5 and G-COM-005-6 are registered by the pull request on ended disputes.) A dispute report finds its payment by the charge it names. One that names no charge is kept, and after a day it is listed for a person. The payment gets no item, and its payout stays eligible. A test records this (`dispute-facts.integration`, "G-COM-005-7").
+
+**Can Stripe send one?** Not through today's adapter: it takes the disputed PaymentIntent, or the charge when there is none, and refuses an event with neither (`WEBHOOK_PAYLOAD_INVALID`; that event then reaches no person, G-COM-006-3). Whether Stripe ever sends one with neither is unknown; ADR-0021 does not say. **Remedy, before live keys:** an unmatched dispute opens an item a person sees (with G-COM-004-9), and a rule for payouts while one is open. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

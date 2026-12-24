@@ -16,7 +16,8 @@ export const COMMERCE_REQUEST_INVALID = defineError({
   retryable: false,
   message: 'The request is not valid.',
   owner: OWNER,
-  description: 'details.fields names the fields that are missing, malformed or not accepted.',
+  description:
+    'details.fields names the fields that are missing, malformed or not accepted. details.problem, when present, is a stable code that says why: REASON_LOOKS_LIKE_CARD_NUMBER (a reason must not hold a payment card number; staff remove the number and send it again).',
 });
 
 export const COMMERCE_IDEMPOTENCY_MISMATCH = defineError({

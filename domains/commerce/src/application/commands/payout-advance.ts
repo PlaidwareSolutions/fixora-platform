@@ -17,6 +17,7 @@ import {
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import {
+  type EligibilityReason,
   confirmPayoutRelease,
   evaluatePayoutEligibility,
   failPayoutRelease,
@@ -285,6 +286,12 @@ async function prepare(
   };
 }
 
+/** Trust & Risk gave no answer: it may answer the next time it is asked. */
+const UNANSWERED: ReadonlySet<EligibilityReason> = new Set([
+  'CLAIM_STATUS_UNKNOWN',
+  'RISK_HOLD_UNKNOWN',
+]);
+
 /**
  * PR #579 HIGH review, finding 1 (ADR-0019 PC-5a, PC-9; as the payment advance's chargeability
  * check): immediately before a call is SENT (none recorded yet, or a re-send of one the provider did
@@ -292,7 +299,8 @@ async function prepare(
  * a dispute, a refund or a risk hold that appeared after the release committed (an after-commit step
  * that never ran, then a replayed key) sends nothing: the intent is handed to a person and closed
  * (`PROVIDER_CALL_NOT_SENT`). A read that fails sends nothing and leaves the intent open with its
- * item (fail closed). A call already recorded sends nothing here, so its answer is still applied.
+ * item (fail closed); so does a claim or risk read Trust & Risk did not answer, when that is the only
+ * thing against the payout (G-COM-004-3 review): not knowing is no reason to end the request. A call already recorded sends nothing here, so its answer is still applied.
  * The close re-reads the call record under the intent's lock, and the send's claim re-checks the
  * intent under the same lock, so two overlapping advances never close an intent whose call was sent
  * (FIX-COM-002 P3-7, `callRecordedSince` and `intentStillOpen` in `advance.ts`).
@@ -319,9 +327,9 @@ async function withholdIfNotEligible(
         userId: intent.askedByUserId,
       });
       const facts = await eligibilityFactsOf(runtime, tx, payout);
-      return evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible
-        ? 'ELIGIBLE'
-        : 'NOT_ELIGIBLE';
+      const { eligible, reasons } = evaluatePayoutEligibility(payout, facts, rule, runtime.clock());
+      if (eligible) return 'ELIGIBLE';
+      return reasons.every((reason) => UNANSWERED.has(reason)) ? 'UNKNOWN' : 'NOT_ELIGIBLE';
     });
   } catch {
     state = 'UNKNOWN';

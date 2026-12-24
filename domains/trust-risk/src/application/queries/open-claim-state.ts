@@ -12,8 +12,9 @@ import { errorCodeOf } from '../commands/command-support.js';
  *
  * - `OPEN`: at least one claim is in any state but `CLOSED`.
  * - `NONE`: the read succeeded and found none. A withdrawn claim is `CLOSED`.
- * - `UNKNOWN`: every other case: a malformed id, a closed or failing database, a timeout. The reader
- *   never throws and never answers `NONE` on doubt; the failure is logged by code only.
+ * - `UNKNOWN`: every other case: a malformed id, a closed or failing database, no free connection in
+ *   time. The query has no time limit of its own (G-COM-004-3). The reader never throws and never
+ *   answers `NONE` on doubt; the failure is logged by code only.
  *
  * It names no claim, person or outcome. As `GetEligibilityBlockState`, it runs in a transaction of its
  * own and never joins the caller's (ADR-0011 T2), so a caller asks at the moment it decides.
