@@ -1,6 +1,6 @@
 # FIX-PROD-007 - Paid-pilot readiness checklist
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 2: the checklist document and the gate check, `docs/implementation/FIX-PROD-007-plan.md`; Part 2, the pilot evidence and the go or no-go, waits for the owner and the sign-off dependencies)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 09 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The checklist document may start in group 1 with every item open; the sign-off is last.
 **Priority:** P0

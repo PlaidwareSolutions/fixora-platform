@@ -124,6 +124,22 @@ its own specs.
   consumer sets off. The technician's findings leg runs on a throttled link (Chromium's own network
   emulation over the DevTools protocol), then offline (`context.setOffline`).
 
+## FIX-VS-010 Part 2a additions
+
+- Four control endpoints, all test-only: `POST /engagement/consumers {on}` (the worker's Engagement
+  consumers and the Operations case intake, fed by the in-process outbox dispatcher; off by default,
+  so no earlier spec gets a notice), `POST /engagement/jobs/run {job}` (one run of the worker's
+  `send` or `retry` job), `POST /engagement/channel-answer {notification_id}` (the channel stand-in: a
+  queued notice is sent and fails permanently) and `GET /engagement/rows?source_event_id=` (read-only:
+  the notices one event made).
+- `harness/engagement-fixtures.ts`: `setEngagementConsumers`, `runEngagementJob`, `failDelivery`,
+  `noticesOfEvent`, `ensureNoticeTemplate`, `mintOpsAgent` (the `ops_agent` role through the real
+  two-person routes).
+- `specs/vs-010-notifications.spec.ts`: a technician accepts and schedules on the screens and the
+  homeowner reads the notices in the inbox; the preference switched off; a forced failure an
+  operations agent resolves. Nothing mocked (plan section 10). It runs last in `chromium`, switches
+  the consumers off and retires the scheduling fixture.
+
 ## Service workers (FIX-HO-018)
 
 The homeowner app registers a service worker. The `chromium` project blocks service workers
