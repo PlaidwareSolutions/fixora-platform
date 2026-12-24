@@ -98,6 +98,13 @@ export function expectConsoleErrors(pattern: RegExp): void {
   test.info().annotations.push({ type: 'expect-console-errors', description: pattern.source });
 }
 
+/**
+ * For a test that switches the network off on purpose: the browser's own message, exactly. Next.js
+ * prefetches the pages of the navigation when the browser is idle, so on a busy machine some of those
+ * requests start just after the switch and are logged as errors.
+ */
+export const DISCONNECTED = /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/;
+
 /** Requests the browser itself sent, for the transport checks (FIX-SEC-005 AC-11). */
 export interface BrowserRequest {
   readonly url: string;
