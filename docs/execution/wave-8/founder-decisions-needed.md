@@ -1009,6 +1009,35 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
 - **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
 
+## 32. Raised at planning: FIX-OPSW-008 (payment/payout exception workbench)
+
+Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercial value is registered or named.
+
+### G-OPSW-008-1 No staff read lists the open reconciliation items (lead; Commerce; plan S-1)
+
+- **Gap.** An item is readable only on its own payment, and `RECONCILIATION_EXCEPTION_CREATED` opens no Operations case. An unknown outcome or a dispute is therefore on no list.
+- **What would close it.** A Commerce staff read of the items by status, oldest first, naming the payment and the payout. No migration.
+- **Placeholder.** The screen lists the payment cases only and says that open items are not listed. The requirement is not complete without the list.
+
+### G-OPSW-008-2 No staff read answers a payment's payouts (lead; Commerce; plan S-2; links G-OPSW-009-2)
+
+- **Gap.** A payout is reached only from a failed payout's case or by its identifier, so one waiting to be evaluated or released cannot be found.
+- **What would close it.** The payouts on the staff payment view (identifier, state, version, amount, time).
+- **Placeholder.** "Open by identifier".
+
+### G-OPSW-008-3 The provider's recorded answer is not shown before a person confirms it (lead; Commerce; plan S-3; links G-COM-004-5)
+
+- **Gap.** After a `READ`, no field says whether the provider's answer was success, a decline or still unknown, except for a payout the provider never reported on. A person would confirm an answer they cannot see.
+- **What would close it.** The recorded answer on each provider call of the staff payment and payout views.
+- **Placeholder (fails closed).** Confirm is not offered for those calls.
+
+### G-OPSW-008-4 A money action on the workbench is not a manual action of a case (lead; plan D-3; links G-OPSW-006-5, OD-W8-17)
+
+- **Gap.** The requirement's step 3 calls every money action a manual action. No Commerce kind is declared, a kind cannot record an amount, and a reconciliation item has no case.
+- **Options.** (A) The workbench calls Commerce's staff commands, which already require the sign-in within 15 minutes and a reason and write the audit record. (B) Commerce kinds are declared first, with an amount in the recorded input and a closed list of money reasons.
+- **Recommendation.** A.
+- **Placeholder.** No money action is sent until this is answered.
+
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
 Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.
