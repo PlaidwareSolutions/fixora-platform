@@ -67,6 +67,8 @@ export interface ScreenRow {
   readonly empty?: { readonly handler: () => Handler; readonly marker: string };
   /** The section 15 event sent once when the screen opens; the home and the search have none. */
   readonly opened?: 'queue_opened' | 'case_opened';
+  /** The fields of the ready screen that have a rule of their own, and mark themselves invalid. */
+  readonly checkedFields?: readonly string[];
   /** Text of the record drawn on the ready screen, which must not travel anywhere else (D-7). */
   readonly recordText: readonly string[];
 }
@@ -269,6 +271,7 @@ export const SCREENS: readonly ScreenRow[] = [
       handler: credentials(false),
       marker: '[data-testid="credential-queue-empty"]',
     },
+    checkedFields: ['open-technician'],
     recordText: [],
   },
   {
@@ -284,6 +287,7 @@ export const SCREENS: readonly ScreenRow[] = [
       match: new RegExp(`/technicians/${technicianId(1)}$`),
       report: 'credential_load_failed',
     },
+    checkedFields: ['background-provider'],
     recordText: [],
   },
   {
@@ -344,6 +348,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-section="claim-list"] tbody tr',
     read: { match: /\/manage\/claims$/, report: 'claim_load_failed' },
     empty: { handler: claims(false), marker: '[data-testid="claim-list-empty"]' },
+    checkedFields: ['claim-incident', 'claim-work-order', 'open-claim-id'],
     recordText: [],
   },
   {
@@ -356,6 +361,7 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: claims(true),
     ready: '[data-testid="claim-status"]',
     read: { match: /\/manage\/claims\/[^/]+$/, report: 'claim_load_failed' },
+    checkedFields: ['claim-evidence-reference'],
     recordText: [],
   },
   {
@@ -370,6 +376,12 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-section="complaint-list"] tbody tr',
     read: { match: /\/manage\/complaints$/, report: 'complaint_load_failed' },
     empty: { handler: complaints(false), marker: '[data-testid="complaint-list-empty"]' },
+    checkedFields: [
+      'complaint-category',
+      'complaint-lookup',
+      'complaint-work-order',
+      'open-complaint-id',
+    ],
     recordText: ['FIXTURE_LATE'],
   },
   {
@@ -396,6 +408,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-section="incident-list"] tbody tr',
     read: { match: /\/manage\/incidents$/, report: 'incident_load_failed' },
     empty: { handler: complaints(false), marker: '[data-testid="incident-list-empty"]' },
+    checkedFields: ['incident-lookup', 'incident-reason', 'incident-work-order'],
     recordText: ['FIXTURE_WATER'],
   },
   {

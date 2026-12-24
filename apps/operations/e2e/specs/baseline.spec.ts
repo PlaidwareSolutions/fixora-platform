@@ -47,6 +47,23 @@ const failure: ApiAnswer = {
   },
 };
 
+const strictPolicy = (nonce: string): string =>
+  [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: ${STORAGE_ORIGIN}`,
+    `media-src 'self' ${STORAGE_ORIGIN}`,
+    "font-src 'self'",
+    "connect-src 'self'",
+    "frame-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    'upgrade-insecure-requests',
+  ].join('; ');
+
 const heading = (page: Page, name: string | RegExp) =>
   page.getByRole('heading', { level: 1, name, exact: typeof name === 'string' });
 const reading = (page: Page) =>
@@ -110,6 +127,18 @@ async function expectReported(
   await expect(alert.getByTestId('support-reference')).toHaveText(reference);
 }
 
+/** Text no field accepts goes in every field: exactly `ids` refuse it, each with its reason in text. */
+async function expectReasons(page: Page, ids: readonly string[]): Promise<void> {
+  const fields = page.locator('main input:not([type="datetime-local"]):enabled');
+  for (let n = 0; n < (await fields.count()); n += 1) await fields.nth(n).fill('not valid !');
+  const controls = await invalidControls(page);
+  for (const [id, reason] of Object.entries(controls)) {
+    expect(reason, `${id} gives its reason`).not.toBe('');
+  }
+  expect(Object.keys(controls).sort()).toEqual([...ids].sort());
+  await expectAccessible(page, 'with values that cannot be used');
+}
+
 test('every page of the app has a row, and every row names a page that exists (D-3)', () => {
   const app = resolve(dirname(fileURLToPath(import.meta.url)), '../../src/app');
   const pages = readdirSync(app, { recursive: true, encoding: 'utf8' })
@@ -167,6 +196,38 @@ for (const row of SCREENS) {
         expect(`${String(name)} ${String(route)} ${state}`, 'an identifier').not.toMatch(UUID);
         if (kind === 'funnel') expect(correlationId).toBeUndefined();
       }
+    });
+
+    test('a field that cannot be used says why, in text tied to the field', async ({ page }) => {
+      await openReady(page, row);
+      await expectReasons(page, row.checkedFields ?? []);
+    });
+
+    test('signed out: the sign-in screen, a strict policy, no record, nothing asked of the API', async ({
+      page,
+    }) => {
+      const stubs = await stub(page, row.me);
+      stubs.handler = row.handler();
+      const nonces = new Set<string>();
+      for (let visit = 0; visit < 2; visit += 1) {
+        const response = await page.goto(row.path);
+        const headers = response?.headers() ?? {};
+        const policy = headers['content-security-policy'] ?? '';
+        const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(policy)?.[1] ?? '';
+        expect(nonce).not.toBe('');
+        nonces.add(nonce);
+        expect(policy).toBe(strictPolicy(nonce));
+        expect(headers['cache-control']).toBe('no-store');
+        expect(headers['x-content-type-options']).toBe('nosniff');
+        const document = (await response?.text()) ?? '';
+        expect(document).toContain('<html');
+        for (const text of row.recordText) expect(document.includes(text), text).toBe(false);
+        await expect(heading(page, 'Sign in to continue')).toBeVisible();
+      }
+      expect(nonces.size, 'a nonce of its own for every response').toBe(2);
+      await expect(page.locator(row.ready)).toHaveCount(0);
+      await expect(page.getByRole('navigation')).toHaveCount(0);
+      expect(stubs.apiRequests).toEqual([]);
     });
 
     test('offline: says so, and every action is off', async ({ page, context }) => {
@@ -256,48 +317,6 @@ for (const row of SCREENS) {
     }
   });
 }
-
-test('signed out, every page is the sign-in screen: a strict policy, no record, nothing asked of the API (D-7)', async ({
-  page,
-}) => {
-  const nonces = new Set<string>();
-  for (const row of SCREENS) {
-    const stubs = await stub(page, row.me);
-    stubs.handler = row.handler();
-    const response = await page.goto(row.path);
-    const policy = response?.headers()['content-security-policy'] ?? '';
-    const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(policy)?.[1] ?? '';
-    expect(nonce, row.page).not.toBe('');
-    nonces.add(nonce);
-    expect(policy, row.page).toBe(
-      [
-        "default-src 'self'",
-        `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
-        "style-src 'self' 'unsafe-inline'",
-        `img-src 'self' data: ${STORAGE_ORIGIN}`,
-        `media-src 'self' ${STORAGE_ORIGIN}`,
-        "font-src 'self'",
-        "connect-src 'self'",
-        "frame-src 'none'",
-        "frame-ancestors 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-        "object-src 'none'",
-        'upgrade-insecure-requests',
-      ].join('; '),
-    );
-    expect(response?.headers()['cache-control'], row.page).toBe('no-store');
-    expect(response?.headers()['x-content-type-options'], row.page).toBe('nosniff');
-    await expect(heading(page, 'Sign in to continue')).toBeVisible();
-    await expect(page.locator(row.ready)).toHaveCount(0);
-    await expect(page.getByRole('navigation')).toHaveCount(0);
-    const document = (await response?.text()) ?? '';
-    expect(document).toContain('<html');
-    for (const text of row.recordText) expect(document.includes(text), text).toBe(false);
-    expect(stubs.apiRequests, row.page).toEqual([]);
-  }
-  expect(nonces.size, 'a nonce of its own for every response').toBe(SCREENS.length);
-});
 
 test('the gate states: sign in, the code, a refused code, no access, the server down, signed out', async ({
   page,
@@ -390,48 +409,16 @@ test('a confirmation takes the focus, and going back returns it (D-5)', async ({
   await expect(route).toBeFocused();
 });
 
-test('a field that cannot be used says why, in text tied to the field (D-4)', async ({ page }) => {
-  const invalid: string[] = [];
-  const typeWrong = async (state: string): Promise<void> => {
-    const fields = page.locator('main input:not([type="datetime-local"]):enabled');
-    for (let n = 0; n < (await fields.count()); n += 1) await fields.nth(n).fill('not valid !');
-    const controls = await invalidControls(page);
-    for (const [id, reason] of Object.entries(controls)) {
-      expect(reason, `${id} gives its reason`).not.toBe('');
-      invalid.push(id);
-    }
-    await expectAccessible(page, state);
-  };
-  for (const row of SCREENS) {
-    await openReady(page, row);
-    await typeWrong(`${row.page} with wrong values`);
-  }
-  // the safety close is offered only for a refused case
+test('the safety close, offered only for a refused case, says why its fields cannot be used', async ({
+  page,
+}) => {
   const workbench = SCREENS.find((row) => row.page === '/ops/ai-review/[reviewId]');
   if (workbench === undefined) throw new Error('no review workbench row');
   const refused = new ReviewStub();
   refused.reviews = [review(1, { hold_reasons: ['SAFETY_CHECK_REFUSED'] })];
   await enter(page, workbench, refused.handler);
   await settled(page, '[data-testid="safety-only"]');
-  await typeWrong('the safety close with wrong values');
-  // every field with a rule of its own took part
-  expect(invalid.sort()).toEqual([
-    'background-provider',
-    'claim-evidence-reference',
-    'claim-incident',
-    'claim-work-order',
-    'complaint-category',
-    'complaint-lookup',
-    'complaint-work-order',
-    'guidance-id',
-    'guidance-version',
-    'incident-lookup',
-    'incident-reason',
-    'incident-work-order',
-    'open-claim-id',
-    'open-complaint-id',
-    'open-technician',
-  ]);
+  await expectReasons(page, ['guidance-id', 'guidance-version']);
 });
 
 test('a later page that is refused keeps what is shown and is reported once (D-9)', async ({
