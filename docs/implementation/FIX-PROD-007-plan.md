@@ -38,3 +38,25 @@ The requirement is IN PROGRESS after Part 1 merges; DONE only with Part 2.
 ## 4. Proof
 
 Unit tests over fixtures for each rule, and by hand on this repository (recorded in section 6): a new refusal, a new placeholder constant and a new unset Production setting are each added, found and removed.
+
+## 5. Limits and open points
+
+1. **CI (open).** The requirement's step 3 and its second acceptance criterion ask for the check in CI; Part 1 was told not to add it. It exits 1 while any gate is open, so a CI step would have to run it only for unregistered, stale or disagreeing entries, or accept the exit code until the pilot. To be settled with the lead before Part 2; the criterion stays unticked.
+2. **What the search cannot see.** A refusal that uses none of the searched words, such as a lower-case constant or a rule that lives only in a database; an active policy version (`OUT-01` lists the policies declared); whether a sealed value is right; and whether approved wording has replaced a placeholder that stays in the code for tests.
+3. **The protections (`PR-01` to `PR-09`)** are engineering's reading of refusals that should stay. The outline names two permanent refusals only; the lead or the owner confirms the rest.
+4. **"Holds back"** (beta, pilot, or neither by itself) is engineering's reading of the source records. The owner decides which locks the pilot needs (OD-W11-13); until then every gate counts as blocking.
+5. **The outline is not edited.** Its section 5 stays the 2026-11-27 reading; section 5 of the checklist records what changed.
+
+## 6. Hand proof (2026-12-24, on this repository, each change undone)
+
+| Change made by hand | What the check reported | Exit |
+| --- | --- | --- |
+| A Production refusal added to `domains/commerce/src/policies/refund.ts` | Not in the register, at the added line | 1 |
+| An empty switch added to `platform/payments-stripe/src/compose.ts` | Not in the register, at the added line | 1 |
+| An unset setting added to `fixora-api` in `deploy/railway/production.json` | Not in the register, by setting name | 1 |
+| `PRODUCTION_PROVIDER_TERMS_SIGNED` set to true | `RG-12` stale, and the changed line not in the register | 1 |
+| `RG-12` marked met in the checklist | Marked met and still open | 1 |
+| The `RG-21` row removed from the checklist | No row in the checklist | 1 |
+| `deploy/cloudflare/production.json` removed | The file cannot be read | 2 |
+
+Eight key rules of the check were each broken once (unregistered finds, extra copies, stale entries, met while open, open gates, the permanent list, the exit code, the comparison with Staging); each time the named unit test failed.
