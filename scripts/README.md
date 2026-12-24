@@ -370,6 +370,36 @@ the "As of `main` commit" and "Last updated" rows and the counts of the section 
 and after `git merge origin/main` it first resolves a conflict that lies only in those lines or in
 ledger rows each side made DONE; any other conflict is refused with its line number.
 
+## release-gates/ (FIX-PROD-007)
+
+```text
+node scripts/release-gates/check.mjs [--json] [--root <dir>]   # 0 nothing blocks, 1 blocked, 2 could not read
+```
+
+Lists every gate that still refuses Production and every placeholder still unset. It searches the
+source, `deploy/`, the edge baseline and the tools' environment lists (`detect.mjs`), and compares
+each find with `register.json` and with the paid-pilot checklist
+(`docs/execution/wave-11/paid-pilot-readiness-checklist.md`). A find nobody registered, a register
+entry that matches nothing and a checklist row that disagrees all block. It is read only, contacts
+nothing, needs no secret and prints no code line or value. It is not a CI check; its tests use their
+own small trees.
+
+**When it reports a line that is not in the register:** add a site (file and exact line without
+comments, or a setting name) to an entry, or a new entry. The class decides what it means:
+
+| Class        | Meaning                                                                     | Blocks |
+| ------------ | --------------------------------------------------------------------------- | ------ |
+| `gate`       | Refuses or is unset until a person decides; needs one `RG-nn` checklist row | yes    |
+| `permanent`  | One of the two refusals of outline section 5; no other file may use it      | no     |
+| `protection` | Stricter in Production on purpose, and meant to stay                        | no     |
+| `outside`    | The repository cannot show it, such as an approved policy version           | no     |
+| `neutral`    | Matches a search word and refuses nobody                                    | no     |
+
+A site marked `support` belongs to a gate and does not hold it open by itself. **When a gate is
+lifted,** the same change removes or reclassifies its entry and updates the checklist row with the
+evidence. The check cannot see that approved wording replaced a placeholder that stays in the code
+for tests, so the reviewer of that change reads the register entry.
+
 ## progress-site/ (governance tooling)
 
 Renders the co-founder report `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` into a private,
