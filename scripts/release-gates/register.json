@@ -605,6 +605,31 @@
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
           "text": "'assertReleaseStatusWording: the status wording is marked not for release (OD-W2-05)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/reviewer-result-commands.ts",
+          "text": "throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/reviewer-result-commands.ts",
+          "text": "if (runtime.release) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/worker-commands.ts",
+          "text": "throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/worker-commands.ts",
+          "text": "if (hasScope && runtime.release) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/safety-operations.ts",
+          "text": "throw new AppError(DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED);",
+          "support": true
         }
       ]
     },
@@ -612,9 +637,9 @@
       "id": "RG-12",
       "class": "gate",
       "title": "The real AI provider is refused in Production",
-      "who": "Engineering (reviewed change citing the accepted terms); owner (Production key, spending limit)",
+      "who": "Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit)",
       "stage": "unpaid beta and paid pilot",
-      "why": "R-2, H-14; OD-W2-09, OD-W2-12.",
+      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch.",
       "code": [
         {
           "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
@@ -775,6 +800,11 @@
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
           "text": "\"OD-W7-13: the homeowner's sign-off statement is interim wording pending counsel review; a composition that serves no statement version refuses every homeowner sign-off. The person path of OD-W5-09 is unchanged.\","
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/homeowner-commands.ts",
+          "text": "if (statementVersion === null) throw new AppError(SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED);",
+          "support": true
         }
       ]
     },
@@ -1231,6 +1261,49 @@
       ]
     },
     {
+      "id": "RG-34",
+      "class": "gate",
+      "title": "Every AI model switch is refused, the first one included",
+      "who": "Engineering",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-DIAG-011-01, decided in founder round 34 and not built (hand-off H-2 of FIX-DIAG-011); ADR-0016. A database trigger repeats the refusal.",
+      "code": [
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/ai-rollout-commands.ts",
+          "text": "if (change.modelSwitch) throw new AppError(DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED);"
+        }
+      ]
+    },
+    {
+      "id": "RG-35",
+      "class": "gate",
+      "title": "Recording the result of a job is refused",
+      "who": "Engineering",
+      "stage": "paid pilot",
+      "why": "OD-SVC-002-02, decided 2026-12-24 and not built. The API passes no outcome codes, so the domain falls back to a list that holds none. Closing a job does not need a result.",
+      "code": [
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,"
+        },
+        {
+          "file": "domains/service-execution/src/application/ports/governed-configuration.ts",
+          "text": "export const UNCONFIGURED: ServiceOutcomeCodesPort = Object.freeze({",
+          "support": true
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "UNCONFIGURED,",
+          "support": true
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };",
+          "support": true
+        }
+      ]
+    },
+    {
       "id": "PR-01",
       "class": "protection",
       "title": "A Production process refuses to start on a database ahead of its build",
@@ -1549,6 +1622,26 @@
       ]
     },
     {
+      "id": "OUT-02",
+      "class": "outside",
+      "title": "Approved lists of claim outcomes, complaint categories and incident reasons",
+      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses.",
+      "code": [
+        {
+          "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
+          "text": "const notApproved = (): AppError => new AppError(CLAIM_OUTCOMES_NOT_APPROVED);"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/open-complaint.ts",
+          "text": "const notApproved = (): AppError => new AppError(COMPLAINT_CATEGORIES_NOT_APPROVED);"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/open-incident.ts",
+          "text": "const notApproved = (): AppError => new AppError(INCIDENT_REASONS_NOT_APPROVED);"
+        }
+      ]
+    },
+    {
       "id": "N-01",
       "class": "neutral",
       "title": "Development-only logging and runtime switches",
@@ -1781,6 +1874,18 @@
         {
           "file": "apps/api/src/composition/trust-risk.ts",
           "text": "export const REFUSING_SOLE_HOLDER_QUERY: SoleHolderQuery = Object.freeze((): Promise<boolean> =>"
+        },
+        {
+          "file": "domains/service-execution/src/application/ports/governed-configuration.ts",
+          "text": "export const UNCONFIGURED_CLOSE_REASONS: ServiceCloseReasonsPort = Object.freeze({"
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "UNCONFIGURED_CLOSE_REASONS,"
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,"
         }
       ]
     },
@@ -1801,6 +1906,18 @@
         {
           "file": "deploy/railway/production.json",
           "path": "services[*].deploy.healthcheckTimeout"
+        }
+      ]
+    },
+    {
+      "id": "N-07",
+      "class": "neutral",
+      "title": "An approval step for one record",
+      "why": "A person approves one technician's service profile; the refusal is the ordinary rule before that step, not a missing decision.",
+      "code": [
+        {
+          "file": "domains/marketplace-supply/src/application/commands/technician-commands.ts",
+          "text": "throw new AppError(SUPPLY_SERVICE_PROFILE_NOT_APPROVED);"
         }
       ]
     }

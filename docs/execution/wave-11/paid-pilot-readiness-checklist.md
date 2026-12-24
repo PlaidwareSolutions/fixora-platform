@@ -8,21 +8,21 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 229 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 236 lines below, **23 are met, 207 are blocking and 6 were not checked**. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 259 lines below, **15 are met, 230 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
 1. There is no live system. The place, the monthly budget, the backups and the web address are not decided.
 2. There are no terms of service and no privacy notice, so nobody real can sign up.
 3. The AI's safety advice, questions and wording are placeholders that counsel has not replaced. By reading the code, the live system would refuse to start with them.
-4. The live sign-in service, AI key and file storage do not exist, and photo and video processing is still locked.
+4. The live sign-in service, AI key and file storage do not exist. Photo and video processing is still locked, and so is choosing any AI model: the approval step for it is decided but not built.
 5. Staff may not look at real customer data until the staff sign-in is proven live.
 6. Nobody is named to answer support or an incident.
 7. A person's data cannot be erased yet, and seven serious security findings wait for a decision.
 
 **What blocks the paid pilot** (everything above, and)
 
-1. No real payment can be taken and no contractor can be paid. The live payment account, tax answers and payment wording are missing.
+1. No real payment can be taken and no contractor can be paid. The live payment account, tax answers and payment wording are missing, and several payment gaps are open, such as what happens to a card hold when a job is cancelled.
 2. No real technician can be approved: the licence list, insurance minimums, background checks and contractor agreement are missing.
 3. The owner has not set the money limits, the minimum job price, the cancellation rules or when a contractor is paid.
 4. The job sign-off, warranty and price wording is not approved.
@@ -36,13 +36,14 @@ Of the 236 lines below, **23 are met, 207 are blocking and 6 were not checked**.
 | Counsel | First the terms and privacy notice, then the safety wording (section 8, items 1 and 2): the beta waits for both. Then the other items of section 8 |
 | Accountant (CPA) | Sales tax, payout tax reporting and record keeping (section 8, items 18 to 20, with counsel) |
 | Insurance broker | Contractor insurance minimums and the claims policy (section 8, items 7 and 17, with counsel) |
-| Engineering | The staff screens, the payment run, confining the media tool, the AI switch change and the security review. Then the Production tests once Production exists |
+| Engineering | The staff screens, the payment run, confining the media tool, the two AI changes (RG-34, then RG-12), job results, the payment gaps of section 13 and the security review. Then the Production tests once Production exists |
 
 If the beta includes contractors doing real work, the contractor and job-wording items of the paid pilot also block the beta. The owner decides that (OD-W11-10).
 
 ## 2. How to read this
 
 - **Met:** the evidence was read in this repository and is named. **Blocking:** not true yet, or decided only in part. **Waived in writing:** the owner accepted a named risk in a decision record; none exists. **Not checked:** the reason is given.
+- **Adopted by the lead:** a working rule the lead adopted under the standing delegation, not decided by the owner, who may object. It is counted apart and is never "met".
 - Engineering never marks an item of the owner, counsel, the CPA, the broker or a supplier as met without that person's recorded decision.
 - `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. It is not a CI check yet.
 - Steps 5 and 6 of the requirement, the pilot evidence and the owner's signature, are Part 2.
@@ -51,7 +52,7 @@ If the beta includes contractors doing real work, the contractor and job-wording
 
 Written from the gate check, which fails when this table and the code disagree. "Holds back" is an engineering reading of the source records; the owner decides which locks the pilot needs (OD-W11-13). If contractors do real work during the beta, the "Paid pilot" rows about contractors and job wording hold it back too.
 
-0 met, 33 blocking, 0 not checked.
+0 met, 35 blocking, 0 not checked.
 
 | ID | Gate (holds back) | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -66,7 +67,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-09 | No live sign-in service (Beta and pilot) | Owner (live environment, terms, keys) | blocking | `platform/auth-stytch/src/config.ts` refuses the provider's test environment; no provider is selected in Production |
 | RG-10 | The staff applications are not open for real data (Beta and pilot) | Owner (staff addresses, access list, support contact); engineering (live proof) | blocking | The staff hosts, access settings and session store are absent from Production; both consoles still say "not for real data" |
 | RG-11 | Diagnosis safety values, questions and wording are placeholders (Beta and pilot) | Counsel and the owner; engineering records them | blocking | `assertReleaseSettings` and its five siblings refuse the placeholders. By reading the code, `fixora-api` cannot start as Production today; not run |
-| RG-12 | The real AI provider is refused in Production (Beta and pilot) | Engineering (reviewed change citing the accepted terms); owner (Production key, spending limit) | blocking | `PRODUCTION_PROVIDER_TERMS_SIGNED` is false. The terms were accepted on 2026-11-14 (`anthropic-terms-acceptance-2026-11-14.md`), so the change can be prepared |
+| RG-12 | The real AI provider is refused in Production (Beta and pilot) | Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit) | blocking | `PRODUCTION_PROVIDER_TERMS_SIGNED` is false. The terms were accepted on 2026-11-14 (`anthropic-terms-acceptance-2026-11-14.md`). Lifting this is not enough: RG-34 must be built first, or the provider sends nothing even when selected. Counsel's review stays the beta gate for customer media (OD-W2-09) |
 | RG-13 | Photo and video processing is refused in Production (Beta and pilot) | Owner; engineering (confinement of the media tool) | blocking | `apps/ai-worker/src/media/processing-config.ts`; the media tool is not confined yet (TM-I-04) |
 | RG-14 | Automatic matching is refused in Production (Owner says (OD-W11-13)) | Owner | blocking | `apps/worker/src/fulfillment-config.ts` |
 | RG-15 | The contractor agreement is not available in Production (Paid pilot) | Counsel | blocking | `apps/api/src/composition/supply.ts` answers "no agreement" in Production |
@@ -88,6 +89,8 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-31 | How long records are kept is undecided for many record types (Beta and pilot) | Counsel, with the CPA; owner | blocking | `platform/retention/src/registry.ts`, every class marked deferred |
 | RG-32 | Account and media erasure is switched off (Beta and pilot) | Owner, after counsel; engineering | blocking | `ACCOUNT_DELETION_DELAY` is unresolved. The first step of `docs/runbooks/account-erasure.md` is done, the others are not |
 | RG-33 | Reminder and stale-work times are not set (Owner says (OD-W11-13)) | Owner | blocking | `UNFULFILLED_AFTER`, `REMINDER_LEAD`, `STALE_SCOPE_CHANGE_AFTER`, `SIGNOFF_REMINDER_AFTER` |
+| RG-34 | Every AI model switch is refused, the first one included (Beta and pilot) | Engineering | blocking | `ai-rollout-commands.ts` and a database rule refuse it. The owner's approval step is decided (OD-DIAG-011-01, founder round 34) and not built (hand-off H-2 of FIX-DIAG-011) |
+| RG-35 | Recording the result of a job is refused (Paid pilot) | Engineering | blocking | The API passes no list of results, so the job record falls back to none. The three results are decided (OD-SVC-002-02, 2026-12-24) and not built. Closing a job does not need a result |
 
 ## 4. Hand-offs from earlier waves
 
@@ -110,7 +113,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-11 | Erasure is switched off | Owner; counsel | blocking | RG-32 |
 | H-12 | One storage key opens the whole bucket | Owner; engineering | blocking | TM-I-03 open in `security-threat-model.md`. RG-04 |
 | H-13 | The beta entry list | Owner | blocking | Section 6 below |
-| H-14 | The AI provider in Production | Engineering; owner | blocking | RG-12 |
+| H-14 | The AI provider in Production | Engineering; owner | blocking | RG-12, RG-34 |
 | H-15 | The sign-in provider in Production | Owner | blocking | RG-09; terms and prices to be re-read before first use |
 | H-16 | Staff access to real data | Owner; engineering | blocking | Rule R-1 stands (ADR-0015). RG-10 |
 | H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS; FIX-OPSW-008 is READY |
@@ -144,7 +147,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
 | R-1 | Production tools | Owner | blocking | RG-01, RG-06, RG-07, RG-08. Changed since the outline: the deployment tools now read a Production file and refuse to apply it while values are unset |
-| R-2 | Real AI provider | Engineering; owner | blocking | RG-12 |
+| R-2 | Real AI provider | Engineering; owner | blocking | RG-12. Found since: RG-34 refuses it as well |
 | R-3 | Diagnosis release gate | Counsel | blocking | RG-11 |
 | R-4 | Photo and video processing | Owner | blocking | RG-13 |
 | R-5 | Automatic matching | Owner | blocking | RG-14 |
@@ -171,11 +174,11 @@ Written from the gate check, which fails when this table and the code disagree. 
 | B-2 | Approved recommendation codes and result templates | Counsel | blocking | Nothing listed. RG-11 |
 | B-3 | Which AI result leads to which recommendation | Owner; counsel | blocking | Not decided; an unmapped result cannot be published |
 | B-4 | The staff review screen in use | Owner; engineering | blocking | Built (FIX-OPSW-001, FIX-OPSW-005 DONE); not usable with real data under rule R-1. RG-10 |
-| B-5 | AI provider terms and the switch | Engineering | blocking | Terms accepted 2026-11-14; the switch is still off. RG-12 |
+| B-5 | AI provider terms and the switch | Engineering | blocking | Terms accepted 2026-11-14; the switch is still off. RG-12, RG-34 |
 | B-6 | Which AI provider | Owner | met | Decided 2026-11-09 (OD-W2-01, `docs/execution/wave-2/founder-decisions-needed.md`) |
 | B-7 | AI spending limit looked at again | Owner | blocking | $50 a month, "revisit before beta" (OD-W2-12) |
 | B-8 | Photo and video limits | Engineering | blocking | One flat set of limits is wired; per-kind limits and audio types are open (B-17) |
-| B-9 | The diagnosis process switched on | Engineering; owner | blocking | Built; refused in Production. RG-12, RG-13 |
+| B-9 | The diagnosis process switched on | Engineering; owner | blocking | Built; refused in Production. RG-12, RG-13, RG-34 |
 | B-10 | Homeowner sign-in transport; screening of sign-ups | Owner | blocking | OD-W2-10, OD-0011-1 open |
 | B-11 | Erasure switched on | Owner | blocking | RG-32 |
 | B-12 | Export format and counsel's confirmations | Counsel | blocking | Approach decided (round 15); values owed |
@@ -184,7 +187,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | B-15 | Staging run and smoke record | Engineering | met | Run 2026-11-22: 7 of 7, smoke 50 of 50 (run record in the same runbook). A later commit is not covered |
 | B-16 | Inviting real people | Owner | blocking | The owner's call, after items 1 to 5 and 8 to 11 |
 | B-17 | Size caps per kind, audio format, video format checks | Engineering | blocking | Open in the runbook |
-| B-18 | One controlled real AI call, then the provider switched on | Engineering; owner | blocking | The call was made 2026-11-22; the switch was not turned |
+| B-18 | One controlled real AI call, then the provider switched on | Engineering; owner | blocking | The call was made 2026-11-22; the switch was not turned. RG-12, RG-34 |
 | B-19 | Confine the media tool and its storage key | Engineering; owner | blocking | TM-I-03, TM-I-04 open |
 
 ## 7. Founder decisions
@@ -251,7 +254,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
 | V-1 | Sign-in (Stytch): live environment, terms re-read, keys | Owner | blocking | RG-09 |
-| V-2 | AI (Anthropic): Production key with US processing | Owner | blocking | Terms accepted; key not sealed. RG-12 |
+| V-2 | AI (Anthropic): Production key with US processing | Owner | blocking | Terms accepted; key not sealed. RG-12, RG-34 |
 | V-3 | Payments (Stripe Connect): live account, terms, keys, written answers on data handling | Owner | blocking | Chosen 2026-12-01 (`owner-decision-2026-12-01-payment-provider-and-platform-fee.md`). RG-21 |
 | V-4 | Email (Resend): account, terms, sending domain, keys | Owner | blocking | Chosen in founder round 29. RG-25 |
 | V-5 | Background checks: provider and terms | Owner | blocking | Evidence gathered (`background-check-vendor-evidence-2026-11.md`); none chosen. RG-16 |
@@ -260,9 +263,9 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 ## 10. Wave 11 decisions and gaps
 
-`founder-decisions-needed.md`. "Met" here means the decision is recorded, not that its work is finished.
+`founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-11 met, 19 blocking, 0 not checked.
+3 met, 19 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -281,14 +284,14 @@ OD-W11-06. Engineering opens no account and holds no key.
 | OD-W11-13 | Who signs, and what must close first | Owner | blocking | Open in the Wave 11 register |
 | OD-W11-14 | One package for the advisers | Owner | met | Decided in founder round 28 |
 | OD-W11-15 | Who approves releases and has access | Owner | blocking | Open in the Wave 11 register |
-| OD-W11-16 | Where drills run | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-17 | What the load test measures | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-18 | Threat-model method | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-19 | Incident guide standard | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-20 | How switches are turned on | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-21 | Privacy test scope | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-22 | Minimum monitoring | Owner | met | Adopted with founder round 28; the owner may object |
-| OD-W11-23 | Database login and release step | Owner | met | Adopted with founder round 28; the owner may object |
+| OD-W11-16 | Where drills run | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-17 | What the load test measures | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-18 | Threat-model method | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-19 | Incident guide standard | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-20 | How switches are turned on | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-21 | Privacy test scope | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-22 | Minimum monitoring | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
+| OD-W11-23 | Database login and release step | Lead | adopted by the lead | Adopted by the lead under the standing delegation, not decided by the owner (`founder-round-28.md`) |
 | G-DEP-003-1 | Edge protection rules for Production | Owner; engineering | blocking | RG-05 |
 | G-DEP-008-1 | Where the database-change login is kept | Engineering | blocking | Open; engineering suggests keeping it on the API service for the pilot |
 | G-DEP-008-2 | An approval cannot prove a person approved it | Owner | blocking | Open; a second account for engineering sessions is suggested before the first release |
@@ -344,9 +347,9 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 ## 13. Other open items the registers tie to real people or real money
 
-Found by reading the registers of Waves 2 to 12 for "before real", "before invited", "before the paid pilot" and "blocks live keys". Each stays open in its own register.
+The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-1 met, 26 blocking, 4 not checked.
+1 met, 47 blocking, 4 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -360,7 +363,7 @@ Found by reading the registers of Waves 2 to 12 for "before real", "before invit
 | Z-8 | OD-COM-002-03: may staff charge for their own company | Owner | blocking | Decided for testing 2026-12-24; again before real money |
 | Z-9 | OD-W6-21 B: contractors start their own payment sign-up | Engineering | blocking | Decided 2026-12-24; not built on `main` |
 | Z-10 | OD-W6-06: cancellation and refund rules | Owner; counsel | blocking | Fee refund decided; the rest open |
-| Z-11 | Erasure halves of Service, Commerce, Fulfillment, Supply, Ecosystem and Operations | Counsel; engineering | blocking | Each domain only reports what it holds (G-SVC-DEL-1, G-COM-DEL-1, G-FUL-DEL-1, G-SUP-DEL-1, G-ECO-DEL-1). RG-31 |
+| Z-11 | Erasure halves of Service, Commerce, Fulfillment, Supply, Ecosystem and Operations | Counsel; engineering | blocking | Each domain only reports what it holds (G-SVC-DEL-1, G-COM-DEL-1, G-FUL-DEL-1, G-SUP-DEL-1, G-ECO-DEL-1, G-OPS-001-1). Periods: RG-31 |
 | Z-12 | G-SVC-DEL-2: nothing knows which domains must answer an erasure | Engineering | blocking | Open |
 | Z-13 | G-DIAG-RET-1, G-HOME-RET-1, G-ID-RET-1, G-RISK-RET-1: tables without a keeping rule | Engineering | blocking | "Blocks real customers until that pass is done" |
 | Z-14 | OD-HO-014-02: a homeowner's own problem reports in an erasure | Counsel | blocking | Asked with the tracker |
@@ -371,7 +374,7 @@ Found by reading the registers of Waves 2 to 12 for "before real", "before invit
 | Z-19 | OD-SUP-003-01: a "revoked" state for credentials | Engineering | blocking | Due before any real technician; no such state in the Supply rules |
 | Z-20 | G-TECH-009-1: nobody is prompted about a rejected job change | Engineering | blocking | A list exists; the gate is the lead's to close (FIX-OPSW-011 is DONE since) |
 | Z-21 | OD-TECH-016-01: photos kept on a phone while offline | Owner; counsel | blocking | To be asked before the paid pilot |
-| Z-22 | G-OPSW-009-4: complaint and incident lists | Counsel; owner | blocking | Test environments only; Production waits for counsel |
+| Z-22 | G-OPSW-009-4, G-OPSW-009-1: complaint, incident and claim outcome lists | Counsel; owner | blocking | Complaint and incident lists in test environments only; no claim outcome list is approved, so no claim can be decided |
 | Z-23 | G-SEC-005-1: staff sign-in never tried against the live provider | Engineering; owner | blocking | Holds rule R-1. RG-10 |
 | Z-24 | G-SEC-005-4: no limit on staff email codes | Engineering; owner | blocking | An answer is due before rule R-1 lifts |
 | Z-25 | OD-ID-009-03: how often staff accounts are reviewed | Owner | blocking | Open; the review itself is built |
@@ -381,10 +384,31 @@ Found by reading the registers of Waves 2 to 12 for "before real", "before invit
 | Z-29 | The live state of Staging and Development | Engineering | not checked | This part contacts no environment; the last recorded smoke run is cited in B-15 |
 | Z-30 | G-COM-005-4: two people to release a payout after a dispute | Engineering | blocking | Not on `main`; pull request #744 is a draft |
 | Z-31 | Sealed secrets: whether each holds the right value | Owner | not checked | The repository holds names only, by design |
+| Z-32 | G-COM-004-1 (b) and (c): a card hold already placed is not released when a job is cancelled (paid pilot) | Engineering; owner | blocking | Due before a payment provider is composed. New asks are refused; the old hold stays until a person acts. The remedy, a release operation, needs an ADR change and the owner's word; neither exists and nothing is decided |
+| Z-33 | G-COM-006-1: a card hold that lapses after 7 days has no record and no rule | Engineering | blocking | Due before a payment provider is composed |
+| Z-34 | G-COM-006-2: how long payment webhook markers are kept | Engineering | blocking | Adopted at 30 days; switched on by the change that selects the provider, before any environment does |
+| Z-35 | G-COM-006-3: a genuine payment event the system cannot read reaches nobody | Engineering | blocking | Due before a payment provider is selected |
+| Z-36 | G-COM-002-5: a lasting provider fault looks like an ordinary unclear call | Engineering | blocking | A counter or alert is owed before a provider is connected |
+| Z-37 | G-COM-004-9: a payment report that matches no payment reaches a person only as a record | Engineering | blocking | Due before a payment provider is composed; may come with FIX-OPSW-008 |
+| Z-38 | G-COM-004-10: how often an unclear payment call is read again | Engineering | blocking | To be checked against the provider's limits; the provider is chosen, the check is not recorded |
+| Z-39 | G-COM-002-7: the contractor's account status is not read when a payout is evaluated | Engineering | blocking | Due before any real payout; the sign-up command itself is built |
+| Z-40 | OD-W6-21 C: contractor payment status read by the credentials domain, not confirmed by hand | Owner | blocking | Open before real payouts |
+| Z-41 | OD-COM-003-02, with OD-COM-001-01: an approved change at the same or a lower price | Owner | blocking | "Live money". The charge is refused today and goes to a person |
+| Z-42 | OD-COM-003-03: payments and refunds in a state with no way out | Owner; counsel | blocking | "Live money". Only the retry of a failed payout is decided |
+| Z-43 | OD-W4-10, with OD-FUL-008-01: a no-show, and replacing a technician already on the way | Owner; counsel | blocking | Decided in part. No operation resolves a visit under way when its technician must be replaced |
+| Z-44 | OD-W4-15: may the technician see the homeowner's photos | Counsel | blocking | Option decided; the consent wording is owed, and nothing is shown until then |
+| Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today, on test data; with counsel since founder round 20 |
+| Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then |
+| Z-47 | OD-W3-10: the one-page training outline | Owner | blocking | Due before the first real technician is activated |
+| Z-48 | OD-SVC-004-01: a cancelled job does not end the technician's access by itself | Engineering | blocking | Due before invited users; a person ends it today |
+| Z-49 | G-ENG-005-1: no record that a person dealt with a failed notice | Engineering | blocking | Due before invited users |
+| Z-50 | OD-ENG-004-02, G-HOME-008-2, G-HOME-009-3: messages and house history in an erasure | Counsel; owner | blocking | Rows are kept until counsel answers. RG-32 |
+| Z-51 | G-ENG-006-1, -2 and -3, G-HO-017-2: four gaps due before email is switched on | Engineering | blocking | They hold back email only. RG-25 |
+| Z-52 | G-SEC-005-3: staff are signed out when their web service sleeps | Owner; engineering | blocking | An answer is due before the live staff sign-in proof. RG-10 |
 
 ## 14. Refusals that stay
 
-The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search; that they should stay is an engineering reading for the owner or lead to confirm.
+The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed all nine as refusals that stay; that is a lead classification, not an owner decision, and the outline's permanent list stays at two.
 
 | ID | Refusal | Kind |
 | --- | --- | --- |

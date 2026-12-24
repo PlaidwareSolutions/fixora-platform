@@ -135,6 +135,9 @@ describe('release gate check', () => {
     ['a new refusing stand-in', 'port: refusingTaxPort,'],
     ['new placeholder wording', 'const text = `Placeholder wording for the receipt`;'],
     ['a new deferred decision', "status: 'deferred',"],
+    ['a new list nobody configured', 'taxCodes: deps.taxCodes ?? UNCONFIGURED,'],
+    ['a new refusal until approval', 'throw new AppError(TAX_TEXT_NOT_APPROVED);'],
+    ['a new refusal until the owner approves', 'throw new AppError(TAX_OWNER_APPROVAL_REQUIRED);'],
   ]) {
     it(`finds ${name} that nobody registered`, () => {
       put('domains/x/src/added.ts', `// a comment\n${line}\n`);
@@ -197,6 +200,67 @@ describe('release gate check', () => {
     const result = runJson();
     assert.equal(result.code, 1);
     assert.deepEqual(ids(result.stale), ['PM-01']);
+  });
+
+  it('reports a registered setting that is no longer unset', () => {
+    const set = railway();
+    set.services[0].region = 'somewhere';
+    put(CONFIG_PATHS.railway, set);
+    const { stale } = runJson();
+    assert.deepEqual(
+      stale.map(({ id, path }) => [id, path]),
+      [['RG-02', 'services[*].region']],
+    );
+  });
+
+  it('does not hold a gate open by a support line alone', () => {
+    const entries = register();
+    entries.entries[1].code.push({ file: GATE_FILE, text: 'const NOTE = null;', support: true });
+    put(REGISTER_PATH, entries);
+    put(GATE_FILE, 'const NOTE = null;\n');
+    const result = runJson();
+    assert.deepEqual(result.unregistered, []);
+    assert.deepEqual(ids(result.open), ['RG-02']);
+  });
+
+  it('refuses a checklist that still calls a lifted gate blocking', () => {
+    put(GATE_FILE, 'export const a = 1;\n');
+    assert.match(runJson().drift.join(), /RG-01 is marked blocking .* no longer found/);
+  });
+
+  describe('with no gate open', () => {
+    beforeEach(() => {
+      put(GATE_FILE, 'export const a = 1;\n');
+      const set = railway({ PAYMENT_PROVIDER: 'real' });
+      set.services[0].region = 'somewhere';
+      put(CONFIG_PATHS.railway, set);
+      put(CHECKLIST_PATH, '| none |\n');
+      put(REGISTER_PATH, { entries: register().entries.slice(0, 1) });
+    });
+
+    it('blocks on a disagreement alone', () => {
+      put(CHECKLIST_PATH, '| RG-09 | made up | blocking |\n');
+      const { code, open, unregistered, stale, drift } = runJson();
+      assert.deepEqual([open, unregistered, stale, drift.length], [[], [], [], 1]);
+      assert.equal(code, 1);
+    });
+
+    it('blocks on a stale entry alone', () => {
+      put(SEAM_FILE, 'export const a = 1;\n');
+      const { code, open, unregistered, stale, drift } = runJson();
+      assert.deepEqual([open, unregistered, stale.length, drift], [[], [], 1, []]);
+      assert.equal(code, 1);
+    });
+  });
+
+  it('finds a whole service Staging has and Production does not', () => {
+    put(CONFIG_PATHS.staging, {
+      services: [{ name: 'fixora-api', variables: {} }, { name: 'fixora-new' }],
+    });
+    assert.deepEqual(
+      runJson().unregistered.map(({ path }) => path),
+      ['services[fixora-new]'],
+    );
   });
 
   it('refuses a checklist that calls an open gate met', () => {

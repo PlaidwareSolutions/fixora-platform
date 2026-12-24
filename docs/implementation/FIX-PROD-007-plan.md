@@ -18,10 +18,10 @@ The requirement is IN PROGRESS after Part 1 merges; DONE only with Part 2.
 
 | ID | Topic | Adopted | Rejected |
 | --- | --- | --- | --- |
-| D-1 | The document | `docs/execution/wave-11/paid-pilot-readiness-checklist.md`: a plain-language first page, then the full tables. States: **met** (evidence read in the repository), **waived in writing** (an owner's record naming the risk), **blocking**, **not checked** (with the reason) | A generated document: evidence and owners are read by a person |
+| D-1 | The document | `docs/execution/wave-11/paid-pilot-readiness-checklist.md`: a plain-language first page, then the full tables. States: **met** (evidence read in the repository), **waived in writing** (an owner's record naming the risk), **blocking**, **not checked** (with the reason), and **adopted by the lead** (under the standing delegation, not decided by the owner; counted apart, never as met) | A generated document: evidence and owners are read by a person |
 | D-2 | The check | `node scripts/release-gates/check.mjs`: it searches the code and the Production configuration for everything that looks like a gate and compares each find with `scripts/release-gates/register.json`. A find the register does not hold is reported and blocks | A hand-kept list the script only prints: a new refusal would stay invisible, which is the risk the outline names ("Ready can drift") |
 | D-3 | How a find is identified | File and exact code line (comments removed, spaces collapsed) with its count, never a line number. An edit above a gate does not break the register; a second copy of a registered line is found | Line numbers |
-| D-4 | Classes | **gate** (refuses or is unset today, blocks), **permanent** (only the two outline section 5 names), **protection** (a stricter Production rule nobody plans to lift, found by this search, engineering's reading), **outside** (a value the repository cannot show, such as an active policy version), **neutral** (matched the search, refuses nobody). Each entry carries its reason | Extending the outline's permanent list silently |
+| D-4 | Classes | **gate** (refuses or is unset today, blocks), **permanent** (only the two outline section 5 names), **protection** (a stricter Production rule nobody plans to lift, found by this search; a lead classification), **outside** (a value the repository cannot show, such as an active policy version), **neutral** (matched the search, refuses nobody). Each entry carries its reason | Extending the outline's permanent list silently |
 | D-5 | A register entry that no longer matches | Reported and blocks: a gate was lifted or a protection was removed, and a person updates the register and the checklist in the same change | Ignoring it |
 | D-6 | The document and the check agree | Every open gate has one row (`RG-nn`) in the checklist that is not marked met; a missing row, or a row for a gate that does not exist, blocks | Trusting two lists to stay equal |
 | D-7 | Output | File, line, the register's words. Never a code line, a value or a variable's content. No network, no process started, no environment read, no file written | Printing the matched line |
@@ -30,7 +30,7 @@ The requirement is IN PROGRESS after Part 1 merges; DONE only with Part 2.
 
 ## 3. What the check reads
 
-- `apps`, `domains`, `platform` and `packages` source without tests, test support, fixtures, generated code and build output: the word "production", comparisons with and lists of the other environments, switch constants left empty, refusing stand-ins, release checks, `unresolved(...)` values, declared policies, deferred retention, text marked as a placeholder.
+- `apps`, `domains`, `platform` and `packages` source without tests, test support, fixtures, generated code and build output: the word "production", comparisons with and lists of the other environments, switch constants left empty, refusing stand-ins, a fallback to a list nobody configured (`UNCONFIGURED`), a refusal thrown until something is approved (`*_NOT_APPROVED`, `*_OWNER_APPROVAL_REQUIRED`), release checks, `unresolved(...)` values, declared policies, deferred retention, text marked as a placeholder.
 - `deploy/railway/production.json`, `deploy/cloudflare/production.json`, `deploy/cloudflare/r2/production.json`: every `null`, every adapter that is off, and every setting Staging has and Production does not (names only).
 - `platform/security/edge/baseline.json` and `deploy/railway/promotions/production/`.
 - `scripts/`: environment lists that leave Production out.
@@ -42,10 +42,16 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
 ## 5. Limits and open points
 
 1. **CI (open).** The requirement's step 3 and its second acceptance criterion ask for the check in CI; Part 1 was told not to add it. It exits 1 while any gate is open, so a CI step would have to run it only for unregistered, stale or disagreeing entries, or accept the exit code until the pilot. To be settled with the lead before Part 2; the criterion stays unticked.
-2. **What the search cannot see.** A refusal that uses none of the searched words, such as a lower-case constant or a rule that lives only in a database; an active policy version (`OUT-01` lists the policies declared); whether a sealed value is right; and whether approved wording has replaced a placeholder that stays in the code for tests.
-3. **The protections (`PR-01` to `PR-09`)** are engineering's reading of refusals that should stay. The outline names two permanent refusals only; the lead or the owner confirms the rest.
+2. **What the search cannot see.** A refusal that uses none of the searched words, such as a lower-case constant or a rule that lives only in a database; an active policy version (`OUT-01` lists the policies declared); whether a sealed value is right; and whether approved wording has replaced a placeholder that stays in the code for tests. Also not found:
+   - an environment map that simply has no Production entry;
+   - a switch written as an empty `{}`;
+   - a setting that exists only in `deploy/cloudflare/staging.json` (the Staging comparison reads the Railway files only);
+   - a refusal thrown with another ending, such as `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`. Those in the tree were read by hand on 2026-12-24: they belong to payments (`RG-21`), job results (`RG-35`), marketing (`RG-26`), policy versions (`OUT-01`), or to a list the start-up code already supplies. Two have no line of their own: a missing notice template (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`, data in the database) and a trial with no approved variants (`INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED`). A new one would not be reported.
+3. **The protections (`PR-01` to `PR-09`)** stay. This is a lead classification (2026-12-24, with the independent reviewer's agreement), not an owner decision. The outline's permanent list stays at two.
 4. **"Holds back"** (beta, pilot, or neither by itself) is engineering's reading of the source records. The owner decides which locks the pilot needs (OD-W11-13); until then every gate counts as blocking.
 5. **The outline is not edited.** Its section 5 stays the 2026-11-27 reading; section 5 of the checklist records what changed.
+6. **For Part 2: a written waiver and the exit code.** Today a gate marked "waived in writing" causes no disagreement but still counts as open, so the check exits 1. Part 2 must decide whether a waiver with an owner's record lets the check exit 0, and how the check would verify that record, or whether a waived gate blocks until the owner signs past it.
+7. **For Part 2: `PERMANENT_FILES` works by file name only.** An entry of class `permanent` may name any line of the two listed files, so another refusal in one of them could be registered as permanent and stop blocking. A reviewer of a register change reads for that; Part 2 may pin the exact lines.
 
 ## 6. Hand proof (2026-12-24, on this repository, each change undone)
 
@@ -60,3 +66,15 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
 | `deploy/cloudflare/production.json` removed | The file cannot be read | 2 |
 
 Eight key rules of the check were each broken once (unregistered finds, extra copies, stale entries, met while open, open gates, the permanent list, the exit code, the comparison with Staging); each time the named unit test failed.
+
+## 7. Independent review (2026-12-24, head `e347d9961`) and what changed
+
+| Finding | Change |
+| --- | --- |
+| OD-W11-16 to -23 were shown as met by the owner | They are the lead's, adopted under the standing delegation (`founder-round-28.md`). New state, counted apart |
+| The AI model switch lock was missing | `RG-34`; `RG-12` now says that lifting it is not enough |
+| The job result lock was missing | `RG-35`; closing a job does not need a result |
+| G-COM-004-1 (b) and (c) was missing | Checklist Z-32; its remedy is not presented as decided |
+| Two code patterns were not detected | Two new rules; they brought 18 more lines into the register |
+| Six rules could be broken unnoticed | Six tests, and three for the new rules. Nine breaks by hand (the six rules and the new ones); each time the named test failed |
+| The registers were searched, not read | Read item by item, Waves 2 to 12: checklist Z-32 to Z-52, and Z-11 and Z-22 widened |

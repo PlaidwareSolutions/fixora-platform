@@ -19,6 +19,7 @@ export const RULES = Object.freeze({
   release: 'a release check',
   placeholder: 'text or a value marked as a placeholder',
   deferred: 'a decision marked as deferred',
+  approval: 'a refusal until something is approved',
   undecided: 'a value marked as undecided',
   policy: 'a policy whose value lives in the Production database',
   'tool-list': 'a tool that does not accept Production',
@@ -149,6 +150,8 @@ const SOURCE_RULES = Object.freeze([
   ],
   ['stub', /\b(?:refusing|unavailable|unresolved|unconfigured)[A-Z]\w*/g],
   ['stub', /\b(?:REFUSING|UNRESOLVED)_[A-Z_]+/g],
+  // a composition that falls back to a list or port nobody configured
+  ['stub', /\bUNCONFIGURED(?:_[A-Z_]+)?\b/g],
   ['stub', /=\s*(['"`])(?:withheld|disabled)\1/g],
   ['release', /\bassertRelease\w*\s*\(/g],
   ['release', /\brelease\s*[!=]==?\s*(?:true|false)/g],
@@ -156,6 +159,8 @@ const SOURCE_RULES = Object.freeze([
     'placeholder',
     /not[ _-]for[ _-]release|pending counsel|interim wording|placeholder[ _-]?(?:text|wording|purpose|governance)/gi,
   ],
+  // the refusal itself, where it is thrown: something has no approval yet
+  ['approval', /\bAppError\(\s*[A-Z][A-Z0-9_]*_(?:NOT_APPROVED|OWNER_APPROVAL_REQUIRED)\b/g],
   ['undecided', /\bunresolved\(/g],
   ['deferred', /\bstatus:\s*(['"`])deferred\1/g],
 ]);
