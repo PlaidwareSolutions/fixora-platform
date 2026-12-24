@@ -412,6 +412,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
       'reconciliation_items',
       // G-COM-002-1: the asks of the payer's customer reference
       'customer_reference_intents',
+      // FIX-COM-005 Part 2b: disputes, and every provider event kept with the payment
+      'disputes',
+      'provider_events',
     ]) {
       children.push(
         await sql(`SELECT * FROM commerce.${table} WHERE payment_id = ANY($1::uuid[]) ORDER BY 1`, [
@@ -991,7 +994,36 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
     );
   }
 
-  test('Part 2b over HTTP: a signed dispute report reaches the named person, who alone closes its items; a duplicate, a re-signed body and a late report change nothing', async () => {
+  /** The D-12 scan of every payment's audit rows and events, and of every log line so far. */
+  async function expectNoSecretKept(): Promise<void> {
+    const payments = await sql<{ id: string }>('SELECT id::text AS id FROM commerce.payments');
+    const ids = payments.map((p) => p.id);
+    expect(ids.length).toBeGreaterThan(0);
+    const audit = await sql(
+      'SELECT action, before_summary, after_summary, reason FROM platform.audit_events WHERE resource_id = ANY($1::text[])',
+      [ids as unknown as string],
+    );
+    const outbox = await sql(
+      'SELECT event_type, payload_json FROM platform.outbox_events WHERE aggregate_id::text = ANY($1::text[])',
+      [ids as unknown as string],
+    );
+    expect(audit.length).toBeGreaterThan(0);
+    expect(outbox.length).toBeGreaterThan(0);
+    const logs = a().sink.records;
+    expect(logs.length).toBeGreaterThan(0);
+    const forbidden =
+      /pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+    for (const [name, value] of [
+      ['audit', audit],
+      ['outbox', outbox],
+      ['logs', logs],
+    ] as const) {
+      const text = JSON.stringify(value);
+      expect(forbidden.exec(text)?.[0], name).toBeUndefined();
+    }
+  }
+
+  test('Part 2b over HTTP: a signed dispute report reaches the named person, who alone closes its opening item; a duplicate, a re-signed body and a late report change nothing; two closings at once record one outcome', async () => {
     const s = await seed('AUTHORIZED');
     // last but the scan: the matrix rows above prove the refusal with no fee version
     await activateTestFee();
@@ -1074,15 +1106,21 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
             body: text,
           },
         );
-        const answered = (await response.json()) as { data?: { duplicate: boolean } };
-        return [response.status, answered.data?.duplicate];
+        const answered = (await response.json()) as {
+          data?: { duplicate: boolean };
+          error?: { code: string };
+        };
+        return [response.status, answered.data?.duplicate ?? answered.error?.code];
       };
       const disputes = async () =>
         ((await staffView(s.paymentId)) as unknown as { disputes: Record<string, unknown>[] })
           .disputes;
 
       const captured = await fingerprint(s);
-      expect(await deliver('opened', 'OPENED', 'another-secret')).toEqual([401, undefined]);
+      expect(await deliver('opened', 'OPENED', 'another-secret')).toEqual([
+        401,
+        'WEBHOOK_SIGNATURE_INVALID',
+      ]);
       expect(await fingerprint(s)).toBe(captured);
 
       expect(await deliver('opened', 'OPENED')).toEqual([202, false]);
@@ -1122,13 +1160,40 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
         expect.objectContaining({ status: 'OPENED', outcome: null }),
       ]);
 
-      expect(await deliver('closed', 'CLOSED_LOST')).toEqual([202, false]);
+      // two closing reports at once: one that loses the race is answered 503 with nothing kept, and
+      // is accepted when the provider delivers it again (G-COM-005-3)
+      const closings = ['closed', 'closed_again'] as const;
+      const answers = await Promise.all(closings.map((event) => deliver(event, 'CLOSED_LOST')));
+      expect(answers.filter(([status]) => status === 202).length).toBeGreaterThan(0);
+      for (const [index, got] of answers.entries()) {
+        if (got[0] === 202) continue;
+        expect(got).toEqual([503, 'DATABASE_SERIALIZATION_FAILURE']);
+        expect(await deliver(closings[index] ?? '', 'CLOSED_LOST')).toEqual([202, false]);
+      }
       const lost = [expect.objectContaining({ status: 'RESOLVED', outcome: 'LOST' })];
       expect(await disputes()).toEqual(lost);
-      const resolved = await fingerprint(s);
+      // a late report is kept as a provider event and changes nothing else
+      const keptEvents = () =>
+        sql<{ provider_event_id: string }>(
+          'SELECT provider_event_id FROM commerce.provider_events WHERE payment_id = $1',
+          [s.paymentId],
+        );
+      const withoutLate = async () =>
+        JSON.stringify(JSON.parse(await fingerprint(s)), (_key, value: unknown) =>
+          Array.isArray(value)
+            ? value.filter(
+                (one) =>
+                  (one as { provider_event_id?: unknown } | null)?.provider_event_id !==
+                  `evt_${tag}_late`,
+              )
+            : value,
+        );
+      const resolved = await withoutLate();
+      const kept = (await keptEvents()).length;
       expect(await deliver('late', 'UPDATED')).toEqual([202, false]);
       expect(await disputes()).toEqual(lost);
-      expect(await fingerprint(s)).toBe(resolved);
+      expect(await withoutLate()).toBe(resolved);
+      expect(await keptEvents()).toHaveLength(kept + 1);
       // the staff answer names no provider reference
       expect(JSON.stringify(await staffView(s.paymentId))).not.toMatch(/dp_|pi_|evt_/);
 
@@ -1160,6 +1225,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
         'fixora.commerce.dispute_opened',
         'fixora.commerce.dispute_resolved',
       ]);
+      await expectNoSecretKept();
     } finally {
       await server.close(1000);
     }
@@ -1169,30 +1235,6 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
     // its own fixtures (a held payment and an unknown one), whatever else the file ran first
     await seed('AUTHORIZED');
     await seed('UNKNOWN');
-    const payments = await sql<{ id: string }>('SELECT id::text AS id FROM commerce.payments');
-    const ids = payments.map((p) => p.id);
-    expect(ids.length).toBeGreaterThan(0);
-    const audit = await sql(
-      'SELECT action, before_summary, after_summary, reason FROM platform.audit_events WHERE resource_id = ANY($1::text[])',
-      [ids as unknown as string],
-    );
-    const outbox = await sql(
-      'SELECT event_type, payload_json FROM platform.outbox_events WHERE aggregate_id::text = ANY($1::text[])',
-      [ids as unknown as string],
-    );
-    expect(audit.length).toBeGreaterThan(0);
-    expect(outbox.length).toBeGreaterThan(0);
-    const logs = a().sink.records;
-    expect(logs.length).toBeGreaterThan(0);
-    const forbidden =
-      /pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
-    for (const [name, value] of [
-      ['audit', audit],
-      ['outbox', outbox],
-      ['logs', logs],
-    ] as const) {
-      const text = JSON.stringify(value);
-      expect(forbidden.exec(text)?.[0], name).toBeUndefined();
-    }
+    await expectNoSecretKept();
   });
 });
