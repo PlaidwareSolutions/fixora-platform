@@ -202,8 +202,8 @@ import {
  * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
  * composition module may reach two domains' application entries, the operation keys of Marketplace
  * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
- * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Commerce (FIX-COM-004 Part 4; the same
- * 30 days), Engagement (FIX-ENG-004 D-13; the same
+ * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Commerce (FIX-COM-004 Part 4; 30 days
+ * by the owner decision of 2026-12-24, not by FD-14), Engagement (FIX-ENG-004 D-13; the same
  * 30 days), Ecosystem (FIX-ECO-002 D-16; the same 30 days), Growth (FIX-GROW-004 D-14; the same 30
  * days) and Customer & Identity's finished
  * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).

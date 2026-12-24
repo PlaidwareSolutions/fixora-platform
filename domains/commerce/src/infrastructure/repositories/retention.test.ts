@@ -8,7 +8,8 @@ import { describe, expect, test } from 'vitest';
  * FIX-COM-001 decision D-14 (OD-W6-14, FD-14 statement 8): every table the commerce migration
  * creates has exactly one retention class, owned by this package. The financial records are deferred:
  * they wait for OD-W6-14 (counsel with a CPA) and nothing in them is deleted. The idempotency keys
- * alone are active, 30 days, since FIX-COM-004 Part 4.
+ * alone are active, 30 days, since FIX-COM-004 Part 4, by the owner decision of 2026-12-24
+ * (`owner-decision-2026-12-24-payment-operation-keys-30-days.md`), not by FD-14.
  */
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
