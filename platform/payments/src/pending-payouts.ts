@@ -1,3 +1,4 @@
+import type { Money } from '@fixora/money';
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
@@ -54,6 +55,20 @@ const isPendingPayout = (
 
 const NOT_PENDING: PendingPayoutReadOutcome = Object.freeze({ kind: 'NOT_PENDING' });
 
+/** A result that counts: that payout, paid or failed, with exactly the asked amount. */
+function shownResult(
+  answer: StatusAnswer,
+  reference: string,
+  asked: Money,
+): { readonly finding: 'PAID' | 'FAILED'; readonly occurredAt: Date } | null {
+  if (!answer.found || answer.status === 'PENDING') return null;
+  if (answer.providerReference !== reference || !sameMoney(answer.amount, asked)) return null;
+  return {
+    finding: answer.status === 'SUCCEEDED' ? 'PAID' : 'FAILED',
+    occurredAt: answer.occurredAt,
+  };
+}
+
 /**
  * Reads the provider's record of a pending payout, bound to the reference its call row holds, and
  * keeps the answer. Sends nothing that moves money. Outside any transaction (PC-4). The answer counts
@@ -100,23 +115,10 @@ export async function readPendingPayout(
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
   }
-  const counts =
-    answer.found &&
-    answer.status !== 'PENDING' &&
-    answer.providerReference === row.provider_reference &&
-    sameMoney(answer.amount, asked);
-  const finding: PendingPayoutFinding = !counts
-    ? 'NOTHING'
-    : answer.status === 'SUCCEEDED'
-      ? 'PAID'
-      : 'FAILED';
+  const shown = shownResult(answer, row.provider_reference, asked);
+  const finding = shown?.finding ?? 'NOTHING';
   const kept = await database.transaction((tx) =>
-    tx.query(INSERT_PAYOUT_READ_SQL, [
-      operationId,
-      finding,
-      counts ? answer.occurredAt : null,
-      startedAt,
-    ]),
+    tx.query(INSERT_PAYOUT_READ_SQL, [operationId, finding, shown?.occurredAt ?? null, startedAt]),
   );
   if (kept.rowCount !== 1) return NOT_PENDING;
   return Object.freeze({ kind: 'READ', finding, failureCode });

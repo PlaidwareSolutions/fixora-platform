@@ -228,7 +228,7 @@ File keys as in section 4, plus **PCR** `payout-creation.integration`. `new` mar
 | --- | --- |
 | ~~`RetryFailedPayout`~~ | Built 2026-12-02 by FIX-COM-002 Part 10 (owner decision). Its cases: a person retries through a command, audited (P "Part 10: the retry asks again ..."); concurrent retries (P "Part 10: two staff retrying at once ..."); the matrix row `retryFailedPayout` |
 | ~~Dispute events and `ResolveDispute`~~ | Built 2026-12-02 by FIX-COM-002 Part 12 (owner decision). Its cases: Part 2b below |
-| A pending release never reported on | G-COM-002-10 (an ADR-0019 amendment) |
+| A pending release never reported on | G-COM-002-10 (built 2026-12-24, FIX-COM-002 plan Part 13, with its tests) |
 
 # Part 2b (2026-12-24): disputes
 
@@ -282,7 +282,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 - Its dependencies FIX-COM-002 and FIX-COM-004 are IN PROGRESS.
 - G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout. Built in its section below.
 - G-COM-005-3: two simultaneous reports rely on the provider's redelivery. Built in its section below.
-- G-COM-002-10: a release answered `PENDING` and never reported on cannot be settled (an ADR-0019 amendment), so its case cannot be written.
+- G-COM-002-10: a release answered `PENDING` and never reported on could not be settled. Built, with its tests, in FIX-COM-002 plan Part 13.
 - G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action. Built in the next section.
 - The changes made after the independent review of 2026-12-24 have not been reviewed again.
 

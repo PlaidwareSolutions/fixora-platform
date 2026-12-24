@@ -54,9 +54,15 @@ const MINT = /\bmintPaymentFact\b/;
 const TEST_ONLY =
   /\btestPaymentFact\b|\bcreateScriptedPaymentProvider\b|platform-payments\/testing/;
 const WEBHOOK_READER = /\b(readPaymentWebhook|settleCallFromWebhook)\b/;
-const MINTING_MODULES = ['facts', 'record', 'reads', 'webhook-facts', 'testing'].map(
-  (name) => `platform/payments/src/${name}.ts`,
-);
+// pending-payouts: a person's status read of a silent payout (G-COM-002-10; PC-7's third source)
+const MINTING_MODULES = [
+  'facts',
+  'record',
+  'reads',
+  'pending-payouts',
+  'webhook-facts',
+  'testing',
+].map((name) => `platform/payments/src/${name}.ts`);
 
 describe('provider facts are created only by the payments package (PC-7)', () => {
   test('the scan sees the repository', () => {

@@ -39898,7 +39898,8 @@ components:
     PayoutReleaseRequestStatus:
       description: 'One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it).'
       type: object
-      required: [operation_id, asked_at, resolution, resolved_at, reconciliation_item_id, provider_read]
+      required:
+        [operation_id, asked_at, resolution, resolved_at, reconciliation_item_id, provider_read]
       additionalProperties: false
       properties:
         operation_id: { type: string, format: uuid }

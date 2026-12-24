@@ -1557,7 +1557,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                   : entry.id.startsWith('service-')
                     ? /OD-W5-11/
                     : entry.id.startsWith('commerce-') ||
-                        entry.id.startsWith('payment-provider-call')
+                        entry.id.startsWith('payment-provider-call') ||
+                        entry.id === 'payment-payout-read'
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/

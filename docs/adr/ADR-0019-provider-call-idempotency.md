@@ -190,7 +190,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
   - a repeated completion, its in-process retries, and a late answer that conflicts with a webhook that settled the call first;
   - the lease lapsing into reconciliation;
   - settling by a bound read (nothing found, pending, another subject or amount, and a match);
-  - when the amendment of 2026-12-24 is built (it is not yet): a person's read of a payout never reported on, before and after `payout.created`; a webhook before, during and after the read; an old read never confirmed over a newer webhook; and a paid report that arrives before the created one;
+  - the amendment of 2026-12-24 (built with G-COM-002-10): a person's read of a payout never reported on, before and after `payout.created`; a webhook before, during and after the read; an old read never confirmed over a newer webhook; and a paid report that arrives before the created one;
   - matching webhooks and reads, held facts matched again after the answer is saved, and a raise or charge never matched by a reference alone;
   - a matched webhook settling a lost answer only after its own transaction is saved;
   - stored amounts and provider times, and a replay returning the same fact;

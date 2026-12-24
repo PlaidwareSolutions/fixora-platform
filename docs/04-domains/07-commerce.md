@@ -524,7 +524,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Job `ReconcileProviderFacts` and payouts.** A payout fact held at receipt is re-joined to its release and applied with the rules of `ProcessProviderWebhook`.
 - **Section 7: `ReconcilePayout` (Mutation).** The payout half of `ReconcilePayment`, for one release request. A staff member with two factors within 15 minutes, never the payer and never a member of the payee company, asks for a `READ` or gives a `CONFIRM`, with a reason. `READ` sends nothing: after the commit an unknown release call is read from the provider's own record, bound to that call. `CONFIRM` applies a fact that a read or a recorded webhook established for a lost answer: `RELEASED` or `FAILED`, the release request resolved, its reconciliation item closed by that person. Nobody sets a payout state by hand. Route `POST /api/v1/manage/payouts/{payoutId}/reconcile`, permission `payment.reconcile`; the expected version is the payout's.
 - **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm`, each with the reason and the operation id; the confirmation adds the item, the confirmer, the result and the provider event when a webhook is its source.
-- **Not built (register G-COM-002-10).** A release the provider answered `PENDING` and never reported on is not settled by a `READ`.
+- **Not built (register G-COM-002-10).** A release the provider answered `PENDING` and never reported on is not settled by a `READ`. (Superseded by the amendment of 2026-12-24 at the end.)
 
 ---
 
@@ -595,3 +595,14 @@ Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) an
 - Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, or without a receipt, a person gets an item on the payment.
 - Until a capture holds the charge the report stays open and each run counts it. After one day it is listed among the facts that await a person.
 - `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`.
+
+# Amendment 2026-12-24: a payout the provider never reported on (G-COM-002-10; sections 7, 14 and 15)
+
+Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-COM-002-plan.md`, Part 13. The text above is unchanged except where it says so; this amendment adds to it.
+
+- **Section 7: `ReconcilePayout` also serves a silent payout.** The provider accepted it (`PENDING`) and reported neither paid nor failed. Either its release is still open and handed to a person, or it is `RELEASED`. `READ` keeps what the provider shows for exactly that payout; the latest answer replaces the earlier one. `CONFIRM` applies what the latest read found: paid (released first, if it was not) or failed. Nobody types a result.
+- **What counts.** Only a paid, failed or canceled payout with the recorded reference and the asked amount. Anything else changes nothing.
+- **Webhooks stay the ordinary flow.** One that disagrees with a read nobody has confirmed moves nothing, reaches a person and blocks the confirmation.
+- **A paid report before the created one** is applied as released, then paid. It no longer needs a person.
+- **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
+- **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.

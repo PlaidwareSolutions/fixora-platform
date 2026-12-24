@@ -237,12 +237,7 @@ export async function reconcilePayoutCommand(
     const payment = await runtime.payments.loadPayment(tx, payout.paymentId);
     if (payment === undefined) throw new Error('ReconcilePayout: the payout names no payment');
     if (actor.userId === payment.payerUserId) throw notParticipant();
-    const { intent, payout: current, silent } = await intentOf(
-      runtime,
-      tx,
-      payoutId,
-      operationId,
-    );
+    const { intent, payout: current, silent } = await intentOf(runtime, tx, payoutId, operationId);
 
     if (action === 'READ') {
       await auditPayout(runtime, tx, {

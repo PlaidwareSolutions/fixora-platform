@@ -21,6 +21,7 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
+import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
 import { amountOf, assertTransaction, insertOne, write } from './sql.js';
 
 /**
@@ -197,6 +198,8 @@ function assertNewIntent(input: NewPayoutReleaseIntent, operation: string): void
   assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
 }
 
+const RELEASED: PayoutState = 'RELEASED';
+
 export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentRepository {
   const load = async (tx: Transaction, id: string): Promise<PayoutReleaseIntent | undefined> => {
     const row = (await tx.query<IntentRow>(SELECT_SQL, [id])).rows[0];
@@ -303,7 +306,7 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       const { rows } = await tx.query<IntentRow>(
         `SELECT ${columns} FROM commerce.payout_release_intents r
            JOIN commerce.payouts p ON p.id = r.payout_id
-          WHERE p.state = 'RELEASED' AND r.resolution = 'APPLIED' AND r.resolved_at < $1
+          WHERE p.state = $3 AND r.resolution = 'APPLIED' AND r.resolved_at < $1
             AND NOT EXISTS (
               SELECT 1 FROM commerce.payout_release_intents later
                WHERE later.payout_id = r.payout_id
@@ -317,7 +320,7 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
                    AND i.kind IN ('PROVIDER_OUTCOME_UNKNOWN', 'CONFIRMATION_REQUIRED'))))
           ORDER BY r.resolved_at, r.operation_id
           LIMIT $2`,
-        [input.releasedBefore, input.limit],
+        [input.releasedBefore, input.limit, RELEASED],
       );
       return Object.freeze(rows.map(toIntent));
     },

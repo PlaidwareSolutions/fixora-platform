@@ -94,9 +94,7 @@ export async function reportDisagreesWith(
   return reports.some((report) => {
     const reported = resultOf(report);
     if (reported === null) return false;
-    return (
-      reported !== found || (reported === 'PAID' && !sameAmount(report.amount, payout.amount))
-    );
+    return reported !== found || (reported === 'PAID' && !sameAmount(report.amount, payout.amount));
   });
 }
 

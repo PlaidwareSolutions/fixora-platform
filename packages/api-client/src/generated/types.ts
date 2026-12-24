@@ -3046,13 +3046,17 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any. */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it). */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
   readonly asked_at: string;
   readonly resolution: "APPLIED" | "RECONCILIATION" | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  readonly provider_read: {
+    readonly found: "PAID" | "FAILED" | "NOTHING";
+    readonly read_at: string;
+  } | null;
 };
 
 /** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */

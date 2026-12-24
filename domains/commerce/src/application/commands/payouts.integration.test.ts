@@ -1552,11 +1552,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         fake.scripts.getPayoutStatus.script(answer);
         return app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
       }
-      const refusedBecause = async (payoutId: string, operationId: string, reason: string) =>
+      const refusedBecause = async (payoutId: string, operationId: string, reason: string) => {
         expect(await appRejection(reconcile(payoutId, operationId, 'CONFIRM'))).toMatchObject({
           code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
           details: { reason },
         });
+      };
       /** (a) the release request still open and handed to a person by the sweep. */
       async function handedOver() {
         const pending = await releasePending();
@@ -1879,6 +1880,50 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED']);
         await sweepAt(30 * DAY);
         expect(await itemsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('a person who closed the item of a released payout is not told again', async () => {
+        const { s } = await releasedSilent();
+        await sweepAt(8 * DAY);
+        const [item] = await itemsOf(s.payout.id);
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: s.payout.paymentId,
+            reconciliationItemId: item?.id,
+            reason: 'followed up with the provider',
+            expectedVersion: 1,
+          }),
+        );
+        await sweepAt(30 * DAY);
+        expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED']);
+      });
+
+      test('a payout that changed while the confirmation waited is not confirmed on the old version', async () => {
+        const { s, operationId, reference } = await releasedSilent();
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        let confirming: Promise<unknown> | undefined;
+        await inTx(async (tx) => {
+          await tx.query(
+            'SELECT 1 FROM commerce.payout_release_intents WHERE operation_id = $1 FOR UPDATE',
+            [operationId],
+          );
+          confirming = reconcile(s.payout.id, operationId, 'CONFIRM').catch(
+            (error: unknown) => error,
+          );
+          // the confirmation has read the payout and waits for the release's lock
+          await vi.waitFor(async () => {
+            const waiting = await rows(
+              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+            );
+            expect(waiting).toHaveLength(1);
+          });
+          await tx.query('UPDATE commerce.payouts SET version = version + 1 WHERE id = $1', [
+            s.payout.id,
+          ]);
+        });
+        expect(await confirming).toMatchObject({ code: 'VERSION_CONFLICT' });
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
       });
     });
 

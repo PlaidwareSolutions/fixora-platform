@@ -35,7 +35,12 @@ import {
   openDispute,
   resolveDispute,
 } from './payment-operations.js';
-import { confirmPayoutPaid, confirmPayoutRelease, failPayoutRelease } from './payout-operations.js';
+import {
+  confirmPayoutPaid,
+  confirmPayoutRelease,
+  failPayoutRelease,
+  releasePaidPayout,
+} from './payout-operations.js';
 
 /**
  * The provider path after review (FIX-COM-003 review M1, M2, m1, m3): a confirmation that writes a
@@ -153,6 +158,21 @@ const MONEY_CONFIRMATIONS: readonly (readonly [
         askedUnder: OPERATION_ID,
         fact: confirmed({
           subject: 'PAYOUT_RELEASE',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
+      }),
+    usd(8_700n),
+  ],
+  [
+    // G-COM-002-10: a paid result before its release was applied
+    'releasePaidPayout',
+    (amount, askedAmount, outcome) =>
+      releasePaidPayout(payout('RELEASE_PENDING'), {
+        askedUnder: OPERATION_ID,
+        fact: confirmed({
+          subject: 'PAYOUT_PAID',
           amount,
           askedAmount,
           ...(outcome === undefined ? {} : { outcome }),
@@ -418,6 +438,15 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
       }),
   ],
   [
+    'releasePaidPayout: a payout shown paid while it is held',
+    'COMMERCE_INVALID_STATE_TRANSITION',
+    () =>
+      releasePaidPayout(payout('HOLD'), {
+        askedUnder: OPERATION_ID,
+        fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n) }),
+      }),
+  ],
+  [
     'confirmPayoutRelease: a release confirmed while the payout is held',
     'COMMERCE_INVALID_STATE_TRANSITION',
     () =>
@@ -457,6 +486,7 @@ describe('review M2: every refusal on a provider path asks for reconciliation', 
         'failAuthorization',
         'failPayoutRelease',
         'openDispute',
+        'releasePaidPayout',
         'resolveDispute',
       ].sort(),
     );

@@ -36,7 +36,8 @@ import { handOver } from './runtime.js';
  * - `PAYOUT_PAID` confirmed on an APPLIED intent moves the `RELEASED` payout to `PAID`.
  * - Everything else reaches a person as one reconciliation item naming the payout and the event,
  *   and nothing moves: an unknown fact or one that needs a person's confirmation; a fact that
- *   contradicts the call's own recorded answer; a rule refusal; any disagreement with what was applied (PC-9: nothing picks one).
+ *   contradicts the call's own recorded answer; a rule refusal; any disagreement with what was
+ *   applied (PC-9: nothing picks one).
  * - `PAYOUT_PAID` confirmed on the OPEN intent (the paid report came before the created one):
  *   released, then paid, in one transaction (G-COM-002-10).
  * - A paid or failed report that disagrees with a person's read nobody confirmed yet moves nothing

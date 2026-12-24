@@ -40,7 +40,9 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-3: the payment locked before a report's event is inserted (one)
     // G-COM-005-2: disputes kept before their capture, a payment's reported disputes and its
     // unjoined ones, and a failed sweep of one fact (four)
-    expect(entries).toHaveLength(70);
+    // G-COM-002-10: the reports about a payout that were not applied (one; the silent releases are
+    // in the payout release repository, outside this walk)
+    expect(entries).toHaveLength(71);
   });
 
   test.each(entries)('$name', async ({ call }) => {
