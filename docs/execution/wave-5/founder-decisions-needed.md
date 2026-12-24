@@ -394,6 +394,8 @@ Not a founder decision yet. OD-SVC-003-05 asked about two cases; the owner's ans
 
 ### OD-SVC-002-02 The service outcome codes a person may record (founder; raised by the FIX-SVC-002 plan)
 
+**Decided 2026-12-24 (a part-owner):** resolved; resolved, but needs a check-up; not resolved. The technician chooses the result and leaves a note for the homeowner. Not built: the placeholder below stands until a requirement amends the specification. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
+
 - **Question.** `RecordServiceOutcome` stores an outcome code (FIX-SVC-001 left the code opaque, with no list seeded; outline A-9). OD-W5-09 lets a person record it only at the homeowner's explicit instruction. Which codes exist (for example resolved, partly resolved, not resolved, referred) and what does each mean to the homeowner and to Home Intelligence?
 - **Why.** An outcome feeds the home record (invariant 6) and later Commerce and claims; a free code would be an invented vocabulary.
 - **Blocks.** Recording an outcome (FIX-SVC-002 builds the command; it refuses until the list exists). It does not block closure: `CloseWorkOrder` needs the sign-off, not an outcome.
