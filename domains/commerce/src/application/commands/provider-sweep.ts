@@ -106,6 +106,11 @@ export const RECONCILE_PROVIDER_FACTS_SETTINGS = Object.freeze({
   readSpacingMs: 60 * 60 * 1000,
   /** G-COM-005-2: failed attempts to apply one kept dispute before a person gets it. */
   disputeAttempts: 5,
+  /**
+   * Between two counted failures of one kept dispute, so an outage of a few minutes, or two runs at
+   * once, cannot use them up. It is still tried on every run.
+   */
+  disputeAttemptSpacingMs: 30 * 60 * 1000,
   /** G-COM-005-2: after this a dispute whose charge no capture holds is listed for a person. */
   unmatchedDisputeMs: 24 * 60 * 60 * 1000,
 });
@@ -516,7 +521,8 @@ async function itemOfDispute(
 }
 
 /**
- * G-COM-005-2: a failed attempt on a kept dispute is recorded, and the next run tries again. At the
+ * G-COM-005-2: a failed attempt on a kept dispute is recorded, and the next run tries again. Failures
+ * within `disputeAttemptSpacingMs` of the last recorded one are not counted. At the
  * limit the dispute is handed to a person as an item of its payment. When this fails too (the
  * database is away) nothing is written, and the next run tries again.
  */
@@ -533,6 +539,7 @@ async function disputeFailed(
       providerEventId,
       errorCode,
       failedAt: now,
+      spacingMs: RECONCILE_PROVIDER_FACTS_SETTINGS.disputeAttemptSpacingMs,
     });
     if (attempts < RECONCILE_PROVIDER_FACTS_SETTINGS.disputeAttempts)
       return 'dispute_retried_later';
