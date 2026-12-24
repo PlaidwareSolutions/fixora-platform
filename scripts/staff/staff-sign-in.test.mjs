@@ -59,9 +59,10 @@ function provider({ failTotp = false } = {}) {
 }
 
 describe('the arguments', () => {
-  test('Development only', () => {
+  test('Development and Staging, never Production', () => {
     assert.equal(checkEnvironment('development'), 'development');
-    for (const bad of ['staging', 'production', '', undefined]) {
+    assert.equal(checkEnvironment('staging'), 'staging');
+    for (const bad of ['production', 'live', 'Staging', '', undefined]) {
       assert.throws(() => checkEnvironment(bad), { code: 'SIGNIN_ENVIRONMENT' });
     }
     assert.deepEqual(parseArguments(['--environment', 'development']), {
@@ -80,6 +81,28 @@ describe('the arguments', () => {
     ]) {
       assert.throws(() => parseArguments(bad), SignInError);
     }
+  });
+
+  test('the command after -- must name the environment signed in to', () => {
+    const call = (own, ...child) => parseArguments(['--environment', own, '--', ...child]);
+    assert.deepEqual(call('staging', 'call', 'listPolicies', '--environment', 'staging').rest, [
+      'call',
+      'listPolicies',
+      '--environment',
+      'staging',
+    ]);
+    assert.deepEqual(call('staging', 'list').rest, ['list']);
+    for (const child of [
+      ['call', 'listPolicies', '--environment', 'development'],
+      ['call', 'listPolicies', '--environment=development'],
+      ['call', 'listPolicies', '--environment'],
+      ['call', 'listPolicies', '--environment', 'staging', '--environment', 'development'],
+    ]) {
+      assert.throws(() => call('staging', ...child), { code: 'SIGNIN_ENVIRONMENT' });
+    }
+    assert.throws(() => call('development', 'call', 'listPolicies', '--environment', 'staging'), {
+      code: 'SIGNIN_ENVIRONMENT',
+    });
   });
 
   test('only a Stytch TEST project id is accepted', () => {
@@ -178,10 +201,41 @@ describe('the child', () => {
     assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
   });
 
-  test('main refuses Staging before asking anything', async () => {
+  test('main signs in to Staging on the test host only, and refuses a live project', async () => {
+    const run = async (project) => {
+      const { calls, fetchImpl } = provider();
+      const seen = [];
+      const code = await main(
+        ['--environment', 'staging', '--', 'call', 'listPolicies', '--environment', 'staging'],
+        { PATH: '/bin' },
+        {
+          ask: answers({ ...asks, 'Stytch TEST project id': project }),
+          fetchImpl,
+          print: () => undefined,
+          run: async (command, args, env) => {
+            seen.push(env);
+            return 0;
+          },
+        },
+      );
+      return { calls, code, seen };
+    };
+    const good = await run(PROJECT);
+    assert.equal(good.code, 0);
+    assert.equal(good.seen[0][TOKEN_VARIABLE], SECOND);
+    assert.ok(good.calls.every((c) => c.url.startsWith('https://test.stytch.com/')));
+    assert.equal(good.calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+
+    const live = await run(PROJECT.replace('project-test-', 'project-live-'));
+    assert.equal(live.code, 1);
+    assert.equal(live.calls.length, 0);
+    assert.equal(live.seen.length, 0);
+  });
+
+  test('main refuses Production before asking anything', async () => {
     let asked = false;
     const code = await main(
-      ['--environment', 'staging'],
+      ['--environment', 'production'],
       {},
       {
         ask: async () => {

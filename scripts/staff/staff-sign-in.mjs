@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Staff sign-in for the staff script (Development only; FIX-SEC-005 follow-up, runbook staff-script.md).
+ * Staff sign-in for the staff script (Development and Staging; FIX-SEC-005 follow-up, runbook staff-script.md).
  *
  * Why it exists. Since FIX-SEC-005 Part 1 the Operations console keeps the provider session on its
  * server and gives the browser only an HttpOnly cookie that is a key to it, so there is no session
@@ -12,10 +12,13 @@
  *       signs in, then starts your shell with the session set; `exit` ends the shell and revokes it
  *   node scripts/staff/staff-sign-in.mjs --environment development -- call listPolicies --environment development
  *       signs in, runs that one staff-call.mjs command, revokes the session
+ *   Staging is the same with `--environment staging` in both places.
  *
  * Boundaries (all enforced below and in the tests):
- * - Development only: `--environment development`; the project id must be a Stytch TEST project
- *   (`project-test-...`) and the host is the vendor's test host. Staging and live are refused.
+ * - Development and Staging only: both hold synthetic data and use the vendor's test tier. The
+ *   project id must be a Stytch TEST project (`project-test-...`) and the host is the vendor's test
+ *   host, so a live project is refused whatever the environment. Production is refused.
+ * - The command after `--` must name the environment signed in to: a session never goes to another.
  * - It asks for the project id, the project secret (hidden), your work email, the email code
  *   (hidden) and the authenticator code (hidden). Nothing is read from arguments or files, and
  *   nothing is written: no file, no log line, no audit line of its own (staff-call.mjs keeps the
@@ -53,15 +56,33 @@ const refuse = (code, message) => {
   throw new SignInError(code, message);
 };
 
-/** The one environment this helper serves. */
+/** The environments this helper serves; both use the vendor's test tier. Never Production. */
+export const ENVIRONMENTS = Object.freeze(['development', 'staging']);
+
 export function checkEnvironment(value) {
-  if (value !== 'development') {
+  if (!ENVIRONMENTS.includes(value)) {
     refuse(
       'SIGNIN_ENVIRONMENT',
-      'this helper signs in to Development only (--environment development); Staging and Production are not served',
+      'this helper signs in to Development or Staging only (--environment development|staging); Production is not served',
     );
   }
   return value;
+}
+
+/** The staff script's own `--environment`, wherever it appears, must be the one signed in to. */
+export function checkChildEnvironment(rest, environment) {
+  rest.forEach((argument, index) => {
+    if (argument !== '--environment' && !argument.startsWith('--environment=')) return;
+    const named =
+      argument === '--environment' ? rest[index + 1] : argument.slice('--environment='.length);
+    if (named !== environment) {
+      refuse(
+        'SIGNIN_ENVIRONMENT',
+        `the command after -- must name the environment signed in to (${environment})`,
+      );
+    }
+  });
+  return rest;
 }
 
 export function checkProjectId(value) {
@@ -210,7 +231,8 @@ export function parseArguments(argv) {
   if (own.length !== 2 || own[0] !== '--environment') {
     refuse('SIGNIN_USAGE', USAGE);
   }
-  return { environment: checkEnvironment(own[1]), rest };
+  const environment = checkEnvironment(own[1]);
+  return { environment, rest: checkChildEnvironment(rest, environment) };
 }
 
 function promptOnTerminal(question, hidden) {
@@ -248,9 +270,9 @@ function promptOnTerminal(question, hidden) {
 }
 
 const USAGE = [
-  'Usage: node scripts/staff/staff-sign-in.mjs --environment development',
-  '       node scripts/staff/staff-sign-in.mjs --environment development -- <staff-call.mjs arguments>',
-  'Development only. It asks for the Stytch TEST project id, the project secret, your work email and',
+  'Usage: node scripts/staff/staff-sign-in.mjs --environment <development|staging>',
+  '       node scripts/staff/staff-sign-in.mjs --environment <development|staging> -- <staff-call.mjs arguments>',
+  'Never Production. It asks for the Stytch TEST project id, the project secret, your work email and',
   'both codes at the terminal; nothing is read from arguments or files, and nothing is written.',
 ].join('\n');
 
@@ -260,7 +282,8 @@ export async function main(argv, env = process.env, deps = {}) {
   const root = resolve(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
   let session;
   try {
-    const { rest } = parseArguments(argv);
+    const { environment, rest } = parseArguments(argv);
+    print(`Signing in to ${environment}: use that environment's own Stytch TEST project.`);
     session = await signIn({ ask, fetchImpl: deps.fetchImpl ?? fetch });
     print(
       rest.length === 0
