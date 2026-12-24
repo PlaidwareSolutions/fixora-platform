@@ -720,6 +720,33 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toSweepFact));
     },
 
+    async listUnappliedPayoutReports(tx: Transaction, input) {
+      const operation = 'listUnappliedPayoutReports';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<FactRow>(
+        `SELECT ${FACT_COLUMNS} FROM ${FACT_FROM}
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND (f.ask_operation_id = $2 OR e.provider_object_reference = $3)
+            AND f.disposition NOT IN ('APPLIED', 'ALREADY_APPLIED')
+            AND (s.outcome IS NULL OR s.outcome NOT IN ('APPLIED', 'ALREADY_APPLIED'))
+          ORDER BY f.recorded_at, f.provider_event_id`,
+        [input.provider, input.operationId, input.providerReference],
+      );
+      return Object.freeze(rows.map(toEventFact));
+    },
+
     async countUnjoinedDisputes(tx: Transaction, input) {
       const operation = 'countUnjoinedDisputes';
       assertTransaction(tx, operation);

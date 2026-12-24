@@ -13,11 +13,13 @@ import {
   failPayoutRelease,
   failPendingPayout,
   failReleasedPayout,
+  releasePaidPayout,
 } from '../../domain/state-machines/payout-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
-import { differenceOf, openItem } from './payout-advance.js';
+import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
 import { handOver } from './runtime.js';
 
 /**
@@ -34,9 +36,15 @@ import { handOver } from './runtime.js';
  * - `PAYOUT_PAID` confirmed on an APPLIED intent moves the `RELEASED` payout to `PAID`.
  * - Everything else reaches a person as one reconciliation item naming the payout and the event,
  *   and nothing moves: an unknown fact or one that needs a person's confirmation; a fact that
- *   contradicts the call's own recorded answer; a rule refusal; a paid or failed report about a
- *   payout not yet released; a failure reported after the release (`RELEASED` has no exit to
- *   `FAILED`, OD-COM-003-03); any disagreement with what was applied (PC-9: nothing picks one).
+ *   contradicts the call's own recorded answer; a rule refusal; any disagreement with what was
+ *   applied (PC-9: nothing picks one).
+ * - `PAYOUT_PAID` confirmed on the OPEN intent (the paid report came before the created one):
+ *   released, then paid, in one transaction (G-COM-002-10).
+ * - A paid or failed report that disagrees with a person's read nobody confirmed yet moves nothing
+ *   and opens an item of its own; the release stays as it is, so a person may read again (ADR-0019
+ *   PC-5, amendment 2026-12-24).
+ * - A paid report that arrives while a failure of the same payout was reported and not applied moves
+ *   nothing either, whatever a read found: a person reconciles the two (review H1, PC-9).
  * - The same fact again changes nothing.
  */
 export interface PayoutFactSettled {
@@ -84,20 +92,12 @@ async function openUnlinked(
   fact: PaymentProviderFact,
   context: PayoutFactContext,
 ): Promise<PayoutFactSettled> {
-  const item = await runtime.reconciliation.createReconciliationItem(tx, {
-    id: runtime.newId(),
-    kind,
-    paymentId: release.payout.paymentId,
-    payoutId: release.payout.id,
+  const itemId = await openItemForRelease(runtime, tx, release, kind, {
+    actor: context.actor,
+    fact,
     providerEventId: context.providerEventId,
-    difference: differenceOf(release.intent, fact),
-    detectedAt: runtime.clock(),
   });
-  await runtime.reconciliation.recordItemOperation(tx, item.id, release.intent.operationId);
-  await handOver(runtime, tx, 'ReleasePayout', [], context.actor, [
-    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
-  ]);
-  return settled('RECONCILIATION', item.id);
+  return settled('RECONCILIATION', itemId);
 }
 
 export async function applyPayoutFact(
@@ -125,6 +125,9 @@ export async function applyPayoutFact(
       opened.kind === 'RECONCILIATION' ? opened.reconciliationItemId : null,
     );
   };
+  const conflictsWithKept = async (): Promise<boolean> =>
+    (await disagreesWithUnconfirmedRead(tx, payout, intent, fact)) ||
+    (await failureAwaits(runtime, tx, payout, intent, fact));
   const unsettledKind: ReconciliationKind =
     fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'PROVIDER_ANSWER_CONFLICT';
 
@@ -162,6 +165,9 @@ export async function applyPayoutFact(
       }
       return unlinked('PROVIDER_ANSWER_CONFLICT');
     }
+    if (await conflictsWithKept()) {
+      return unlinked('PROVIDER_ANSWER_CONFLICT');
+    }
     // the release was applied: only a paid report moves the payout; anything else is compared
     const failedAfterRelease = fact.subject === 'PAYOUT_PAID' && fact.outcome === 'DECLINED';
     let result;
@@ -193,14 +199,16 @@ export async function applyPayoutFact(
 
   // the open intent: a fact that contradicts the call's own recorded answer is never applied
   if (await context.contradicts()) return linked('PROVIDER_ANSWER_CONFLICT', true);
-  if (fact.subject === 'PAYOUT_PAID' && fact.outcome !== 'DECLINED') {
-    // a paid report about a payout whose release Commerce has not applied yet
-    return linked('PROVIDER_FACT_REFUSED', true);
+  if (await conflictsWithKept()) {
+    return unlinked('PROVIDER_ANSWER_CONFLICT');
   }
   let applied;
+  // a paid report before its release was applied (G-COM-002-10): the payout was released, and paid
+  const paidFirst = fact.subject === 'PAYOUT_PAID' && fact.outcome === 'CONFIRMED';
   try {
-    applied =
-      fact.subject === 'PAYOUT_PAID'
+    applied = paidFirst
+      ? releasePaidPayout(payout, evidence)
+      : fact.subject === 'PAYOUT_PAID'
         ? // the payout object failed before its release was applied: the release failed
           failPendingPayout(payout, evidence)
         : fact.outcome === 'DECLINED'
@@ -216,8 +224,11 @@ export async function applyPayoutFact(
     resolvedAt: runtime.clock(),
   });
   if (applied.outcome === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
-  const saved = await runtime.payoutRecords.savePayout(tx, applied.change);
+  let saved = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, 'ReleasePayout', applied.transitions, context.actor);
+  if (paidFirst) {
+    saved = await recordPaid(runtime, tx, saved, evidence, 'RecordPayoutStatus', context.actor);
+  }
   await audit(runtime, tx, payout, saved, intent.operationId, context);
   // the intent's open item, if any, is named on the kept fact; a person closes it (G-COM-004-8)
   return settled('APPLIED', intent.reconciliationItemId);

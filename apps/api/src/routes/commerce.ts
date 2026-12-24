@@ -740,12 +740,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           'operation_id',
           'action',
           'reason',
+          'provider_read_id',
         ]);
         const result = await commands.reconcilePayout(transactionOf(request), {
           ...onPayout(request),
           operationId: body.operation_id,
           action: body.action,
           reason: body.reason,
+          ...(body.provider_read_id === undefined ? {} : { providerReadId: body.provider_read_id }),
         });
         afterPayoutCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);

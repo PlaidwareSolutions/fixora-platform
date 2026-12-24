@@ -583,6 +583,7 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
+        'payment-payout-read', // G-COM-002-10
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)

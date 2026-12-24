@@ -733,6 +733,18 @@ export interface ProviderEventRepository {
     providerEventId: string,
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
+  /**
+   * G-COM-002-10: the paid and failed reports recorded about a payout call, by the call it joined or
+   * by the payout's provider reference (a report not joined yet), that were not applied.
+   */
+  listUnappliedPayoutReports(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string;
+    },
+  ): Promise<readonly ProviderEventFact[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
@@ -1201,6 +1213,15 @@ export interface PayoutReleaseIntentRepository {
   listReleaseSweepCandidates(
     tx: Transaction,
     input: { readonly askedBefore: Date; readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-002-10: the applied release of each payout still `RELEASED`, resolved before the margin,
+   * that no person holds: no open item names it and none was opened for its silence since. Oldest
+   * first; a payout's latest attempt only.
+   */
+  listSilentReleases(
+    tx: Transaction,
+    input: { readonly releasedBefore: Date; readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReleaseItem(

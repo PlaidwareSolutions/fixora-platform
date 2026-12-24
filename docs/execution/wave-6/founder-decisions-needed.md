@@ -473,7 +473,17 @@ Not a founder decision. The release's own answer is applied by its after-commit 
 
 **Decided 2026-12-24 (a part-owner):** staff may ask the provider, and a staff member confirms its answer, for payouts only. The rule is the ADR-0019 amendment of that date. Not built. The build must also cover two cases its review found: a payout already `RELEASED` that is never reported paid, and a `payout.paid` report that arrives before `payout.created`, which leaves the payout stuck today. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
 
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-002-plan.md`, Part 13, on its branch).** Both cases and the early `payout.paid` report are covered. A released payout nobody reports on reaches a person after 7 days, an engineering setting. Condition 1 of the amendment was corrected on 2026-12-24 (review of pull request #736): any released payout with no paid or failed result can be asked about, however its call was settled.
+
 Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a webhook settles it. If no webhook ever arrives, the sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item after 10 minutes and the release stays open; a late webhook is still applied. A person's `READ` cannot settle it: `resolvePaymentCall` reads only a call whose outcome is unknown or whose lease lapsed (ADR-0019 PC-5), and `ResolveReconciliationItem` refuses an item whose release is open. **Remedy:** an ADR-0019 amendment that lets a bound read by the recorded reference settle a `PENDING` money call, then the same `READ`. **Precondition of live keys, not of the Staging switch-on:** the provider retries a webhook for days, and the kept-fact sweep re-joins a late one.
+
+### G-COM-002-12 A payout whose reports and reads never agree can drop out of sight (lead item with an owner question; raised by the review of pull request #736). **Blocks live keys.**
+
+Example: Stripe pays a contractor, then the bank sends the money back. Staff ask and Stripe shows the payout failed. Stripe's "paid" report arrives late and disagrees; the "failed" report never comes. Every new read says failed, and `CONFIRM` always answers `REPORT_DISAGREES` (ADR-0019 PC-5, amendment 2026-12-24, condition 6). A failure that arrives before a delayed paid report ends here too: since the fix of review H1 neither is applied by itself.
+
+**Now:** nothing moves, and each disagreement opens an item. Once the payout is `RELEASED`, staff can close those items, and the sweep that tells a person about a silent payout does not raise it a second time. The contractor is then unpaid and nobody is reminded. Acceptable while only test money moves.
+
+**Question for the owner (it changes condition 6, so it is not built).** May a staff member confirm a read that **started after** the disagreeing report was recorded? Such a read is the provider's newer word. **Likely remedy: yes**, under the same people, reason and sign-in rules, with both the report and the read named in the audit.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 

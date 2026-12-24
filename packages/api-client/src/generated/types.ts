@@ -2920,12 +2920,13 @@ export type ReconcilePaymentRequest = {
   readonly reason: string;
 };
 
-/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. */
+/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
 export type ReconcilePayoutRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
+  readonly provider_read_id?: string;
 };
 
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
@@ -3046,13 +3047,18 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any. */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id). */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
   readonly asked_at: string;
   readonly resolution: "APPLIED" | "RECONCILIATION" | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  readonly provider_read: {
+    readonly id: string;
+    readonly found: "PAID" | "FAILED" | "NOTHING";
+    readonly read_at: string;
+  } | null;
 };
 
 /** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
