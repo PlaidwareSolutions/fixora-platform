@@ -410,6 +410,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'customer_reference_intents.payee_provider_reference_id',
         'provider_call_intents.asked_by_user_id',
         'payee_provider_references.provider_payee_reference',
+        // G-COM-005-2 (migration 0149)
+        'provider_event_facts.disputed_reference',
         'payout_release_intents.asked_by_user_id',
         // FIX-COM-002 Part 11 (0146)
         'payee_onboarding_intents.payee_organization_id',
@@ -673,6 +675,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'ask_operation_id',
         // FIX-COM-004 Part 3 (migration 0113, P3-D3): whether the provider echoed it
         'ask_operation_echoed',
+        // G-COM-005-2 (migration 0149): what a dispute's webhook stated
+        'dispute_stage',
+        'disputed_reference',
         'needs_confirmation',
         'disposition',
         'reconciliation_item_id',

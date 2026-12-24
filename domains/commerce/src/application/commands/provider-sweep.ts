@@ -29,6 +29,7 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import {
@@ -62,7 +63,10 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  *   exactly what the recorder does with a joined payout fact (`applyPayoutFact`), with the payout
  *   runtime composed; without it the fact goes to a person (`NO_INTENT`);
  * - still held within the margin: nothing written, the next run tries again;
- * - otherwise (a dispute, a call Commerce never asked, held past the margin, no receipt): recorded
+ * - a dispute reported before its capture was recorded (G-COM-005-2): applied to its payment as a
+ *   live report is, on the first run after a capture holds its charge. Until then it is not listed,
+ *   and once past the margin each run counts it as awaiting a person (`fact_awaiting_capture`);
+ * - otherwise (a dispute that names no charge, a call Commerce never asked, held past the margin, no receipt): recorded
  *   `AWAITING_PERSON` with its reason; such a fact has no payment, so no item (G-COM-004-9).
  *
  * **B. Unknown calls** (only with a provider composed; none is, OD-W6-17): an intent already with a
@@ -204,6 +208,15 @@ async function sweep(
     }
   }
 
+  if (!interrupted) {
+    const unjoined = await database.transaction((tx) =>
+      runtime.providerEvents.countUnjoinedDisputes(tx, {
+        recordedBefore: new Date(now.getTime() - margin),
+      }),
+    );
+    if (unjoined > 0) outcomes.fact_awaiting_capture = unjoined;
+  }
+
   const providers = runtime.providers;
   if (providers !== undefined && !interrupted) {
     const due = await database.transaction((tx) =>
@@ -292,6 +305,7 @@ function restoreKept(tx: Transaction, kept: SweepFact): Promise<PaymentProviderF
     amount: kept.fact.amount,
     occurredAt: kept.event.occurredAt,
     echoedOperationId: echoedOperationIdOf(kept),
+    dispute: kept.fact.dispute,
   });
 }
 
@@ -398,7 +412,25 @@ async function decide(
     return write('SETTLEMENT_CHECKED');
   }
   const ask = fact.ask;
-  if (ask.kind === 'NONE') return write('AWAITING_PERSON', { reason: 'DISPUTE' });
+  const source: FactSource = {
+    kind: 'PROVIDER_EVENT',
+    providerEventId: kept.event.id,
+    eventId: kept.event.providerEventId,
+  };
+  if (ask.kind === 'NONE') {
+    const paymentId = await lockDisputedPayment(runtime, tx, kept.event.provider, fact);
+    if (paymentId === undefined) return write('AWAITING_PERSON', { reason: 'DISPUTE' });
+    // G-COM-005-2: reported before its capture was recorded, and applied now as a live report is
+    const joined = await applyDisputeFact(runtime, tx, paymentId, fact, {
+      source,
+      providerEventId: kept.event.id,
+      actor: RUN.actor,
+    });
+    // a report that closes nothing about a dispute already recorded: the payment shows it, no item
+    return joined.disposition === 'KEPT'
+      ? write('ALREADY_APPLIED')
+      : write(OUTCOME_OF[joined.disposition], { itemId: joined.itemId });
+  }
   if (ask.kind === 'HELD') {
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
@@ -406,11 +438,6 @@ async function decide(
     return write('AWAITING_PERSON', { reason: 'STILL_HELD' });
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);
-  const source: FactSource = {
-    kind: 'PROVIDER_EVENT',
-    providerEventId: kept.event.id,
-    eventId: kept.event.providerEventId,
-  };
   if (intent === undefined) {
     // FIX-COM-002 Part 7: a payout fact joins the release's recorded call, not a payment intent
     const release =

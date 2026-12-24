@@ -250,7 +250,7 @@ This part adds tests only; no product source changes. It found one gap (G-COM-00
 | Two reports at once | D two reports of a new dispute; two closings with the same or another outcome; two different disputes on one payment (one recorded, the other reaches a person). M two closings at once. Since G-COM-005-3 every report must be accepted on its first delivery: any refusal fails the test |
 | Racing a staff command | D a refund request; D a payout release (in practice the release is asked first); D a payout already held is refused once the dispute is recorded (`DISPUTE_RECORDED`) |
 | Out of order | D reports after the closing never reopen the dispute; M a late update is kept and changes nothing else |
-| Before the capture is recorded | D "G-COM-005-2": **a known gap**, recorded as it behaves today |
+| Before the capture is recorded | D "G-COM-005-2": the payout is refused at once and the next sweep joins the dispute (its section below) |
 | On a refunded payment | D partly and fully refunded: nothing moves and a person gets the report |
 | Unknown is never success | D a report whose outcome is not `CONFIRMED` opens and closes nothing and reaches a person. A webhook report has no "unknown" outcome of its own; the unknown provider calls are Part 1's cells |
 | Resolved through commands only | D only a person outside the job closes an item, once, and the provider is never called; M staff closes the opening item over HTTP, audited |
@@ -280,7 +280,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 ## P2b-5. Why FIX-COM-005 is not DONE
 
 - Its dependencies FIX-COM-002 and FIX-COM-004 are IN PROGRESS.
-- G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout.
+- G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout. Built in its section below.
 - G-COM-005-3: two simultaneous reports rely on the provider's redelivery. Built in its section below.
 - G-COM-002-10: a release answered `PENDING` and never reported on cannot be settled (an ADR-0019 amendment), so its case cannot be written.
 - G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action. Built in the next section.
@@ -332,3 +332,33 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 | No other path deadlocks with a dispute | `dispute-facts.integration`: races with a refund request, a refund's answer, payout creation and a payout release; the report is never refused |
 
 **Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once.
+
+# G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
+
+Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not eligible; this makes it hold when the report comes first. No new decision, state, event, permission or published contract.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| E-1 | What is kept | Migration 0149 adds two nullable columns to `commerce.provider_event_facts`: `dispute_stage` and `disputed_reference`, as the verified webhook stated them. Without them a kept dispute could not be matched later. Only a `DISPUTE` fact may hold them. An older row keeps `NULL` and stays with a person |
+| E-2 | The payout is refused at once | `hasReportedDispute`: a payment has a reported dispute when any dispute fact was recorded on it, or names a charge one of its captures holds (same provider). Evaluation, the evaluation job, release and retry then give the existing reason `DISPUTE_RECORDED`. It waits for no job |
+| E-3 | The dispute is joined | The provider sweep (every 5 minutes) lists a kept dispute as soon as a capture holds its charge, with no margin, and applies it with the same operation as a live report: `DISPUTED`, `DISPUTE_OPENED`, one item for staff, audited under the sweep's system actor |
+| E-4 | No capture yet | The report is not concluded, so a capture recorded much later still joins it. Past the 10-minute margin every run counts it in the warning log (`fact_awaiting_capture`). It has no payment, so it opens no item (G-COM-004-9) |
+| E-5 | A refused report | A report the rules refuse (for example an amount above the capture) moves nothing and reaches a person, as before. It now also stops the payout: the provider did report a dispute |
+| E-6 | ADR-0019 PC-7 | The fact is still rebuilt only by `restoreRecordedWebhookFact`, from its one caller, and only with the platform receipt. It now also gives back the stage and the charge the webhook stated |
+| E-7 | Lock order | The sweep takes the kept fact, then the payment. No path takes them the other way round |
+
+**Side effect.** A later report about a dispute already recorded (an update, for example) used to be concluded by the sweep as awaiting a person. It is now concluded as already applied, because the payment shows the dispute.
+
+**Limit.** Between the capture and the next sweep the payment still reads `CAPTURED`, so staff can ask a refund. The refund rules then decide, as for a refund asked just before a live report.
+
+| Rule | Test (`dispute-facts.integration`, titles start "G-COM-005-2") |
+| --- | --- |
+| Refused at once, joined by the next run, once | "stops the payout at once, and is joined to its payment by the next run" |
+| Any order, two sweeps at once | "an opening, an update and a closing all reported early" |
+| Never concluded without its capture | "while no capture holds the charge the report stays open and is counted" |
+| Racing the capture's answer | "a dispute racing its capture's answer is never lost" |
+| A refused report stops the payout | "a report the rules refuse, live or joined later" |
+| Only its own charge and provider | "a dispute of another charge, or of another provider, stops nothing" |
+| Storage and restore | `records-repository.integration` and `restore.integration` (`platform/payments`), "G-COM-005-2" |
+
+**Broken by hand, each caught and restored.** The payout ignores a reported dispute; the sweep never joins; an unmatched dispute is concluded after the margin; the recorder drops the charge; the provider is not compared.

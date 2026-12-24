@@ -587,6 +587,18 @@ export const PROVIDER_EVENT_DISPOSITIONS = Object.freeze([
 ] as const);
 export type ProviderEventDisposition = (typeof PROVIDER_EVENT_DISPOSITIONS)[number];
 
+/** G-COM-005-2: the stages a dispute's webhook can state (the payments port's; ADR-0021 SC-3). */
+export const PROVIDER_DISPUTE_STAGES = Object.freeze([
+  'OPENED',
+  'UPDATED',
+  'FUNDS_WITHDRAWN',
+  'FUNDS_REINSTATED',
+  'CLOSED_WON',
+  'CLOSED_LOST',
+  'CLOSED_OTHER',
+] as const);
+export type ProviderDisputeStage = (typeof PROVIDER_DISPUTE_STAGES)[number];
+
 /**
  * The fact a verified payment webhook carried, kept with its provider event (ADR-0019 PC-7). The
  * asked amount is not copied: a re-join reads it again from the provider-call record.
@@ -610,6 +622,15 @@ export interface ProviderEventFact {
       }
     | { readonly kind: 'HELD' }
     | { readonly kind: 'NONE' };
+  /**
+   * G-COM-005-2 (migration 0149): what a dispute's webhook stated, so a report kept before its
+   * capture was recorded can still find its payment. `null` on any other fact, and on a dispute
+   * whose webhook stated nothing.
+   */
+  readonly dispute: {
+    readonly stage: ProviderDisputeStage;
+    readonly disputedReference: string | null;
+  } | null;
   readonly needsConfirmation: boolean;
   readonly disposition: ProviderEventDisposition;
   readonly reconciliationItemId: string | null;
@@ -685,7 +706,8 @@ export interface ProviderEventRepository {
   /**
    * FIX-COM-004 Part 3 (P3-D4): the kept facts the provider sweep has not concluded, `HELD` ones at
    * once and the others once recorded before `recordedBefore`, by the provider's `occurred_at` then
-   * the event row id (P2-D9), up to `limit`.
+   * the event row id (P2-D9), up to `limit`. G-COM-005-2: a kept dispute that names its charge is
+   * listed as soon as a capture holds that charge, and not before.
    */
   listSweepFacts(
     tx: Transaction,
@@ -697,6 +719,13 @@ export interface ProviderEventRepository {
     providerEventId: string,
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
+  /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
+  countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
+  /**
+   * G-COM-005-2: whether the provider reported a dispute of a capture of this payment, whatever was
+   * done with the report (applied, kept for the sweep, or handed to a person).
+   */
+  hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /** Written once per fact (`COMMERCE_WRITE_CONFLICT` twice); never changed. */
   recordFactSweep(tx: Transaction, input: ProviderEventFactSweep): Promise<ProviderEventFactSweep>;
   /** P3-D5 (G-COM-004-9): the facts that await a person, oldest first, up to `limit`. */

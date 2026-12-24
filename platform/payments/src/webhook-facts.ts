@@ -346,6 +346,8 @@ export interface RecordedWebhookFact {
   readonly occurredAt: Date;
   /** The Fixora operation id the provider echoed in the webhook, when it did. */
   readonly echoedOperationId: string | null;
+  /** What a dispute's webhook stated about it (G-COM-005-2); `null` for any other fact. */
+  readonly dispute: PaymentDisputeDetail | null;
 }
 
 function checkRecorded(record: unknown): RecordedWebhookFact {
@@ -385,6 +387,18 @@ function checkRecorded(record: unknown): RecordedWebhookFact {
     !(typeof record.echoedOperationId === 'string' && UUID.test(record.echoedOperationId))
   ) {
     fail('echoedOperationId');
+  }
+  const dispute: unknown = record.dispute;
+  if (
+    dispute !== null &&
+    !(
+      record.subject === 'DISPUTE' &&
+      isRecord(dispute) &&
+      (PAYMENT_DISPUTE_STAGES as readonly unknown[]).includes(dispute.stage) &&
+      (dispute.disputedReference === null || isProviderReference(dispute.disputedReference))
+    )
+  ) {
+    fail('dispute');
   }
   // a confirmation without the provider's amount was kept UNKNOWN; anything else is not a record
   if (record.outcome === 'CONFIRMED' && record.amount === null) fail('amount');
@@ -437,6 +451,7 @@ export async function restoreRecordedWebhookFact(
     needsConfirmation:
       joined.ask.kind === 'RECORDED' &&
       needsConfirmationFor(joined.row, joined.ask.joinedBy === 'OPERATION_ID'),
+    ...(kept.dispute === null ? {} : { dispute: kept.dispute }),
   });
   if (joined.ask.kind === 'HELD' && kept.echoedOperationId !== null) {
     HELD_OPERATION.set(fact, kept.echoedOperationId);

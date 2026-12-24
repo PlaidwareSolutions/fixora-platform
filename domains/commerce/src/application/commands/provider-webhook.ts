@@ -385,6 +385,7 @@ async function record(
             echoed: ask.joinedBy === 'OPERATION_ID',
           }
         : { kind: ask.kind },
+    dispute: fact.dispute ?? null,
     needsConfirmation: fact.needsConfirmation,
     disposition: outcome.disposition,
     reconciliationItemId: outcome.itemId,

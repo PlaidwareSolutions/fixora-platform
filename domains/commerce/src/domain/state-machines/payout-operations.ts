@@ -63,6 +63,11 @@ export interface PayoutEligibilityFacts {
     readonly payment: Payment;
     readonly refunds: readonly Refund[];
     readonly disputes: readonly Dispute[];
+    /**
+     * G-COM-005-2: the provider reported a dispute of this payment's capture, even when no dispute
+     * could be recorded from the report (it came before the capture, or the rules refused it).
+     */
+    readonly disputeReported: boolean;
   } | null;
   /** Service Execution's completion fact (`WORK_COMPLETED`), never a work-order state (invariant 4). */
   readonly workCompletion: { readonly completedAt: Date } | 'NOT_COMPLETED' | null;
@@ -154,7 +159,13 @@ export function evaluatePayoutEligibility(
     if (records.payment.state !== 'CAPTURED') reasons.add('PAYMENT_NOT_CAPTURED');
     // a refund changes what the share should be, and its apportionment is undecided (OD-W6-06)
     if (records.refunds.length > 0) reasons.add('REFUND_RECORDED');
-    if (records.disputes.length > 0) reasons.add('DISPUTE_RECORDED');
+    assertThat(
+      typeof records.disputeReported === 'boolean',
+      operation,
+      'facts.paymentRecords.disputeReported',
+      'a boolean',
+    );
+    if (records.disputes.length > 0 || records.disputeReported) reasons.add('DISPUTE_RECORDED');
   }
 
   const completion = facts.workCompletion;

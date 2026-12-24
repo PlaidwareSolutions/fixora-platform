@@ -585,3 +585,11 @@ Recorded on OD-W6-08 option A (founder round 18: a reason and an audit record fo
 - **Section 7: `CapturePayment` requires a reason**, as `RefundPayment` does. Without one it is refused before anything is read, written or asked.
 - **Section 15.** The `payment.capture` audit row holds the reason. No event, log line or provider call carries it.
 - **The API.** `capturePaymentV2` requires the reason. The first version is retired in place and captures nothing.
+
+# Amendment 2026-12-24: a dispute reported before its capture (G-COM-005-2)
+
+Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) and `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2. The text above is unchanged; this amendment adds to it.
+
+- A dispute can be reported before the answer of the capture it disputes is recorded. The report is kept with the stage and the disputed charge it stated.
+- A payout is not eligible (`DISPUTE_RECORDED`) while the provider has reported any dispute of its payment's capture. That includes a report not yet joined to the payment and one the rules refused.
+- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one. Until then the report stays open and each run counts it.
