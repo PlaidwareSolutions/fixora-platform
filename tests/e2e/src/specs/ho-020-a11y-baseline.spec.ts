@@ -147,10 +147,11 @@ const SCREENS: readonly Screen[] = [
   },
   {
     page: '/onboarding/household',
-    state: 'household already created',
+    state: 'household already created: goes to home',
     persona: 'owner',
     path: () => '/onboarding/household',
-    marker: 'main h1',
+    // the page draws its form for a moment, then replaces itself with /home: wait for where it settles
+    marker: '[data-testid="household-role"]',
   },
   {
     page: '/property',
