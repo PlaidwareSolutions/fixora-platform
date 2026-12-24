@@ -41,6 +41,7 @@ import {
   followUpOf,
   newWorld,
   person,
+  racedDatabase,
   seedJob,
   seedProfile,
   usd,
@@ -340,6 +341,50 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.scripts.authorize.callCount).toBe(1);
       expect((await paymentOf(payment.id)).state).toBe('AUTHORIZED');
+    });
+
+    test('Part 14: the payment changes under the answer twice: one APPLY_CONFLICT item, the request open, the answer kept and applied later', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_1', job.price.amountMinor));
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      let tries = 0;
+      const raced = composeFor(
+        racedDatabase(db(), 'UPDATE commerce.payments', () => {
+          tries += 1;
+          return inTx((tx) =>
+            tx.query(
+              'UPDATE commerce.payments SET version = version + 1, updated_at = now() WHERE id = $1',
+              [payment.id],
+            ),
+          );
+        }),
+        world,
+        fake.providers,
+      );
+      expect(await raced.providerCalls.advance(followUpOf(asked))).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'APPLY_CONFLICT',
+        resolved: false,
+      });
+      expect(tries).toBe(2);
+      const conflicted = await paymentOf(payment.id);
+      expect(conflicted.state).toBe('AUTHORIZATION_PENDING');
+      expect(conflicted.authorizations).toEqual([]);
+      expect(conflicted.reconciliation_items).toEqual([
+        expect.objectContaining({ kind: 'APPLY_CONFLICT', status: 'OPEN' }),
+      ]);
+      // the provider's answer was not dropped: the next run applies it from the record
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+      expect((await paymentOf(payment.id)).state).toBe('AUTHORIZED');
+      expect(fake.scripts.authorize.callCount).toBe(1);
     });
 
     test('a declined authorization moves to AUTH_FAILED and writes no hold', async () => {

@@ -628,3 +628,10 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
+# Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
+
+Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
+
+- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says "pending" or nothing clear, opens none.
+- **`RetryFailedPayout` waits for that person.** While such an item is open for any release request of the payout, a retry is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`): the first payout may have been made. The check is repeated just before the provider is called; when it fails there, nothing is sent and the new request is closed with an item. That payout stays `RELEASE_PENDING`.

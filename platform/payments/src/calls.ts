@@ -531,7 +531,9 @@ function answerConflicts(
   const settled = settledState(dispatched);
   // third review minor 2: an answer that itself is unknown cannot disagree with anything
   if (settled.state === 'UNKNOWN') return false;
-  if (settled.state !== row.state) return true;
+  // FIX-COM-002 Part 14 (P14-D4): "pending" is no result yet, so it does not disagree with one;
+  // its reference and amount are still compared
+  if (settled.state !== 'PENDING' && settled.state !== row.state) return true;
   if (settled.reference !== null && settled.reference !== row.provider_reference) return true;
   return settled.answered !== null && !sameMoney(answered, settled.answered);
 }

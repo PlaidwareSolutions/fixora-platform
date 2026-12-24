@@ -6,6 +6,7 @@ import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
   type PaymentCallRequest,
+  type PaymentCallResult,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
   callPaymentProvider,
@@ -35,7 +36,12 @@ import {
   isWithheld,
   isWriteConflict,
 } from './advance.js';
-import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
+import {
+  type PayoutRuntime,
+  earlierAnswerInConflict,
+  eligibilityFactsOf,
+  releaseRuleOf,
+} from './payout-commands.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
@@ -166,6 +172,77 @@ export async function openItemForRelease(
   return item.id;
 }
 
+/**
+ * FIX-COM-002 Part 14 (P14-D1, P14-D2; ADR-0019 PC-9; `answerOnResolvedIntent` of the payment side):
+ * what a call's outcome does to a release resolved meanwhile, under the release's lock the caller
+ * holds. A conflict the payments package reported, a call the provider did not take, or a final
+ * answer that disagrees with what was applied opens ONE item for a person. Nothing is moved and
+ * nothing is sent; an agreeing, pending or unknown answer changes nothing.
+ */
+async function answerOnResolvedRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  actor: CommerceEventActor,
+): Promise<void> {
+  if (outcome.kind !== 'RESULT') return;
+  const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+  if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+  const release = { intent, payout };
+  const disagrees =
+    outcome.conflict ||
+    (intent.resolution === 'APPLIED' &&
+      (await answerDisagrees(runtime, tx, release, outcome.result)));
+  if (!disagrees) return;
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  // one item, whoever compared first (the caller holds the release's lock)
+  const open = await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
+  if (open !== undefined) return;
+  await openItemForRelease(runtime, tx, release, kind, {
+    actor,
+    fact: 'fact' in outcome.result ? outcome.result.fact : null,
+  });
+}
+
+/** Whether the call's own answer disagrees with what an applied release recorded. */
+async function answerDisagrees(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  release: { readonly intent: PayoutReleaseIntent; readonly payout: Payout },
+  result: PaymentCallResult,
+): Promise<boolean> {
+  const { intent, payout } = release;
+  // the provider says it did not take a call whose step was applied
+  if (result.status === 'NOT_APPLIED') return true;
+  if (result.status !== 'SUCCEEDED' && result.status !== 'DECLINED') return false;
+  const { fact } = result;
+  // a fact from a read or a late report is not the call's own answer (it always needs a person)
+  if (fact?.origin.kind !== 'PROVIDER_RESPONSE') return false;
+  const attempts = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+  if (attempts.at(-1)?.operationId !== intent.operationId) {
+    // an attempt a retry replaced ended in failure (P10-D5); the payout belongs to the later one
+    return fact.outcome !== 'DECLINED';
+  }
+  const evidence = {
+    fact: {
+      evidence: fact,
+      source: { kind: 'PROVIDER_RESPONSE' as const, operationId: fact.origin.operationId },
+    },
+    askedUnder: intent.operationId,
+  };
+  try {
+    const compared =
+      fact.outcome === 'DECLINED'
+        ? failPayoutRelease(payout, evidence)
+        : confirmPayoutRelease(payout, evidence);
+    return compared.outcome !== 'ALREADY_APPLIED';
+  } catch (error) {
+    if (asksReconciliation(error)) return true;
+    throw error;
+  }
+}
+
 async function applyPayoutOutcome(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -176,8 +253,9 @@ async function applyPayoutOutcome(
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
   if (intent === undefined) throw new Error('payout advance: the intent vanished');
-  // a later answer about a resolved intent reaches a person only (G-COM-002-8)
+  // a later answer about a resolved intent reaches a person only (G-COM-002-8; Part 14)
   if (intent.resolution !== null) {
+    await answerOnResolvedRelease(runtime, tx, intent, outcome, actor);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
@@ -319,9 +397,11 @@ async function withholdIfNotEligible(
         userId: intent.askedByUserId,
       });
       const facts = await eligibilityFactsOf(runtime, tx, payout);
-      return evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible
-        ? 'ELIGIBLE'
-        : 'NOT_ELIGIBLE';
+      if (!evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible) {
+        return 'NOT_ELIGIBLE';
+      }
+      // Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the retry
+      return (await earlierAnswerInConflict(runtime, tx, payout.id)) ? 'NOT_ELIGIBLE' : 'ELIGIBLE';
     });
   } catch {
     state = 'UNKNOWN';

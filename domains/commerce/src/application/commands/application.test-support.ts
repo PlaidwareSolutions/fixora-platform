@@ -350,3 +350,28 @@ export function runtimeFor(
     newId: randomUUID,
   });
 }
+
+/**
+ * FIX-COM-002 Part 14: the same real database, with `before` run (and committed, by its own
+ * connection) between a transaction's reads and its first statement that starts with `statement`.
+ * It gives a real lost race on every try, without a mocked repository.
+ */
+export function racedDatabase(
+  database: Database,
+  statement: string,
+  before: () => Promise<unknown>,
+): Database {
+  return Object.freeze({
+    ...database,
+    transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      database.transaction((tx) =>
+        work({
+          ...tx,
+          query: async (sql: string, params?: readonly unknown[]) => {
+            if (sql.trimStart().startsWith(statement)) await before();
+            return tx.query(sql, params as never);
+          },
+        }),
+      ),
+  });
+}

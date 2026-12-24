@@ -751,3 +751,45 @@ Each gap was first shown by a failing test on the old code (15 failed):
 - A payout returned by the bank after it was recorded as paid cannot be retried and goes to a person (OD-COM-003-03), as the part-owner was told.
 - If a report keeps disagreeing with every read, nothing can be confirmed and a person reconciles the two at the provider (PC-9). No command ends that case, and once staff close the items nothing raises it again: G-COM-002-12, blocks live keys.
 - FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 14: a payout answer that arrives late, and a write conflict that lasts (2026-12-24)
+
+Tier HIGH (money). Closes the evidence gaps of two hand-off lines of the requirement: "A `VERSION_CONFLICT` or `COMMERCE_WRITE_CONFLICT` on a provider path" and "A confirmation refused after an applied decline". Test money only. No migration, no new permission, no published contract field.
+
+## P14-1. Check before building (read on `main` at 0d91290a9)
+
+- **The payment side is complete.** `answerOnResolvedIntent` compares a call's own answer with what a webhook applied meanwhile and opens one `PROVIDER_ANSWER_CONFLICT` item.
+- **The payout side was silent.** `applyPayoutOutcome` returned `RESOLVED` for a resolved release and told nobody, whatever the answer said.
+- **A second payout was possible.** A failure report arrives while the release call is still on its way: the payout is `FAILED`. The provider's own answer then says the payout was made. `RetryFailedPayout` checks the state, the rule, the facts and that no earlier request is open; none of these knows about the contradiction. So staff could retry and the provider would be asked for a second payout. The same held when the contradicting success came as a webhook: an item was opened, but it did not stop a retry. **The rules did not guarantee it, so a guard is needed.**
+- **`APPLY_CONFLICT` had no test**, on either side. The code re-reads and re-runs the rule once, then opens an item and leaves the request open.
+- **A `PENDING` answer was called a conflict.** `createPayout` answers `PENDING` (ADR-0021 SC-7). When the provider's report settled the call record first, the payments package compared "pending" with "succeeded" and reported a conflict. The payout side never showed it, because it was silent. Speaking up without correcting this would open a false item in the ordinary flow.
+
+## P14-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P14-D1 | **An answer on a resolved release** | Compared under the release's lock, as the payment side does. One `PROVIDER_ANSWER_CONFLICT` item when the payments package reports a conflict (whatever the resolution), or, for an applied release, when the provider says it did not take the call, or when its own final answer does not agree with the payout. The payout's state is never changed and nothing is sent. An agreeing answer, `PENDING` and unknown stay quiet. An open item of that kind for the same call is not doubled | Applying the later fact (PC-9: nothing picks one of the two) |
+| P14-D2 | **What "agrees" means** | The latest attempt: the payout rules are asked and only "already applied" agrees. An attempt a retry replaced: it ended in failure, so only a decline agrees; the payout now belongs to the later attempt | Comparing a replaced attempt with the payout |
+| P14-D3 | **The guard, smallest form** | While any request of the payout has an open `PROVIDER_ANSWER_CONFLICT` item, `RetryFailedPayout` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`). It is read again immediately before a send, because the item can open after the retry committed: then nothing is sent and the new request is closed with a `PROVIDER_CALL_NOT_SENT` item, as for any other fact that changed after the release. A person who has checked closes the conflict item, and may then retry | An eligibility reason (a published list, and it would describe the job, not the request); leaving the new request open (closing the conflict item because the first payout DID pay would then let a repeated key send the second) |
+| P14-D4 | **A pending answer in the payments package** | "Pending" is not a result, so it does not disagree with a settled one; another reference or amount still does. This is how `contradictsRecordedAnswer` already reads a pending record, and how an unknown answer is already read | Leaving it (a false item, and a blocked retry, in the ordinary flow) |
+| P14-D5 | **`APPLY_CONFLICT`** | No code change. One test each for a payment and a payout, with a real competing write committed between the read and the save, both times. When the request was resolved between the second try and the item, nothing more is compared: the call record already held the answer, so the report that resolved it was compared with it then (`contradictsRecordedAnswer`) | A mocked repository |
+
+## P14-3. Acceptance mapped to tests
+
+- Commerce `payouts.integration.test.ts`, "Part 14: the call answers after a report was applied": a failed report then the answer that it was made, and a created and paid report then a declined answer, each with the call record settled before and after the answer; agreeing, pending and unknown answers; a call the provider did not take; the answer landing after the retry committed; an answer that agrees with a replaced attempt; a success reported after the failure.
+- The same file, "Part 14: a write conflict that lasts": two conflicts open one item and lose no answer; one conflict only is re-run and applied. `commands.integration.test.ts`, "Part 14": the payment side.
+- Payments package `calls.integration.test.ts`, "FIX-COM-002 Part 14": a pending answer after a settlement, with the same and with another reference.
+
+**Broken by hand, fourteen caught and restored:** the comparison never run; a reported conflict ignored; a call not taken ignored; a replaced attempt compared with the payout; a second item opened; the retry not refused; the check not repeated before the send; the new request left open; only the last attempt looked at; a pending answer counted as a conflict, and never compared; the payout rule run once only; a lasting conflict closing the request, for a payout and for a payment. **One not caught:** the check that the fact is the call's own answer and not a read's or a late report's. No sequence through the commands reaches it, because such a release is closed by the person who confirmed it; it is kept as the payment side keeps it.
+
+## P14-4. Limits
+
+- An answer that contradicts a report only **after** the retry was sent cannot stop it: the money request has left. A person is told.
+- If the process stops after the provider's answer is saved on the call record and before Commerce compares it, nobody compares it later (the payment side has the same gap): the sweep reads open requests only.
+- A payout whose retry was closed before the send stays `RELEASE_PENDING` with a person, as every withheld release does (P10-4).
+- A second failure report about a replaced attempt already opened a `PROVIDER_ANSWER_CONFLICT` item (P10-D5). Such an item now also holds a retry back until a person closes it. This errs on the side of not paying.
+- If the created report and a failure report both arrive before the call's own answer, the record cannot tell the first report from the answer, so a harmless item may open and hold the retry until a person closes it. Rare, and on the side of not paying.
+- One staff member may close the conflict item and then retry alone. Whether that needs a second person was decided for disputes only, and is not decided here.
+- FIX-COM-002 stays IN PROGRESS.
