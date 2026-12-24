@@ -80,11 +80,11 @@ describe('FIX-COM-001: the record repositories', () => {
         constraintOf(
           await rejection(
             raw(
-              'TRUNCATE commerce.provider_event_fact_sweeps, commerce.provider_event_fact_amounts, commerce.provider_event_facts',
+              'TRUNCATE commerce.provider_event_fact_sweep_failures, commerce.provider_event_fact_sweeps, commerce.provider_event_fact_amounts, commerce.provider_event_facts',
             ),
           ),
         ),
-      ).toMatch(/^provider_event_fact(s|_amounts|_sweeps)_append_only$/);
+      ).toMatch(/^provider_event_fact(s|_amounts|_sweeps|_sweep_failures)_append_only$/);
     });
 
     test("a joined ask keeps its operation id and amount; the shape rules are the schema's", async () => {
@@ -292,9 +292,11 @@ describe('FIX-COM-001: the record repositories', () => {
           ).map((f) => f.event.id),
         ).not.toContain(id);
         expect(
-          (await inTx((tx) => events.listFactsAwaitingPerson(tx, { limit: 1000 }))).map(
-            (r) => r.providerEventId,
-          ),
+          (
+            await inTx((tx) =>
+              events.listFactsAwaitingPerson(tx, { limit: 1000, unmatchedBefore: later(0) }),
+            )
+          ).map((r) => r.providerEventId),
         ).toContain(id);
         expect(await refusal(inTx((tx) => events.recordFactSweep(tx, awaiting(id))))).toEqual({
           code: 'COMMERCE_WRITE_CONFLICT',
@@ -306,6 +308,25 @@ describe('FIX-COM-001: the record repositories', () => {
         ]) {
           expect(constraintOf(await rejection(raw(sql, [id]))), sql).toBe(
             'provider_event_fact_sweeps_append_only',
+          );
+        }
+      });
+
+      test('G-COM-005-2: failed sweeps of a fact are numbered in order, append only', async () => {
+        const id = await keptFact();
+        const failed = (errorCode: string) =>
+          inTx((tx) =>
+            events.recordSweepFailure(tx, { providerEventId: id, errorCode, failedAt: later(20) }),
+          );
+        expect(await failed('INTERNAL')).toBe(1);
+        expect(await failed('DATABASE_SERIALIZATION_FAILURE')).toBe(2);
+        await expect(failed('not a code')).rejects.toThrow(/errorCode/);
+        for (const sql of [
+          'UPDATE commerce.provider_event_fact_sweep_failures SET attempt = 9 WHERE provider_event_id = $1',
+          'DELETE FROM commerce.provider_event_fact_sweep_failures WHERE provider_event_id = $1',
+        ]) {
+          expect(constraintOf(await rejection(raw(sql, [id]))), sql).toBe(
+            'provider_event_fact_sweep_failures_append_only',
           );
         }
       });

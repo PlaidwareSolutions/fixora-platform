@@ -153,6 +153,11 @@ export async function reconcilePaymentCommand(
     }
     const fact = result.fact;
     if (fact?.needsConfirmation !== true) throw notApplicable('NOTHING_TO_CONFIRM');
+    // G-COM-005-3: an item naming the payment may be inserted below before the payment is saved, so
+    // the payment is locked first, after the intent; a payment moved meanwhile is a stale version
+    const held = await runtime.payments.lockPayment(tx, paymentId);
+    if (held === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
+    requireExpectedVersion(held.version, input.expectedVersion);
     // FIX-COM-002 Part 2 (P2-D2): a fact a verified webhook settled is confirmed with Commerce's
     // record of that event as its source (the rules bind a PROVIDER_EVENT source to the evidence's
     // event id); a read-settled fact keeps the item as its source (Part 1, D-6)

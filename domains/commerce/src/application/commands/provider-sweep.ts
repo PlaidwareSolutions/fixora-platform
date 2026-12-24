@@ -29,7 +29,7 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
-import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
+import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import {
@@ -65,7 +65,9 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  * - still held within the margin: nothing written, the next run tries again;
  * - a dispute reported before its capture was recorded (G-COM-005-2): applied to its payment as a
  *   live report is, on the first run after a capture holds its charge. Until then it is not listed,
- *   and once past the margin each run counts it as awaiting a person (`fact_awaiting_capture`);
+ *   and once past the margin each run counts it as awaiting a person (`fact_awaiting_capture`,
+ *   after a day `fact_awaiting_unmatched_dispute`, when `listFactsAwaitingPerson` lists it too). A
+ *   failure is tried again on later runs; after five, or without a receipt, the payment gets an item;
  * - otherwise (a dispute that names no charge, a call Commerce never asked, held past the margin, no receipt): recorded
  *   `AWAITING_PERSON` with its reason; such a fact has no payment, so no item (G-COM-004-9).
  *
@@ -102,6 +104,10 @@ export const RECONCILE_PROVIDER_FACTS_SETTINGS = Object.freeze({
   readAttempts: 3,
   /** Between two automated reads of the same call. */
   readSpacingMs: 60 * 60 * 1000,
+  /** G-COM-005-2: failed attempts to apply one kept dispute before a person gets it. */
+  disputeAttempts: 5,
+  /** G-COM-005-2: after this a dispute whose charge no capture holds is listed for a person. */
+  unmatchedDisputeMs: 24 * 60 * 60 * 1000,
 });
 
 const RUN: AdvanceRun = Object.freeze({ actor: RECONCILE_PROVIDER_FACTS_ACTOR });
@@ -196,12 +202,20 @@ async function sweep(
       }
       count(`fact_${result}`);
     } catch (error) {
-      codes.add(isAppError(error) ? error.code : 'INTERNAL');
+      const code = isAppError(error) ? error.code : 'INTERNAL';
+      codes.add(code);
       count('fact_failed');
       // engineering limit, one failed attempt (the Part 1 review MAJOR-2 precedent): the fact is
-      // handed to a person so it cannot head every oldest-first batch
+      // handed to a person so it cannot head every oldest-first batch. A dispute that names its
+      // charge blocks the payout, so it is tried on later runs first (G-COM-005-2)
       try {
-        count(`fact_${await handToPerson(runtime, candidate.event.id, 'SWEEP_FAILED', now)}`);
+        count(
+          `fact_${
+            isKeptDispute(candidate)
+              ? await disputeFailed(runtime, candidate.event.id, code, now)
+              : await handToPerson(runtime, candidate.event.id, 'SWEEP_FAILED', now)
+          }`,
+        );
       } catch {
         count('fact_handoff_failed');
       }
@@ -209,12 +223,18 @@ async function sweep(
   }
 
   if (!interrupted) {
-    const unjoined = await database.transaction((tx) =>
-      runtime.providerEvents.countUnjoinedDisputes(tx, {
-        recordedBefore: new Date(now.getTime() - margin),
-      }),
+    const olderThan = (ms: number) =>
+      database.transaction((tx) =>
+        runtime.providerEvents.countUnjoinedDisputes(tx, {
+          recordedBefore: new Date(now.getTime() - ms),
+        }),
+      );
+    const unjoined = await olderThan(margin);
+    const unmatched = await olderThan(
+      Math.max(margin, RECONCILE_PROVIDER_FACTS_SETTINGS.unmatchedDisputeMs),
     );
-    if (unjoined > 0) outcomes.fact_awaiting_capture = unjoined;
+    if (unjoined > unmatched) outcomes.fact_awaiting_capture = unjoined - unmatched;
+    if (unmatched > 0) outcomes.fact_awaiting_unmatched_dispute = unmatched;
   }
 
   const providers = runtime.providers;
@@ -401,7 +421,11 @@ async function decide(
       ? `awaiting_${(extra.reason ?? 'UNKNOWN').toLowerCase()}`
       : outcome.toLowerCase();
   };
-  if (fact === null) return write('AWAITING_PERSON', { reason: 'NO_RECEIPT' });
+  if (fact === null) {
+    // G-COM-005-2: without its receipt a dispute is never applied; the payment it names gets an item
+    const itemId = await itemOfDispute(runtime, tx, kept);
+    return write('AWAITING_PERSON', { reason: 'NO_RECEIPT', itemId });
+  }
   if (settles(fact) && decision.settledFor !== operationOf(fact)) {
     // joined only after the settlement step looked at it: the next run settles it first
     return 'joined_late';
@@ -464,6 +488,65 @@ async function decide(
     settled = await onOpenIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
   }
   return write(OUTCOME_OF[settled.disposition], { itemId: settled.itemId });
+}
+
+/** G-COM-005-2: a dispute kept with no payment that names the charge it disputes. */
+const isKeptDispute = (kept: SweepFact): boolean =>
+  kept.fact.disposition === 'KEPT' && (kept.fact.dispute?.disputedReference ?? null) !== null;
+
+/** The item of a dispute that cannot be applied, on the payment it names; `null` for another fact. */
+async function itemOfDispute(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  kept: SweepFact,
+): Promise<string | null> {
+  const disputed = kept.fact.dispute?.disputedReference ?? null;
+  if (!isKeptDispute(kept) || disputed === null) return null;
+  const paymentId = await runtime.payments.lockPaymentOfCapture(tx, kept.event.provider, disputed);
+  if (paymentId === undefined) return null;
+  return handDisputeToPerson(runtime, tx, paymentId, {
+    source: {
+      kind: 'PROVIDER_EVENT',
+      providerEventId: kept.event.id,
+      eventId: kept.event.providerEventId,
+    },
+    providerEventId: kept.event.id,
+    actor: RUN.actor,
+  });
+}
+
+/**
+ * G-COM-005-2: a failed attempt on a kept dispute is recorded, and the next run tries again. At the
+ * limit the dispute is handed to a person as an item of its payment. When this fails too (the
+ * database is away) nothing is written, and the next run tries again.
+ */
+async function disputeFailed(
+  runtime: CommerceRuntime,
+  providerEventId: string,
+  errorCode: string,
+  now: Date,
+): Promise<string> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const kept = await runtime.providerEvents.loadSweepFact(tx, providerEventId, { lock: true });
+    if (kept === undefined || kept.swept) return 'already_swept';
+    const attempts = await runtime.providerEvents.recordSweepFailure(tx, {
+      providerEventId,
+      errorCode,
+      failedAt: now,
+    });
+    if (attempts < RECONCILE_PROVIDER_FACTS_SETTINGS.disputeAttempts)
+      return 'dispute_retried_later';
+    await runtime.providerEvents.recordFactSweep(tx, {
+      providerEventId,
+      restored: null,
+      settlement: null,
+      outcome: 'AWAITING_PERSON',
+      reason: 'SWEEP_FAILED',
+      reconciliationItemId: await itemOfDispute(runtime, tx, kept),
+      sweptAt: now,
+    });
+    return 'awaiting_sweep_failed';
+  });
 }
 
 /** A fact the sweep could not conclude, handed to a person once (P3-D12). */

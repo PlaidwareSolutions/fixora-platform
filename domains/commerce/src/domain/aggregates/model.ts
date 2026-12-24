@@ -334,6 +334,12 @@ export interface PaymentRepository {
   ): Promise<UnderVersion<'dispute', Dispute>>;
   listDisputes(tx: Transaction, paymentId: string): Promise<readonly Dispute[]>;
   /**
+   * G-COM-005-3: the payment, its row locked `FOR UPDATE` for the rest of the transaction. A writer
+   * that inserts a row naming the payment (a provider event, an item) before it saves the payment
+   * takes this first, after the lock of the call's record. `undefined` when there is none.
+   */
+  lockPayment(tx: Transaction, id: string): Promise<Payment | undefined>;
+  /**
    * FIX-COM-002 Part 12 (plan P12-D2): the payment a provider's capture reference belongs to, for a
    * dispute that names the disputed charge, its row locked `FOR UPDATE` for the rest of the
    * transaction (G-COM-005-3). `undefined` when no capture of that provider holds it.
@@ -675,6 +681,14 @@ export interface ProviderEventFactSweep {
   readonly sweptAt: Date;
 }
 
+/** A fact that awaits a person (`listFactsAwaitingPerson`). */
+export interface FactAwaitingPerson {
+  readonly providerEventId: string;
+  readonly reason: FactAwaitingReason;
+  /** When the sweep handed it over; for an unmatched dispute, when the report was recorded. */
+  readonly since: Date;
+}
+
 /** A kept fact with its event, for the provider sweep. */
 export interface SweepFact {
   readonly event: ProviderEvent;
@@ -734,17 +748,36 @@ export interface ProviderEventRepository {
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
-   * G-COM-005-2: whether the provider reported a dispute of a capture of this payment, whatever was
-   * done with the report (applied, kept for the sweep, or handed to a person).
+   * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
+   * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider
+   * declined is none, and a report whose item a person closed no longer counts.
    */
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
+  /**
+   * G-COM-005-2: whether such a report came before the capture and is not applied to the payment yet:
+   * the payment does not read `DISPUTED`, although the provider said it is.
+   */
+  hasUnjoinedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** G-COM-005-2: one failed attempt of the sweep on a fact; the number of them so far. */
+  recordSweepFailure(
+    tx: Transaction,
+    input: {
+      readonly providerEventId: string;
+      readonly errorCode: string;
+      readonly failedAt: Date;
+    },
+  ): Promise<number>;
   /** Written once per fact (`COMMERCE_WRITE_CONFLICT` twice); never changed. */
   recordFactSweep(tx: Transaction, input: ProviderEventFactSweep): Promise<ProviderEventFactSweep>;
-  /** P3-D5 (G-COM-004-9): the facts that await a person, oldest first, up to `limit`. */
+  /**
+   * P3-D5 (G-COM-004-9): the facts that await a person, oldest first, up to `limit`. G-COM-005-2: a
+   * dispute recorded before `unmatchedBefore` whose charge no capture holds is listed too, without
+   * being concluded, so a capture recorded later still joins it.
+   */
   listFactsAwaitingPerson(
     tx: Transaction,
-    input: { readonly limit: number },
-  ): Promise<readonly ProviderEventFactSweep[]>;
+    input: { readonly limit: number; readonly unmatchedBefore: Date },
+  ): Promise<readonly FactAwaitingPerson[]>;
 }
 
 // customer payment profile reference ------------------------------------------------------------

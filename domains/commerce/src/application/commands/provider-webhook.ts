@@ -318,6 +318,11 @@ async function record(
   const ask = fact.ask;
   const intent =
     ask.kind === 'RECORDED' ? await runtime.intents.lockIntent(tx, ask.operationId) : undefined;
+  // G-COM-005-3: the payment is locked before the event is inserted. That insert takes a shared lock
+  // on the payment through its foreign key and the save needs the stronger one, so two reports about
+  // two calls of one payment would each wait for the other. The order is every path's: the call's
+  // record, then the payment. A payout report saves no payment, so its shared lock is enough
+  if (intent !== undefined) await runtime.payments.lockPayment(tx, intent.paymentId);
   // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a
   // payment intent; its release intent is locked as a payment intent is
   const release =

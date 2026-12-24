@@ -834,6 +834,18 @@ export function createPaymentRepository(): PaymentRepository {
       return Object.freeze(rows.map(toDispute));
     },
 
+    async lockPayment(tx: Transaction, id) {
+      assertTransaction(tx, 'lockPayment');
+      assertThat(isUuid(id), 'lockPayment', 'id', 'a lowercase uuid');
+      const row = (
+        await tx.query<PaymentRow>(
+          `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments WHERE id = $1 FOR UPDATE`,
+          [id],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toPayment(row);
+    },
+
     async lockPaymentOfCapture(tx: Transaction, provider, providerReference) {
       const operation = 'lockPaymentOfCapture';
       assertTransaction(tx, operation);
