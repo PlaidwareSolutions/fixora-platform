@@ -429,7 +429,8 @@ export interface ReleasePayoutInput extends PayoutCommandInput {
  * `ReleasePayout`, the ask (P3-D6; OD-W6-07 option A: a person releases each eligible payout). No
  * provider composed refuses before any write; a member of the payee company is refused (the
  * OD-COM-002-03 placeholder, as a confirmation's, ADR-0019 PC-5a); the rule and the facts are read
- * again and the rule refuses anything not eligible (`COMMERCE_PAYOUT_NOT_ELIGIBLE`). `HOLD ->
+ * again and the rule refuses anything not eligible (`COMMERCE_PAYOUT_NOT_ELIGIBLE`); a person who
+ * closed an item about a dispute of the payment is refused (G-COM-005-4). `HOLD ->
  * RELEASE_PENDING`, the intent recorded with a fresh operation id BEFORE any call (PC-4), audited.
  */
 export async function releasePayoutCommand(
@@ -511,6 +512,10 @@ async function askRelease(
       throw new Error('RetryFailedPayout: a failed payout with a release request still open');
     }
     const retried = earlier.at(-1);
+    // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
+    if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
+    }
     // Part 14 (P14-D3): the provider may have made the payout it also reported failed
     if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
       throw precondition('EARLIER_ANSWER_IN_CONFLICT');

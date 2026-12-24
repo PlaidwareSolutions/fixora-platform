@@ -18,7 +18,11 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 3. **A dispute has ended:** leave the item open and ask the commerce lead. The rule for ended disputes covers only a dispute that Fixora recorded.
 4. **There is no dispute of this charge:** close the item (`ResolveReconciliationItem`) and write in the reason what you looked at and when.
 
-**Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer (G-COM-005-4). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
+**Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
+
+## Two people
+
+Whoever closes an item about a dispute can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
 ## The payout after a recorded dispute has ended
 
@@ -27,7 +31,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | What happened | The contractor's payout |
 | --- | --- |
 | The dispute is open | Refused |
-| `WON`, and every item is closed | A staff member can release it, if every other check passes |
+| `WON`, and every item is closed | A staff member who closed none of the items can release it, if every other check passes |
 | `WON`, and an item is still open | Refused until it is closed |
 | `LOST` | Refused. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | Refused. Ask the commerce lead |
@@ -48,4 +52,4 @@ A long reference number is sometimes refused by chance. Write only its last four
 ## Before this version reaches Staging
 
 1. **Look for open `PROVIDER_FACT_REFUSED` items about a dispute.** The version before this one (pull request #734) used that kind also for a dispute Fixora could not record. Their kind does not change. Treat each as `DISPUTE_NOT_RECORDED` above.
-2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again.
+2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.

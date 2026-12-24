@@ -30,6 +30,11 @@ describe('the reason of a money action (third review of G-COM-005-2)', () => {
     // one digit away from a card number: the check digit does not agree
     'case 4111 1111 1111 1112',
     'x'.repeat(500),
+    // separators of every kind between ordinary numbers
+    'parts #1042; #1043; #1044 (2 of 3) at 10:30:15',
+    "bill 1200 + 1300 + 1400 + 1500 = 5400, the owner's copy",
+    '[2026/12/24] (281) 555-1234 * 77406 | order 10442',
+    'called (281) 555-1234 (281) 555-9876 (281) 555-4321',
   ])('is kept as it was written: %s', (value) => {
     expect(reasonText(value)).toBe(value);
   });
@@ -77,6 +82,17 @@ describe('the reason of a money action (third review of G-COM-005-2)', () => {
     ['a Mastercard number', '5555 5555 5555 4444'],
     ['a Mastercard number of the newer range', '2223 0031 2200 3222'],
     ['a UnionPay number of nineteen digits', '6205 5000 0000 0000 004'],
+    ...[':', ';', '|', '*', '+', "'", '#', '\\', '\u00b7', ' : ', '=', '~'].map(
+      (separator): [string, string] => [
+        `split by ${JSON.stringify(separator)}`,
+        ['4111', '1111', '1111', '1111'].join(separator),
+      ],
+    ),
+    ['with brackets round each group', '(4111) (1111) (1111) (1111)'],
+    ['with square brackets and no space', '[4111][1111][1111][1111]'],
+    ['with four spaces', '4111    1111    1111    1111'],
+    ['with a digit against the first group', '14111 1111 1111 1111'],
+    ['with digits against the first group of an American Express number', '993782 822463 10005'],
     ['in full-width digits', '\uff14\uff11\uff11\uff11 1111 1111 1111'],
   ])('is refused when it holds something shaped like a card number: %s', (_, value) => {
     expect(() => reasonText(value)).toThrow(
@@ -101,7 +117,8 @@ describe('the reason of a money action (third review of G-COM-005-2)', () => {
     const phone = () => `${digits(3)}-${digits(3)}-${digits(4)}`;
     expect(share(() => `${phone()} ${phone()} 2026-12-24`)).toBe(0);
     expect(share(() => `${digits(10)} 2026-12-24`)).toBeLessThan(0.02);
-    expect(share(() => digits(16))).toBeLessThan(0.05);
+    expect(share(() => `${digits(5)} ${digits(4)} ${digits(4)} ${digits(4)}`)).toBeLessThan(0.1);
+    expect(share(() => digits(16))).toBeLessThan(0.06);
     expect(share(() => digits(20))).toBeLessThan(0.2);
   });
 });

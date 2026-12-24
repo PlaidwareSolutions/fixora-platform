@@ -401,7 +401,12 @@ async function withholdIfNotEligible(
         return 'NOT_ELIGIBLE';
       }
       // Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the retry
-      return (await earlierAnswerInConflict(runtime, tx, payout.id)) ? 'NOT_ELIGIBLE' : 'ELIGIBLE';
+      if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
+      // G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the release
+      const { reconciliation } = runtime;
+      return (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId))
+        ? 'NOT_ELIGIBLE'
+        : 'ELIGIBLE';
     });
   } catch {
     state = 'UNKNOWN';

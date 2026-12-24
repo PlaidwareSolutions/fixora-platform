@@ -189,6 +189,8 @@ export const PRECONDITIONS = Object.freeze([
   'DISPUTE_UNKNOWN',
   // G-COM-005-2: a dispute of the capture was reported and is not joined to the payment yet
   'DISPUTE_REPORTED',
+  // G-COM-005-4: this person closed an item about a dispute of the payment; another must act
+  'SECOND_PERSON_NEEDED',
   // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
   'EARLIER_ANSWER_IN_CONFLICT',
   // review m3: the provider names another payout object than the one recorded
