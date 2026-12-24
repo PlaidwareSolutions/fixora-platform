@@ -364,7 +364,9 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     await bothRead(payoutId, 'NOT_ELIGIBLE');
 
     // the job holds the eligible payout; a person releases it
-    expect(await commerce.jobs.evaluatePayouts()).toMatchObject({ outcomes: { evaluation_held: 1 } });
+    expect(await commerce.jobs.evaluatePayouts()).toMatchObject({
+      outcomes: { evaluation_held: 1 },
+    });
     await bothRead(payoutId, 'HOLD');
     const heldVersion = (await commerce.queries.getPayoutAsStaff(payoutId)).version;
     const release = await inTx((tx) =>
