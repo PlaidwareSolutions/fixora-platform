@@ -95,9 +95,9 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
   - **What may settle it.** Either of two things settles the call record: a status read bound to that operation (by the provider reference the record already holds, or else by the operation id), or a verified webhook joined to that call (PC-7). Whether the payment then moves on by itself is PC-5a.
   - **When a read settles it.** Only if it finds the operation's own subject declined, or succeeded with exactly the asked amount. A read that finds nothing is not proof that nothing happened. A pending operation, another subject, another reference or another amount leaves the call unclear.
   - **Without criterion 13,** a call whose answer was lost before the provider named its reference can be settled by neither a read nor a webhook: the record holds only Fixora's id, and the provider cannot be asked by it. Every such call goes to a person.
-  - **A pending answer** (the provider accepted the request but will tell the final result later) keeps its row "pending". The final result arrives as a webhook joined by the reference the row holds, or as an observed provider fact, and is applied without a person, because the answer was not lost. A read does not change a pending row.
+  - **A pending answer** (the provider accepted the request but will tell the final result later) keeps its row "pending". The final result arrives as a webhook joined by the reference the row holds, or as an observed provider fact (which a person confirms), and is applied without a person, because the answer was not lost. A read does not change a pending row.
 
-    **Proposed amendment 2026-12-24 (G-COM-002-10; NOT in force until this pull request merges; the direction was approved by a part-owner on 2026-12-24, conditions 1(b) and "then paid" in 5 still to be confirmed): a person may ask about a payout the provider never reported on.** For this one case it replaces "A read does not change a pending row". Every condition must hold:
+    **Amendment 2026-12-24 (G-COM-002-10; approved by a part-owner on 2026-12-24): a person may ask about a payout the provider never reported on.** For this one case it replaces "A read does not change a pending row". Every condition must hold:
     1. The call is a payout, and its row is "pending" and holds the provider's reference. Commerce has applied no paid or failed result for it, and it is the payout's latest attempt. Either (a) its release request is still open and has been handed to a person, or (b) the payout is `RELEASED` and no paid or failed report has been applied.
     2. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job asks. They may ask again until a result is confirmed; the latest answer replaces the earlier one.
     3. The read is bound to the recorded reference and sends nothing that could move money.
@@ -190,6 +190,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
   - a repeated completion, its in-process retries, and a late answer that conflicts with a webhook that settled the call first;
   - the lease lapsing into reconciliation;
   - settling by a bound read (nothing found, pending, another subject or amount, and a match);
+  - when the amendment of 2026-12-24 is built (it is not yet): a person's read of a payout never reported on, before and after `payout.created`; a webhook before, during and after the read; an old read never confirmed over a newer webhook; and a paid report that arrives before the created one;
   - matching webhooks and reads, held facts matched again after the answer is saved, and a raise or charge never matched by a reference alone;
   - a matched webhook settling a lost answer only after its own transaction is saved;
   - stored amounts and provider times, and a replay returning the same fact;
