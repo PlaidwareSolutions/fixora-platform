@@ -592,9 +592,13 @@ Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) an
 
 - A dispute can be reported before the answer of the capture it disputes is recorded. The report is kept with the stage and the disputed charge it stated.
 - A payout is not eligible (`DISPUTE_RECORDED`) while a reported dispute of its payment's capture is not dealt with: not yet joined to the payment, or refused by the rules and still with a person. When a staff member closes that item with a reason, the report no longer counts. A report the provider declines never counts.
-- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, or without a receipt, a person gets an item on the payment.
+- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, counted at least 30 minutes apart, or without a receipt, a person gets an item on the payment. Its kind is `DISPUTE_NOT_RECORDED`: the dispute may be real, so staff close it only after seeing at the provider that no dispute of the charge is open.
 - Until a capture holds the charge the report stays open and each run counts it. After one day it is listed among the facts that await a person.
-- `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`.
+- `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`. Three cases differ:
+  - without a receipt, refunds wait until staff close the item;
+  - after five failures, the same;
+  - when the rules refuse the report, refunds are allowed again once the sweep has concluded it, while the payout stays refused until staff close the item.
+- **Reasons of money actions.** A reason needs a visible character and is refused when it holds a payment card number: a known number range and length, with a valid check digit, written whole or in groups. The refusal says so (`details.problem`). One rule for every command that takes a reason. It looks for card numbers only: bank account numbers, social security numbers, security codes and keys are not detected and must never be typed.
 
 # Amendment 2026-12-24: a payout the provider never reported on (G-COM-002-10; sections 7, 14 and 15)
 
@@ -607,7 +611,25 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
 - **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.
 
+# Amendment 2026-12-24: the payout after a dispute has ended (G-COM-005-2; sections 5 and 7)
+
+**Status: in force for test money only, decided by a part-owner on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). The owners look at it again with counsel before real money; this blocks live keys.** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "The payout after a dispute has ended". The text above is unchanged; this amendment adds to it. The provider names the outcome from the merchant's side: `WON` means the homeowner lost, `LOST` means the homeowner won.
+
+1. **While a dispute is open, its payment's payout is refused.** Unchanged.
+2. **The homeowner lost.** When the provider closes the dispute with the outcome `WON` (the charge stands), that dispute no longer refuses the payout, but only if all of these hold:
+   - a. The payment has exactly one recorded dispute, and its outcome is `WON`.
+   - b. Every dispute report Fixora holds for the payment was applied to that dispute or kept as a report about it. A report belongs to the payment through the payment itself, the disputed charge or the dispute's own reference. One report that was refused, is still waiting, lost its receipt or failed too often keeps the payout refused, even after a person closes its item. **This is deliberately strict:** a refused payout can be looked at again, a wrong one cannot be taken back.
+   - c. No report contradicts the result. None has another closing outcome, and none that shows the dispute open (opened, updated, funds withdrawn) is dated by the provider at or after the closing report. A report whose stage was not kept counts as contradicting.
+   - d. A person has closed every item about the dispute. When 2c refuses a payout after a win, one `PROVIDER_FACT_REFUSED` item tells a person, whichever report came first (G-COM-005-8). Closing an item with a reason does not by itself make a, b or c true.
+3. **The homeowner won (`LOST`).** The payout stays refused until the owner decides who bears the loss (G-COM-005-6).
+4. **Closed any other way (`OTHER`).** The payout stays refused and a person looks at it.
+5. **A second dispute that Fixora can link to the payment, or `LOST` reported after `WON`, keeps the payout refused.** One that names a new reference and a charge no capture holds is not linked, so it is not seen (G-COM-005-7). Fixora records neither: the report is refused and an item is opened, and that refused report is what 2b sees. No command lifts this refusal (G-COM-005-5).
+6. **The payment stays `DISPUTED`.** When 2 holds, and only then, the payout rule treats the payment as captured, so neither `DISPUTE_RECORDED` nor `PAYMENT_NOT_CAPTURED` is given. In every other case a `DISPUTED` payment gives both. Any other payment state still gives `PAYMENT_NOT_CAPTURED`.
+7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
+
+**Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
 # Amendment 2026-12-24: old operation keys expire (FIX-COM-004 Part 4; section 14)
 
-- `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (FD-14 statement 8). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
-- No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated provider call is the call's own record (ADR-0019) and the state of the payment or payout, and neither expires.
+- `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
+- No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.

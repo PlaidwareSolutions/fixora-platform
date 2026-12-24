@@ -1281,11 +1281,11 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'SERVICE_AGGREGATE_OPERATION_RETENTION',
       ],
-      // FIX-COM-004 Part 4 (FIX-COM-001 section 7): activated with its expiry operation
+      // FIX-COM-004 Part 4: statement 8 does not name these keys; the owner decision of 2026-12-24 does
       [
         'commerce-aggregate-operation',
         { days: 30 },
-        'FD-14 statement 8',
+        'Owner decision 2026-12-24, payment operation keys',
         'COMMERCE_AGGREGATE_OPERATION_RETENTION',
       ],
       // FIX-ENG-004 D-13 (FIX-ENG-001 section 7): activated with its expiry operation
@@ -1311,11 +1311,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
     ]);
     expect(exportDecision).not.toBe('');
+    const OTHER_SOURCES: Readonly<Record<string, string>> = {
+      'identity-privacy-export': exportDecision,
+      'commerce-aggregate-operation': readFileSync(
+        join(
+          repositoryRoot,
+          'docs',
+          '01-business',
+          'founder-decisions',
+          'owner-decision-2026-12-24-payment-operation-keys-30-days.md',
+        ),
+        'utf8',
+      ),
+    };
     for (const entry of active) {
-      expect(
-        entry.id === 'identity-privacy-export' ? exportDecision : statement8,
-        entry.id,
-      ).toContain(entry.sourceText);
+      expect(OTHER_SOURCES[entry.id] ?? statement8, entry.id).toContain(entry.sourceText);
     }
     expect(statement8).toContain('**supersedes**');
   });

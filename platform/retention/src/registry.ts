@@ -68,6 +68,9 @@ const FD14_STATEMENT_8 = 'FD-14 statement 8';
 /** `docs/01-business/founder-decisions/founder-round-15.md`, the export file retention decision. */
 const FOUNDER_ROUND_15_OD_ID_006_02 = 'Founder round 15, OD-ID-006-02';
 
+/** `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`. */
+const OWNER_2026_12_24_PAYMENT_KEYS = 'Owner decision 2026-12-24, payment operation keys';
+
 const SERVICE_OWNER = '@fixora/domain-service-execution';
 const SERVICE_RECORD_REASON =
   'Founder round 17 (OD-W5-11 option A) keeps work-order records under a deferred retention class until the founder and counsel name a period (FD-14 follow-up F-4); nothing is purged by a job and the schema refuses DELETE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
@@ -748,11 +751,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     table: 'commerce.aggregate_operations',
     classification: 'INTERNAL',
     description:
-      'Stored idempotency keys of the Commerce domain operations (commerce.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Activated by FIX-COM-004 Part 4 as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read FD-14 statement 8: a domain operation key is a stored idempotency key. Not the provider-call records, which are kept.',
+      'Stored idempotency keys of the Commerce domain operations (commerce.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Activated by FIX-COM-004 Part 4 under the owner decision of 2026-12-24, which covers this table only (FD-14 statement 8 names HTTP keys, not these). Not the payment, refund, payout or provider-call records, which are kept.',
     status: 'active',
     window: Object.freeze({ days: 30 }),
-    source: FD14_STATEMENT_8,
-    sourceText: 'stored HTTP idempotency keys 30 days',
+    source: OWNER_2026_12_24_PAYMENT_KEYS,
+    sourceText: 'is deleted 30 days after it was saved',
     operation: 'COMMERCE_AGGREGATE_OPERATION_RETENTION',
   }),
   // FIX-ENG-001 (D-13): every table of the engagement schema, deferred

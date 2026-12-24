@@ -1,5 +1,9 @@
 import * as testing from '@fixora/platform-database/testing';
-import { RETENTION_CLASSES, windowParams } from '@fixora/platform-retention';
+import {
+  MAX_RETENTION_BATCH_SIZE,
+  RETENTION_CLASSES,
+  windowParams,
+} from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { newId, useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
@@ -20,7 +24,7 @@ const retentionActor = { type: 'system' as const, id: RETENTION_EXPIRY_ACTOR_ID 
 const asOf = new Date('2026-11-24T12:00:00.000Z');
 const cutoff = new Date(asOf.getTime() - 30 * 86_400_000);
 
-describe('FIX-COM-004: retention of commerce.aggregate_operations (FD-14 statement 8)', () => {
+describe('FIX-COM-004: retention of commerce.aggregate_operations (owner decision 2026-12-24)', () => {
   const { db } = useTestDatabase(testing, { beforeAll, afterAll });
 
   async function operation(paymentId: string, recordedAt: Date): Promise<string> {
@@ -51,7 +55,7 @@ describe('FIX-COM-004: retention of commerce.aggregate_operations (FD-14 stateme
       COMMERCE_AGGREGATE_OPERATION_RETENTION.expire(tx, { actor, asOf, cutoff, batchSize }),
     );
 
-  test('the registry holds the class with the FD-14 window of 30 days, and this is its operation', () => {
+  test('the registry holds the class with the decided window of 30 days, and this is its operation', () => {
     const entry = RETENTION_CLASSES.find(
       (candidate) => candidate.id === COMMERCE_AGGREGATE_OPERATION_CLASS_ID,
     );
@@ -59,7 +63,7 @@ describe('FIX-COM-004: retention of commerce.aggregate_operations (FD-14 stateme
       status: 'active',
       table: 'commerce.aggregate_operations',
       window: { days: 30 },
-      source: 'FD-14 statement 8',
+      source: 'Owner decision 2026-12-24, payment operation keys',
       operation: 'COMMERCE_AGGREGATE_OPERATION_RETENTION',
     });
     expect(entry?.status === 'active' ? windowParams(entry.window) : null).toEqual({
@@ -96,6 +100,53 @@ describe('FIX-COM-004: retention of commerce.aggregate_operations (FD-14 stateme
     expect(await remaining(paymentId)).toHaveLength(1);
   });
 
+  test('the oldest key goes first, and the oldest overdue one is the one reported', async () => {
+    await expire(500);
+    const paymentId = newId();
+    const at = (seconds: number) => new Date(cutoff.getTime() - seconds * 1000);
+    // written newest first, so the order of writing is not the order of age
+    const [newest, middle, oldest] = [
+      await operation(paymentId, at(1)),
+      await operation(paymentId, at(20)),
+      await operation(paymentId, at(300)),
+    ];
+    const overdue = () =>
+      db().transaction((tx) =>
+        COMMERCE_AGGREGATE_OPERATION_RETENTION.oldestOverdue(tx, { asOf, cutoff }),
+      );
+    expect(await overdue()).toEqual(at(300));
+    expect((await expire(1)).deleted).toBe(1);
+    expect((await remaining(paymentId)).sort()).toEqual([newest, middle].sort());
+    expect(oldest).not.toBe(middle);
+    expect(await overdue()).toEqual(at(20));
+    expect((await expire(1)).deleted).toBe(1);
+    expect(await remaining(paymentId)).toEqual([newest]);
+  });
+
+  test('a key another transaction holds is left for a later run; the job never waits for it', async () => {
+    const paymentId = newId();
+    const held = await operation(paymentId, new Date(cutoff.getTime() - 2000));
+    await operation(paymentId, new Date(cutoff.getTime() - 1000));
+    await db().transaction(async (holder) => {
+      await holder.query(
+        'SELECT 1 FROM commerce.aggregate_operations WHERE operation_id = $1 FOR UPDATE',
+        [held],
+      );
+      // waiting for the held key would fail here instead of hanging
+      await db().transaction(async (tx) => {
+        await tx.query("SET LOCAL lock_timeout = '1s'");
+        await COMMERCE_AGGREGATE_OPERATION_RETENTION.expire(tx, {
+          actor: retentionActor,
+          asOf,
+          cutoff,
+          batchSize: 500,
+        });
+      });
+      expect(await remaining(paymentId)).toEqual([held]);
+    });
+    expect((await expire(500)).deleted).toBe(1);
+  });
+
   test('only the registered retention-expiry actor may expire: a user, another system actor and a bad batch are refused before a statement', async () => {
     for (const actor of [
       { type: 'user' as const, id: newId() },
@@ -106,6 +157,10 @@ describe('FIX-COM-004: retention of commerce.aggregate_operations (FD-14 stateme
       await expect(expire(10, actor)).rejects.toThrow(TypeError);
     }
     await expect(expire(0)).rejects.toThrow(TypeError);
+    await expect(expire(MAX_RETENTION_BATCH_SIZE + 1)).rejects.toThrow(TypeError);
+    expect(await expire(MAX_RETENTION_BATCH_SIZE)).toEqual({
+      deleted: expect.any(Number) as number,
+    });
     await expect(
       db().transaction((tx) =>
         COMMERCE_AGGREGATE_OPERATION_RETENTION.expire(tx, {

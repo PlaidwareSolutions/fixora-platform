@@ -214,7 +214,7 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
   'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   'service-aggregate-operation': SERVICE_AGGREGATE_OPERATION_RETENTION,
-  // FIX-COM-004 Part 4: the Commerce operation keys, 30 days (FD-14 statement 8)
+  // FIX-COM-004 Part 4: the Commerce operation keys, 30 days (owner decision 2026-12-24)
   'commerce-aggregate-operation': COMMERCE_AGGREGATE_OPERATION_RETENTION,
   // FIX-ENG-004 D-13: the Engagement operation keys, 30 days (FD-14 statement 8)
   'engagement-aggregate-operation': ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,

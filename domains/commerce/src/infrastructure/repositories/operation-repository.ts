@@ -11,7 +11,7 @@ import { assertTransaction, write } from './sql.js';
 /**
  * The idempotency key of a domain operation (FIX-COM-001 decision D-16). The HTTP store stays
  * FIX-API-003's, and the provider-call record (claim-then-complete with a lease) is the ADR of
- * OD-W6-24's, not this table. FD-14 statement 8 keeps keys 30 days: the retention class
+ * OD-W6-24's, not this table. A key is kept 30 days (owner decision 2026-12-24): the retention class
  * `commerce-aggregate-operation` is active since FIX-COM-004 Part 4, whose expiry operation deletes
  * through `expireOperations` (the table has no delete guard for this reason).
  */

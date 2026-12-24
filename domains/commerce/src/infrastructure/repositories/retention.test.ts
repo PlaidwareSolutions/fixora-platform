@@ -61,7 +61,7 @@ describe('FIX-COM-001 D-14: one retention class per commerce table', () => {
         expect(entry).toMatchObject({
           status: 'active',
           window: { days: 30 },
-          source: 'FD-14 statement 8',
+          source: 'Owner decision 2026-12-24, payment operation keys',
           operation: 'COMMERCE_AGGREGATE_OPERATION_RETENTION',
         });
         continue;

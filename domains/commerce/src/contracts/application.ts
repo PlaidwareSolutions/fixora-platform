@@ -230,7 +230,7 @@ export {
   type CommerceRetentionEntry,
   type HeldReport as CommerceHeldReport,
 } from '../application/commands/erasure-held-report.js';
-// FIX-COM-004 Part 4: the operation-key expiry, bound by fixora-worker (FD-14 statement 8)
+// FIX-COM-004 Part 4: the operation-key expiry, bound by fixora-worker (owner decision 2026-12-24)
 export {
   COMMERCE_AGGREGATE_OPERATION_CLASS_ID,
   COMMERCE_AGGREGATE_OPERATION_RETENTION,

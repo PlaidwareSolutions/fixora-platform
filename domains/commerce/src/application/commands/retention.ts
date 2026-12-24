@@ -12,8 +12,8 @@ import type { OperationRepository } from '../../domain/aggregates/model.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 
 /**
- * The expiry operation of the retention class `commerce-aggregate-operation` (FD-14 statement 8;
- * FIX-COM-001 plan section 7; FIX-COM-004 plan Part 4): `expire` deletes, within one batch, the stored
+ * The expiry operation of the retention class `commerce-aggregate-operation` (owner decision
+ * 2026-12-24; FIX-COM-004 plan Part 4): `expire` deletes, within one batch, the stored
  * idempotency keys of `commerce.aggregate_operations` recorded at or before the cutoff. The window is
  * the registry's (`platform/retention/src/registry.ts`), never this package's: the job passes the
  * cutoff. It accepts only the registered system actor `retention-expiry` and refuses any other actor
@@ -21,8 +21,8 @@ import { operationRepository } from '../../infrastructure/repositories/operation
  * no identifier.
  *
  * Deleting an old key allows no second money action: every key is a fresh id made in the command that
- * records it, and what stops a second provider call is the call's own record (ADR-0019) and the
- * payment's or payout's state, none of which expires.
+ * records it, and what stops a repeat is the version the request names, the call's own record (ADR-0019)
+ * and the payment's or payout's state, none of which expires.
  */
 
 export const COMMERCE_AGGREGATE_OPERATION_CLASS_ID = 'commerce-aggregate-operation';
