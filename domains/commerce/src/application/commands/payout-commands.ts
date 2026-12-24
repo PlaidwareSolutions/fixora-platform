@@ -2,9 +2,9 @@ import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import {
-  type PendingPayoutFinding,
-  type PendingPayoutRead,
-  latestPendingPayoutRead,
+  type SilentPayoutFinding,
+  type SilentPayoutRead,
+  latestSilentPayoutRead,
 } from '@fixora/platform-payments';
 import { isNoActiveVersion } from '@fixora/platform-policy';
 
@@ -97,7 +97,8 @@ export interface PayoutReleaseRequestDto {
    * to confirm; `null` when nobody asked.
    */
   readonly provider_read: {
-    readonly found: PendingPayoutFinding;
+    readonly id: string;
+    readonly found: SilentPayoutFinding;
     readonly read_at: string;
   } | null;
 }
@@ -125,7 +126,7 @@ export function toPayoutDto(payout: Payout): PayoutDto {
 
 export function toReleaseRequestDto(
   intent: PayoutReleaseIntent,
-  read: PendingPayoutRead | undefined,
+  read: SilentPayoutRead | undefined,
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
@@ -136,7 +137,7 @@ export function toReleaseRequestDto(
     provider_read:
       read === undefined
         ? null
-        : Object.freeze({ found: read.finding, read_at: read.readAt.toISOString() }),
+        : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
   });
 }
 
@@ -153,7 +154,7 @@ export async function getPayoutAsStaff(
     const requests: PayoutReleaseRequestDto[] = [];
     for (const intent of intents) {
       requests.push(
-        toReleaseRequestDto(intent, await latestPendingPayoutRead(tx, intent.operationId)),
+        toReleaseRequestDto(intent, await latestSilentPayoutRead(tx, intent.operationId)),
       );
     }
     return Object.freeze({

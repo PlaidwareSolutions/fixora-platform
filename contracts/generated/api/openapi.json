@@ -1145,7 +1145,7 @@
       "post": {
         "operationId": "reconcilePayout",
         "summary": "Reconcile a payout release call (staff)",
-        "description": "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; refused while a provider report disagrees); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
+        "description": "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -55746,7 +55746,7 @@
         }
       },
       "ReconcilePayoutRequest": {
-        "description": "A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit.",
+        "description": "A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10).",
         "type": "object",
         "required": [
           "expected_version",
@@ -55775,6 +55775,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "provider_read_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -56308,7 +56312,7 @@
         }
       },
       "PayoutReleaseRequestStatus": {
-        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it).",
+        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).",
         "type": "object",
         "required": [
           "operation_id",
@@ -56359,11 +56363,16 @@
               "null"
             ],
             "required": [
+              "id",
               "found",
               "read_at"
             ],
             "additionalProperties": false,
             "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
               "found": {
                 "type": "string",
                 "enum": [

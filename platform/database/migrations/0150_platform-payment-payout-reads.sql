@@ -17,6 +17,9 @@
 
 CREATE TABLE platform.payment_payout_reads (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- what a person who confirms names, so a newer read is never confirmed unseen
+  read_id uuid NOT NULL DEFAULT gen_random_uuid()
+    CONSTRAINT payment_payout_reads_read_id_key UNIQUE,
   operation_id uuid NOT NULL REFERENCES platform.payment_provider_calls (operation_id),
   finding text NOT NULL CONSTRAINT payment_payout_reads_finding_check
     CHECK (finding IN ('PAID', 'FAILED', 'NOTHING')),

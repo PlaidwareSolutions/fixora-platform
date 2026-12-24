@@ -19,7 +19,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { disagreesWithUnconfirmedRead, recordPaid } from './payout-silence.js';
+import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
 import { handOver } from './runtime.js';
 
 /**
@@ -43,6 +43,8 @@ import { handOver } from './runtime.js';
  * - A paid or failed report that disagrees with a person's read nobody confirmed yet moves nothing
  *   and opens an item of its own; the release stays as it is, so a person may read again (ADR-0019
  *   PC-5, amendment 2026-12-24).
+ * - A paid report that arrives while a failure of the same payout was reported and not applied moves
+ *   nothing either, whatever a read found: a person reconciles the two (review H1, PC-9).
  * - The same fact again changes nothing.
  */
 export interface PayoutFactSettled {
@@ -123,6 +125,9 @@ export async function applyPayoutFact(
       opened.kind === 'RECONCILIATION' ? opened.reconciliationItemId : null,
     );
   };
+  const conflictsWithKept = async (): Promise<boolean> =>
+    (await disagreesWithUnconfirmedRead(tx, payout, intent, fact)) ||
+    (await failureAwaits(runtime, tx, payout, intent, fact));
   const unsettledKind: ReconciliationKind =
     fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'PROVIDER_ANSWER_CONFLICT';
 
@@ -160,7 +165,7 @@ export async function applyPayoutFact(
       }
       return unlinked('PROVIDER_ANSWER_CONFLICT');
     }
-    if (await disagreesWithUnconfirmedRead(tx, payout, intent, fact)) {
+    if (await conflictsWithKept()) {
       return unlinked('PROVIDER_ANSWER_CONFLICT');
     }
     // the release was applied: only a paid report moves the payout; anything else is compared
@@ -194,7 +199,7 @@ export async function applyPayoutFact(
 
   // the open intent: a fact that contradicts the call's own recorded answer is never applied
   if (await context.contradicts()) return linked('PROVIDER_ANSWER_CONFLICT', true);
-  if (await disagreesWithUnconfirmedRead(tx, payout, intent, fact)) {
+  if (await conflictsWithKept()) {
     return unlinked('PROVIDER_ANSWER_CONFLICT');
   }
   let applied;
