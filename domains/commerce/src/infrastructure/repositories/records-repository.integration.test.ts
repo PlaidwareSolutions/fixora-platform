@@ -51,6 +51,7 @@ describe('FIX-COM-001: the record repositories', () => {
       amount: usd(12_550n),
       echoedOperationId: newId(),
       ask: { kind: 'HELD' as const },
+      dispute: null,
       needsConfirmation: false,
       disposition: 'HELD' as const,
       reconciliationItemId: null,
@@ -79,11 +80,11 @@ describe('FIX-COM-001: the record repositories', () => {
         constraintOf(
           await rejection(
             raw(
-              'TRUNCATE commerce.provider_event_fact_sweeps, commerce.provider_event_fact_amounts, commerce.provider_event_facts',
+              'TRUNCATE commerce.provider_event_fact_sweep_failures, commerce.provider_event_fact_sweeps, commerce.provider_event_fact_amounts, commerce.provider_event_facts',
             ),
           ),
         ),
-      ).toMatch(/^provider_event_fact(s|_amounts|_sweeps)_append_only$/);
+      ).toMatch(/^provider_event_fact(s|_amounts|_sweeps|_sweep_failures)_append_only$/);
     });
 
     test("a joined ask keeps its operation id and amount; the shape rules are the schema's", async () => {
@@ -170,6 +171,59 @@ describe('FIX-COM-001: the record repositories', () => {
       ).toBe('provider_event_facts_ask_operation_echoed_check');
     });
 
+    test('G-COM-005-2 (migration 0149): a dispute keeps its stage and charge, and only a dispute may', async () => {
+      const kept = async (dispute: unknown, subject = 'DISPUTE') => {
+        const event = await eventOf(`evt_${newId()}`);
+        return inTx((tx) =>
+          events.recordProviderEventFact(tx, {
+            ...held(event.id),
+            subject,
+            echoedOperationId: null,
+            ask: subject === 'DISPUTE' ? { kind: 'NONE' } : { kind: 'HELD' },
+            disposition: subject === 'DISPUTE' ? 'KEPT' : 'HELD',
+            dispute: dispute as never,
+          }),
+        );
+      };
+      for (const dispute of [
+        { stage: 'OPENED', disputedReference: `pi_${newId()}` },
+        { stage: 'CLOSED_WON', disputedReference: null },
+        null,
+      ]) {
+        const fact = await kept(dispute);
+        expect(fact.dispute).toEqual(dispute);
+        const again = await inTx((tx) => events.loadProviderEventFact(tx, fact.providerEventId));
+        expect(again).toEqual(fact);
+      }
+      for (const [dispute, subject] of [
+        [{ stage: 'WON', disputedReference: null }, 'DISPUTE'],
+        [{ stage: 'OPENED', disputedReference: 'a b' }, 'DISPUTE'],
+        [undefined, 'DISPUTE'],
+        [{ stage: 'OPENED', disputedReference: null }, 'CAPTURE'],
+      ] as const) {
+        await expect(kept(dispute, subject)).rejects.toThrow(TypeError);
+      }
+      for (const [stage, reference, constraint] of [
+        ['WON', null, 'provider_event_facts_dispute_stage_check'],
+        ['OPENED', 'a b', 'provider_event_facts_disputed_reference_check'],
+        [null, 'pi_1', 'provider_event_facts_dispute_detail_check'],
+      ] as const) {
+        expect(
+          constraintOf(
+            await rejection(
+              raw(
+                `INSERT INTO commerce.provider_event_facts (provider_event_id, subject, outcome,
+                   ask_kind, needs_confirmation, disposition, recorded_at, dispute_stage,
+                   disputed_reference)
+                 VALUES ($1, 'DISPUTE', 'DECLINED', 'NONE', false, 'KEPT', now(), $2, $3)`,
+                [(await eventOf(`evt_${newId()}`)).id, stage, reference],
+              ),
+            ),
+          ),
+        ).toBe(constraint);
+      }
+    });
+
     describe('the provider sweep records (FIX-COM-004 Part 3, P3-D8; migration 0113)', () => {
       const keptFact = async (): Promise<string> => {
         const event = await inTx((tx) =>
@@ -189,6 +243,7 @@ describe('FIX-COM-001: the record repositories', () => {
             amount: usd(100n),
             echoedOperationId: null,
             ask: { kind: 'NONE' },
+            dispute: null,
             needsConfirmation: false,
             disposition: 'KEPT',
             reconciliationItemId: null,
@@ -237,9 +292,11 @@ describe('FIX-COM-001: the record repositories', () => {
           ).map((f) => f.event.id),
         ).not.toContain(id);
         expect(
-          (await inTx((tx) => events.listFactsAwaitingPerson(tx, { limit: 1000 }))).map(
-            (r) => r.providerEventId,
-          ),
+          (
+            await inTx((tx) =>
+              events.listFactsAwaitingPerson(tx, { limit: 1000, unmatchedBefore: later(0) }),
+            )
+          ).map((r) => r.providerEventId),
         ).toContain(id);
         expect(await refusal(inTx((tx) => events.recordFactSweep(tx, awaiting(id))))).toEqual({
           code: 'COMMERCE_WRITE_CONFLICT',
@@ -251,6 +308,25 @@ describe('FIX-COM-001: the record repositories', () => {
         ]) {
           expect(constraintOf(await rejection(raw(sql, [id]))), sql).toBe(
             'provider_event_fact_sweeps_append_only',
+          );
+        }
+      });
+
+      test('G-COM-005-2: failed sweeps of a fact are numbered in order, append only', async () => {
+        const id = await keptFact();
+        const failed = (errorCode: string) =>
+          inTx((tx) =>
+            events.recordSweepFailure(tx, { providerEventId: id, errorCode, failedAt: later(20) }),
+          );
+        expect(await failed('INTERNAL')).toBe(1);
+        expect(await failed('DATABASE_SERIALIZATION_FAILURE')).toBe(2);
+        await expect(failed('not a code')).rejects.toThrow(/errorCode/);
+        for (const sql of [
+          'UPDATE commerce.provider_event_fact_sweep_failures SET attempt = 9 WHERE provider_event_id = $1',
+          'DELETE FROM commerce.provider_event_fact_sweep_failures WHERE provider_event_id = $1',
+        ]) {
+          expect(constraintOf(await rejection(raw(sql, [id]))), sql).toBe(
+            'provider_event_fact_sweep_failures_append_only',
           );
         }
       });

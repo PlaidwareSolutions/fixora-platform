@@ -392,6 +392,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-provider-event-fact-sweep-failure',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_sweep_failures',
+        'INTERNAL',
+      ],
+      [
         'commerce-payee-provider-reference',
         'deferred',
         '@fixora/domain-commerce',
@@ -1349,6 +1356,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-reconciliation-item-operation',
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
+        'commerce-provider-event-fact-sweep-failure',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
         'commerce-customer-reference-intent',

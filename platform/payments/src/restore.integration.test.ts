@@ -134,6 +134,7 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     amount: USD(500n),
     occurredAt: EVENT_TIME,
     echoedOperationId: null,
+    dispute: null,
     ...over,
   });
   const lapse = (operationId: string) =>
@@ -293,6 +294,29 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     await expect(db().transaction((tx) => isPaymentCallInLease(tx, 'nope'))).rejects.toThrow(
       TypeError,
     );
+  });
+
+  test('G-COM-005-2: a restored dispute carries the stage and the charge its webhook stated; no other fact may', async () => {
+    await receipt('evt_early_dispute');
+    const dispute = { stage: 'OPENED', disputedReference: 'pi_early' } as const;
+    const fact = await restore(
+      recorded('evt_early_dispute', { subject: 'DISPUTE', providerReference: 'dp_early', dispute }),
+    );
+    expect(fact).toMatchObject({ subject: 'DISPUTE', ask: { kind: 'NONE' }, dispute });
+    for (const bad of [
+      recorded('evt_early_dispute', { subject: 'REFUND', dispute }),
+      recorded('evt_early_dispute', {
+        subject: 'DISPUTE',
+        dispute: { stage: 'WON' as never, disputedReference: null },
+      }),
+      recorded('evt_early_dispute', {
+        subject: 'DISPUTE',
+        dispute: { stage: 'OPENED', disputedReference: 'a b' },
+      }),
+      recorded('evt_early_dispute', { subject: 'DISPUTE', dispute: undefined as never }),
+    ]) {
+      await expect(restore(bad)).rejects.toThrow(TypeError);
+    }
   });
 
   test('review m-1, m-8: the restore takes a transaction only; the settlement and the bound read refuse a caller transaction', async () => {

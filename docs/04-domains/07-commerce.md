@@ -585,3 +585,13 @@ Recorded on OD-W6-08 option A (founder round 18: a reason and an audit record fo
 - **Section 7: `CapturePayment` requires a reason**, as `RefundPayment` does. Without one it is refused before anything is read, written or asked.
 - **Section 15.** The `payment.capture` audit row holds the reason. No event, log line or provider call carries it.
 - **The API.** `capturePaymentV2` requires the reason. The first version is retired in place and captures nothing.
+
+# Amendment 2026-12-24: a dispute reported before its capture (G-COM-005-2)
+
+Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) and `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2. The text above is unchanged; this amendment adds to it.
+
+- A dispute can be reported before the answer of the capture it disputes is recorded. The report is kept with the stage and the disputed charge it stated.
+- A payout is not eligible (`DISPUTE_RECORDED`) while a reported dispute of its payment's capture is not dealt with: not yet joined to the payment, or refused by the rules and still with a person. When a staff member closes that item with a reason, the report no longer counts. A report the provider declines never counts.
+- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, or without a receipt, a person gets an item on the payment.
+- Until a capture holds the charge the report stays open and each run counts it. After one day it is listed among the facts that await a person.
+- `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`.
