@@ -184,7 +184,7 @@ export function record(page: Page): Seen {
     for (const arg of message.args()) {
       const whole = arg.jsonValue().then(
         (value: unknown) => {
-          seen.logs.push(String(JSON.stringify(value)));
+          seen.logs.push(JSON.stringify(value));
         },
         () => undefined,
       );
