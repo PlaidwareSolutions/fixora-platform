@@ -30,8 +30,9 @@
  *   API sees two distinct factors exactly as for a console sign-in. It creates no provider user and
  *   enrols nothing (enrolment stays in the console, docs/runbooks/staff-second-factor.md).
  * - The session lasts as long as the provider's staff session (8 hours, the API enforces it). The
- *   helper revokes it when the child ends, when a later step fails and on SIGINT, SIGTERM and SIGHUP;
- *   a killed process (SIGKILL) cannot. The project secret is dropped from the child's
+ *   helper revokes it when the child ends, when a later step fails and on SIGINT, SIGQUIT,
+ *   SIGTERM and SIGHUP; a killed process (SIGKILL) cannot. When it cannot revoke, or the answer that
+ *   would have named a session is lost, it says so. The project secret is dropped from the child's
  *   environment, which holds only those two FIXORA_STAFF_SESSION names in addition to your own.
  */
 import { spawn } from 'node:child_process';
@@ -147,7 +148,11 @@ async function send({ fetchImpl, projectId, secret }, path, body) {
     const type =
       typeof parsed?.error_type === 'string' ? parsed.error_type.slice(0, 64) : 'unknown';
     refuse(
-      response.status === 429 ? 'SIGNIN_RATE_LIMITED' : 'SIGNIN_REFUSED',
+      response.status === 429
+        ? 'SIGNIN_RATE_LIMITED'
+        : response.status >= 500
+          ? 'SIGNIN_UNAVAILABLE' // the step may have been taken
+          : 'SIGNIN_REFUSED',
       `the identity provider refused the step (status ${String(response.status)}, ${type})`,
     );
   }
@@ -177,6 +182,7 @@ export async function signIn({
   onCall,
   stopped = () => false,
   onNotRevoked = () => undefined,
+  onMaybeOpen = () => undefined,
 }) {
   const goOn = () => {
     if (stopped()) refuse('SIGNIN_INTERRUPTED', 'the sign-in was interrupted');
@@ -191,13 +197,23 @@ export async function signIn({
   const sent = await call(context, '/v1/otps/email/send', { email, expiration_minutes: 10 });
   goOn();
   const methodId = tokenOf(sent, sent.email_id === undefined ? 'method_id' : 'email_id');
-  const code = checkCode(await ask('Email code', true));
-  const first = await call(context, '/v1/otps/authenticate', {
-    method_id: methodId,
-    code,
-    session_duration_minutes: SESSION_MINUTES,
-  });
-  const firstToken = tokenOf(first, 'session_token');
+  const typed = await ask('Email code', true);
+  goOn();
+  const code = checkCode(typed);
+  let first;
+  let firstToken;
+  try {
+    first = await call(context, '/v1/otps/authenticate', {
+      method_id: methodId,
+      code,
+      session_duration_minutes: SESSION_MINUTES,
+    });
+    firstToken = tokenOf(first, 'session_token');
+  } catch (error) {
+    // the code may have been accepted, and then a session nobody here can name is open
+    if (error.code === 'SIGNIN_UNAVAILABLE') onMaybeOpen();
+    throw error;
+  }
   let current = firstToken;
   const revoke = () => revokeQuietly(context, current);
   onSession(revoke);
@@ -207,7 +223,9 @@ export async function signIn({
     if (typeof userId !== 'string' || userId === '') {
       refuse('SIGNIN_UNAVAILABLE', "the identity provider's answer had no user");
     }
-    const totpCode = checkCode(await ask('Authenticator app code', true));
+    const typedTotp = await ask('Authenticator app code', true);
+    goOn();
+    const totpCode = checkCode(typedTotp);
     // no duration: the factor joins this session and must not extend it
     const second = await call(context, '/v1/totps/authenticate', {
       user_id: userId,
@@ -350,6 +368,7 @@ export async function main(argv, env = process.env, deps = {}) {
       },
       stopped: () => ending,
       onNotRevoked: () => print(NOT_REVOKED),
+      onMaybeOpen: () => print(MAYBE_OPEN),
     });
     print(
       rest.length === 0
@@ -381,7 +400,9 @@ export async function main(argv, env = process.env, deps = {}) {
 
 const NOT_REVOKED =
   'The session could not be revoked here: it ends by itself within 8 hours; sign out in the console or ask the owner to revoke it in the Stytch dashboard.';
-const SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP']);
+const MAYBE_OPEN =
+  'A session with the email code only may be open at the provider: it ends by itself within 8 hours; ask the owner to revoke it in the Stytch dashboard.';
+const SIGNALS = Object.freeze(['SIGINT', 'SIGQUIT', 'SIGTERM', 'SIGHUP']);
 let child;
 
 function runChild(command, args, env) {

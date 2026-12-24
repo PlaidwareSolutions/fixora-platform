@@ -283,6 +283,50 @@ describe('the child', () => {
     assert.ok(printed.some((line) => line.startsWith('The session could not be revoked here')));
   });
 
+  for (const [name, answer] of [
+    ['is lost', () => Promise.reject(new Error('down'))],
+    ['is a server error', () => ({ ok: false, status: 502, text: async () => '' })],
+    ['has no session', () => ({ ok: true, status: 200, text: async () => '{}' })],
+    ['is a refusal', () => ({ ok: false, status: 401, text: async () => '{}' })],
+  ]) {
+    test(`the email code's answer ${name}: main says whether a session may be open`, async () => {
+      const printed = [];
+      const code = await main(
+        ['--environment', 'staging'],
+        {},
+        {
+          ask: async (question) => asks[question],
+          fetchImpl: async (url) =>
+            url.endsWith('/send')
+              ? { ok: true, status: 200, text: async () => '{"email_id":"e"}' }
+              : answer(),
+          print: (line) => printed.push(line),
+        },
+      );
+      assert.equal(code, 1);
+      const said = printed.some((line) => line.includes('may be open at the provider'));
+      assert.equal(said, name !== 'is a refusal');
+    });
+  }
+
+  test('a code typed after an interruption starts no provider call', async () => {
+    for (const [question, path] of [
+      ['Email code', '/v1/otps/authenticate'],
+      ['Authenticator app code', '/v1/totps/authenticate'],
+    ]) {
+      const { calls, fetchImpl } = provider();
+      let stopped = false;
+      const ask = async (name) => {
+        if (name === question) stopped = true;
+        return asks[name];
+      };
+      await assert.rejects(signIn({ ask, fetchImpl, stopped: () => stopped }), {
+        code: 'SIGNIN_INTERRUPTED',
+      });
+      assert.ok(!calls.some((each) => each.url.endsWith(path)));
+    }
+  });
+
   test('main refuses Production before asking anything', async () => {
     let asked = false;
     const code = await main(
@@ -346,7 +390,7 @@ describe('signals (a real helper process, a fake provider)', () => {
   });
   const settle = () => new Promise((done) => setTimeout(done, 200));
 
-  for (const signal of ['SIGTERM', 'SIGHUP']) {
+  for (const signal of ['SIGQUIT', 'SIGTERM', 'SIGHUP']) {
     test(`${signal} while the shell runs ends it and revokes`, { timeout: 20_000 }, async () => {
       const { helper, ended, says } = start();
       await says('Signed in with both factors.');
