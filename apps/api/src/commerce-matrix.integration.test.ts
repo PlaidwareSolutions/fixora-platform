@@ -1172,16 +1172,16 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
         expect.objectContaining({ status: 'OPENED', outcome: null }),
       ]);
 
-      // two closing reports at once: one that loses the race is answered 503 with nothing kept, and
-      // is accepted when the provider delivers it again (G-COM-005-3)
-      const closings = ['closed', 'closed_again'] as const;
-      const answers = await Promise.all(closings.map((event) => deliver(event, 'CLOSED_LOST')));
-      expect(answers.filter(([status]) => status === 202).length).toBeGreaterThan(0);
-      for (const [index, got] of answers.entries()) {
-        if (got[0] === 202) continue;
-        expect(got).toEqual([503, 'DATABASE_SERIALIZATION_FAILURE']);
-        expect(await deliver(closings[index] ?? '', 'CLOSED_LOST')).toEqual([202, false]);
-      }
+      // two closing reports at once: both are accepted, neither needs a second delivery (G-COM-005-3)
+      expect(
+        await Promise.all([
+          deliver('closed', 'CLOSED_LOST'),
+          deliver('closed_again', 'CLOSED_LOST'),
+        ]),
+      ).toEqual([
+        [202, false],
+        [202, false],
+      ]);
       const lost = [expect.objectContaining({ status: 'RESOLVED', outcome: 'LOST' })];
       expect(await disputes()).toEqual(lost);
       // a late report is kept as a provider event and changes nothing else

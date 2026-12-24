@@ -247,7 +247,7 @@ This part adds tests only; no product source changes. It found one gap (G-COM-00
 | Authorization: who may report | M a wrong signature is refused (401) and writes nothing |
 | Authorization: who may close the item | M every other actor kind is refused on a real `DISPUTE_OPENED` item, with nothing written; D a payer, a payee member, the system actor and a blank reason are refused |
 | Duplicate and re-signed webhook | D one delivery redelivered, or its changed body under the same event id, is a duplicate; M the same over HTTP |
-| Two reports at once | D two reports of a new dispute; two closings with the same or another outcome; two different disputes on one payment (one recorded, the other reaches a person). M two closings at once: a loser is answered 503 and accepted on redelivery. A loser's error code is asserted: any other failure fails the test |
+| Two reports at once | D two reports of a new dispute; two closings with the same or another outcome; two different disputes on one payment (one recorded, the other reaches a person). M two closings at once. Since G-COM-005-3 every report must be accepted on its first delivery: any refusal fails the test |
 | Racing a staff command | D a refund request; D a payout release (in practice the release is asked first); D a payout already held is refused once the dispute is recorded (`DISPUTE_RECORDED`) |
 | Out of order | D reports after the closing never reopen the dispute; M a late update is kept and changes nothing else |
 | Before the capture is recorded | D "G-COM-005-2": **a known gap**, recorded as it behaves today |
@@ -268,7 +268,7 @@ Each was broken once, caught by a named test, and restored.
 | The payee-member check is removed | D only a person outside the job; M |
 | The provider's reference is written in the dispute's audit row | M the journey's own scan |
 | An unconfirmed report is accepted | D not confirmed |
-| A losing report throws a `TypeError` in place of a database refusal | D two different disputes at once |
+| A losing report throws a `TypeError` in place of a database refusal | D two different disputes at once (before G-COM-005-3; no report loses now) |
 | A payout ignores a recorded dispute | D a payout already held |
 
 ## P2b-4. Two simultaneous reports usually deadlock (G-COM-005-3)
@@ -281,7 +281,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 
 - Its dependencies FIX-COM-002 and FIX-COM-004 are IN PROGRESS.
 - G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout.
-- G-COM-005-3: two simultaneous reports rely on the provider's redelivery.
+- G-COM-005-3: two simultaneous reports rely on the provider's redelivery. Built in its section below.
 - G-COM-002-10: a release answered `PENDING` and never reported on cannot be settled (an ADR-0019 amendment), so its case cannot be written.
 - G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action. Built in the next section.
 - The changes made after the independent review of 2026-12-24 have not been reviewed again.
@@ -305,3 +305,30 @@ Tier HIGH. OD-W6-08 option A (founder round 18) already says every money action 
 | The contract requires it | `routes/commerce.test` "G-COM-005-1: version 2 requires a reason; version 1 is deprecated" |
 
 **Broken by hand, each caught and restored.** The reason is not checked: the first test. The reason is not audited: the second. Version 1 is given a reason by the route: the matrix row `capturePayment`.
+
+# G-COM-005-3 (2026-12-24): lock the disputed payment first
+
+Tier HIGH. A change of lock order only: no rule, state, event, contract or migration changes.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| L-1 | The lock | `lockPaymentOfCapture` (was `findPaymentOfCapture`) reads the disputed payment `FOR UPDATE`, before the provider event is inserted. `FOR UPDATE` is the level the save needs, because it sets a column of a unique key. The second report waits, then reads the payment as the first left it |
+| L-2 | The lock order | See the table: every path takes a call's record before the payment. A dispute has no call record and takes none later, so it cannot close a circle |
+| L-3 | Not changed | The other webhook reports keep their order (call record, event, payment). Two reports about two **different** calls of one payment could meet the same way; that was not tried here |
+
+| Path | Takes, in order |
+| --- | --- |
+| Dispute report | platform receipt, **payment**, event, then rows of its own |
+| Capture, authorization or refund report; the advance; the sweeps; `ReconcilePayment` | (kept fact,) call intent, payment |
+| Payout report, release advance, payout sweep, `ReconcilePayout` | release intent, (event: shared lock on the payment,) payout |
+| Staff commands on a payment (authorize, capture, refund) | payment, then a new intent of their own |
+| `ReleasePayout`, `RetryFailedPayout`, evaluation | payout, then a new release intent of their own |
+| Payout creation | payment, then a new payout |
+| `ResolveReconciliationItem` | the item's intent, the item |
+
+| Rule | Test |
+| --- | --- |
+| Neither of two reports is refused | `dispute-facts.integration`: two reports, two closings, two different disputes at once; `commerce-matrix.integration`: two closings over HTTP, both 202 |
+| No other path deadlocks with a dispute | `dispute-facts.integration`: races with a refund request, a refund's answer, payout creation and a payout release; the report is never refused |
+
+**Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once.

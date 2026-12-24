@@ -52,8 +52,14 @@ const settled = (
   itemId: string | null = null,
 ): DisputeFactSettled => Object.freeze({ disposition, itemId });
 
-/** The payment a dispute fact is about: the one whose capture is the disputed charge. */
-export async function findDisputedPayment(
+/**
+ * The payment a dispute fact is about: the one whose capture is the disputed charge. Its row is
+ * locked `FOR UPDATE` here, before the provider event is inserted (G-COM-005-3): that insert takes a
+ * shared lock on the payment through its foreign key, and the save needs the stronger one, so two
+ * reports at once would each wait for the other. The order is the one every path keeps (a call's
+ * intent, then the payment); a dispute has no intent and takes none afterwards.
+ */
+export async function lockDisputedPayment(
   runtime: CommerceRuntime,
   tx: Transaction,
   provider: string,
@@ -61,7 +67,7 @@ export async function findDisputedPayment(
 ): Promise<string | undefined> {
   const disputed = fact.dispute?.disputedReference ?? null;
   if (fact.subject !== 'DISPUTE' || disputed === null) return undefined;
-  return runtime.payments.findPaymentOfCapture(tx, provider, disputed);
+  return runtime.payments.lockPaymentOfCapture(tx, provider, disputed);
 }
 
 async function openItem(

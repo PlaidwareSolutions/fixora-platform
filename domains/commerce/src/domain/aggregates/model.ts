@@ -335,9 +335,10 @@ export interface PaymentRepository {
   listDisputes(tx: Transaction, paymentId: string): Promise<readonly Dispute[]>;
   /**
    * FIX-COM-002 Part 12 (plan P12-D2): the payment a provider's capture reference belongs to, for a
-   * dispute that names the disputed charge. `undefined` when no capture of that provider holds it.
+   * dispute that names the disputed charge, its row locked `FOR UPDATE` for the rest of the
+   * transaction (G-COM-005-3). `undefined` when no capture of that provider holds it.
    */
-  findPaymentOfCapture(
+  lockPaymentOfCapture(
     tx: Transaction,
     provider: string,
     providerReference: string,

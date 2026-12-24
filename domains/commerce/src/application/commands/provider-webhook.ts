@@ -24,7 +24,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
-import { applyDisputeFact, findDisputedPayment } from './dispute-facts.js';
+import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -330,7 +330,7 @@ async function record(
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =
     intent === undefined && release === undefined && ask.kind !== 'HELD'
-      ? await findDisputedPayment(runtime, tx, provider, fact)
+      ? await lockDisputedPayment(runtime, tx, provider, fact)
       : undefined;
   const event = await events.recordProviderEvent(tx, {
     id: runtime.newId(),
