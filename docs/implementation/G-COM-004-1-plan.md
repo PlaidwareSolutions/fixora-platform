@@ -1,6 +1,7 @@
-# G-COM-004-1: release the card hold when a job is cancelled (plan, not built)
+# G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 built, not merged)
 
 **Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
+**Step 1:** built in pull request #753, not merged (`docs/implementation/G-COM-004-1-step-1-plan.md`). Steps 2 to 4 are not built.
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 

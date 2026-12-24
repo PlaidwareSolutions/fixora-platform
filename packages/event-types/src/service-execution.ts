@@ -169,3 +169,16 @@ export interface WorkOrderClosedPayloadV1 {
   readonly state: 'CLOSED';
   readonly closed_at: string;
 }
+
+/**
+ * G-COM-004-1 step 1 (owner decision 2026-12-24, item 3). `cause` is one per path into `CANCELLED`:
+ * the confirmed choice to stop after a rejected scope change, the supersession by a new work order
+ * after a takeover, or the staff close after the assignment ended. Never the staff reason.
+ */
+export interface WorkOrderCancelledPayloadV1 {
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly state: 'CANCELLED';
+  readonly cause: 'REJECTED_SCOPE_CHANGE' | 'SUPERSEDED' | 'ASSIGNMENT_ENDED';
+  readonly cancelled_at: string;
+}

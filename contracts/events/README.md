@@ -167,6 +167,12 @@ published. Its consumers (Home Intelligence's `home-intelligence.part-installed`
 status and source, subject and attribute key, and the fact it superseded with its previous status;
 `INTERNAL`, never a value.
 
+**`WORK_ORDER_CANCELLED` (G-COM-004-1 step 1; owner decision 2026-12-24).** Version 1, the sixteenth
+event of `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id`,
+`state` (`CANCELLED`), `cause` (`REJECTED_SCOPE_CHANGE`, `SUPERSEDED` or `ASSIGNMENT_ENDED`) and
+`cancelled_at`. It is written in the transaction of every move into `CANCELLED`. It never carries the
+staff reason. Its one consumer is the Operations timeline (FIX-OPS-004 D-14).
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer

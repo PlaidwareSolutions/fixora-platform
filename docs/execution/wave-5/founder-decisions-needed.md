@@ -414,7 +414,9 @@ Not a founder decision yet. OD-SVC-003-05 asked about two cases; the owner's ans
 
 ### OD-SVC-004-01 What ends the assignment of a work order cancelled after a rejected scope change (founder; catalog change; raised by the FIX-SVC-004 plan)
 
-**Decided in part 2026-12-24 (owner; `docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`):** a cancelled work order may be announced (`WORK_ORDER_CANCELLED`) so that Commerce frees the card hold. **Still open:** whether that event also ends the technician's assignment. Not built. The original question follows.
+**Decided in part 2026-12-24 (owner; `docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`):** a cancelled work order may be announced (`WORK_ORDER_CANCELLED`) so that Commerce frees the card hold. **Still open:** whether that event also ends the technician's assignment. The original question follows.
+
+**Step 1 built, not merged (2026-12-24, pull request #753):** Service Execution publishes `WORK_ORDER_CANCELLED` version 1 on every path into `CANCELLED`. Only the Operations timeline reads it. It ends no assignment and frees no card hold yet.
 
 - **Question.** OD-W5-06 option A lets a person confirm the technician's choice to stop after the homeowner rejected a scope change (`ConfirmRejectionPath`, CANCEL: the work order becomes `CANCELLED`). Service Execution specification section 9 names no event for a cancelled work order, so nothing is published and nothing ends the work order's Fulfillment assignment: the technician stays assigned to the request and keeps the brief. May the canonical catalog gain a cancellation fact (for example `WORK_ORDER_CANCELLED`) that Marketplace Fulfillment consumes to end the assignment with its own end reason, as it now does for `WORK_COMPLETED` (FIX-SVC-004 D-10)? Or does the person who confirmed the cancel end the assignment through the existing staff takeover or the homeowner's cancellation?
 - **Why.** OD-W5-11 ends technician access at completion; a stopped job has no rule, and no event may be invented without the catalog (the FIX-FUL-004 D-3 ruling).
