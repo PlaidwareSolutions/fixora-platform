@@ -82,6 +82,10 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // closed, recorded on its payment; a staff member handles each one and closes the item
   'DISPUTE_OPENED',
   'DISPUTE_CLOSED',
+  // third review of G-COM-005-2: the provider reported a dispute that Fixora could not record (its
+  // receipt is gone, or the sweep failed too often). It may be real: closed only after a person saw at
+  // the provider that no dispute of the charge is open (`docs/runbooks/payment-dispute-item.md`)
+  'DISPUTE_NOT_RECORDED',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
