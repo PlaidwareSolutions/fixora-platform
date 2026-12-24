@@ -20,7 +20,10 @@ import type {
   CommerceOutbox,
   CommerceOutboxEventInput,
 } from '../../contracts/application.js';
-import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
   type Job,
@@ -128,13 +131,14 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       readonly charge: string | null;
       readonly stage: PaymentDisputeStage;
       readonly amount: Money | null;
+      readonly outcome?: 'CONFIRMED' | 'DECLINED';
     },
   ) {
     const verified = await verifiedPaymentWebhook(
       eventId,
       paymentWebhookData({
         subject: 'DISPUTE',
-        outcome: 'CONFIRMED',
+        outcome: input.outcome ?? 'CONFIRMED',
         providerReference: input.reference,
         amount: input.amount,
         occurredAt: AT,
@@ -377,5 +381,201 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('AUTHORIZED');
     expect(await itemsOf(paymentId)).toEqual([]);
     expect(appended.length).toBe(before);
+  });
+
+  // ---- FIX-COM-005 Part 2b: the dispute cells of the failure battery ---------------------------
+  /** A payment, its disputes, items, audit rows and every event and provider call so far. */
+  const picture = async (paymentId: string) => {
+    const staff = await app.queries.getPaymentAsStaff(paymentId);
+    return {
+      state: staff.state,
+      version: staff.version,
+      disputes: staff.disputes,
+      items: await itemsOf(paymentId),
+      audit: (await readAuditEvents(db(), { actorId: WEBHOOK_ACTOR })).filter(
+        (row) => row.resource_id === paymentId,
+      ).length,
+      events: appended.length,
+      providerCalls: Object.values(fake.scripts).reduce((n, script) => n + script.callCount, 0),
+    };
+  };
+  /** Two receipts at once; one that lost the race rolled back and is delivered again. */
+  async function together(
+    first: () => ReturnType<typeof dispute>,
+    second: () => ReturnType<typeof dispute>,
+  ) {
+    const settled = await Promise.allSettled([first(), second()]);
+    expect(settled.some((one) => one.status === 'fulfilled')).toBe(true);
+    const outcomes = [];
+    for (const [index, one] of settled.entries()) {
+      outcomes.push(
+        one.status === 'fulfilled' ? one.value : await (index === 0 ? first() : second()),
+      );
+    }
+    return outcomes.map((one) => (one.kind === 'RECORDED' ? one.disposition : one.kind)).sort();
+  }
+
+  test('FIX-COM-005 Part 2b: one delivery redelivered, or its changed body under the same event id, is a duplicate', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    await dispute(`${evt}_1`, { ...report, stage: 'OPENED' });
+    const opened = await picture(paymentId);
+    expect(await dispute(`${evt}_1`, { ...report, stage: 'OPENED' })).toEqual({
+      kind: 'DUPLICATE',
+    });
+    expect(await dispute(`${evt}_1`, { ...report, stage: 'CLOSED_LOST' })).toEqual({
+      kind: 'DUPLICATE',
+    });
+    expect(await picture(paymentId)).toEqual(opened);
+    await dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' });
+    const closed = await picture(paymentId);
+    expect(await dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' })).toEqual({
+      kind: 'DUPLICATE',
+    });
+    expect(await picture(paymentId)).toEqual(closed);
+  });
+
+  test('FIX-COM-005 Part 2b: two reports of one new dispute at once open it once', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    expect(
+      await together(
+        () => dispute(`${evt}_1`, { ...report, stage: 'OPENED' }),
+        () => dispute(`${evt}_2`, { ...report, stage: 'UPDATED' }),
+      ),
+    ).toEqual(['APPLIED', 'KEPT']);
+    const now = await picture(paymentId);
+    expect(now).toMatchObject({ state: 'DISPUTED', audit: 1 });
+    expect(now.disputes).toHaveLength(1);
+    expect(now.items.map((i) => i.kind)).toEqual(['DISPUTE_OPENED']);
+    expect(ofType('dispute_opened')).toHaveLength(1);
+  });
+
+  test.each([
+    ['the same outcome', 'CLOSED_WON', ['ALREADY_APPLIED', 'APPLIED'], ['DISPUTE_CLOSED']],
+    [
+      'another outcome',
+      'CLOSED_LOST',
+      ['APPLIED', 'RECONCILIATION'],
+      ['DISPUTE_CLOSED', 'PROVIDER_FACT_REFUSED'],
+    ],
+  ] as const)(
+    'FIX-COM-005 Part 2b: two closing reports at once with %s record one outcome',
+    async (_name, stage, dispositions, kinds) => {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      const report = { reference, charge, amount: job.price };
+      await dispute(`${evt}_1`, { ...report, stage: 'OPENED' });
+      expect(
+        await together(
+          () => dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' }),
+          () => dispute(`${evt}_3`, { ...report, stage }),
+        ),
+      ).toEqual(dispositions);
+      const now = await picture(paymentId);
+      expect(now.state).toBe('DISPUTED');
+      expect(now.disputes).toEqual([expect.objectContaining({ status: 'RESOLVED' })]);
+      expect(now.items.map((i) => i.kind).sort()).toEqual([
+        kinds[0],
+        'DISPUTE_OPENED',
+        ...kinds.slice(1),
+      ]);
+      expect(ofType('dispute_resolved')).toHaveLength(1);
+    },
+  );
+
+  test('FIX-COM-005 Part 2b: reports that arrive after the closing never reopen the dispute', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    await dispute(`${evt}_closed`, { ...report, stage: 'CLOSED_LOST' });
+    const closed = await picture(paymentId);
+    for (const stage of ['OPENED', 'UPDATED', 'FUNDS_WITHDRAWN'] as const) {
+      expect(await dispute(`${evt}_${stage}`, { ...report, stage })).toMatchObject({
+        disposition: 'KEPT',
+        reconciliationItemId: null,
+      });
+    }
+    expect(await picture(paymentId)).toEqual(closed);
+    expect(closed.disputes).toEqual([
+      expect.objectContaining({ status: 'RESOLVED', outcome: 'LOST' }),
+    ]);
+  });
+
+  test('FIX-COM-005 Part 2b: a report the provider does not confirm opens and closes nothing; a person gets it', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    expect(
+      await dispute(`${evt}_1`, { ...report, stage: 'OPENED', outcome: 'DECLINED' }),
+    ).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await picture(paymentId)).toMatchObject({ state: 'CAPTURED', disputes: [], audit: 0 });
+    await dispute(`${evt}_2`, { ...report, stage: 'OPENED' });
+    expect(
+      await dispute(`${evt}_3`, { ...report, stage: 'CLOSED_WON', outcome: 'DECLINED' }),
+    ).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect((await picture(paymentId)).disputes).toEqual([
+      expect.objectContaining({ status: 'OPENED', outcome: null }),
+    ]);
+    expect(ofType('dispute_resolved')).toEqual([]);
+  });
+
+  test('FIX-COM-005 Part 2b: only the command of a person outside the job closes a dispute item, once; the dispute and the provider are untouched', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price });
+    const before = await picture(paymentId);
+    const itemId = before.items[0]?.id ?? '';
+    const close = (
+      actor: Parameters<typeof app.commands.resolveReconciliationItem>[1]['actor'],
+      reason = 'handled at the provider',
+    ) =>
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor,
+          paymentId,
+          reconciliationItemId: itemId,
+          reason,
+          expectedVersion: 1,
+        }),
+      );
+    const member = randomUUID();
+    world.memberships.set(member, [job.payeeOrganizationId]);
+    for (const refused of [person(job.payerUserId), person(member)]) {
+      expect((await appRejection(close(refused))).code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+    }
+    expect((await appRejection(close(person(STAFF), ' '))).code).toBe('COMMERCE_REQUEST_INVALID');
+    await expect(close({ type: 'system', id: WEBHOOK_ACTOR })).rejects.toThrow(/user/i);
+    expect(await picture(paymentId)).toEqual(before);
+
+    const other = randomUUID();
+    const settled = await Promise.allSettled([close(person(STAFF)), close(person(other))]);
+    expect(settled.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const after = await picture(paymentId);
+    expect(after.items).toEqual([expect.objectContaining({ id: itemId, status: 'RESOLVED' })]);
+    // the item is closed; the dispute stays open until the provider reports its outcome
+    expect({ ...after, items: [], events: 0 }).toEqual({ ...before, items: [], events: 0 });
+    const winner = settled[0].status === 'fulfilled' ? STAFF : other;
+    const closes = [
+      ...(await readAuditEvents(db(), { actorId: STAFF })),
+      ...(await readAuditEvents(db(), { actorId: other })),
+    ].filter(
+      (row) =>
+        row.resource_id === paymentId && row.action === 'payment.reconciliation-item.resolve',
+    );
+    expect(closes).toHaveLength(1);
+    expect(closes[0]).toMatchObject({ actor_id: winner, reason: 'handled at the provider' });
+    expect(closes[0]?.after_summary).toMatchObject({
+      state: 'DISPUTED',
+      reconciliation_kind: 'DISPUTE_OPENED',
+    });
   });
 });

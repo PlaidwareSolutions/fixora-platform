@@ -227,6 +227,50 @@ File keys as in section 4, plus **PCR** `payout-creation.integration`. `new` mar
 | Item | Waits on |
 | --- | --- |
 | ~~`RetryFailedPayout`~~ | Built 2026-12-02 by FIX-COM-002 Part 10 (owner decision). Its cases: a person retries through a command, audited (P "Part 10: the retry asks again ..."); concurrent retries (P "Part 10: two staff retrying at once ..."); the matrix row `retryFailedPayout` |
-| Dispute events and `ResolveDispute` | G-COM-004-7, OD-W6-13 |
+| ~~Dispute events and `ResolveDispute`~~ | Built 2026-12-02 by FIX-COM-002 Part 12 (owner decision). Its cases: Part 2b below |
 | A pending release never reported on | G-COM-002-10 (an ADR-0019 amendment) |
 
+# Part 2b (2026-12-24): disputes
+
+## P2b-1. Scope
+
+FIX-COM-002 Part 12 built disputes: the provider's verified webhook opens and resolves a dispute; there is no staff command that sets an outcome (P12-D1), and staff close the `DISPUTE_OPENED` and `DISPUTE_CLOSED` items with `ResolveReconciliationItem` and a reason. The payment stays `DISPUTED`, which has no exit (OD-COM-003-03). This part adds tests only; no product source changes. FIX-COM-005 stays IN PROGRESS (P2b-5).
+
+## P2b-2. Coverage: case to test
+
+**D** is `dispute-facts.integration`; **M** is `commerce-matrix.integration` (`apps/api`). Each new title starts "FIX-COM-005 Part 2b" or is the "Part 2b over HTTP" journey.
+
+| Case | Test |
+| --- | --- |
+| Authorization: who may report | M a wrong signature is refused (401) and writes nothing; no route or staff command sets an outcome |
+| Authorization: who may close the item | M each of the other actor kinds is refused on a real dispute item, with nothing written; D a payer, a payee member, the system actor and a blank reason are refused |
+| Duplicate and re-signed webhook | D one delivery redelivered, or its changed body under the same event id, is a duplicate; M the same over HTTP |
+| Concurrency | D two reports of a new dispute at once open it once; D two closings at once, with the same or another outcome, record one outcome |
+| Out of order | D reports that arrive after the closing never reopen the dispute; M a late update changes nothing |
+| Unknown is never success | D a report the provider does not confirm opens and closes nothing and reaches a person |
+| Resolved through commands only | D only a person outside the job closes an item, once, and the provider is never called; M staff closes it over HTTP, audited |
+| No card data or provider secret | M the D-12 scan of audit, events and answers now also refuses a dispute reference (`dp_...`) |
+
+## P2b-3. Key rules broken by hand
+
+Each was broken once, caught by a named test, and restored.
+
+| Break | Caught by |
+| --- | --- |
+| The duplicate guard is removed | D duplicate |
+| Another outcome for a resolved dispute is treated as already applied | D two closings at once |
+| A late report reopens the dispute | D after the closing |
+| The payee-member check is removed | D only a person outside the job; M |
+| The provider's reference is written in the dispute's audit row | M the D-12 scan |
+| An unconfirmed report is accepted | D not confirmed |
+
+## P2b-4. Observation
+
+Two reports about one payment at the same instant can deadlock in PostgreSQL: each receipt holds a lock on the payment row that the other needs. PostgreSQL ends one of them, its receipt rolls back whole, and it applies correctly when it is delivered again. Nothing is lost or applied twice; the concurrency tests deliver the losing report again, as the provider does. Taking the payment's row lock first would avoid the second delivery. Not changed here.
+
+## P2b-5. Why FIX-COM-005 is not DONE
+
+- Its dependencies FIX-COM-002 and FIX-COM-004 are IN PROGRESS.
+- G-COM-002-10: a release answered `PENDING` and never reported on cannot be settled (an ADR-0019 amendment), so its case cannot be written.
+- G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action.
+- The independent review (tier HIGH) of this part has not been done.
