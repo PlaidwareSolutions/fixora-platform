@@ -1280,7 +1280,7 @@
       "title": "Recording the result of a job is refused",
       "who": "Engineering",
       "stage": "paid pilot",
-      "why": "OD-SVC-002-02, decided 2026-12-24 and not built. The API passes no outcome codes, so the domain falls back to a list that holds none. Closing a job does not need a result.",
+      "why": "OD-SVC-002-02, decided 2026-12-24 and not built. The API passes no outcome codes, so the domain falls back to a list that holds none. Closing a job does not need a result. The check watches the fallback line, so it stays open after the results are built: whoever builds them updates this entry by hand.",
       "code": [
         {
           "file": "domains/service-execution/src/contracts/application.ts",

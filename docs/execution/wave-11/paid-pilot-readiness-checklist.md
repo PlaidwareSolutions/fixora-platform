@@ -1,14 +1,14 @@
 # FIXORA
 # Paid-pilot readiness checklist
 
-**True on:** 2026-12-24, at commit `ec0b8b7cf` of `main`. Any later merge can change it: run the gate check again (section 2).
+**True on:** 2026-12-24, at commit `5b1eefbfe` of `main`. Any later merge can change it: run the gate check again (section 2).
 **Requirement:** FIX-PROD-007, Part 1. **Prepared by:** engineering. **Signed by:** nobody yet; the go or no-go is the owner's (OD-W11-13), and nothing here is one.
 
 ## 1. The short version
 
 **Fixora is not ready for real people, paid or unpaid.** 229 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 259 lines below, **15 are met, 230 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 260 lines below, **15 are met, 231 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -349,7 +349,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-1 met, 47 blocking, 4 not checked.
+1 met, 48 blocking, 4 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -357,7 +357,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-2 | G-COM-002-10: a payout the provider never confirms | Engineering | met | Built and merged (FIX-COM-002 plan, Part 13) |
 | Z-3 | G-COM-002-11: no new sign-up link for a contractor whose link lapsed | Engineering | blocking | Due before real payouts |
 | Z-4 | G-COM-002-12: a disputed payout can drop out of sight | Owner; engineering | blocking | "Blocks live keys"; one question waits for the owner |
-| Z-5 | G-COM-005-2: a dispute that arrives before its charge | Engineering | blocking | The stop is built and merged (FIX-COM-005 plan, section G-COM-005-2); its follow-up fix, pull request #739, is open |
+| Z-5 | G-COM-005-2: a dispute that arrives before its charge | Engineering | blocking | The stop is built and merged (FIX-COM-005 plan, section G-COM-005-2); its follow-up fix, pull request #739, is merged too. The payout after a dispute the homeowner lost is approved and not merged (#740) |
 | Z-6 | G-COM-005-3: two reports at the same moment | Engineering | blocking | Built and merged; its plan records two races that were not raced |
 | Z-7 | OD-COM-002-02: the list of refund reasons | Owner | blocking | Open |
 | Z-8 | OD-COM-002-03: may staff charge for their own company | Owner | blocking | Decided for testing 2026-12-24; again before real money |
@@ -384,7 +384,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-29 | The live state of Staging and Development | Engineering | not checked | This part contacts no environment; the last recorded smoke run is cited in B-15 |
 | Z-30 | G-COM-005-4: two people to release a payout after a dispute | Engineering | blocking | Not on `main`; pull request #744 is a draft |
 | Z-31 | Sealed secrets: whether each holds the right value | Owner | not checked | The repository holds names only, by design |
-| Z-32 | G-COM-004-1 (b) and (c): a card hold already placed is not released when a job is cancelled (paid pilot) | Engineering; owner | blocking | Due before a payment provider is composed. New asks are refused; the old hold stays until a person acts. The remedy, a release operation, needs an ADR change and the owner's word; neither exists and nothing is decided |
+| Z-32 | G-COM-004-1 (b) and (c): a card hold already placed is not released when a job is cancelled (paid pilot) | Engineering | blocking | Due before a payment provider is composed. New asks are refused; the old hold stays until a person acts. An owner decided on 2026-12-24, for test money, that the whole hold is freed by itself with nothing charged (`owner-decision-2026-12-24-cancelled-job-card-hold.md`, ADR-0023). Not built. A cancellation fee stays undecided |
 | Z-33 | G-COM-006-1: a card hold that lapses after 7 days has no record and no rule | Engineering | blocking | Due before a payment provider is composed |
 | Z-34 | G-COM-006-2: how long payment webhook markers are kept | Engineering | blocking | Adopted at 30 days; switched on by the change that selects the provider, before any environment does |
 | Z-35 | G-COM-006-3: a genuine payment event the system cannot read reaches nobody | Engineering | blocking | Due before a payment provider is selected |
@@ -400,11 +400,12 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today, on test data; with counsel since founder round 20 |
 | Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then |
 | Z-47 | OD-W3-10: the one-page training outline | Owner | blocking | Due before the first real technician is activated |
-| Z-48 | OD-SVC-004-01: a cancelled job does not end the technician's access by itself | Engineering | blocking | Due before invited users; a person ends it today |
+| Z-48 | OD-SVC-004-01: a cancelled job does not end the technician's access by itself | Owner; engineering | blocking | Due before invited users; a person ends it today. The 2026-12-24 decision on the card hold did not answer this half |
 | Z-49 | G-ENG-005-1: no record that a person dealt with a failed notice | Engineering | blocking | Due before invited users |
 | Z-50 | OD-ENG-004-02, G-HOME-008-2, G-HOME-009-3: messages and house history in an erasure | Counsel; owner | blocking | Rows are kept until counsel answers. RG-32 |
 | Z-51 | G-ENG-006-1, -2 and -3, G-HO-017-2: four gaps due before email is switched on | Engineering | blocking | They hold back email only. RG-25 |
 | Z-52 | G-SEC-005-3: staff are signed out when their web service sleeps | Owner; engineering | blocking | An answer is due before the live staff sign-in proof. RG-10 |
+| Z-53 | G-COM-005-7: a dispute that names no charge does not stop its payout | Engineering | blocking | "Blocks live keys" |
 
 ## 14. Refusals that stay
 

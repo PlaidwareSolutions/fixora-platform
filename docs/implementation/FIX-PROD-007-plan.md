@@ -47,6 +47,7 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
    - a switch written as an empty `{}`;
    - a setting that exists only in `deploy/cloudflare/staging.json` (the Staging comparison reads the Railway files only);
    - a refusal thrown with another ending, such as `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`. Those in the tree were read by hand on 2026-12-24: they belong to payments (`RG-21`), job results (`RG-35`), marketing (`RG-26`), policy versions (`OUT-01`), or to a list the start-up code already supplies. Two have no line of their own: a missing notice template (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`, data in the database) and a trial with no approved variants (`INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED`). A new one would not be reported.
+   - an approval refusal thrown through a variable instead of directly inside `AppError(...)`.
 3. **The protections (`PR-01` to `PR-09`)** stay. This is a lead classification (2026-12-24, with the independent reviewer's agreement), not an owner decision. The outline's permanent list stays at two.
 4. **"Holds back"** (beta, pilot, or neither by itself) is engineering's reading of the source records. The owner decides which locks the pilot needs (OD-W11-13); until then every gate counts as blocking.
 5. **The outline is not edited.** Its section 5 stays the 2026-11-27 reading; section 5 of the checklist records what changed.
@@ -78,3 +79,5 @@ Eight key rules of the check were each broken once (unregistered finds, extra co
 | Two code patterns were not detected | Two new rules; they brought 18 more lines into the register |
 | Six rules could be broken unnoticed | Six tests, and three for the new rules. Nine breaks by hand (the six rules and the new ones); each time the named test failed |
 | The registers were searched, not read | Read item by item, Waves 2 to 12: checklist Z-32 to Z-52, and Z-11 and Z-22 widened |
+
+**Second review (2026-12-24, head `16284d2b4`): approved.** Four low points, settled by the lead: `RG-35` says it needs a hand update, Z-48 names the owner, Z-5 and Z-32 follow the merges and decisions of the day, Z-53 (G-COM-005-7) is new, and the variable-thrown refusal is a named limit.
