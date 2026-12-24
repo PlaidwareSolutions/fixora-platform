@@ -757,11 +757,13 @@ When Fixora cannot record a reported dispute (its webhook receipt is gone, or th
 
 **Now:** the item has a kind of its own, and `docs/runbooks/payment-dispute-item.md` says to close it only after seeing at the provider that no dispute of the charge is open. The payout stays refused and refunds are refused until then. The close is audited with its reason. Nothing checks it.
 
-**Question for the owner (a new rule, so not built).** Should the person who closed such an item be refused the release of that payout, so that two people look? **Recommended: yes, before real money.** Today one staff member may close the item, evaluate the payout and release it. The question covers both kinds of item.
+**Decided 2026-12-24 by a part-owner: yes, two people** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Built on its branch (plan `docs/implementation/FIX-COM-005-plan.md`, "Two people for a disputed payout"): the closer of any item about a dispute is refused the release and the retry. What a closer finds at the provider is still their word; a second person now has to release.
+
+**The question as asked.** Should the person who closed such an item be refused the release of that payout, so that two people look? **Recommended: yes, before real money.** Today one staff member may close the item, evaluate the payout and release it. The question covers both kinds of item.
 
 ### G-COM-005-7 A dispute that names no charge does not stop its payout (lead item; raised by the review of #739; older than that pull request). **Blocks live keys.**
 
-A dispute report finds its payment by the charge it names. One that names no charge is kept, and after a day it is listed for a person. The payment gets no item, and its payout stays eligible. A test records this (`dispute-facts.integration`, "G-COM-005-7"). **The same holds for a second dispute** with a new reference and a charge no capture holds, for example when the adapter falls back to the `ch_` reference: the ended-dispute rule does not see it.
+A dispute report finds its payment by the charge it names. One that names no charge is kept, and after a day it is listed for a person. The payment gets no item, and its payout stays eligible. A test records this (`dispute-facts.integration`, "G-COM-005-7"). **The same holds for a second dispute** with a new reference and a charge no capture holds, for example when the adapter falls back to the `ch_` reference: the ended-dispute rule does not see it. **And for a first dispute that names a charge but no PaymentIntent:** Commerce records a capture under the PaymentIntent (`pi_`), so the `ch_` reference never matches a capture. The report stays kept, the payment gets no item, and its payout stays eligible.
 
 **Can Stripe send one?** Not through today's adapter: it takes the disputed PaymentIntent, or the charge when there is none, and refuses an event with neither (`WEBHOOK_PAYLOAD_INVALID`; that event then reaches no person, G-COM-006-3). Whether Stripe ever sends one with neither is unknown; ADR-0021 does not say. **Remedy, before live keys:** an unmatched dispute opens an item a person sees (with G-COM-004-9), and a rule for payouts while one is open. Owner: the lead.
 
@@ -778,6 +780,8 @@ When the homeowner wins, the bank takes the money back and the provider may char
 The provider's time has whole seconds, and the Stripe adapter reads every `charge.dispute.updated` as "still open" and drops its status. So an update sent in the same second as the win, or later, refuses the payout for good, even when that update itself says "won". **Now (fails closed):** nothing is sent, and one `PROVIDER_FACT_REFUSED` item tells a person. No command lifts the refusal.
 
 **Remedy, before live keys.** (1) Check in the Stripe sandbox which events follow a win, in what order and with what status. (2) Proposed, not built: the adapter reads an update whose status is `won`, `lost` or `warning_closed` as the matching closing stage. It needs no migration and no published contract change; it does change the mapping in ADR-0021 SC-6, so it needs a dated note there. An update that really shows the dispute open still refuses. Late updates must not simply be ignored. Owner: the lead.
+
+**Two rare refusals stay silent** (nothing is sent, and nobody is told): a second "won" report dated earlier than the first, which makes an update in between count as later than the win; and an update for the same dispute that names no charge, or one Fixora does not hold, which is kept without the payment. The remedy above should cover both.
 
 ### G-COM-005-9 Two disputed payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
