@@ -32,6 +32,8 @@ const OPERATIONS = [
   'authorizePayment',
   'adjustAuthorization',
   'capturePayment',
+  // G-COM-005-1: the successor, with a required reason
+  'capturePaymentV2',
   'refundPayment',
   'reconcilePayment',
   'resolveReconciliationItem',
@@ -129,10 +131,21 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 
+  test('G-COM-005-1: version 2 requires a reason; version 1 is deprecated and cannot carry one', () => {
+    expect(requestSchema(operation('capturePaymentV2'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
+    const first = operation('capturePayment');
+    expect(first.deprecated).toBe(true);
+    expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
+  });
+
   test.each([
     'authorizePayment',
     'adjustAuthorization',
     'capturePayment',
+    'capturePaymentV2',
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
@@ -268,6 +281,7 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'adjustAuthorization',
       'authorizePayment',
       'capturePayment',
+      'capturePaymentV2',
       'reconcilePayment',
       // FIX-COM-002 Part 8: a replayed READ reads again and sends nothing
       'reconcilePayout',
@@ -408,7 +422,9 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
       { operationId: OPERATION, read: true },
       { resolverUserId: USER },
     ]);
-    const confirm = await byId('reconcilePayout').handle(request({ ...body, action: 'CONFIRM' }));
+    const confirm = await byId('reconcilePayout').handle(
+      request({ ...body, action: 'CONFIRM', provider_read_id: OPERATION }),
+    );
     expect(confirm.status).toBe(200);
     expect(committed).toHaveLength(before + 1);
     await byId('reconcilePayout').afterReplay?.(request({}), {

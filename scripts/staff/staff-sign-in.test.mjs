@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, test } from 'node:test';
 
 import {
   SignInError,
+  TOKEN_ENVIRONMENT_VARIABLE,
   TOKEN_VARIABLE,
   checkEnvironment,
   checkProjectId,
@@ -28,7 +33,7 @@ const asks = {
   'Authenticator app code': '654321',
 };
 
-function provider({ failTotp = false } = {}) {
+function provider({ failTotp = false, noSecondToken = false } = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -50,7 +55,10 @@ function provider({ failTotp = false } = {}) {
     if (path === '/v1/totps/authenticate') {
       return failTotp
         ? reply(401, { error_type: 'totp_code_not_found' })
-        : reply(200, { user_id: 'user-test-1', session_token: SECOND });
+        : reply(200, {
+            user_id: 'user-test-1',
+            ...(noSecondToken ? {} : { session_token: SECOND }),
+          });
     }
     if (path === '/v1/sessions/revoke') return reply(200, {});
     return reply(404, {});
@@ -59,9 +67,10 @@ function provider({ failTotp = false } = {}) {
 }
 
 describe('the arguments', () => {
-  test('Development only', () => {
+  test('Development and Staging, never Production', () => {
     assert.equal(checkEnvironment('development'), 'development');
-    for (const bad of ['staging', 'production', '', undefined]) {
+    assert.equal(checkEnvironment('staging'), 'staging');
+    for (const bad of ['production', 'live', 'Staging', '', undefined]) {
       assert.throws(() => checkEnvironment(bad), { code: 'SIGNIN_ENVIRONMENT' });
     }
     assert.deepEqual(parseArguments(['--environment', 'development']), {
@@ -69,8 +78,8 @@ describe('the arguments', () => {
       rest: [],
     });
     assert.deepEqual(
-      parseArguments(['--environment', 'development', '--', 'call', 'listPolicies']).rest,
-      ['call', 'listPolicies'],
+      parseArguments(['--environment', 'development', '--', 'describe', 'listPolicies']).rest,
+      ['describe', 'listPolicies'],
     );
     for (const bad of [
       [],
@@ -80,6 +89,29 @@ describe('the arguments', () => {
     ]) {
       assert.throws(() => parseArguments(bad), SignInError);
     }
+  });
+
+  test('the command after -- must name the environment signed in to', () => {
+    const call = (own, ...child) => parseArguments(['--environment', own, '--', ...child]);
+    assert.deepEqual(call('staging', 'call', 'listPolicies', '--environment', 'staging').rest, [
+      'call',
+      'listPolicies',
+      '--environment',
+      'staging',
+    ]);
+    assert.deepEqual(call('staging', 'list').rest, ['list']);
+    assert.throws(() => call('staging', 'call', 'listPolicies'), { code: 'SIGNIN_USAGE' });
+    for (const child of [
+      ['call', 'listPolicies', '--environment', 'development'],
+      ['call', 'listPolicies', '--environment=development'],
+      ['call', 'listPolicies', '--environment'],
+      ['call', 'listPolicies', '--environment', 'staging', '--environment', 'development'],
+    ]) {
+      assert.throws(() => call('staging', ...child), { code: 'SIGNIN_ENVIRONMENT' });
+    }
+    assert.throws(() => call('development', 'call', 'listPolicies', '--environment', 'staging'), {
+      code: 'SIGNIN_ENVIRONMENT',
+    });
   });
 
   test('only a Stytch TEST project id is accepted', () => {
@@ -124,6 +156,23 @@ describe('the sign-in', () => {
     assert.equal(calls.at(-1).body.session_token, FIRST);
   });
 
+  test('a mistyped, interrupted or unanswered second step revokes the first session', async () => {
+    const interrupted = async (name) => {
+      if (name === 'Authenticator app code') throw new SignInError('SIGNIN_USAGE', 'interrupted');
+      return asks[name];
+    };
+    for (const [ask, options] of [
+      [answers({ ...asks, 'Authenticator app code': '12345' }), {}],
+      [interrupted, {}],
+      [answers(asks), { noSecondToken: true }],
+    ]) {
+      const { calls, fetchImpl } = provider(options);
+      await assert.rejects(signIn({ ask, fetchImpl }), SignInError);
+      assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+      assert.equal(calls.at(-1).body.session_token, FIRST);
+    }
+  });
+
   test('a malformed code is refused before any call', async () => {
     const { calls, fetchImpl } = provider();
     await assert.rejects(signIn({ ask: answers({ ...asks, 'Email code': 'abc' }), fetchImpl }), {
@@ -141,8 +190,12 @@ describe('the child', () => {
       STYTCH_PROJECT_ID: 'y',
       [TOKEN_VARIABLE]: 'old',
     };
-    const next = childEnvironment(env, SECOND);
-    assert.deepEqual(next, { PATH: '/bin', [TOKEN_VARIABLE]: SECOND });
+    const next = childEnvironment(env, SECOND, 'staging');
+    assert.deepEqual(next, {
+      PATH: '/bin',
+      [TOKEN_VARIABLE]: SECOND,
+      [TOKEN_ENVIRONMENT_VARIABLE]: 'staging',
+    });
     assert.equal(env[TOKEN_VARIABLE], 'old');
   });
 
@@ -178,10 +231,106 @@ describe('the child', () => {
     assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
   });
 
-  test('main refuses Staging before asking anything', async () => {
-    let asked = false;
+  test('main signs in to Staging on the test host only, and refuses a live project', async () => {
+    const run = async (project) => {
+      const { calls, fetchImpl } = provider();
+      const seen = [];
+      const code = await main(
+        ['--environment', 'staging', '--', 'call', 'listPolicies', '--environment', 'staging'],
+        { PATH: '/bin' },
+        {
+          ask: answers({ ...asks, 'Stytch TEST project id': project }),
+          fetchImpl,
+          print: () => undefined,
+          run: async (command, args, env) => {
+            seen.push(env);
+            return 0;
+          },
+        },
+      );
+      return { calls, code, seen };
+    };
+    const good = await run(PROJECT);
+    assert.equal(good.code, 0);
+    assert.equal(good.seen[0][TOKEN_VARIABLE], SECOND);
+    assert.ok(good.calls.every((c) => c.url.startsWith('https://test.stytch.com/')));
+    assert.equal(good.calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
+
+    const live = await run(PROJECT.replace('project-test-', 'project-live-'));
+    assert.equal(live.code, 1);
+    assert.equal(live.calls.length, 0);
+    assert.equal(live.seen.length, 0);
+  });
+
+  test('main says so when a failed sign-in could not be revoked', async () => {
+    const printed = [];
+    const fetchImpl = async (url) => {
+      const path = new URL(url).pathname;
+      const ok = path.endsWith('/send') || path === '/v1/otps/authenticate';
+      const json = ok ? { email_id: 'e', user_id: 'u', session_token: FIRST } : {};
+      return { ok, status: ok ? 200 : 500, text: async () => JSON.stringify(json) };
+    };
     const code = await main(
       ['--environment', 'staging'],
+      {},
+      {
+        ask: async (name) => asks[name],
+        fetchImpl,
+        print: (line) => printed.push(line),
+      },
+    );
+    assert.equal(code, 1);
+    assert.ok(printed.some((line) => line.startsWith('The session could not be revoked here')));
+  });
+
+  for (const [name, answer] of [
+    ['is lost', () => Promise.reject(new Error('down'))],
+    ['is a server error', () => ({ ok: false, status: 502, text: async () => '' })],
+    ['has no session', () => ({ ok: true, status: 200, text: async () => '{}' })],
+    ['is a refusal', () => ({ ok: false, status: 401, text: async () => '{}' })],
+  ]) {
+    test(`the email code's answer ${name}: main says whether a session may be open`, async () => {
+      const printed = [];
+      const code = await main(
+        ['--environment', 'staging'],
+        {},
+        {
+          ask: async (question) => asks[question],
+          fetchImpl: async (url) =>
+            url.endsWith('/send')
+              ? { ok: true, status: 200, text: async () => '{"email_id":"e"}' }
+              : answer(),
+          print: (line) => printed.push(line),
+        },
+      );
+      assert.equal(code, 1);
+      const said = printed.some((line) => line.includes('may be open at the provider'));
+      assert.equal(said, name !== 'is a refusal');
+    });
+  }
+
+  test('a code typed after an interruption starts no provider call', async () => {
+    for (const [question, path] of [
+      ['Email code', '/v1/otps/authenticate'],
+      ['Authenticator app code', '/v1/totps/authenticate'],
+    ]) {
+      const { calls, fetchImpl } = provider();
+      let stopped = false;
+      const ask = async (name) => {
+        if (name === question) stopped = true;
+        return asks[name];
+      };
+      await assert.rejects(signIn({ ask, fetchImpl, stopped: () => stopped }), {
+        code: 'SIGNIN_INTERRUPTED',
+      });
+      assert.ok(!calls.some((each) => each.url.endsWith(path)));
+    }
+  });
+
+  test('main refuses Production before asking anything', async () => {
+    let asked = false;
+    const code = await main(
+      ['--environment', 'production'],
       {},
       {
         ask: async () => {
@@ -194,4 +343,112 @@ describe('the child', () => {
     assert.equal(code, 1);
     assert.equal(asked, false);
   });
+});
+
+describe('signals (a real helper process, a fake provider)', () => {
+  const module = new URL('./staff-sign-in.mjs', import.meta.url).href;
+  // the child is `cat` standing in for the shell: it ends when its input closes or on a signal
+  const start = ({ slowAt = '', shell = '/bin/cat' } = {}) => {
+    const source = `
+      import { main } from ${JSON.stringify(module)};
+      const asks = ${JSON.stringify(asks)};
+      const fetchImpl = async (url, init) => {
+        const path = new URL(url).pathname;
+        const body = JSON.parse(init.body);
+        console.log(path + ' ' + (body.session_token ?? ''));
+        if (path === ${JSON.stringify(slowAt)}) await new Promise((done) => setTimeout(done, 400));
+        const json = path.endsWith('/send') ? { email_id: 'e' }
+          : path.startsWith('/v1/otps') ? { user_id: 'u', session_token: ${JSON.stringify(FIRST)} }
+          : { user_id: 'u', session_token: ${JSON.stringify(SECOND)} };
+        return { ok: true, status: 200, text: async () => JSON.stringify(json) };
+      };
+      process.exitCode = await main(['--environment', 'staging'], { SHELL: ${JSON.stringify(shell)}, PATH: process.env.PATH },
+        { ask: async (name) => asks[name], fetchImpl });`;
+    const helper = spawn(process.execPath, ['--input-type=module', '-e', source]);
+    helpers.push(helper);
+    let output = '';
+    const waiting = [];
+    const heard = (chunk) => {
+      output += chunk;
+      for (const each of waiting) if (output.includes(each.text)) each.done();
+    };
+    helper.stdout.on('data', heard);
+    helper.stderr.on('data', heard);
+    const ended = new Promise((done) => {
+      helper.on('close', () => done(output));
+    });
+    const says = (text) =>
+      new Promise((done) => {
+        if (output.includes(text)) done();
+        else waiting.push({ text, done });
+      });
+    return { helper, ended, says };
+  };
+  const helpers = [];
+  afterEach(() => {
+    for (const helper of helpers.splice(0)) helper.kill('SIGKILL');
+  });
+  const settle = () => new Promise((done) => setTimeout(done, 200));
+
+  for (const signal of ['SIGQUIT', 'SIGTERM', 'SIGHUP']) {
+    test(`${signal} while the shell runs ends it and revokes`, { timeout: 20_000 }, async () => {
+      const { helper, ended, says } = start();
+      await says('Signed in with both factors.');
+      await settle();
+      helper.kill(signal);
+      assert.match(await ended, new RegExp(`/v1/sessions/revoke ${SECOND}`));
+    });
+  }
+
+  test(
+    'SIGINT leaves the shell running; the session is revoked when it ends',
+    { timeout: 20_000 },
+    async () => {
+      const { helper, ended, says } = start();
+      await says('Signed in with both factors.');
+      await settle();
+      helper.kill('SIGINT');
+      await settle();
+      assert.equal(helper.exitCode, null);
+      helper.stdin.end();
+      assert.match(await ended, new RegExp(`/v1/sessions/revoke ${SECOND}`));
+    },
+  );
+
+  test(
+    'a shell that ignores SIGTERM is still ended, and the session revoked',
+    { timeout: 20_000 },
+    async () => {
+      const folder = mkdtempSync(join(tmpdir(), 'staff-sign-in-'));
+      try {
+        const shell = join(folder, 'shell');
+        writeFileSync(shell, "#!/bin/sh\ntrap '' TERM\nread -r line\n", { mode: 0o700 });
+        const { helper, ended, says } = start({ shell });
+        await says('Signed in with both factors.');
+        await settle();
+        helper.kill('SIGTERM');
+        assert.match(await ended, new RegExp(`/v1/sessions/revoke ${SECOND}`));
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    },
+  );
+
+  for (const [slowAt, token] of [
+    ['/v1/otps/authenticate', FIRST],
+    ['/v1/totps/authenticate', SECOND],
+  ]) {
+    test(
+      `SIGINT during ${slowAt}: the session it opens is revoked and no shell starts`,
+      { timeout: 20_000 },
+      async () => {
+        const { helper, ended, says } = start({ slowAt });
+        await says(slowAt);
+        helper.kill('SIGINT');
+        const output = await ended;
+        assert.match(output, new RegExp(`/v1/sessions/revoke ${token}`));
+        assert.ok(!output.includes('Signed in with both factors.'));
+      },
+    );
+  }
 });

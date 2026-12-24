@@ -707,6 +707,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Each examination of an unknown provider call by the provider sweep and what it found: ids, codes and instants only (append only).',
   ),
+  // G-COM-005-2 (migration 0149): the provider sweep's failed attempts on a kept dispute
+  commerceRecord(
+    'commerce-provider-event-fact-sweep-failure',
+    'commerce.provider_event_fact_sweep_failures',
+    'INTERNAL',
+    'Each failed attempt of the provider sweep to apply one kept dispute: ids, a stable code and instants only (append only).',
+  ),
   // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
   // person's payout release requests, financial records
   commerceRecord(
@@ -970,6 +977,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'payment-provider-call-amount',
         'platform.payment_provider_call_amounts',
         'The amount asked of and answered by the payment provider for one provider call (ADR-0019 PC-2).',
+      ],
+      [
+        'payment-payout-read',
+        'platform.payment_payout_reads',
+        'What the payment provider showed when a staff member asked about a payout it never reported on (ADR-0019 PC-5, amendment 2026-12-24; G-COM-002-10).',
       ],
     ] as const
   ).map(([id, table, description]) =>

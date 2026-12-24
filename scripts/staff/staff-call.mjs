@@ -52,6 +52,18 @@ import { parseArgs } from 'node:util';
 
 export const ENVIRONMENTS = Object.freeze(['development', 'staging']);
 export const TOKEN_VARIABLE = 'FIXORA_STAFF_SESSION';
+/** Set beside the session by staff-sign-in.mjs: the environment signed in to. Not a secret. */
+export const TOKEN_ENVIRONMENT_VARIABLE = 'FIXORA_STAFF_SESSION_ENVIRONMENT';
+
+/** A session signed in for one environment is never sent to another (staff-sign-in.mjs sets the name). */
+export function checkSessionEnvironment(env, environment) {
+  const signedInTo = env[TOKEN_ENVIRONMENT_VARIABLE];
+  if (signedInTo === undefined || signedInTo === '' || signedInTo === environment) return;
+  refuse(
+    'STAFF_SESSION_ENVIRONMENT',
+    `this shell is signed in to another environment than ${environment}; sign in to ${environment} first`,
+  );
+}
 export const STAFF_PREFIX = '/api/v1/manage/';
 export const ACTOR_OPERATION = 'getCurrentUserContext';
 /**
@@ -649,6 +661,7 @@ export async function main(argv, env = process.env) {
       return refuse('STAFF_USAGE', USAGE);
     }
     if (values.environment === undefined) return refuse('STAFF_USAGE', '--environment is required');
+    checkSessionEnvironment(env, values.environment);
     if (values.body !== undefined && values['body-file'] !== undefined) {
       return refuse('STAFF_USAGE', 'give --body or --body-file, not both');
     }

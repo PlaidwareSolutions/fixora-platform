@@ -197,7 +197,7 @@ export function assertTransaction(tx: unknown, where: string): asserts tx is Tra
   if (!isTransaction(tx)) throw new TypeError(`${where}: tx must be a Transaction`);
 }
 
-function assertDatabase(database: unknown, where: string): asserts database is Database {
+export function assertDatabase(database: unknown, where: string): asserts database is Database {
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError(`${where}: database must be a Database`);
   }

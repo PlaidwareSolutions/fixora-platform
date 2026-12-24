@@ -507,7 +507,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) => {
         // no amount: exactly the held approved price (OD-COM-001-01)
         readBody(request.body, ['expected_version']);
-        const result = await commands.capturePayment(transactionOf(request), onPayment(request));
+        // retired in place (G-COM-005-1): this body has no reason, so the command refuses it
+        const result = await commands.capturePayment(transactionOf(request), {
+          ...onPayment(request),
+          reason: undefined,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/capture/v2',
+      operationId: 'capturePaymentV2',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        // no amount: exactly the held approved price (OD-COM-001-01)
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.capturePayment(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
         afterCommit(request, result.followUp);
         return accepted(result.data);
       },
@@ -716,12 +740,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           'operation_id',
           'action',
           'reason',
+          'provider_read_id',
         ]);
         const result = await commands.reconcilePayout(transactionOf(request), {
           ...onPayout(request),
           operationId: body.operation_id,
           action: body.action,
           reason: body.reason,
+          ...(body.provider_read_id === undefined ? {} : { providerReadId: body.provider_read_id }),
         });
         afterPayoutCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);

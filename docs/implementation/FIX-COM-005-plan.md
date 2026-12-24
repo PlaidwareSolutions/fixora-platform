@@ -116,7 +116,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | Fallback: reconciliation mismatch | PW "Part 2: ResolveReconciliationItem closes an unlinked conflict item"; PF new (amount mismatch closed, audit shape) |
 | Fallback: failed payout | P "ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved"; PF new (audit shape) |
 | Fallback: refund request | C "a staff refund of part of the capture ... with the reason audited"; PF new (before, after, policy version) |
-| Fallback: dispute | Part 2 (section 0) |
+| Fallback: dispute | Part 2b (section P2b-2) |
 | Confirmer is never the payer or a payee member | R "the payer and a member of the payee company may not confirm"; PW "Part 2: the payer and a member of the payee company may not confirm a webhook-settled fact"; P "a member of the payee company cannot release its own payout"; C "the payer may not press charge" |
 | Staff, two factors, recent sign-in on every money action | M new (D-7) |
 | Every route against every actor | M new |
@@ -130,7 +130,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | The matrix passes for every route; every refusal returns the non-participant answer where required | M (14 routes x 16 kinds, the inventory, the one-answer rule) |
 | No retry, replay or concurrent request creates a second authorization, capture, refund or payout | CC, PF concurrency (D-9), the replay rows of 4.2, the replay-path advance of every D-8 cell, which calls nothing (O-1) |
 | An unknown outcome is never reported as success in the API, the event stream or the audit | PF D-8 cells (no success fact, no success state, the advance's kind is never `APPLIED`); M fallback journey (the answer stays pending until the person confirms) |
-| Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; dispute in Part 2 |
+| Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; disputes in Part 2b (section P2b-2) |
 | No log line, event or audit row contains a card number, payment credential or provider secret | M secret scan |
 | Hand-off FIX-COM-003: who captures, refunds and releases is staff with the money-action sign-in | M (D-7) |
 | Hand-off FIX-COM-006: the confirmer is staff with a recent step-up, never the payer or a payee member | M (D-7, reconcile and resolve rows); R and PW tests cited |
@@ -227,6 +227,179 @@ File keys as in section 4, plus **PCR** `payout-creation.integration`. `new` mar
 | Item | Waits on |
 | --- | --- |
 | ~~`RetryFailedPayout`~~ | Built 2026-12-02 by FIX-COM-002 Part 10 (owner decision). Its cases: a person retries through a command, audited (P "Part 10: the retry asks again ..."); concurrent retries (P "Part 10: two staff retrying at once ..."); the matrix row `retryFailedPayout` |
-| Dispute events and `ResolveDispute` | G-COM-004-7, OD-W6-13 |
-| A pending release never reported on | G-COM-002-10 (an ADR-0019 amendment) |
+| ~~Dispute events and `ResolveDispute`~~ | Built 2026-12-02 by FIX-COM-002 Part 12 (owner decision). Its cases: Part 2b below |
+| A pending release never reported on | G-COM-002-10 (built 2026-12-24, FIX-COM-002 plan Part 13, with its tests) |
 
+# Part 2b (2026-12-24): disputes
+
+## P2b-1. Scope
+
+FIX-COM-002 Part 12 built disputes. The provider's verified webhook opens a dispute and records its outcome. **No `ResolveDispute` staff command exists.** The owner's record of 2026-12-02 describes one ("a staff command that records the provider's outcome"); recording the outcome from the provider's report instead departs from those words (FIX-COM-002 plan P12-D1). The dated note on [the owner record](../01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md) states the difference. Staff close the `DISPUTE_OPENED` and `DISPUTE_CLOSED` items with `ResolveReconciliationItem` and a reason. The payment stays `DISPUTED`, which has no exit (OD-COM-003-03).
+
+This part adds tests only; no product source changes. It found one gap (G-COM-005-2) and one weakness (G-COM-005-3), both registered. FIX-COM-005 stays IN PROGRESS (P2b-5).
+
+## P2b-2. Coverage: case to test
+
+**D** is `dispute-facts.integration`; **M** is `commerce-matrix.integration` (`apps/api`), its "Part 2b over HTTP" journey unless a row says otherwise. New titles in D start "FIX-COM-005 Part 2b" or "G-COM-005-2".
+
+| Case | Test |
+| --- | --- |
+| Authorization: who may report | M a wrong signature is refused (401) and writes nothing |
+| Authorization: who may close the item | M every other actor kind is refused on a real `DISPUTE_OPENED` item, with nothing written; D a payer, a payee member, the system actor and a blank reason are refused |
+| Duplicate and re-signed webhook | D one delivery redelivered, or its changed body under the same event id, is a duplicate; M the same over HTTP |
+| Two reports at once | D two reports of a new dispute; two closings with the same or another outcome; two different disputes on one payment (one recorded, the other reaches a person). M two closings at once. Since G-COM-005-3 every report must be accepted on its first delivery: any refusal fails the test |
+| Racing a staff command | D a refund request; D a payout release (in practice the release is asked first); D a payout already held is refused once the dispute is recorded (`DISPUTE_RECORDED`) |
+| Out of order | D reports after the closing never reopen the dispute; M a late update is kept and changes nothing else |
+| Before the capture is recorded | D "G-COM-005-2": the payout is refused at once and the next sweep joins the dispute (its section below) |
+| On a refunded payment | D partly and fully refunded: nothing moves and a person gets the report |
+| Unknown is never success | D a report whose outcome is not `CONFIRMED` opens and closes nothing and reaches a person. A webhook report has no "unknown" outcome of its own; the unknown provider calls are Part 1's cells |
+| Resolved through commands only | D only a person outside the job closes an item, once, and the provider is never called; M staff closes the opening item over HTTP, audited |
+| No card data or provider secret | M the D-12 scan of audit rows, events and log lines, run inside the journey (with a dispute) and on its own; it refuses a dispute reference (`dp_...`). The journey also checks the staff and payer answers |
+
+## P2b-3. Key rules broken by hand
+
+Each was broken once, caught by a named test, and restored.
+
+| Break | Caught by |
+| --- | --- |
+| The duplicate guard is removed | D duplicate |
+| Another outcome for a resolved dispute is treated as already applied | D two closings at once |
+| A late report reopens the dispute | D after the closing |
+| The payee-member check is removed | D only a person outside the job; M |
+| The provider's reference is written in the dispute's audit row | M the journey's own scan |
+| An unconfirmed report is accepted | D not confirmed |
+| A losing report throws a `TypeError` in place of a database refusal | D two different disputes at once (before G-COM-005-3; no report loses now) |
+| A payout ignores a recorded dispute | D a payout already held |
+
+## P2b-4. Two simultaneous reports usually deadlock (G-COM-005-3)
+
+This is the usual result of two simultaneous reports about one payment, not a rare one. Recording the provider event takes a shared lock on the payment through its foreign key. Saving the payment then needs a stronger lock, because the statement sets `provider_payment_reference`, which is part of a unique key. Each receipt waits for the other, and PostgreSQL ends one.
+
+That request is answered 503 and its receipt rolls back whole. Nothing is applied twice. The report is lost **unless the provider delivers it again**, so correctness rests on the provider's redelivery. Registered as G-COM-005-3; it blocks live keys. The remedy (lock the payment first) is a pull request of its own.
+
+## P2b-5. Why FIX-COM-005 is not DONE
+
+- Its dependencies FIX-COM-002 and FIX-COM-004 are IN PROGRESS.
+- G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout. Built in its section below.
+- G-COM-005-3: two simultaneous reports rely on the provider's redelivery. Built in its section below.
+- G-COM-002-10: a release answered `PENDING` and never reported on could not be settled. Built, with its tests, in FIX-COM-002 plan Part 13.
+- G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action. Built in the next section.
+- The changes made after the independent review of 2026-12-24 have not been reviewed again.
+
+# G-COM-005-1 (2026-12-24): every capture carries a reason
+
+Tier HIGH. OD-W6-08 option A (founder round 18) already says every money action carries a reason and an audit record; this closes the one action that did not. No new decision.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| R-1 | The rule | `CapturePayment` takes a required `reason`, read by `reasonText` as `RefundPayment` does (1 to 500 characters, not blank, no control characters), checked before anything is read, written or asked. It is recorded in the `payment.capture` audit row only: not in an event, a log line or the provider call |
+| R-2 | The contract | A request property made required is `OAS_BREAKING`, with no exemption; the remedy is a new versioned path (contract README; precedent FIX-TECH-021 D-2, D-3). `capturePaymentV2`, `POST /api/v1/manage/payments/{paymentId}/capture/v2`, body `CapturePaymentRequest` (`expected_version`, `reason`, both required, closed). Same permission, audience, two factors, recent sign-in, idempotency and replay as version 1 |
+| R-3 | Version 1 | Retired in place: path, id and schemas stay and it is marked `deprecated`. Its closed body cannot carry a reason, so it always answers `COMMERCE_REQUEST_INVALID` naming `reason` and captures nothing. No client calls it |
+| R-4 | Not changed | The amount (still the held price, never from the client), who may capture, and the fee policy. No migration, event, permission or policy |
+
+| Rule | Test |
+| --- | --- |
+| No capture without a reason | `commands.integration` "G-COM-005-1: a capture without a usable reason is refused before any write or call" |
+| The reason is audited | `commands.integration` "G-COM-005-1: the reason is on the capture's audit row and nowhere else" |
+| Version 1 captures nothing; version 2 has the full matrix | `commerce-matrix.integration` rows `capturePayment` and `capturePaymentV2`; the "Part 2b over HTTP" journey captures by version 2 |
+| The contract requires it | `routes/commerce.test` "G-COM-005-1: version 2 requires a reason; version 1 is deprecated" |
+
+**Broken by hand, each caught and restored.** The reason is not checked: the first test. The reason is not audited: the second. Version 1 is given a reason by the route: the matrix row `capturePayment`.
+
+# G-COM-005-3 (2026-12-24): lock the disputed payment first
+
+Tier HIGH. A change of lock order only: no rule, state, event, contract or migration changes.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| L-1 | The lock | `lockPaymentOfCapture` (was `findPaymentOfCapture`) reads the disputed payment `FOR UPDATE`, before the provider event is inserted. `FOR UPDATE` is the level the save needs, because it sets a column of a unique key. The second report waits, then reads the payment as the first left it |
+| L-2 | The lock order | See the table: every path takes a call's record before the payment. A dispute has no call record and takes none later, so it cannot close a circle |
+| L-3 | Every joined report (independent review, 2026-12-24) | The first build covered disputes only. Two refund reports on one payment still deadlocked, and a refund report racing the payout creation was refused as a write conflict. `lockPayment` now locks the payment of every report joined to a payment call, after the call's record and before the event is inserted, so the report reads the payment as the other writer left it |
+| L-4 | Payout reports | Not locked: they save the payout, never the payment, so the shared lock is never raised to a stronger one. Raced below |
+| L-5 | A staff `CONFIRM` | It may insert an item naming the payment before it saves the payment, so it locks the payment first too and checks the version again. No race reproduced a deadlock without this lock; it is kept for the order |
+
+| Path | Takes, in order |
+| --- | --- |
+| Dispute report | platform receipt, **payment**, event, then rows of its own |
+| Capture, authorization or refund report; `ReconcilePayment` `CONFIRM` | call intent, **payment**, then the event or item |
+| The advance; the sweeps | (kept fact,) call intent, payment |
+| Payout report, release advance, payout sweep, `ReconcilePayout` | release intent, (event: shared lock on the payment,) payout |
+| Staff commands on a payment (authorize, capture, refund) | payment, then a new intent of their own |
+| `ReleasePayout`, `RetryFailedPayout`, evaluation | payout, then a new release intent of their own |
+| Payout creation | payment, then a new payout |
+| `ResolveReconciliationItem` | the item's intent, the item |
+
+| Rule | Test |
+| --- | --- |
+| Neither of two reports is refused | `dispute-facts.integration`: two reports, two closings, two different disputes at once; `commerce-matrix.integration`: two closings over HTTP, both 202 |
+| No other path deadlocks with a dispute | `dispute-facts.integration`: races with a refund request, a refund's answer, payout creation and a payout release; the report is never refused |
+
+| No joined report is refused, whatever else writes the payment | `report-races.integration` (12 rounds a pair): a refund report with another refund report, a dispute, another refund's answer, the sweep, a repeated capture report, a staff `READ`, two staff `CONFIRM`s, the payout creation and a payout evaluation; capture reports with the capture's own answer; payout reports with each other, the release's own answer, the evaluation job, a refund report and a dispute |
+
+**Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once. The lock of a joined report removed: "two refund reports" (a deadlock) and "a refund report and the creation of the payout" (a write conflict).
+
+**Not raced:** a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. G-COM-005-3 stays open for these two.
+
+# G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
+
+Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not eligible; this makes it hold when the report comes first. No new state, event, permission or published contract.
+
+**Corrected after the independent review of 2026-12-24.** The first text said "no new decision". Four choices below are engineering choices that the owner's rule does not state, each on the safe side and each reversible: a report handed to a person holds the payout until that person closes the item (E-5), no refund while a report waits to be joined (E-8), five attempts (E-9) and one day (E-4). They hold for test money and are for the lead to confirm. What a dispute that has ended does to the payout is a real open decision; see the draft at the end of this section.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| E-1 | What is kept | Migration 0149 adds two nullable columns to `commerce.provider_event_facts`: `dispute_stage` and `disputed_reference`, as the verified webhook stated them. Without them a kept dispute could not be matched later. Only a `DISPUTE` fact may hold them. An older row keeps `NULL` and stays with a person |
+| E-2 | The payout is refused at once | `hasReportedDispute`: a report recorded on the payment, or naming a charge one of its captures holds (same provider), that nobody has dealt with (E-5). Evaluation, the evaluation job, release and retry then give the existing reason `DISPUTE_RECORDED`. It waits for no job |
+| E-3 | The dispute is joined | The provider sweep (every 5 minutes) lists a kept dispute as soon as a capture holds its charge, with no margin, and applies it with the same operation as a live report: `DISPUTED`, `DISPUTE_OPENED`, one item for staff, audited under the sweep's system actor |
+| E-4 | No capture yet | The report is not concluded, so a capture recorded later still joins it **while its webhook receipt exists** (planned to be kept 30 days). Without the receipt the fact cannot be rebuilt, and E-10 applies. Past the 10-minute margin each run counts it (`fact_awaiting_capture`). After one day it is counted apart (`fact_awaiting_unmatched_dispute`) and `listFactsAwaitingPerson` lists it, still without concluding it. It has no payment, so it opens no item, and no screen reads that list yet (G-COM-004-9) |
+| E-5 | A refused or mistaken report | It moves nothing and a person gets one item, as before. The payout is refused while that item is open; when a staff member closes it with a reason (`ResolveReconciliationItem`, audited) the payout can be evaluated again. A report the provider declines is no dispute and never stops a payout. A report whose outcome is unknown (it states no amount) may be a real dispute, so it does stop the payout until its item is closed |
+| E-6 | ADR-0019 PC-7 | The fact is still rebuilt only by `restoreRecordedWebhookFact`, from its one caller, and only with the platform receipt. It now also gives back the stage and the charge the webhook stated |
+| E-7 | Lock order | The sweep takes the kept fact, then the payment. No path takes them the other way round |
+| E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. No new rule for the payment: the specification already allows no refund from `DISPUTED`, and this payment becomes `DISPUTED` on the next run |
+| E-9 | A sweep that fails | Each failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
+| E-10 | No receipt | The dispute is never applied. The payment gets an item, and E-5 holds the payout until it is closed |
+
+**Side effect.** A later report about a dispute already recorded (an update, for example) used to be concluded by the sweep as awaiting a person. It is now concluded as already applied, because the payment shows the dispute.
+
+**Limit.** The retry limits (five attempts, one day) are engineering settings, not owner values.
+
+| Rule | Test (`dispute-facts.integration`, titles start "G-COM-005-2") |
+| --- | --- |
+| Refused at once, joined by the next run, once | "stops the payout at once, and is joined to its payment by the next run" |
+| Any order, two sweeps at once | "an opening, an update and a closing all reported early" |
+| Never concluded without its capture | "while no capture holds the charge the report stays open and is counted" |
+| Racing the capture's answer | "a dispute racing its capture's answer is never lost" |
+| A refused report stops the payout until its item is closed | "a report the rules refuse (above the capture; with no amount)", live and joined later |
+| An unconfirmed report stops nothing | "a report the provider does not confirm", live and joined later |
+| A failure is retried; a person gets it at the limit | "one failure of the sweep is tried again by the next run"; "a sweep that keeps failing hands the dispute to a person" |
+| No receipt | "a dispute whose receipt is gone is never applied" |
+| No refund meanwhile | "no refund is taken while a dispute of the charge waits to be joined" |
+| Listed after a day, still joined later | "a dispute whose charge never matches is listed for a person after a day" |
+| Only its own charge and provider | "a dispute of another charge, or of another provider, stops nothing" |
+| Storage and restore | `records-repository.integration` and `restore.integration` (`platform/payments`), "G-COM-005-2" |
+
+**Broken by hand, each caught and restored.** The payout ignores a reported dispute; the sweep never joins; an unmatched dispute is concluded after the margin; the recorder drops the charge; the provider is not compared.
+
+**Broken by hand after the review, each caught and restored.** A declined report counts; a closed item still stops the payout; an open one does not; a failure is not retried; it is retried without a limit; the handover opens no item; a refund is allowed; an unmatched dispute is not listed.
+
+## Draft specification amendment for the owner: a dispute that has ended (NOT IN FORCE)
+
+**Status: draft, 2026-12-24. Not built. It needs the owner's acceptance.** It would amend `docs/04-domains/07-commerce.md` for test money only and would answer one part of OD-COM-003-03. It builds on the owner's testing rule of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, statement 3): staff handle each dispute, and both results must be testable.
+
+**Today.** The owner's rule is "no payout with an open dispute" (OD-W6-07 option A). The system is stricter: a payment that was ever disputed stays `DISPUTED`, so its payout is refused for good, even after the contractor wins. This was so before G-COM-005-2.
+
+**Proposed text.**
+
+1. While a dispute is open, its payment's payout is not eligible. Unchanged.
+2. When the provider closes the dispute and the homeowner **lost** (the charge stands), the dispute no longer stops the payout. A staff member may evaluate and release it. Every other condition still applies, and nothing is released without a person.
+3. When the homeowner **won** (the money went back to them), the payout stays refused until the owner decides who bears the loss.
+4. When the provider closes the dispute any other way (`OTHER`), the payout stays refused and a person looks at it.
+5. A payment with more than one dispute is judged by the worst of them.
+
+**Example.** A homeowner disputes a $300 repair. The bank decides for the contractor: staff can then send the contractor's payout. If the bank decides for the homeowner, the payout waits.
+
+**In the records.** The provider names the outcome from the merchant's side: `WON` means the homeowner lost (statement 2), `LOST` means the homeowner won (statement 3).
+
+**What accepting it does not decide.** Who bears the loss or the provider's dispute fee, whether a refund is possible after a dispute, whether the payment gets a new state, and anything for real money.
+
+**Question for the owner.** When the bank decides a dispute in the contractor's favour, may staff release that contractor's payout, while we use test money?

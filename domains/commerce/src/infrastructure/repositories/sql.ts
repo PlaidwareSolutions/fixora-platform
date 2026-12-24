@@ -86,6 +86,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   // FIX-COM-004 Part 3 (migration 0113): a fact swept twice, an examination numbered twice
   'provider_event_fact_sweeps_pkey',
   'provider_call_read_attempts_pkey',
+  // G-COM-005-2 (migration 0149): a failed sweep numbered twice
+  'provider_event_fact_sweep_failures_pkey',
 ]);
 
 /**

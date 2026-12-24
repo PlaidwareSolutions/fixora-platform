@@ -3,10 +3,20 @@ import { getContext, runWithContext } from '@fixora/platform-observability';
 
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import type { AdvanceOutcome } from './advance.js';
-import { advancePayoutRelease, openItem } from './payout-advance.js';
+import { advancePayoutRelease, openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { openSilenceItem } from './payout-silence.js';
 import { requireDatabase } from './runtime.js';
 import { RECONCILE_PAYMENTS_SETTINGS, type SweepRun, type SweepSummary } from './sweep.js';
+
+export const SILENT_PAYOUT_SETTINGS = Object.freeze({
+  /**
+   * How long a released payout may go without a paid or failed report before a person is told. An
+   * engineering setting, not a promise to anyone: long enough for a bank transfer over a weekend and
+   * for the provider's own days of webhook retries, so an ordinary payout is never listed.
+   */
+  silentMs: 7 * 24 * 60 * 60 * 1000,
+});
 
 /**
  * `ReconcilePayments`, the payout half (FIX-COM-002 Part 6, plan P6-D1 to P6-D3; G-COM-002-8;
@@ -22,6 +32,10 @@ import { RECONCILE_PAYMENTS_SETTINGS, type SweepRun, type SweepSummary } from '.
  * - a call still `PENDING` past the margin (no webhook settled it) opens `PROVIDER_OUTCOME_UNKNOWN`;
  *   the intent stays open, so a late webhook is still applied;
  * - every other outcome opens the item the advance opens. Nothing is retried automatically.
+ *
+ * G-COM-002-10: it then hands each payout `RELEASED` for `silentMs` with no paid or failed report to
+ * a person, once (`PROVIDER_OUTCOME_UNKNOWN`). It asks the provider nothing: only a person may
+ * (ADR-0019 PC-5, amendment 2026-12-24).
  *
  * The outcome keys carry the prefix `payout_`; the summary holds counts only.
  */
@@ -94,6 +108,27 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
       }
     }
   }
+  if (!interrupted) {
+    const silent = await database.transaction((tx) =>
+      runtime.releaseIntents.listSilentReleases(tx, {
+        releasedBefore: new Date(now.getTime() - SILENT_PAYOUT_SETTINGS.silentMs),
+        limit: run.batch ?? RECONCILE_PAYMENTS_SETTINGS.batch,
+      }),
+    );
+    for (const intent of silent) {
+      if (run.shouldStop?.() === true) {
+        interrupted = true;
+        break;
+      }
+      examined += 1;
+      try {
+        count((await handSilentToPerson(runtime, intent.operationId)) ?? 'payout_resolved');
+      } catch (error) {
+        count('payout_failed');
+        codes.add(isAppError(error) ? error.code : 'INTERNAL');
+      }
+    }
+  }
   if (codes.size > 0) {
     try {
       // counts and stable codes only, never an id
@@ -107,6 +142,24 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
     }
   }
   return Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+}
+
+/** Under the release's lock: still released and still nobody's, or nothing is opened. */
+async function handSilentToPerson(
+  runtime: PayoutRuntime,
+  operationId: string,
+): Promise<string | undefined> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new Error('payout sweep: the intent vanished');
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout?.state !== 'RELEASED') return undefined;
+    if ((await openSilenceItem(runtime, tx, intent)) !== undefined) return undefined;
+    await openItemForRelease(runtime, tx, { intent, payout }, 'PROVIDER_OUTCOME_UNKNOWN', {
+      actor: RECONCILE_PAYMENTS_ACTOR,
+    });
+    return 'payout_item_released_not_reported';
+  });
 }
 
 async function handToPerson(runtime: PayoutRuntime, operationId: string): Promise<void> {

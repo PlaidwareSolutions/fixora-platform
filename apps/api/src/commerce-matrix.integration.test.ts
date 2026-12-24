@@ -1,17 +1,32 @@
 import { randomUUID } from 'node:crypto';
 
+import { composeCommerceApplication } from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { money } from '@fixora/money';
+import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
+import type { Transaction } from '@fixora/platform-database';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createLogger, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   fail,
   succeed,
 } from '@fixora/platform-payments/testing';
+import {
+  TEST_SIGNATURE_HEADER,
+  createTestWebhookVerifier,
+  signTestWebhook,
+} from '@fixora/platform-webhooks/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
+import { UNSELECTED_PROVIDER } from './http/authentication.js';
+import { createRouter } from './http/router.js';
+import { createApiServer } from './http/server.js';
 import { commerceRoutes } from './routes/commerce.js';
+import { paymentWebhookRoutes } from './routes/payments-webhook.js';
 import { stubCommerceRoutes } from './test-support/domains.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
@@ -397,6 +412,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
       'reconciliation_items',
       // G-COM-002-1: the asks of the payer's customer reference
       'customer_reference_intents',
+      // FIX-COM-005 Part 2b: disputes, and every provider event kept with the payment
+      'disputes',
+      'provider_events',
     ]) {
       children.push(
         await sql(`SELECT * FROM commerce.${table} WHERE payment_id = ANY($1::uuid[]) ORDER BY 1`, [
@@ -513,6 +531,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
       stage: 'AUTHORIZED',
       path: (s) => `/manage/payments/${s.paymentId}/capture`,
       body: versioned,
+      // retired in place (G-COM-005-1): its body has no reason, so nobody can capture with it
+      allow: { who: STAFF_POWER, status: 400, code: 'COMMERCE_REQUEST_INVALID' },
+    },
+    {
+      operationId: 'capturePaymentV2',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/v2`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix capture' }),
       allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
@@ -695,9 +725,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 20 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 21 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(20);
+    expect(ROWS).toHaveLength(21);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -923,10 +953,61 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
     ]);
   }, 60_000);
 
-  test('D-12: no audit row, outbox event or log line holds a payment method, customer or provider reference, or a card-number shape', async () => {
-    // its own fixtures (a held payment and an unknown one), whatever else the file ran first
-    await seed('AUTHORIZED');
-    await seed('UNKNOWN');
+  // ---- Part 2b: a dispute, from the provider's signed report to the named person ------------------
+  /** A fixture fee version, authored by one person and approved by another. A test rate only. */
+  async function activateTestFee(): Promise<void> {
+    const risk = a().risk.commands;
+    const [author, approver] = [randomUUID(), randomUUID()].map((id) => ({
+      type: 'user' as const,
+      id,
+    }));
+    if (author === undefined || approver === undefined) throw new Error('no actors');
+    const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+        a().database.transaction(work),
+      );
+    const reason = 'fixture version for the FIX-COM-005 Part 2b proof';
+    const created = await inTx((tx) =>
+      risk.createPolicyVersion(tx, {
+        policyName: 'commerce.platform-fee',
+        scope: {},
+        values: { feeRateBps: 1000 },
+        effectiveFrom: null,
+        effectiveTo: null,
+        actor: author,
+      }),
+    );
+    const versionId = created.policy_version_id;
+    const validated = await inTx((tx) =>
+      risk.validatePolicyVersion(tx, {
+        versionId,
+        expectedVersion: created.version,
+        actor: author,
+      }),
+    );
+    const approved = await inTx((tx) =>
+      risk.approvePolicyVersion(tx, {
+        versionId,
+        expectedVersion: validated.version,
+        reason,
+        environment: 'staging',
+        approverIsSoleHolder: false,
+        actor: approver,
+      }),
+    );
+    await inTx((tx) =>
+      risk.activatePolicyVersion(tx, {
+        environment: 'development',
+        versionId,
+        expectedVersion: approved.version,
+        reason,
+        actor: approver,
+      }),
+    );
+  }
+
+  /** The D-12 scan of every payment's audit rows and events, and of every log line so far. */
+  async function expectNoSecretKept(): Promise<void> {
     const payments = await sql<{ id: string }>('SELECT id::text AS id FROM commerce.payments');
     const ids = payments.map((p) => p.id);
     expect(ids.length).toBeGreaterThan(0);
@@ -943,7 +1024,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
     const logs = a().sink.records;
     expect(logs.length).toBeGreaterThan(0);
     const forbidden =
-      /pm_test_matrix|cus_fixture_matrix|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+      /pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
     for (const [name, value] of [
       ['audit', audit],
       ['outbox', outbox],
@@ -952,5 +1033,220 @@ describe('FIX-COM-005 the Commerce authorization matrix (20 routes x 16 actor ki
       const text = JSON.stringify(value);
       expect(forbidden.exec(text)?.[0], name).toBeUndefined();
     }
+  }
+
+  test('Part 2b over HTTP: a signed dispute report reaches the named person, who alone closes its opening item; a duplicate, a re-signed body and a late report change nothing; two closings at once record one outcome', async () => {
+    const s = await seed('AUTHORIZED');
+    // last but the scan: the matrix rows above prove the refusal with no fee version
+    await activateTestFee();
+    const charge = `pi_${randomUUID().slice(0, 8)}`;
+    fake.scripts.capture.script(
+      succeed({
+        status: 'SUCCEEDED',
+        providerReference: charge,
+        amount: money(12_550n, 'USD'),
+        occurredAt: new Date(),
+      }),
+    );
+    const asked = await post(
+      'capturePaymentV2',
+      `/manage/payments/${s.paymentId}/capture/v2`,
+      person('staff').principal,
+      { ...versioned(s), reason: 'the work is done' },
+    );
+    expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+    await until(
+      () => staffView(s.paymentId),
+      (view) => view.state === 'CAPTURED',
+    );
+
+    // the webhook route as the bootstrap composes it, with the test verifier's made-up signature
+    const provider = fake.providers.provider;
+    const secret = 'com005-part-2b-secret';
+    const logger = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: a().sink,
+    });
+    const recorder = composeCommerceApplication({
+      database: a().database,
+      logger,
+      outbox: createOutbox({
+        contracts: loadEventContracts({ repositoryRoot: findRepositoryRoot(process.cwd()) ?? '' }),
+      }),
+    }).providerWebhooks.recorder;
+    const server = createApiServer({
+      router: createRouter(
+        paymentWebhookRoutes({
+          provider,
+          verifier: createTestWebhookVerifier({ secret }),
+          database: a().database,
+          recorder,
+        }),
+      ),
+      logger,
+      database: a().database,
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+    });
+    try {
+      const { port } = await server.listen(0);
+      const dispute = `dp_${randomUUID().slice(0, 8)}`;
+      const tag = randomUUID();
+      const deliver = async (event: string, stage: string, signedWith = secret) => {
+        const text = JSON.stringify({
+          id: `evt_${tag}_${event}`,
+          type: 'payment.fact',
+          data: {
+            subject: 'DISPUTE',
+            outcome: 'CONFIRMED',
+            provider_reference: dispute,
+            amount: usd(12_550),
+            occurred_at: new Date().toISOString(),
+            dispute_stage: stage,
+            disputed_reference: charge,
+          },
+        });
+        const response = await fetch(
+          `http://127.0.0.1:${String(port)}/webhooks/payments/${provider}`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              [TEST_SIGNATURE_HEADER]: signTestWebhook(signedWith, text),
+            },
+            body: text,
+          },
+        );
+        const answered = (await response.json()) as {
+          data?: { duplicate: boolean };
+          error?: { code: string };
+        };
+        return [response.status, answered.data?.duplicate ?? answered.error?.code];
+      };
+      const disputes = async () =>
+        ((await staffView(s.paymentId)) as unknown as { disputes: Record<string, unknown>[] })
+          .disputes;
+
+      const captured = await fingerprint(s);
+      expect(await deliver('opened', 'OPENED', 'another-secret')).toEqual([
+        401,
+        'WEBHOOK_SIGNATURE_INVALID',
+      ]);
+      expect(await fingerprint(s)).toBe(captured);
+
+      expect(await deliver('opened', 'OPENED')).toEqual([202, false]);
+      expect(await disputes()).toEqual([
+        expect.objectContaining({ status: 'OPENED', outcome: null }),
+      ]);
+      const opened = await fingerprint(s);
+      expect(await deliver('opened', 'OPENED')).toEqual([202, true]);
+      // the same event id with another, properly signed body
+      expect(await deliver('opened', 'CLOSED_WON')).toEqual([202, true]);
+      expect(await fingerprint(s)).toBe(opened);
+
+      const view = await staffView(s.paymentId);
+      expect(view.state).toBe('DISPUTED');
+      const item = view.reconciliation_items.find((one) => one.kind === 'DISPUTE_OPENED');
+      if (item === undefined) throw new Error('no dispute item');
+      const resolveRow = ROWS.find((row) => row.operationId === 'resolveReconciliationItem');
+      if (resolveRow === undefined) throw new Error('no resolve row');
+      const row: Row = {
+        ...resolveRow,
+        path: () => `/manage/payments/${s.paymentId}/reconciliation-items/${item.id}/resolve`,
+        body: () => ({ expected_version: item.version, reason: 'answered at the provider' }),
+      };
+      // on a real dispute item, every other actor kind is refused and writes nothing
+      for (const kind of KINDS) {
+        if (kind === 'staff') continue;
+        const got = await call(row, s, kind);
+        expect([got.status, got.code], kind).toEqual(denial(row, kind));
+        if (got.status === 403) expect(answer(got), kind).toBe(await forbiddenAnswer());
+      }
+      expect(await fingerprint(s)).toBe(opened);
+
+      const closed = await call(row, s, 'staff');
+      expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+      // a person closes the item, never the dispute: only the provider's report has an outcome
+      expect(await disputes()).toEqual([
+        expect.objectContaining({ status: 'OPENED', outcome: null }),
+      ]);
+
+      // two closing reports at once: both are accepted, neither needs a second delivery (G-COM-005-3)
+      expect(
+        await Promise.all([
+          deliver('closed', 'CLOSED_LOST'),
+          deliver('closed_again', 'CLOSED_LOST'),
+        ]),
+      ).toEqual([
+        [202, false],
+        [202, false],
+      ]);
+      const lost = [expect.objectContaining({ status: 'RESOLVED', outcome: 'LOST' })];
+      expect(await disputes()).toEqual(lost);
+      // a late report is kept as a provider event and changes nothing else
+      const keptEvents = () =>
+        sql<{ provider_event_id: string }>(
+          'SELECT provider_event_id FROM commerce.provider_events WHERE payment_id = $1',
+          [s.paymentId],
+        );
+      const withoutLate = async () =>
+        JSON.stringify(JSON.parse(await fingerprint(s)), (_key, value: unknown) =>
+          Array.isArray(value)
+            ? value.filter(
+                (one) =>
+                  (one as { provider_event_id?: unknown } | null)?.provider_event_id !==
+                  `evt_${tag}_late`,
+              )
+            : value,
+        );
+      const resolved = await withoutLate();
+      const kept = (await keptEvents()).length;
+      expect(await deliver('late', 'UPDATED')).toEqual([202, false]);
+      expect(await disputes()).toEqual(lost);
+      expect(await withoutLate()).toBe(resolved);
+      expect(await keptEvents()).toHaveLength(kept + 1);
+      // the staff answer names no provider reference
+      expect(JSON.stringify(await staffView(s.paymentId))).not.toMatch(/dp_|pi_|evt_/);
+
+      // the payer sees a state, never the dispute's outcome or its items
+      const payer = await get('getPayment', `/payments/${s.paymentId}`, person('payer').principal);
+      expect(payer.status).toBe(200);
+      expect(JSON.stringify(payer.data)).not.toMatch(/LOST|reconciliation|dp_/);
+
+      const audit = await sql<{ action: string; actor_id: string; reason: string | null }>(
+        `SELECT action, actor_id::text AS actor_id, reason FROM platform.audit_events
+          WHERE resource_id = $1 AND (action LIKE 'payment.dispute.%' OR action LIKE 'payment.reconciliation-item.%')
+          ORDER BY occurred_at, audit_id`,
+        [s.paymentId],
+      );
+      expect(audit.map((one) => one.action)).toEqual([
+        'payment.dispute.open',
+        'payment.reconciliation-item.resolve',
+        'payment.dispute.resolve',
+      ]);
+      expect(audit[1]).toMatchObject({
+        actor_id: person('staff').userId,
+        reason: 'answered at the provider',
+      });
+      const events = await sql<{ event_type: string }>(
+        "SELECT event_type FROM platform.outbox_events WHERE aggregate_id::text = $1 AND event_type LIKE 'fixora.commerce.dispute_%' ORDER BY recorded_at, id",
+        [s.paymentId],
+      );
+      expect(events.map((one) => one.event_type)).toEqual([
+        'fixora.commerce.dispute_opened',
+        'fixora.commerce.dispute_resolved',
+      ]);
+      await expectNoSecretKept();
+    } finally {
+      await server.close(1000);
+    }
+  }, 60_000);
+
+  test('D-12: no audit row, outbox event or log line holds a payment method, customer or provider reference, or a card-number shape', async () => {
+    // its own fixtures (a held payment and an unknown one), whatever else the file ran first
+    await seed('AUTHORIZED');
+    await seed('UNKNOWN');
+    await expectNoSecretKept();
   });
 });

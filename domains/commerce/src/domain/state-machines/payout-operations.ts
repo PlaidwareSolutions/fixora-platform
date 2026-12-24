@@ -63,6 +63,11 @@ export interface PayoutEligibilityFacts {
     readonly payment: Payment;
     readonly refunds: readonly Refund[];
     readonly disputes: readonly Dispute[];
+    /**
+     * G-COM-005-2: the provider reported a dispute of this payment's capture that nobody has dealt
+     * with: not joined to the payment yet, or refused and still with a person (its item is open).
+     */
+    readonly disputeReported: boolean;
   } | null;
   /** Service Execution's completion fact (`WORK_COMPLETED`), never a work-order state (invariant 4). */
   readonly workCompletion: { readonly completedAt: Date } | 'NOT_COMPLETED' | null;
@@ -154,7 +159,13 @@ export function evaluatePayoutEligibility(
     if (records.payment.state !== 'CAPTURED') reasons.add('PAYMENT_NOT_CAPTURED');
     // a refund changes what the share should be, and its apportionment is undecided (OD-W6-06)
     if (records.refunds.length > 0) reasons.add('REFUND_RECORDED');
-    if (records.disputes.length > 0) reasons.add('DISPUTE_RECORDED');
+    assertThat(
+      typeof records.disputeReported === 'boolean',
+      operation,
+      'facts.paymentRecords.disputeReported',
+      'a boolean',
+    );
+    if (records.disputes.length > 0 || records.disputeReported) reasons.add('DISPUTE_RECORDED');
   }
 
   const completion = facts.workCompletion;
@@ -428,6 +439,17 @@ export const confirmPayoutPaid = (
   payout: Payout,
   input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied => providerMove(payout, 'confirmPayoutPaid', 'CONFIRMED', input);
+
+/**
+ * G-COM-002-10 (ADR-0019 PC-5, amendment 2026-12-24): the provider shows the payout paid before
+ * Commerce applied its release: a paid payout was released. The caller then applies
+ * `confirmPayoutPaid` with the same fact, in the same transaction.
+ */
+export const releasePaidPayout = (
+  payout: Payout,
+  input: ProviderMoveInput,
+): PayoutResult | AlreadyApplied =>
+  providerMove(payout, 'confirmPayoutRelease', 'CONFIRMED', input, 'PAYOUT_PAID');
 
 /**
  * The provider reports that the payout object itself failed before Commerce applied its release

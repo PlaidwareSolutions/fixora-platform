@@ -199,6 +199,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
     const before = await staffView(paymentId);
     return inTx((tx) =>
       app.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(actor),
         paymentId,
         expectedVersion: before.version,
@@ -491,6 +492,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         [STAFF, OTHER_STAFF].map((actor) =>
           inTx((tx) =>
             app.commands.capturePayment(tx, {
+              reason: 'the work is done',
               actor: person(actor),
               paymentId,
               expectedVersion: before.version,

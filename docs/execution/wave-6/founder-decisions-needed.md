@@ -88,6 +88,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 **Percentage decided 2026-12-01 (owner, decision card 20:24 UTC): 15% of the job**, deducted from the contractor's share; the contractor also absorbs the card processing fee (the round-18 shape, unchanged). Record `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`. It is the value of the first `commerce.platform-fee` policy version (`feeRateBps: 1500`); **no version is created or activated in code or migrations**: entering, approving and activating it stays an owner step in each environment, and until then capture refuses as below. Notes: the 15% was offered as an unresearched starting point; the owner can change it later with a new policy version. **Still open:** a minimum ticket; any variation by trade or market.
 
+**Decided in part 2026-12-24 (a part-owner):** a quote below the minimum job price is blocked. The amount stays open, and with no approved amount no minimum applies. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
+
 **Decided in part 2026-11-23 (founder, round 18): the shape.** Fixora's fee is a percentage of the job, deducted from what the contractor receives; the contractor absorbs the card processing fee out of their share. The percentage is not decided (FD-12): it is a policy value set later, and with no active version the fee fails closed. Minimum ticket and any trade or market variation are not decided.
 
 - **Question.** Is Fixora's fee a percentage of the job amount, a flat amount per job, or both? Is there a minimum ticket or service fee? Who bears the processor's fee? Are fees different by trade or market?
@@ -174,6 +176,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Placeholder until decided (fails closed).** Wording shown only in Development and Staging, marked not for release; no receipt is sent (Engagement is Wave 7).
 
 ### OD-W6-13 Disputes, chargebacks and the evidence Fixora may send (counsel; privacy)
+
+**While testing, 2026-12-24 (a part-owner):** staff handle each dispute, and both results must be testable. Who carries a lost dispute, the evidence and the homeowner wording stay open, for counsel, before real money. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
 
 **Built 2026-12-02 (FIX-COM-002 Part 12).** The provider's verified report opens and resolves the dispute on its payment and records the outcome (`WON`, `LOST`, `OTHER`); each opening and closing is an item a staff member handles and closes with a reason; nothing is sent to the provider. The outcome is taken from the provider's report, not typed by staff (plan P12-D1; a dated note is on the owner record).
 
@@ -289,6 +293,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A confirmed 2026-12-02 (owner, decision card 16:19 UTC).** A staff member starts the provider's hosted onboarding for each contractor company; no contractor screen yet. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. B and C stay open before real payouts.
+
+**Option B decided 2026-12-24 (a part-owner):** contractors start the hosted sign-up from the contractor app, before real payouts. Not built; A stands until it is. C stays open. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
 
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
@@ -465,13 +471,27 @@ Not a founder decision. The release's own answer is applied by its after-commit 
 
 ### G-COM-002-10 A release the provider answered `PENDING` and never reported on cannot be settled by a read (lead item; raised by the FIX-COM-002 Part 8 plan, P8-4)
 
+**Decided 2026-12-24 (a part-owner):** staff may ask the provider, and a staff member confirms its answer, for payouts only. The rule is the ADR-0019 amendment of that date. Not built. The build must also cover two cases its review found: a payout already `RELEASED` that is never reported paid, and a `payout.paid` report that arrives before `payout.created`, which leaves the payout stuck today. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
+
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-002-plan.md`, Part 13, on its branch).** Both cases and the early `payout.paid` report are covered. A released payout nobody reports on reaches a person after 7 days, an engineering setting. Condition 1 of the amendment was corrected on 2026-12-24 (review of pull request #736): any released payout with no paid or failed result can be asked about, however its call was settled.
+
 Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a webhook settles it. If no webhook ever arrives, the sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item after 10 minutes and the release stays open; a late webhook is still applied. A person's `READ` cannot settle it: `resolvePaymentCall` reads only a call whose outcome is unknown or whose lease lapsed (ADR-0019 PC-5), and `ResolveReconciliationItem` refuses an item whose release is open. **Remedy:** an ADR-0019 amendment that lets a bound read by the recorded reference settle a `PENDING` money call, then the same `READ`. **Precondition of live keys, not of the Staging switch-on:** the provider retries a webhook for days, and the kept-fact sweep re-joins a late one.
+
+### G-COM-002-12 A payout whose reports and reads never agree can drop out of sight (lead item with an owner question; raised by the review of pull request #736). **Blocks live keys.**
+
+Example: Stripe pays a contractor, then the bank sends the money back. Staff ask and Stripe shows the payout failed. Stripe's "paid" report arrives late and disagrees; the "failed" report never comes. Every new read says failed, and `CONFIRM` always answers `REPORT_DISAGREES` (ADR-0019 PC-5, amendment 2026-12-24, condition 6). A failure that arrives before a delayed paid report ends here too: since the fix of review H1 neither is applied by itself.
+
+**Now:** nothing moves, and each disagreement opens an item. Once the payout is `RELEASED`, staff can close those items, and the sweep that tells a person about a silent payout does not raise it a second time. The contractor is then unpaid and nobody is reminded. Acceptable while only test money moves.
+
+**Question for the owner (it changes condition 6, so it is not built).** May a staff member confirm a read that **started after** the disagreeing report was recorded? Such a read is the provider's newer word. **Likely remedy: yes**, under the same people, reason and sign-in rules, with both the report and the read named in the audit.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
 
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
+
+**Decided for testing 2026-12-24 (a part-owner): option B, as built, for capture and refund.** To be decided again before real money. Payout release and retry keep refusing a member of the payee company. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
 
 - **Question.** The rules refuse the payer as the person who captures or refunds (FIX-COM-003 review m4), and a confirmation refuses a member of the payee company (ADR-0019 PC-5a option B). Must a capture or a refund also refuse a staff member who belongs to the company being paid?
 - **Why.** OD-W6-08 option A names a Fixora engineer for every money action and leaves open whether a second person confirms; a staff member with a membership in the payee company would charge on that company's behalf.
@@ -714,6 +734,20 @@ Not a founder decision. The provider sweep reads an unknown call (an intent with
 ### G-COM-005-1 A capture records no reason (lead item, with OD-W6-08; raised by the FIX-COM-005 Part 1 plan, section 6)
 
 Not a new founder decision: OD-W6-08 option A (founder round 18) already says every money action carries a reason and an audit record. `RefundPayment`, `ReconcilePayment`, `ResolveReconciliationItem` and `ReleasePayout` take a reason and audit it; `CapturePayment` takes none (its body is `expected_version` only), so its `payment.capture` audit row has the person, before, after and the fee policy version but no reason. **Now:** the capture is still staff only, two factors, a sign-in within 15 minutes, audited, and nothing can be captured in any environment until a fee version is activated (OD-W6-05). **Remedy:** a required `reason` on the capture body, read with `reasonText` and audited, which changes the published contract (`CapturePaymentRequest`, a breaking change for any caller) and every capture call site; before FIX-OPSW-008's payment screen and before any fee version is activated. Owner: the lead.
+
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-1, on its branch).** The command refuses a capture without a reason and audits the reason. The published body could not gain a required property (`OAS_BREAKING`), so `capturePaymentV2` (`/capture/v2`) requires it and version 1 is retired in place: it always refuses.
+
+### G-COM-005-2 A dispute reported before its capture is recorded does not stop the payout (lead item; raised by the FIX-COM-005 Part 2b review). **Blocks live keys.**
+
+Not a founder decision: OD-W6-07 option A already says a payout with an open dispute is not eligible. A dispute joins its payment through the recorded capture. When the provider's report arrives while the capture is asked but its answer is not yet applied, no capture holds the charge: the report is kept with no payment (`KEPT`), and the provider sweep later records it `AWAITING_PERSON` and never joins it. The capture is then applied, the payment shows no dispute and no reconciliation item, and its payout is created, evaluated eligible and released. **Now:** no deployable composes a payment provider, capture is refused until a fee version is activated, and a person must release each payout, but nothing warns them. A test records the behaviour (`dispute-facts.integration`, "G-COM-005-2"). **Remedy:** join a kept dispute to its payment once the capture is recorded, and refuse to evaluate or release a payout while an unjoined dispute names its capture. Owner: the lead.
+
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2, on its branch).** The payout is refused from the moment the capture is recorded (`DISPUTE_RECORDED`), and the next provider sweep applies the kept dispute to its payment, with retries. A report the rules refuse stops the payout until a staff member closes its item. No refund is taken while a report waits to be joined. **Open, for the owner:** a dispute that has ended still stops the payout for good (OD-COM-003-03); a draft amendment is at the end of that plan section.
+
+### G-COM-005-3 Two simultaneous reports about one payment deadlock, and one relies on redelivery (lead item; raised by the FIX-COM-005 Part 2b review). **Blocks live keys.**
+
+Not a founder decision. The insert of the provider event takes a shared lock on the payment through its foreign key; the payment's save then needs a stronger one. Two receipts at once each wait for the other, PostgreSQL ends one, and that request is answered 503 with nothing kept (`DATABASE_SERIALIZATION_FAILURE`). It is applied only if the provider delivers it again. **Remedy:** lock the payment row before the event is inserted, after checking the lock order against the capture, refund, payout and sweep paths. Owner: the lead.
+
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-3, on its branch).** The payment is locked before the event is inserted, for a dispute and for every report joined to a payment call (capture, authorization, refund). Two simultaneous reports are both accepted on their first delivery; each pair raced is listed in the plan. **Still open:** a raise of a hold and the reports of a retried payout were not raced. The entry closes when they are.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

@@ -291,6 +291,11 @@ export interface MarketplacePayoutProvider {
     context: ProviderCallContext,
   ): Promise<PayeeStatusAnswer>;
   createPayout(input: CreatePayoutInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
+  /**
+   * The provider's own record of a payout. `SUCCEEDED` means the provider shows it PAID (accepted or
+   * on its way is `PENDING`), `DECLINED` that it failed or was canceled (ADR-0019 PC-5, amendment
+   * 2026-12-24: a person's confirmed read of it settles the payout).
+   */
   getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
 }
 

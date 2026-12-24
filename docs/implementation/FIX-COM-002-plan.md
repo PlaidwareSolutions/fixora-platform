@@ -559,7 +559,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 
 ## P8-4. Still open
 
-- **A release the provider answered `PENDING` and never reported on** (register G-COM-002-10): `READ` cannot settle it, because the platform's bound read settles only an unknown call (ADR-0019 PC-5). The sweep hands it to a person after 10 minutes and a late webhook is still applied. Reading a pending call by its reference needs an ADR-0019 amendment.
+- **A release the provider answered `PENDING` and never reported on** (register G-COM-002-10): `READ` cannot settle it, because the platform's bound read settles only an unknown call (ADR-0019 PC-5). The sweep hands it to a person after 10 minutes and a late webhook is still applied. Reading a pending call by its reference needs an ADR-0019 amendment. **Built 2026-12-24: Part 13.**
 - `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
 
 ---
@@ -683,7 +683,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 | # | Decision | Chosen | Rejected |
 | --- | --- | --- | --- |
 | P12-D1 | **Who records the outcome** | The provider's verified report records it, in the webhook receipt's transaction with the live fact. A staff member handles each case at the provider and closes its reconciliation item with `ResolveReconciliationItem` and a reason. This differs from the wording of the owner record ("a staff command that records the provider's outcome"); a dated note is added to the record and the difference is told to the owner | A staff command that types the outcome (it has no provider fact; it needs an ADR-0019 PC-7 amendment for a second restore caller, or a rule change in FIX-COM-003) |
-| P12-D2 | **Finding the payment** | `findPaymentOfCapture(provider, disputedReference)`: the payment whose capture holds the disputed charge's reference. The provider event row names that payment. No capture holds it, or the report names no charge: the fact stays `KEPT`, as before | Matching by amount or time |
+| P12-D2 | **Finding the payment** | `findPaymentOfCapture(provider, disputedReference)` (renamed `lockPaymentOfCapture` on 2026-12-24, it now locks the payment, G-COM-005-3): the payment whose capture holds the disputed charge's reference. The provider event row names that payment. No capture holds it, or the report names no charge: the fact stays `KEPT`, as before | Matching by amount or time |
 | P12-D3 | **Opening** | The first report of a dispute, whatever its stage, runs `openDispute`: the `CAPTURED` payment is `DISPUTED`, the dispute is recorded, `DISPUTE_OPENED` is published, and one `DISPUTE_OPENED` reconciliation item naming the event is opened for a staff member | Opening only on the provider's "created" report (reports arrive in any order) |
 | P12-D4 | **Closing** | A closing report runs `resolveDispute` and records the outcome on the dispute: `WON`, `LOST` or `OTHER` (migration 0148, one nullable column, written once with the resolution). `DISPUTE_RESOLVED` is published and one `DISPUTE_CLOSED` item is opened. The payment stays `DISPUTED` (no arrow leaves it, OD-COM-003-03). A closing report that arrives first opens and resolves in one receipt | Moving the payment on an outcome (not decided: OD-COM-003-03, FD-11 F-6) |
 | P12-D5 | **Everything else** | Another report about a recorded dispute is kept with the payment. What the rules refuse (the payment is not `CAPTURED`, the amount exceeds the capture, a second dispute, no amount, another outcome for a resolved dispute) opens one `PROVIDER_FACT_REFUSED` item and moves nothing. The same closing again is already applied | |
@@ -706,3 +706,48 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 - **Who carries a chargeback loss** (FD-11 F-6) and **every exit from `DISPUTED`** (OD-COM-003-03) are not decided. A payout of a disputed payment is not held or reversed by this part.
 - **Counsel's answer on evidence** (OD-W6-13) can widen this.
 - If the owner wants a staff member to type the outcome, that is an ADR-0019 PC-7 amendment or a FIX-COM-003 rule change.
+
+---
+
+# Part 13: a payout the provider never reported on (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24)
+
+Tier HIGH. The rule is the approved amendment text, with the correction of 2026-12-24 to condition 1 (review M1); nothing here adds to it. The decision record is `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, statement 1.
+
+## P13-1. Check before building
+
+Each gap was first shown by a failing test on the old code (15 failed):
+
+- A release answered `PENDING` and never reported on is handed to a person after 10 minutes, and that person could do nothing: `READ` settles only an unknown call.
+- A payout `RELEASED` and never reported paid was handed to nobody.
+- A `payout.paid` report ahead of `payout.created` handed the release over for good; the later `created` report then applied nothing and the payout stayed `RELEASE_PENDING`.
+
+## P13-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P13-D1 | **Where the answer is kept** | `platform.payment_payout_reads` (migration 0150), one append-only row per read: the call, the finding (`PAID`, `FAILED`, `NOTHING`) and its times. The call's own row is not changed by the read, so a later webhook needs no person because of it (condition 6) | Settling the call row by `READ` (`needsConfirmationFor` would then treat every later webhook as a lost answer) |
+| P13-D2 | **What counts** | `readSilentPayout`: paid, or failed or canceled, with exactly the recorded reference and the asked amount. Everything else, a failed read included, is kept as `NOTHING` and replaces an earlier finding. A differing amount is an answer that counts for nothing, never a server error | Keeping an earlier finding when a newer read is unclear |
+| P13-D3 | **Which read is the latest** | The one that started last, on the database's clock, so a slow old read never replaces a newer one | The one written last |
+| P13-D4 | **Who may ask, and when** | `ReconcilePayout` `READ`, unchanged in who, reason, two factors, recent sign-in and route. `mayAskAboutPayout` checks condition 1: the latest attempt, and either the release open and handed to a person with its call `PENDING`, or the payout `RELEASED` with its call `PENDING` or `SUCCEEDED` (both hold the provider's reference). No job calls it | A new route |
+| P13-D5 | **`CONFIRM`** | Applies the latest read's finding under the release's lock and the version the person saw. Paid: released if it was not, then paid, two moves in one transaction, each published. Failed: failed, and the payout can be retried as before. The item is closed by that person. It names the read by its id (`provider_read_id`), so nobody confirms an answer they did not see (review M3). Refused: `NOTHING_TO_CONFIRM`, `READ_REPLACED`, `REPORT_DISAGREES`, `RESOLVED`. The item is the release's own when that is open, whatever its kind, so there is never a second one beside it (review L1) | Letting the person name the result |
+| P13-D6 | **A report that disagrees** | Before the confirmation, it moves nothing, opens one `PROVIDER_ANSWER_CONFLICT` item and blocks `CONFIRM`. The release stays as it is, so a person may read again; a newer read that agrees with the report can be confirmed. A report held or kept elsewhere under the same reference blocks too. **A paid report that arrives while a failure was reported and not applied moves nothing either**, whatever a read found (review H1): it may be older news, and `PAID` is final. The other order is the ordinary one | Resolving the release (nobody could read again) |
+| P13-D7 | **A paid report first** | On the open release it is applied as released, then paid. No person is needed: it is the ordinary webhook flow | Handing it over |
+| P13-D8 | **A released payout nobody reports on** | `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item, once, when a payout has been `RELEASED` for 7 days with no paid or failed report. It asks the provider nothing. **7 days is an engineering setting**, not an owner value: longer than a bank transfer over a weekend and than the provider's own days of webhook retries | Listing every released payout |
+| P13-D9 | **What staff see** | `provider_read` (`id`, `found`, `read_at`) on each release request of the staff payout read; `null` when nobody asked. Never a reference | |
+
+## P13-3. Acceptance mapped to tests
+
+- Commerce `payouts.integration.test.ts`, "G-COM-002-10": both cases asked and confirmed, paid and failed; answers that count for nothing; the latest answer replacing the earlier; a webhook before, during and after the read, agreeing and disagreeing; refusals; the sweep handing a silent released payout to a person once. "Part 5": a paid report before the created one. `payouts.integration.test.ts`, "Part 7": the same report held ahead of its call.
+- Payments package `calls.integration.test.ts`, "G-COM-002-10": findings, answers that count for nothing, order by start, only an accepted payout call, append only.
+- `provider-path.test.ts`: `releasePaidPayout` obeys the amount rules and asks reconciliation when refused.
+- OpenAPI `PayoutReleaseRequestStatus.provider_read` and the optional `ReconcilePayoutRequest.provider_read_id` (a published request may not gain a required property; the command requires it where it applies).
+- Review findings: the tests whose titles start "review H1", "review M1", "review M3" and "review L1". The second review added "only the latest attempt can be asked about" and "a read named on an ordinary confirmation is refused"; each check was broken by hand and caught.
+
+**Broken by hand, each caught and restored.** Thirteen: the disagreement check on an open release, and on a released payout; the kept report at `CONFIRM`; asking before a release is handed over; asking about a released payout; the paid-first move; the version check after the lock; the sweep telling a person once, and its margin; the amount and the reference compared; the latest read by its start; an unclear read kept. The version check, the once-only sweep and the reference comparison were not caught at first; each now has a test. **After the review, five more:** the waiting failure ignored; only `PENDING` calls asked about; a replaced read confirmed; no read named; the release's own item ignored.
+
+## P13-4. Limits
+
+- Corrected after the review (M1): the first text listed a release settled by a read as not covered. It is covered; see the correction to ADR-0019 PC-5, condition 1.
+- A payout returned by the bank after it was recorded as paid cannot be retried and goes to a person (OD-COM-003-03), as the part-owner was told.
+- If a report keeps disagreeing with every read, nothing can be confirmed and a person reconciles the two at the provider (PC-9). No command ends that case, and once staff close the items nothing raises it again: G-COM-002-12, blocks live keys.
+- FIX-COM-002 stays IN PROGRESS.

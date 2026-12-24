@@ -15,7 +15,7 @@ import {
   COMMERCE_PAYMENT_METHOD_NOT_READY,
   COMMERCE_POLICY_NOT_CONFIGURED,
 } from '../../domain/errors/commerce-application-errors.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
   latestHold,
   prepareAuthorizationAdjustment,
@@ -382,6 +382,11 @@ async function feePolicyOf(
 
 // CapturePayment --------------------------------------------------------------------------------
 
+export interface CapturePaymentInput extends PaymentCommandInput {
+  /** G-COM-005-1 (OD-W6-08 option A): why the person charges, recorded in the audit only. */
+  readonly reason: unknown;
+}
+
 /**
  * `CapturePayment` (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge;
  * OD-COM-001-01: exactly the held approved price; OD-W6-05: refused with no active fee policy, BEFORE
@@ -391,12 +396,13 @@ async function feePolicyOf(
 export async function capturePaymentCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
-  input: PaymentCommandInput,
+  input: CapturePaymentInput,
 ): Promise<CommandResult<PaymentCommandData>> {
   const name = 'CapturePayment';
   const actor = userActor(input.actor, name);
   const paymentId = readId(input.paymentId, 'payment_id');
   return observed(runtime, name, paymentId, async () => {
+    const reason = reasonText(input.reason);
     requireProviders(runtime);
     const payment = await loadPayment(runtime, tx, paymentId);
     requireExpectedVersion(payment.version, input.expectedVersion);
@@ -426,6 +432,7 @@ export async function capturePaymentCommand(
       action: 'payment.capture',
       before: payment,
       after: saved,
+      reason,
       extra: {
         operation_id: intent.operationId,
         fee_policy_name: fee.policyName,
@@ -490,6 +497,11 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
+    // G-COM-005-2: no refund leaves a DISPUTED payment, and this one is about to be: the provider
+    // reported its dispute before the capture was recorded, and the sweep has not joined it yet
+    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+      throw precondition('DISPUTE_REPORTED');
+    }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     const now = runtime.clock();

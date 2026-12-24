@@ -1,6 +1,11 @@
 import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import {
+  type SilentPayoutFinding,
+  type SilentPayoutRead,
+  latestSilentPayoutRead,
+} from '@fixora/platform-payments';
 import { isNoActiveVersion } from '@fixora/platform-policy';
 
 import type {
@@ -87,6 +92,15 @@ export interface PayoutReleaseRequestDto {
   readonly resolution: string | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  /**
+   * G-COM-002-10: what the provider showed when a person last asked about this payout, for a person
+   * to confirm; `null` when nobody asked.
+   */
+  readonly provider_read: {
+    readonly id: string;
+    readonly found: SilentPayoutFinding;
+    readonly read_at: string;
+  } | null;
 }
 
 export interface StaffPayoutDto extends PayoutDto {
@@ -110,13 +124,20 @@ export function toPayoutDto(payout: Payout): PayoutDto {
   });
 }
 
-export function toReleaseRequestDto(intent: PayoutReleaseIntent): PayoutReleaseRequestDto {
+export function toReleaseRequestDto(
+  intent: PayoutReleaseIntent,
+  read: SilentPayoutRead | undefined,
+): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
     asked_at: intent.askedAt.toISOString(),
     resolution: intent.resolution,
     resolved_at: intent.resolvedAt === null ? null : intent.resolvedAt.toISOString(),
     reconciliation_item_id: intent.reconciliationItemId,
+    provider_read:
+      read === undefined
+        ? null
+        : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
   });
 }
 
@@ -130,9 +151,15 @@ export async function getPayoutAsStaff(
     const payout = await runtime.payoutRecords.loadPayout(tx, id);
     if (payout === undefined) throw new AppError(COMMERCE_PAYOUT_NOT_FOUND);
     const intents = await runtime.releaseIntents.listReleaseIntents(tx, id);
+    const requests: PayoutReleaseRequestDto[] = [];
+    for (const intent of intents) {
+      requests.push(
+        toReleaseRequestDto(intent, await latestSilentPayoutRead(tx, intent.operationId)),
+      );
+    }
     return Object.freeze({
       ...toPayoutDto(payout),
-      release_requests: Object.freeze(intents.map(toReleaseRequestDto)),
+      release_requests: Object.freeze(requests),
     });
   });
 }
@@ -217,6 +244,7 @@ export async function eligibilityFactsOf(
   if (payment === undefined) throw new Error('payout: the payout names no payment');
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
+  const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
@@ -227,7 +255,7 @@ export async function eligibilityFactsOf(
     payout.provider,
   );
   return Object.freeze({
-    paymentRecords: Object.freeze({ payment, refunds, disputes }),
+    paymentRecords: Object.freeze({ payment, refunds, disputes, disputeReported }),
     workCompletion: completed === undefined ? null : { completedAt: completed.occurredAt },
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
     claimOpen: claims.length > 0,

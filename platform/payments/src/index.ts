@@ -117,4 +117,14 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';
+export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
+export type {
+  SilentPayoutFinding,
+  SilentPayoutRead,
+  SilentPayoutReadOutcome,
+} from './silent-payouts.js';
+export {
+  PAYMENT_CALLS_TABLE,
+  PAYMENT_CALL_AMOUNTS_TABLE,
+  PAYMENT_PAYOUT_READS_TABLE,
+} from './sql.js';

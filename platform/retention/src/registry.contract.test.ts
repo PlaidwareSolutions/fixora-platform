@@ -392,6 +392,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-provider-event-fact-sweep-failure',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_sweep_failures',
+        'INTERNAL',
+      ],
+      [
         'commerce-payee-provider-reference',
         'deferred',
         '@fixora/domain-commerce',
@@ -589,6 +596,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/platform-payments',
         'platform.payment_provider_call_amounts',
+        'CONFIDENTIAL',
+      ],
+      // G-COM-002-10: a person's reads of a payout never reported on, with the call record
+      [
+        'payment-payout-read',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_payout_reads',
         'CONFIDENTIAL',
       ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
@@ -1349,6 +1364,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-reconciliation-item-operation',
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
+        'commerce-provider-event-fact-sweep-failure',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
         'commerce-customer-reference-intent',
@@ -1391,6 +1407,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
+      ['payment-payout-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named
@@ -1540,7 +1557,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                   : entry.id.startsWith('service-')
                     ? /OD-W5-11/
                     : entry.id.startsWith('commerce-') ||
-                        entry.id.startsWith('payment-provider-call')
+                        entry.id.startsWith('payment-provider-call') ||
+                        entry.id === 'payment-payout-read'
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
