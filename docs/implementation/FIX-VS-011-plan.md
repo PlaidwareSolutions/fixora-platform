@@ -254,3 +254,25 @@ Each point was checked against the code before it was applied. Commits: the stat
 | 21 | Evidence | Citation | Section 1: the requirement splits itself into Part 1 and Part 2, so Part 1 merges as a part (13.5, "rows already split keep their parts") |
 | 22 | Data hygiene | D-13 | V-1's region insert and V-5's `redispatch_settled_at` write named in D-13 |
 
+
+## 10. What followed a reminder, recorded as facts (OD-W9-10 A, 2026-12-24)
+
+**Source.** `docs/01-business/founder-decisions/owner-decision-2026-12-24-reminder-results-as-facts.md`: a reminder was sent, and the same household later asked for service or had a job completed. No claim that the reminder caused it, no window. This section is the Phase 1 plan of that change; it adds to D-11 and closes G-VS-011-1 and G-GROW-004-9. The requirement stays IN PROGRESS (section 8).
+
+**Already on `main`.** The append-only `growth.attributions` table, its repository, the rule `attributionFact` and the staff read `getCampaignAttributions`. `RecordCampaignConversion` is refused. **Missing:** anything that writes a fact. No migration is needed.
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| F-1 | Two Growth consumers, `growth.service-requested` (`SERVICE_REQUESTED` v1) and `growth.work-completed` (`WORK_COMPLETED` v1), each with its own registered system actor | The two events the decision names; events are how domains learn of each other |
+| F-2 | Same household = same home: the event's property equals the recipient's `property_id`. A recipient with no property gets no fact | A property's household never changes in Home Intelligence, so no household read is needed |
+| F-3 | `WORK_COMPLETED` carries no property. Growth declares the port `ServiceRequestProperty` (Fulfillment `GetServiceRequest`, a query), read on the decision pool. Unknown request: nothing recorded. Failed read: the delivery is retried | ADR-0011 S2, S4, S6; Fulfillment has no port into Growth, so the graph stays acyclic |
+| F-4 | "Later" = the event's `occurred_at` is after Growth recorded the recipient `SENT`. No upper limit | The decision names no window. A request made between delivery and its recording is missed: under-recording, never over-recording |
+| F-5 | A fact is recorded only while the recipient's marketing consent reads `GRANTED`, and never for a person with an erasure tombstone. A failed read is retried | Engineering's fail-closed privacy reading, not in the decision; for the owner and counsel to confirm (OD-W9-22) |
+| F-6 | The recipient stays `SENT`. `RecordCampaignConversion` stays refused, `CAMPAIGN_CONVERTED` stays pending, no event is published. One audit row per new fact, naming no person, home or household | The decision forbids the claim |
+| F-7 | `AttributionProjection` is the two consumers, not a scheduled job | With no window nothing is ever recomputed |
+
+**Not built.** A window (option B), a comparison group (option C), any screen or report, any change that switches marketing on.
+
+**Known limits.** A fact may come from another member of the household than the person reminded; it holds the event's id and type only. A job that completes twice is two events and two facts. Reading recipients by home has no index yet; add one before volumes grow.
+
+**Break by hand.** Same home only; later only; sent only; consent; erasure tombstone; once per event; paging; port failure retried; each result in section 10.1.
