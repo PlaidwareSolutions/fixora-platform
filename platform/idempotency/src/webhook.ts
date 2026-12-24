@@ -9,6 +9,7 @@ import {
 } from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
 
+import { WEBHOOK_RECEIPT_WINDOW } from './retention.js';
 import {
   CLAIM_WEBHOOK_RECEIPT_SQL,
   READ_WEBHOOK_RECEIPT_SQL,
@@ -93,8 +94,9 @@ async function readReceipt(
  *
  * A handler that throws has its receipt released before the error propagates, so the provider's retry
  * applies; the caller's transaction must roll back with it, as for `consumeOnce`. A receipt keeps the
- * id and the body hash, never the payload; `expires_at` stays null (retention is the owner's open
- * question, FIX-API-005 section 1.6). Programming errors are `TypeError`s before any statement.
+ * id and the body hash, never the payload. A payment receipt expires after the `webhook-receipt-marker`
+ * window (G-COM-006-2); any other keeps a null `expires_at`, because FD-14's 30 days need the sender's
+ * redelivery horizon and only the payment provider's is known. Programming errors are `TypeError`s before any statement.
  */
 export async function receiveOnce<T>(
   tx: Transaction,
@@ -122,7 +124,14 @@ export async function receiveOnce<T>(
   if (committed !== undefined) return committed;
   const lock = await tx.query<{ locked: boolean }>(TRY_WEBHOOK_LOCK_SQL, [`${operation}|${key}`]);
   if (lock.rows[0]?.locked !== true) throw new AppError(WEBHOOK_DELIVERY_IN_PROGRESS);
-  const claimed = await tx.query(CLAIM_WEBHOOK_RECEIPT_SQL, [operation, key, input.fingerprint]);
+  const window = operation.startsWith(PAYMENT_RECEIPT_PREFIX) ? WEBHOOK_RECEIPT_WINDOW : null;
+  const claimed = await tx.query(CLAIM_WEBHOOK_RECEIPT_SQL, [
+    operation,
+    key,
+    input.fingerprint,
+    window?.years ?? null,
+    window?.days ?? null,
+  ]);
   if (claimed.rowCount === 0) {
     // committed between the read and the lock: a duplicate after all, and nothing to wait for
     return (await readReceipt(tx, operation, key, input.fingerprint)) ?? DUPLICATE_UNKNOWN;
@@ -142,6 +151,9 @@ export async function receiveOnce<T>(
   }
   return Object.freeze({ outcome: 'applied', result });
 }
+
+/** The receipts the class `webhook-receipt-marker` covers. */
+const PAYMENT_RECEIPT_PREFIX = `${WEBHOOK_OPERATION_PREFIX}payments.`;
 
 const DUPLICATE_UNKNOWN: ReceiveOutcome<never> = Object.freeze({
   outcome: 'duplicate',

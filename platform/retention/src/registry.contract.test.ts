@@ -91,6 +91,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       [
         'webhook-receipt-marker',
+        'active',
+        '@fixora/platform-idempotency',
+        'platform.idempotency_records',
+        'INTERNAL',
+      ],
+      [
+        'other-webhook-receipt-marker',
         'deferred',
         '@fixora/platform-idempotency',
         'platform.idempotency_records',
@@ -1267,6 +1274,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'FULFILLMENT_AGGREGATE_OPERATION_RETENTION',
       ],
+      // G-COM-006-2: payment receipts only
+      ['webhook-receipt-marker', { days: 30 }, 'FD-14 statement 8', 'WEBHOOK_RECEIPT_RETENTION'],
       // FIX-ID-006 Part C: the one window statement 8 does not set; founder round 15 does
       [
         'identity-privacy-export',
@@ -1313,10 +1322,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     expect(statement8).toContain('**supersedes**');
   });
 
-  test('the webhook markers stay deferred with a reason and the decision that blocks them (consumer markers active since FIX-ID-004)', () => {
+  test('the email and partner webhook markers stay deferred with a reason and what blocks them (payment markers active since G-COM-006-2)', () => {
     const deferred = RETENTION_CLASSES.filter((entry) => entry.status === 'deferred');
     expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
-      ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
+      ['other-webhook-receipt-marker', expect.stringContaining('stated redelivery horizon')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
       // FIX-SVC-001 D-14: the work-order records wait for OD-W5-11's period (the key class is active since FIX-SVC-004)

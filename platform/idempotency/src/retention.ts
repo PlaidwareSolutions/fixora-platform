@@ -22,8 +22,10 @@ import {
   EXPIRE_CONSUMER_MARKERS_SQL,
   EXPIRE_HTTP_LEGACY_SQL,
   EXPIRE_HTTP_STAMPED_SQL,
+  EXPIRE_WEBHOOK_RECEIPTS_SQL,
   OLDEST_CONSUMER_MARKER_OVERDUE_SQL,
   OLDEST_HTTP_OVERDUE_SQL,
+  OLDEST_WEBHOOK_RECEIPT_OVERDUE_SQL,
 } from './sql.js';
 
 /** The retention class of HTTP idempotency records (FIX-DATA-007 registry). */
@@ -67,6 +69,29 @@ export function consumerMarkerWindow(
   }
   return entry.status === 'active' ? windowParams(entry.window) : null;
 }
+
+/** The retention class of payment webhook receipts (FIX-DATA-007 registry; activated by G-COM-006-2). */
+export const WEBHOOK_RECEIPT_CLASS_ID = 'webhook-receipt-marker';
+
+/**
+ * The bind parameters of the payment-receipt window in a registry, or `null` while the class is
+ * deferred: `receiveOnce` then stamps no `expires_at` and nothing expires. A registry without the
+ * class is a programming error.
+ */
+export function webhookReceiptWindow(
+  registry: RetentionRegistry = RETENTION_CLASSES,
+): WindowParams | null {
+  const entry = registry.find((candidate) => candidate.id === WEBHOOK_RECEIPT_CLASS_ID);
+  if (entry === undefined) {
+    throw new TypeError(
+      `webhookReceiptWindow: the registry holds no class ${WEBHOOK_RECEIPT_CLASS_ID}`,
+    );
+  }
+  return entry.status === 'active' ? windowParams(entry.window) : null;
+}
+
+/** The payment-receipt window read once from the registry, or `null` while the class is deferred. */
+export const WEBHOOK_RECEIPT_WINDOW: WindowParams | null = webhookReceiptWindow(RETENTION_CLASSES);
 
 /** The consumer-marker window read once from the registry, or `null` while the class is deferred. */
 export const CONSUMER_MARKER_WINDOW: WindowParams | null = consumerMarkerWindow(RETENTION_CLASSES);
@@ -192,20 +217,16 @@ export function createHttpIdempotencyRetention(
   });
 }
 
-/**
- * The expiry operation of `consumer-dedupe-marker` (FIX-ID-004 D13): `expire` deletes, within one
- * batch, `event-consumer:` markers past their `expires_at`; HTTP records, webhook receipts and
- * markers without an expiry (none exist outside tests: no consumer ran before FIX-ID-004) are never
- * touched. The marker keeps the event applied-once for the 30 days of FD-14 statement 8, longer than
- * any redelivery the dispatcher and the runner can make (the worker checks its horizon at start-up).
- */
-export function createConsumerMarkerRetention(
-  options: HttpIdempotencyRetentionOptions = {},
+/** The expiry operation of a class whose markers are all stamped with `expires_at` when they are written. */
+function createStampedMarkerRetention(
+  name: string,
+  statements: { readonly expire: string; readonly oldestOverdue: string },
+  options: HttpIdempotencyRetentionOptions,
 ): RetentionOperation {
   const registry = options.registry ?? SYSTEM_ACTORS;
   return Object.freeze({
     async expire(tx: Transaction, input: RetentionExpireInput) {
-      const where = 'CONSUMER_MARKER_RETENTION.expire';
+      const where = `${name}.expire`;
       assertRetentionActor(isRecord(input) ? input.actor : undefined, where, registry);
       assertTransaction(tx, where);
       assertTimes(input, where);
@@ -219,23 +240,57 @@ export function createConsumerMarkerRetention(
           `${where}: batchSize must be an integer from 1 to ${String(MAX_RETENTION_BATCH_SIZE)}`,
         );
       }
-      const deleted = await tx.query(EXPIRE_CONSUMER_MARKERS_SQL, [
-        input.asOf.toISOString(),
-        batchSize,
-      ]);
+      const deleted = await tx.query(statements.expire, [input.asOf.toISOString(), batchSize]);
       return Object.freeze({ deleted: deleted.rowCount });
     },
     async oldestOverdue(tx: Transaction, input: RetentionOverdueInput) {
-      const where = 'CONSUMER_MARKER_RETENTION.oldestOverdue';
+      const where = `${name}.oldestOverdue`;
       assertTransaction(tx, where);
       assertTimes(input, where);
-      const result = await tx.query<{ stamped: Date | null }>(OLDEST_CONSUMER_MARKER_OVERDUE_SQL, [
+      const result = await tx.query<{ stamped: Date | null }>(statements.oldestOverdue, [
         input.asOf.toISOString(),
       ]);
       return result.rows[0]?.stamped ?? null;
     },
   });
 }
+
+/**
+ * The expiry operation of `consumer-dedupe-marker` (FIX-ID-004 D13): `expire` deletes, within one
+ * batch, `event-consumer:` markers past their `expires_at`; HTTP records, webhook receipts and
+ * markers without an expiry (none exist outside tests: no consumer ran before FIX-ID-004) are never
+ * touched. The marker keeps the event applied-once for the 30 days of FD-14 statement 8, longer than
+ * any redelivery the dispatcher and the runner can make (the worker checks its horizon at start-up).
+ */
+export function createConsumerMarkerRetention(
+  options: HttpIdempotencyRetentionOptions = {},
+): RetentionOperation {
+  return createStampedMarkerRetention(
+    'CONSUMER_MARKER_RETENTION',
+    { expire: EXPIRE_CONSUMER_MARKERS_SQL, oldestOverdue: OLDEST_CONSUMER_MARKER_OVERDUE_SQL },
+    options,
+  );
+}
+
+/**
+ * The expiry operation of `webhook-receipt-marker` (G-COM-006-2; ADR-0021 SC-9): `expire` deletes,
+ * within one batch, `webhook:payments.` receipts past their `expires_at`. Receipts of email and
+ * partner webhooks, and receipts written before the class was active, carry no expiry and are never
+ * touched. A replay after the marker is gone meets Commerce's own record of the event, which is unique
+ * per provider event id and never deleted.
+ */
+export function createWebhookReceiptRetention(
+  options: HttpIdempotencyRetentionOptions = {},
+): RetentionOperation {
+  return createStampedMarkerRetention(
+    'WEBHOOK_RECEIPT_RETENTION',
+    { expire: EXPIRE_WEBHOOK_RECEIPTS_SQL, oldestOverdue: OLDEST_WEBHOOK_RECEIPT_OVERDUE_SQL },
+    options,
+  );
+}
+
+/** The expiry operation the worker binds to `webhook-receipt-marker`; accepts only `retention-expiry`. */
+export const WEBHOOK_RECEIPT_RETENTION: RetentionOperation = createWebhookReceiptRetention();
 
 /** The expiry operation the worker binds to `consumer-dedupe-marker`; accepts only `retention-expiry`. */
 export const CONSUMER_MARKER_RETENTION: RetentionOperation = createConsumerMarkerRetention();

@@ -40,7 +40,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
     const { assertWorkerRetention } = await import('./retention.js');
     const { DEFAULT_WORKER_RETENTION } = await import('./bootstrap.js');
     expect(() => {
-      assertWorkerRetention(DEFAULT_WORKER_RETENTION, 10);
+      assertWorkerRetention(DEFAULT_WORKER_RETENTION, 11);
     }).not.toThrow();
     expect(Object.keys(DEFAULT_WORKER_RETENTION.bindings).sort()).toEqual([
       'consumer-dedupe-marker',
@@ -53,6 +53,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       'resolved-job-failure',
       'service-aggregate-operation', // FIX-SVC-004 D-12
       'supply-aggregate-operation',
+      'webhook-receipt-marker', // G-COM-006-2
     ]);
     // the first import of ./retention.js is cold and can pass vitest's 5 s default under load
   }, 30_000);

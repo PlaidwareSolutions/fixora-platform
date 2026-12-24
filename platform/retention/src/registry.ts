@@ -405,11 +405,26 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     owner: '@fixora/platform-idempotency',
     table: 'platform.idempotency_records',
     classification: 'INTERNAL',
-    description: 'Receipt markers of verified webhook deliveries (operation webhook:*).',
+    description:
+      'Receipt markers of verified payment webhooks (operation webhook:payments.*), stamped at the claim; expire 30 days after it. Activated by G-COM-006-2 (ADR-0021 SC-9) from the stated horizons in docs/01-business/founder-decisions/payment-provider-evidence-2026-12.md, criterion 5: Stripe retries for up to 3 days and its Dashboard resends for 15; its 30-day command-line resend is not used.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText:
+      'Delivered outbox rows and consumer and webhook duplicate-check markers are kept 30 days',
+    operation: 'WEBHOOK_RECEIPT_RETENTION',
+  }),
+  Object.freeze({
+    id: 'other-webhook-receipt-marker',
+    owner: '@fixora/platform-idempotency',
+    table: 'platform.idempotency_records',
+    classification: 'INTERNAL',
+    description:
+      'Receipt markers of verified email and partner webhooks (operations webhook:messaging.* and webhook:integrations.*).',
     status: 'deferred',
     reason:
-      "FD-14 keeps a marker 30 days only provided the provider's redelivery horizon is shorter; no webhook provider is selected, so no horizon is known and markers keep a null expires_at.",
-    blockedBy: 'the requirement that binds the first webhook provider (FD-11 open)',
+      "FD-14 keeps a marker 30 days only provided the provider's redelivery horizon is shorter; no horizon is recorded for the email provider or a partner, so these markers keep a null expires_at.",
+    blockedBy: "each sender's stated redelivery horizon, recorded with its source",
   }),
   Object.freeze({
     id: 'identity-privacy-export',

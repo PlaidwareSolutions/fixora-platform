@@ -563,7 +563,10 @@ export interface CommerceApplication {
     ) => Promise<ProviderWebhookOutcome>;
     /** The same record in the route's `PaymentWebhookRecorder` shape. */
     readonly recorder: {
-      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+      readonly record: (
+        transaction: Transaction,
+        delivery: PaymentWebhookFact,
+      ) => Promise<ProviderWebhookOutcome['kind']>;
     };
   };
 }
@@ -751,13 +754,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(
+          const recorded = await recordProviderWebhook(
             runtime,
             runtime.providerEvents,
             transaction,
             delivery,
             payoutRuntime,
           );
+          return recorded.kind;
         },
       }),
     }),

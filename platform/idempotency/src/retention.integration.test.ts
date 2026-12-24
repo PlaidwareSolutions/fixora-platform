@@ -19,8 +19,10 @@ import { actorScope, httpOperation, requestFingerprint, runIdempotent } from './
 import {
   CONSUMER_MARKER_RETENTION,
   HTTP_IDEMPOTENCY_RETENTION,
+  WEBHOOK_RECEIPT_RETENTION,
   HTTP_RECORD_WINDOW,
 } from './retention.js';
+import { receiveOnce } from './webhook.js';
 import { EXPIRE_HTTP_LEGACY_SQL, EXPIRE_HTTP_STAMPED_SQL, READ_HTTP_RECORD_SQL } from './sql.js';
 
 /**
@@ -192,6 +194,68 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
         });
       }),
     ).rejects.toBeInstanceOf(TypeError);
+  });
+
+  test('G-COM-006-2: WEBHOOK_RECEIPT_RETENTION deletes only stamped payment receipts past their expiry', async () => {
+    await insert('webhook:payments.fake', 'stamped-past', '31 days', '-1 day');
+    await insert('webhook:payments.fake', 'stamped-past-2', '32 days', '-2 days');
+    await insert('webhook:payments.fake', 'stamped-young', '1 day', '29 days');
+    await insert('webhook:payments.fake', 'old-null', '2 years', null);
+    await insert('webhook:messaging.resend', 'stamped-past', '2 years', '-1 year');
+    await insert('webhook:integrations.partner', 'stamped-past', '2 years', '-1 year');
+    await insert('event-consumer:billing.sync', 'stamped-past', '31 days', '-1 day');
+    await insert('http:createThing', 'past', '31 days', '-1 day');
+    const expire = (batchSize: number, by = actor) =>
+      db().transaction(async (tx) => {
+        const { asOf, cutoff } = await readRetentionCutoff(tx, WINDOW);
+        return {
+          overdue: await WEBHOOK_RECEIPT_RETENTION.oldestOverdue(tx, { asOf, cutoff }),
+          result: await WEBHOOK_RECEIPT_RETENTION.expire(tx, {
+            actor: by,
+            asOf,
+            cutoff,
+            batchSize,
+          }),
+        };
+      });
+    const first = await expire(1);
+    expect(first.overdue).toBeInstanceOf(Date);
+    expect(first.result).toEqual({ deleted: 1 });
+    expect((await expire(100)).result).toEqual({ deleted: 1 });
+    expect(await expire(100)).toEqual({ overdue: null, result: { deleted: 0 } });
+    expect(await keys()).toEqual([
+      'event-consumer:billing.sync|stamped-past',
+      'http:createThing|past',
+      'webhook:integrations.partner|stamped-past',
+      'webhook:messaging.resend|stamped-past',
+      'webhook:payments.fake|old-null',
+      'webhook:payments.fake|stamped-young',
+    ]);
+    await expect(
+      expire(1, { type: 'system', id: systemActorId('customer-identity.property-created') }),
+    ).rejects.toBeInstanceOf(TypeError);
+  });
+
+  test('G-COM-006-2: a payment receipt is stamped 30 days (720 hours) ahead, also in a non-UTC session; an email or partner receipt is not', async () => {
+    const receive = (source: string) =>
+      db().transaction(async (tx) => {
+        await chicago(tx);
+        return receiveOnce(tx, { source, eventId: 'evt_stamp', fingerprint: 'a'.repeat(64) }, () =>
+          Promise.resolve('done'),
+        );
+      });
+    for (const source of ['payments.fake', 'messaging.resend', 'integrations.partner']) {
+      expect(await receive(source)).toMatchObject({ outcome: 'applied' });
+    }
+    expect(
+      await ta().rows(
+        "SELECT operation, extract(epoch FROM expires_at - created_at)::int AS seconds FROM platform.idempotency_records WHERE idempotency_key = 'evt_stamp' ORDER BY operation",
+      ),
+    ).toEqual([
+      { operation: 'webhook:integrations.partner', seconds: null },
+      { operation: 'webhook:messaging.resend', seconds: null },
+      { operation: 'webhook:payments.fake', seconds: 720 * 3600 },
+    ]);
   });
 
   test('AC-05: a claim stamps expires_at exactly 30 days (720 hours) after creation, also in a non-UTC session', async () => {

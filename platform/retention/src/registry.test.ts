@@ -223,15 +223,17 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
     expect(
       validateRetentionBindings(RETENTION_CLASSES, {
         ...realBindings,
-        'webhook-receipt-marker': operation,
+        'other-webhook-receipt-marker': operation,
       }),
-    ).toEqual([{ code: 'RETENTION_BINDING_UNKNOWN', classId: 'webhook-receipt-marker', index: 6 }]);
+    ).toEqual([
+      { code: 'RETENTION_BINDING_UNKNOWN', classId: 'other-webhook-receipt-marker', index: 7 },
+    ]);
   });
 
   test('activeRetentionClass returns an active class and refuses a deferred or unknown id', () => {
     expect(activeRetentionClass('http-idempotency-key').window).toEqual({ days: 30 });
     expect(activeRetentionClass('consumer-dedupe-marker').window).toEqual({ days: 30 });
-    expect(() => activeRetentionClass('webhook-receipt-marker')).toThrow(TypeError);
+    expect(() => activeRetentionClass('other-webhook-receipt-marker')).toThrow(TypeError);
     expect(() => activeRetentionClass('no-such-class')).toThrow(TypeError);
     expect(activeRetentionClasses().map((active) => active.id)).toEqual([
       'http-idempotency-key',
@@ -240,6 +242,7 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
       'consumer-dedupe-marker',
       'supply-aggregate-operation',
       'fulfillment-aggregate-operation',
+      'webhook-receipt-marker', // G-COM-006-2
       'identity-privacy-export',
       // FIX-SVC-004 D-12
       'service-aggregate-operation',

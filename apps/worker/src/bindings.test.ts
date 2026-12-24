@@ -50,6 +50,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'consumer-dedupe-marker',
       'supply-aggregate-operation',
       'fulfillment-aggregate-operation',
+      'webhook-receipt-marker', // G-COM-006-2
       'identity-privacy-export',
       'service-aggregate-operation', // FIX-SVC-004 D-12
       'engagement-aggregate-operation', // FIX-ENG-004 D-13

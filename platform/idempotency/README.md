@@ -191,9 +191,12 @@ and hold connections. Acquired, it records the receipt `completed` and runs `han
 transaction, whose result is `applied`; the receipt and the owning domain's effects commit or roll back
 together. A handler that throws has its receipt released, so the provider's retry applies; the
 caller's transaction rolls back with it. A receipt keeps the id and the body hash, never the payload;
-`expires_at` stays null: FD-14 statement 8 gives webhook markers 30 days, but they must outlive the
-provider's redelivery horizon, which no provider binds yet (FD-11), so the registry lists them as the
-deferred class `webhook-receipt-marker` and nothing deletes them (FIX-DATA-007).
+A payment receipt (`webhook:payments.*`) expires 30 days after the claim (class
+`webhook-receipt-marker`, G-COM-006-2): FD-14 statement 8 allows that only when the provider redelivers
+for less, and Stripe's horizons are recorded. Receipts of other senders keep a null `expires_at` and
+nothing deletes them (deferred class `other-webhook-receipt-marker`), because their horizons are not
+recorded. After a marker is gone a replay runs `handle` again, so the owning domain must keep its own
+record of the event, as Commerce does.
 
 ## Tests
 

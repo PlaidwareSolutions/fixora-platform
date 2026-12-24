@@ -82,10 +82,14 @@ export type { ReceiveOnceInput, ReceiveOutcome } from './webhook.js';
 /*
  * Retention (FIX-DATA-007): an HTTP record expires 30 days after creation, the window of the class
  * `http-idempotency-key` in @fixora/platform-retention; the worker's expiry job deletes expired HTTP
- * records through this operation as the system actor retention-expiry. Consumer and webhook markers
- * are deferred classes and never expire here.
+ * records through this operation as the system actor retention-expiry. Consumer and payment-receipt
+ * markers have their own operations beside it.
  */
-export { CONSUMER_MARKER_RETENTION, HTTP_IDEMPOTENCY_RETENTION } from './retention.js';
+export {
+  CONSUMER_MARKER_RETENTION,
+  HTTP_IDEMPOTENCY_RETENTION,
+  WEBHOOK_RECEIPT_RETENTION,
+} from './retention.js';
 // G-PLAT-EVT-REDELIVER-1 (plan D-6): the consumer-marker window `consumeOnce` stamps, read once from
 // the registry (`null` while the class is deferred), so an operator's redelivery stays inside it
 export { CONSUMER_MARKER_WINDOW } from './retention.js';

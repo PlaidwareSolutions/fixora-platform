@@ -36,6 +36,7 @@ describe('the window reading (FIX-DATA-007 D3)', () => {
       'consumer-dedupe-marker': { years: 0, days: 30 },
       'supply-aggregate-operation': { years: 0, days: 30 },
       'fulfillment-aggregate-operation': { years: 0, days: 30 },
+      'webhook-receipt-marker': { years: 0, days: 30 }, // G-COM-006-2
       'identity-privacy-export': { years: 0, days: 7 },
       'service-aggregate-operation': { years: 0, days: 30 }, // FIX-SVC-004 D-12
       'engagement-aggregate-operation': { years: 0, days: 30 }, // FIX-ENG-004 D-13
