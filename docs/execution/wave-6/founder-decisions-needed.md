@@ -753,11 +753,17 @@ Not a founder decision. The insert of the provider event takes a shared lock on 
 
 ### G-COM-005-4 Closing one item can free a payout although the dispute is real (lead item with an owner question; raised by the third review of G-COM-005-2). **Blocks live keys.**
 
-When Fixora cannot record a reported dispute (its webhook receipt is gone, or the sweep failed five times), the payment shows no dispute and a person gets a `DISPUTE_NOT_RECORDED` item. Closing it lets the payout be evaluated and released. If the person closed it without checking, or by mistake, the contractor is paid while the homeowner's bank may take the money back.
+When Fixora cannot record a reported dispute (its webhook receipt is gone, or the sweep failed five times), the payment shows no dispute and a person gets a `DISPUTE_NOT_RECORDED` item. **The same holds for a `PROVIDER_FACT_REFUSED` item:** a report the rules refused can also be a real dispute, for example one that states no amount, or one cent more than was charged. Closing either item lets the payout be evaluated and released. If the person closed it without checking, or by mistake, the contractor is paid while the homeowner's bank may take the money back.
 
 **Now:** the item has a kind of its own, and `docs/runbooks/payment-dispute-item.md` says to close it only after seeing at the provider that no dispute of the charge is open. The payout stays refused and refunds are refused until then. The close is audited with its reason. Nothing checks it.
 
-**Question for the owner (a new rule, so not built).** Should the person who closed such an item be refused the release of that payout, so that two people look? **Recommended: yes, before real money.** Today one staff member may close the item, evaluate the payout and release it.
+**Question for the owner (a new rule, so not built).** Should the person who closed such an item be refused the release of that payout, so that two people look? **Recommended: yes, before real money.** Today one staff member may close the item, evaluate the payout and release it. The question covers both kinds of item.
+
+### G-COM-005-7 A dispute that names no charge does not stop its payout (lead item; raised by the review of #739; older than that pull request). **Blocks live keys.**
+
+(G-COM-005-5 and G-COM-005-6 are registered by the pull request on ended disputes.) A dispute report finds its payment by the charge it names. One that names no charge is kept, and after a day it is listed for a person. The payment gets no item, and its payout stays eligible. A test records this (`dispute-facts.integration`, "G-COM-005-7").
+
+**Can Stripe send one?** Not through today's adapter: it takes the disputed PaymentIntent, or the charge when there is none, and refuses an event with neither (`WEBHOOK_PAYLOAD_INVALID`; that event then reaches no person, G-COM-006-3). Whether Stripe ever sends one with neither is unknown; ADR-0021 does not say. **Remedy, before live keys:** an unmatched dispute opens an item a person sees (with G-COM-004-9), and a rule for payouts while one is open. Owner: the lead.
 
 ### G-COM-005-5 A second dispute, and a changed outcome, are not recorded (lead item; raised by the ended-dispute amendment of 2026-12-24). **Blocks live keys.**
 

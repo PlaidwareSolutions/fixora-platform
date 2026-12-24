@@ -879,7 +879,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
       ).rows[0];
       if (
         last !== undefined &&
-        input.failedAt.getTime() - last.failed_at.getTime() < input.spacingMs
+        // either way: a failure recorded by a clock that was once ahead must not stop the count
+        Math.abs(input.failedAt.getTime() - last.failed_at.getTime()) < input.spacingMs
       ) {
         return last.attempt;
       }
