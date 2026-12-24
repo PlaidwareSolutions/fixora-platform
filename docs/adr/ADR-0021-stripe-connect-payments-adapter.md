@@ -158,7 +158,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   The status is read at payout evaluation (G-COM-002-7's remedy).
 - **`createPayout`** is a payout on the connected account (SC-2), with the key of SC-4.
   - Insufficient available balance answers `DECLINED`, not a failure. The funds may still be pending with Stripe.
-  - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it.
+  - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it, or a person's confirmed read does (ADR-0019 PC-5, amendment 2026-12-24).
   - G-COM-002-8 stays a precondition: nothing composes the payout provider until Commerce applies a later payout fact.
 - **Rate limits (G-COM-002-5, G-COM-004-10).** A `429` is `PROVIDER_UNAVAILABLE` (SC-8). The sweep's three reads an hour apart are far below Stripe's published rate limits (verify the figure in the sandbox run and record it in the plan).
 
