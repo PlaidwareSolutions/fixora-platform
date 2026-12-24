@@ -66,6 +66,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
   let owner: { principal: Principal; userId: string; householdId: string };
   let technicianId = '';
   let workOrderId = '';
+  /** A second completed job of the same technician, never paid: its payouts stay empty. */
+  let unpaidWorkOrderId = '';
   let commerce: ReturnType<typeof composeCommerceApplication>;
 
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -88,7 +90,7 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     });
 
   /** A work order of the owner's request, its scope confirmed at `PRICE` by the technician. */
-  async function pricedWorkOrder(propertyId: string): Promise<string> {
+  async function pricedWorkOrder(propertyId: string, startsInHours = 0): Promise<string> {
     const [requestId, candidateId, assignmentId] = [randomUUID(), randomUUID(), randomUUID()];
     await world.sql(
       `INSERT INTO fulfillment.service_requests
@@ -109,8 +111,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     await world.sql(
       `INSERT INTO fulfillment.appointments
          (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
-       VALUES ($1, $2, $3, $4, 'ARRIVED', now(), now() + interval '2 hours', now(), now())`,
-      [randomUUID(), requestId, assignmentId, technicianId],
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now() + make_interval(hours => $5::int), now() + make_interval(hours => $5::int + 2), now(), now())`,
+      [randomUUID(), requestId, assignmentId, technicianId, String(startsInHours)],
     );
     const made = await call(
       'createWorkOrder',
@@ -174,6 +176,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     const propertyId = String(property.data.property_id);
     await grantHousehold(a(), propertyId, owner.householdId);
     workOrderId = await pricedWorkOrder(propertyId);
+    // a technician's visits may not overlap
+    unpaidWorkOrderId = await pricedWorkOrder(propertyId, 3);
     await world.sql(
       `INSERT INTO commerce.payee_provider_references (payee_organization_id, provider, provider_payee_reference, recorded_at)
        VALUES ($1, $2, 'acct_fixture', now())`,
@@ -233,16 +237,45 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
   const report = (who: Person, contractorId: string) =>
     call('listContractorPayouts', 'GET', `/contractors/${contractorId}/payouts`, who.principal);
 
-  /** Both reads show the one payout in `state`; the technician's carries no amount. */
+  /** The technician's completion row, which the read lists; answers its id. */
+  async function completed(id: string): Promise<string> {
+    const completionId = randomUUID();
+    await world.sql(
+      `INSERT INTO service.technician_completions (id, work_order_id, completed_by_technician_id, completed_at)
+       VALUES ($1, $2, $3, $4)`,
+      [completionId, id, technicianId, AT.toISOString()],
+    );
+    return completionId;
+  }
+  /** Both completed jobs, whatever their order: the paid one with `payouts`, the other with none. */
+  function expectJobs(data: Readonly<Record<string, unknown>>, payouts: readonly unknown[]): void {
+    const jobs = data.jobs as readonly { work_order_id: string; payouts: unknown }[];
+    expect(jobs).toHaveLength(2);
+    expect(new Map(jobs.map((job) => [job.work_order_id, job.payouts]))).toEqual(
+      new Map([
+        [workOrderId, payouts],
+        [unpaidWorkOrderId, []],
+      ]),
+    );
+  }
+
+  let lastChange = 0;
+  /**
+   * Both reads show the one payout in `state`, with the time Commerce recorded for that change, later
+   * than the change before it; the technician's carries no amount.
+   */
   async function bothRead(payoutId: string, state: string): Promise<void> {
+    const [row] = await world.sql<{ state_changed_at: Date; created_at: Date }>(
+      'SELECT state_changed_at, created_at FROM commerce.payouts WHERE id = $1',
+      [payoutId],
+    );
+    if (row === undefined) throw new Error('no payout');
+    const changedAt = row.state_changed_at.toISOString();
+    expect(row.state_changed_at.getTime()).toBeGreaterThan(lastChange);
+    lastChange = row.state_changed_at.getTime();
     const mine = await earnings(company.tech, company.id);
     expect(mine.status, JSON.stringify(mine.body)).toBe(200);
-    expect(mine.data.jobs).toEqual([
-      expect.objectContaining({
-        work_order_id: workOrderId,
-        payouts: [expect.objectContaining({ status: state })],
-      }),
-    ]);
+    expectJobs(mine.data, [{ status: state, status_changed_at: changedAt }]);
     expect(JSON.stringify(mine.data)).not.toMatch(/amount|currency|10995|po_fixture/);
     const all = await report(company.admin, company.id);
     expect(all.status, JSON.stringify(all.body)).toBe(200);
@@ -252,8 +285,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
         work_order_id: workOrderId,
         status: state,
         amount: PAID_OUT,
-        recorded_at: expect.any(String) as unknown,
-        status_changed_at: expect.any(String) as unknown,
+        recorded_at: row.created_at.toISOString(),
+        status_changed_at: changedAt,
       },
     ]);
     expect(JSON.stringify(all.data)).not.toMatch(/po_fixture|pi_fixture/);
@@ -313,12 +346,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     });
 
     // the technician's completion: the row the read lists, and the event Commerce consumes
-    const completionId = randomUUID();
-    await world.sql(
-      `INSERT INTO service.technician_completions (id, work_order_id, completed_by_technician_id, completed_at)
-       VALUES ($1, $2, $3, $4)`,
-      [completionId, workOrderId, technicianId, AT.toISOString()],
-    );
+    const completionId = await completed(workOrderId);
+    await completed(unpaidWorkOrderId);
     const consumer = commerce.consumers.find((c) => c.name === 'commerce.work-completed');
     if (consumer === undefined) throw new Error('no consumer');
     await inTx((tx) =>
@@ -334,11 +363,9 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
       } as never),
     );
 
-    // before the payout exists: the job without one, and an empty report
+    // before the payout exists: two jobs without one, and an empty report
     const before = await earnings(company.tech, company.id);
-    expect(before.data.jobs).toEqual([
-      expect.objectContaining({ work_order_id: workOrderId, payouts: [] }),
-    ]);
+    expectJobs(before.data, []);
     expect((await report(company.admin, company.id)).data.payouts).toEqual([]);
 
     // the job creates the payout: the share less the card fee the provider shows
