@@ -1,0 +1,313 @@
+/**
+ * FIX-PROD-007 Part 1 - tests of the release gate check. Every test builds its own small tree: none
+ * reads the real one, so a gate added elsewhere never fails somebody else's pull request (plan D-9).
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { CHECKLIST_PATH, CONFIG_PATHS, REGISTER_PATH, main, registerProblems } from './check.mjs';
+import { detectBaseline, detectSource, detectToolLists } from './detect.mjs';
+
+const GATE_FILE = 'apps/api/src/gate.ts';
+const GATE_LINE = "if (appEnv === 'production') throw new Error('REFUSAL_WORDS');";
+const SEAM_FILE = 'apps/ai-worker/src/bootstrap.ts';
+const SEAM_LINE = "if (context.environment === 'production') {";
+
+const register = () => ({
+  entries: [
+    {
+      id: 'PM-01',
+      class: 'permanent',
+      title: 'the test seam',
+      why: 'closed for good',
+      code: [{ file: SEAM_FILE, text: SEAM_LINE }],
+    },
+    {
+      id: 'RG-01',
+      class: 'gate',
+      title: 'the code gate',
+      why: 'a record',
+      who: 'Owner',
+      stage: 'paid pilot',
+      code: [{ file: GATE_FILE, text: GATE_LINE }],
+    },
+    {
+      id: 'RG-02',
+      class: 'gate',
+      title: 'the settings gate',
+      why: 'a record',
+      who: 'Owner',
+      stage: 'paid pilot',
+      settings: [
+        { file: CONFIG_PATHS.railway, path: 'services[*].region' },
+        { file: CONFIG_PATHS.railway, path: 'services[*].variables.PAYMENT_PROVIDER' },
+      ],
+    },
+  ],
+});
+const railway = (extra = {}) => ({
+  project: { id: 'project-value' },
+  services: [
+    {
+      name: 'fixora-api',
+      region: null,
+      variables: { PAYMENT_PROVIDER: 'none', ...extra },
+      sealedVariables: [],
+    },
+  ],
+});
+const checklist = (first = 'blocking', second = 'blocking') =>
+  `| ID | What | State |\n| --- | --- | --- |\n| RG-01 | code | ${first} |\n| RG-02 | set | ${second} |\n`;
+
+let root;
+const put = (path, content) => {
+  const file = join(root, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+};
+const run = (...flags) => {
+  const out = [];
+  const code = main([...flags, '--root', root], {
+    stdout: (text) => out.push(text),
+    stderr: (text) => out.push(text),
+  });
+  return { code, text: out.join('\n') };
+};
+const runJson = () => {
+  const { code, text } = run('--json');
+  return { code, ...JSON.parse(text) };
+};
+const ids = (items) => items.map(({ id }) => id);
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'release-gates-'));
+  put(GATE_FILE, `export const a = 1;\n${GATE_LINE}\n`);
+  put(SEAM_FILE, `${SEAM_LINE}\n}\n`);
+  for (const directory of ['domains', 'platform', 'packages', 'scripts']) {
+    put(`${directory}/x/src/index.ts`, 'export const value = 1;\n');
+  }
+  put(CONFIG_PATHS.railway, railway());
+  put(CONFIG_PATHS.staging, { services: [{ name: 'fixora-api', variables: {} }] });
+  put(CONFIG_PATHS.cloudflare, { zone: { id: 'zone-value' } });
+  put(CONFIG_PATHS.r2, { account: { id: 'account-value' } });
+  put(CONFIG_PATHS.baseline, { environments: ['staging', 'production'] });
+  put(`${CONFIG_PATHS.promotions}/approval.json`, {});
+  put(REGISTER_PATH, register());
+  put(CHECKLIST_PATH, checklist());
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe('release gate check', () => {
+  it('lists every open gate, exits 1, and keeps the permanent refusal apart', () => {
+    const result = runJson();
+    assert.equal(result.code, 1);
+    assert.deepEqual(ids(result.open), ['RG-01', 'RG-02']);
+    assert.deepEqual(
+      result.notCounted.map(({ id, class: name }) => [id, name]),
+      [['PM-01', 'permanent']],
+    );
+    assert.deepEqual([result.unregistered, result.stale, result.drift], [[], [], []]);
+    assert.equal(result.open[0].found[0].line, 2);
+  });
+
+  it('exits 0 only when nothing blocks, with the permanent refusal still in the code', () => {
+    put(GATE_FILE, 'export const a = 1;\n');
+    const open = railway();
+    open.services[0].region = 'somewhere';
+    open.services[0].variables.PAYMENT_PROVIDER = 'real';
+    put(CONFIG_PATHS.railway, open);
+    put(CHECKLIST_PATH, '| none |\n');
+    put(REGISTER_PATH, { entries: register().entries.slice(0, 1) });
+    const { code, text } = run();
+    assert.equal(code, 0, text);
+    assert.match(text, /This is not a go/);
+  });
+
+  for (const [name, line] of [
+    ['a new production refusal', "if (environment === 'production') return refuse();"],
+    ['a refusal of everything but Staging', "if (appEnv !== 'staging') return refuse();"],
+    ['a new empty switch', 'export const PAYOUT_LIMIT: number | null = null;'],
+    ['a new switch that is off', 'export const REFUNDS_APPROVED = false as boolean;'],
+    ['a new undecided value', "export const WINDOW = unresolved('OD-X-01');"],
+    ['a new refusing stand-in', 'port: refusingTaxPort,'],
+    ['new placeholder wording', 'const text = `Placeholder wording for the receipt`;'],
+    ['a new deferred decision', "status: 'deferred',"],
+  ]) {
+    it(`finds ${name} that nobody registered`, () => {
+      put('domains/x/src/added.ts', `// a comment\n${line}\n`);
+      const { code, unregistered } = runJson();
+      assert.equal(code, 1);
+      assert.deepEqual(
+        unregistered.map(({ file, line: at }) => [file, at]),
+        [['domains/x/src/added.ts', 2]],
+      );
+    });
+  }
+
+  it('finds a second copy of a registered line', () => {
+    put(GATE_FILE, `${GATE_LINE}\n${GATE_LINE}\n`);
+    assert.equal(runJson().unregistered.length, 2);
+  });
+
+  it('is not disturbed by a registered line that moved or was re-indented', () => {
+    put(GATE_FILE, `\n\n\n    ${GATE_LINE}\n`);
+    const { unregistered, stale } = runJson();
+    assert.deepEqual([unregistered, stale], [[], []]);
+  });
+
+  it('finds an unset Production setting, one switched off and one only Staging has', () => {
+    put(CONFIG_PATHS.railway, { ...railway({ EMAIL_PROVIDER: 'none' }), budget: null });
+    put(CONFIG_PATHS.staging, {
+      services: [
+        {
+          name: 'fixora-api',
+          variables: { NEW_LIMIT: 'staging-value' },
+          sealedVariables: ['NEW_KEY'],
+        },
+      ],
+    });
+    assert.deepEqual(
+      runJson()
+        .unregistered.map(({ path }) => path)
+        .sort(),
+      [
+        'budget',
+        'services[fixora-api].sealedVariables.NEW_KEY',
+        'services[fixora-api].variables.EMAIL_PROVIDER',
+        'services[fixora-api].variables.NEW_LIMIT',
+      ],
+    );
+  });
+
+  it('finds a missing release approval, an uncovered edge and a tool that leaves Production out', () => {
+    rmSync(join(root, CONFIG_PATHS.promotions, 'approval.json'));
+    put(CONFIG_PATHS.baseline, { environments: ['staging'], limit: { unresolved: 'OD-X-02' } });
+    put('scripts/x/tool.mjs', "const ENVIRONMENTS = ['development', 'staging'];\n");
+    assert.deepEqual(
+      runJson().unregistered.map(({ file, path }) => path ?? file),
+      ['scripts/x/tool.mjs', 'environments', 'unresolved.OD-X-02', 'approval'],
+    );
+  });
+
+  it('reports a registered gate or protection that is gone, and blocks', () => {
+    put(SEAM_FILE, 'export const a = 1;\n');
+    const result = runJson();
+    assert.equal(result.code, 1);
+    assert.deepEqual(ids(result.stale), ['PM-01']);
+  });
+
+  it('refuses a checklist that calls an open gate met', () => {
+    put(CHECKLIST_PATH, checklist('met'));
+    assert.match(runJson().drift.join(), /RG-01 is marked met .* still open/);
+  });
+
+  it('refuses a checklist that misses a gate, invents one, repeats one or gives no state', () => {
+    put(CHECKLIST_PATH, '| RG-01 | code | soon |\n| RG-09 | made up | blocking |\n');
+    const text = runJson().drift.join('\n');
+    assert.match(text, /RG-01 has no state/);
+    assert.match(text, /RG-02 has no row/);
+    assert.match(text, /RG-09 is in the checklist and not in the register/);
+    put(CHECKLIST_PATH, checklist() + checklist());
+    assert.match(runJson().drift.join('\n'), /RG-01 has 2 rows/);
+  });
+
+  it('keeps blocking on a gate the checklist records as waived: a waiver is not met', () => {
+    put(CHECKLIST_PATH, checklist('waived in writing'));
+    const result = runJson();
+    assert.deepEqual(result.drift, []);
+    assert.deepEqual(ids(result.open), ['RG-01', 'RG-02']);
+  });
+
+  it('prints no code line and no value', () => {
+    put('domains/x/src/added.ts', "const KEY = 'hidden-value'; if (e === 'production') stop();\n");
+    put(CONFIG_PATHS.staging, {
+      services: [{ name: 'fixora-api', variables: { NEW: 'staging-value' } }],
+    });
+    for (const text of [run().text, run('--json').text]) {
+      assert.match(text, /domains\/x\/src\/added\.ts/);
+      assert.match(text, /variables\.NEW/);
+      assert.doesNotMatch(text, /hidden-value|staging-value|project-value|REFUSAL_WORDS/);
+    }
+  });
+
+  it('exits 2, never 0, when something it needs cannot be read', () => {
+    for (const path of [...Object.values(CONFIG_PATHS), REGISTER_PATH, CHECKLIST_PATH, 'domains']) {
+      const directory = path === 'domains' || path === CONFIG_PATHS.promotions;
+      const kept = directory ? undefined : readFileSync(join(root, path), 'utf8');
+      rmSync(join(root, path), { recursive: true });
+      const { code, text } = run();
+      assert.equal(code, 2, path);
+      assert.ok(text.includes(path), text);
+      if (kept === undefined) put(`${path}/index.json`, '{}');
+      else put(path, kept);
+      if (path === 'domains') put('domains/x/src/index.ts', 'export {};\n');
+    }
+  });
+
+  it('exits 2 on broken JSON without quoting it, and on an unknown flag', () => {
+    put(CONFIG_PATHS.railway, '{ "id": hidden-value }');
+    const { code, text } = run();
+    assert.equal(code, 2);
+    assert.doesNotMatch(text, /hidden-value/);
+    assert.equal(run('--fix').code, 2);
+  });
+
+  it('refuses a register that could hide a gate', () => {
+    const [permanent, gate] = register().entries;
+    const problems = (...entries) => registerProblems({ entries }).join('\n');
+    assert.equal(registerProblems(register()).length, 0);
+    assert.match(problems({ ...gate, id: 'PM-02', class: 'permanent' }), /not a permanent refusal/);
+    assert.match(problems({ ...gate, class: 'neutral' }), /only a gate has an RG id/);
+    assert.match(problems({ ...gate, who: '' }), /names who acts/);
+    assert.match(problems(gate, { ...gate, id: 'RG-03' }), /registered twice/);
+    assert.match(problems(permanent, permanent), /used twice/);
+    const support = { ...gate, code: [{ ...gate.code[0], support: true }] };
+    assert.match(problems(support), /could never be open/);
+    put(REGISTER_PATH, { entries: [] });
+    assert.equal(run().code, 2);
+  });
+});
+
+describe('detection', () => {
+  const lines = (text, file = 'apps/api/src/x.ts') =>
+    detectSource(file, text).map(({ line }) => line);
+
+  it('ignores comments and keeps the line numbers after them', () => {
+    assert.deepEqual(
+      lines("/* production\n production */\n// production\nif (e === 'production') {}"),
+      [4],
+    );
+  });
+
+  it('ignores an ordinary constant and a pure environment type', () => {
+    assert.deepEqual(
+      lines("const LIMIT = 5;\ntype E = 'development' | 'staging' | 'production';"),
+      [],
+    );
+  });
+
+  it('finds a declared policy only where policies are declared', () => {
+    const text = "  name: 'commerce.refund',";
+    assert.deepEqual(lines(text, 'domains/commerce/src/policies/refund.ts'), [1]);
+    assert.deepEqual(lines(text, 'domains/commerce/src/refund.ts'), []);
+  });
+
+  it('accepts a tool list that includes Production', () => {
+    const text = "const E = ['development', 'staging', 'production'];";
+    assert.deepEqual(detectToolLists('scripts/x.mjs', text), []);
+  });
+
+  it('names each open edge decision once', () => {
+    const baseline = {
+      environments: ['production'],
+      a: [{ unresolved: 'OD-1' }, { unresolved: 'OD-1' }],
+    };
+    assert.deepEqual(
+      detectBaseline('f', baseline).map(({ path }) => path),
+      ['unresolved.OD-1'],
+    );
+  });
+});
