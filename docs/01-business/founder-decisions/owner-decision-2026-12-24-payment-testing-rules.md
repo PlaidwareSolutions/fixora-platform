@@ -1,0 +1,40 @@
+# Owner Decision 2026-12-24: Payment Rules While Testing (Stuck Payouts, Own Company, Disputes)
+
+| Record | |
+| --- | --- |
+| Date | 2026-12-24 |
+| Decided by | A part-owner of Fixora, in the Claude Code session of that day |
+| How reached | Three question cards. The recommended option was chosen on the first; the second and third were answered in the part-owner's own words, summarised below |
+| Related | G-COM-002-10, OD-COM-002-03, OD-W6-13 and OD-COM-003-03 (`docs/execution/wave-6/founder-decisions-needed.md`); ADR-0019; `owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md` |
+
+**These rules are for test money. Statements 2 and 3 must be looked at again before real money.**
+
+## Decision
+
+1. **G-COM-002-10: when the provider never says whether a payout arrived, staff may ask the provider and record its answer.** Staff record only what the provider reports. The change to ADR-0019 this needs is written up first and comes back for approval before it is built.
+2. **OD-COM-002-03, option B for now: a staff member who also belongs to the contractor company may charge or refund that company's jobs.** The reason given: everything has to be testable from every side. It may change closer to release.
+3. **Disputes: staff handle each one for now, and both results must be testable** (the homeowner wins, the homeowner loses). The final rule is not decided.
+
+## Options considered
+
+1. Staff ask the provider and record its answer, or the payout stays open until the provider reports. Chosen: staff ask.
+2. Block the staff member, as payout release already does, or allow it as today. The recommendation was to block. Chosen: allow while testing.
+3. Staff handle each dispute, or set a fixed rule now on who pays. Chosen: keep both possible for testing, or whatever is recommended. The recommendation was that staff handle each one.
+
+## Consequences (engineering reading)
+
+- **Stuck payout.** Nothing is built until the ADR-0019 amendment is approved.
+- **Own company.** No code changes: capture and refund already work this way. Releasing or retrying a payout, and confirming a lost answer, still refuse a member of the company being paid. Only charge and refund were asked about.
+- **Disputes.** No code changes: the provider's report already records the result as won, lost or other, and a staff member handles each case. Statement 2 of the decision of 2026-12-02 stands: Fixora sends no evidence automatically.
+
+## Raised by the part-owner, not decided
+
+**Evidence for a dispute.** The part-owner wants photos and other evidence to be collected, and the homeowner to be told that evidence is needed. Two facts bear on this. The homeowner's bank decides a dispute, not Fixora. And the evidence matters most for Fixora and the contractor, who need it to contest one. What the homeowner is told, and what Fixora may send to a bank, go to counsel with OD-W6-13.
+
+## Must be settled before real money
+
+| Item | Owner |
+| --- | --- |
+| Whether staff may charge or refund their own company's jobs (recommended: no) | Owner |
+| Who carries a lost dispute, and what then happens to the payment and payout | Owner, with counsel |
+| What evidence Fixora may send, and the wording shown to homeowners about disputes | Owner, with counsel |
