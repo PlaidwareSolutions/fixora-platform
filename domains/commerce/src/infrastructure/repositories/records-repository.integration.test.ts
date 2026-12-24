@@ -335,6 +335,25 @@ describe('FIX-COM-001: the record repositories', () => {
         expect(await failed('INTERNAL', 59)).toBe(4);
         expect(await failed('INTERNAL', 60)).toBe(5);
         await expect(failed('not a code')).rejects.toThrow(/errorCode/);
+        // two workers whose clocks are 15 minutes apart, failing in turns every 3 minutes
+        const other = await keptFact();
+        const counts: number[] = [];
+        for (const minute of [0, 3, 6, 9, 12]) {
+          for (const clock of [0, 15]) {
+            counts.push(
+              await inTx((tx) =>
+                events.recordSweepFailure(tx, {
+                  providerEventId: other,
+                  errorCode: 'INTERNAL',
+                  failedAt: later(minute + clock),
+                  spacingMs: 10 * 60_000,
+                }),
+              ),
+            );
+          }
+        }
+        // each clock's first one counts, and later ones only when far from every counted one
+        expect(counts).toEqual([1, 2, 2, 2, 2, 2, 2, 2, 2, 3]);
         for (const sql of [
           'UPDATE commerce.provider_event_fact_sweep_failures SET attempt = 9 WHERE provider_event_id = $1',
           'DELETE FROM commerce.provider_event_fact_sweep_failures WHERE provider_event_id = $1',
