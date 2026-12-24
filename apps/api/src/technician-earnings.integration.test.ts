@@ -16,8 +16,9 @@ const withoutIds = (json: string): string =>
  * the migrated seeds, the real Customer & Identity `Authorizer` and the real Supply and Service
  * Execution reads composed as the bootstrap composes them. The technician sees the jobs their own
  * ACTIVE technician row in the path's company completed, and nothing of a colleague's, another
- * company's or a suspended row's. No payout exists over HTTP (G-COM-002-6), so every job lists no
+ * company's or a suspended row's. This suite creates no payout, so every job lists no
  * payout; the statuses of seeded payouts are proved in Commerce's `earnings.integration.test.ts`.
+ * `payout-reads.integration.test.ts` asks both reads about a payout the system created.
  */
 describe('FIX-TECH-013: GET /api/v1/technician/contractors/{contractorId}/earnings', () => {
   let api: IdentityApi | undefined;
