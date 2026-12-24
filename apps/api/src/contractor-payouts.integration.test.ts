@@ -11,9 +11,10 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-CON-010 (plan D-2 to D-6; section 3) over the real HTTP pipeline, the real PostgreSQL with the
  * migrated seeds (migration 0126) and the real Customer & Identity `Authorizer`. The company's
  * administrator reads the company's payouts; a technician of the company, another company's
- * administrator, an unknown company, a person with no role and staff are refused alike. No payout
- * exists over HTTP (G-COM-002-6), so the list is empty; amounts and every state of seeded payouts,
+ * administrator, an unknown company, a person with no role and staff are refused alike. This suite
+ * creates no payout, so the list is empty; amounts and every state of seeded payouts,
  * and the payee filter, are proved in Commerce's `contractor-payouts.integration.test.ts`.
+ * `payout-reads.integration.test.ts` asks both reads about a payout the system created.
  */
 describe('FIX-CON-010: GET /api/v1/contractors/{contractorId}/payouts', () => {
   let api: IdentityApi | undefined;

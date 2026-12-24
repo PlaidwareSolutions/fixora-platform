@@ -758,13 +758,17 @@ export interface ProviderEventRepository {
    * the payment does not read `DISPUTED`, although the provider said it is.
    */
   hasUnjoinedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
-  /** G-COM-005-2: one failed attempt of the sweep on a fact; the number of them so far. */
+  /**
+   * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
+   * less than `spacingMs` before it; the number recorded so far.
+   */
   recordSweepFailure(
     tx: Transaction,
     input: {
       readonly providerEventId: string;
       readonly errorCode: string;
       readonly failedAt: Date;
+      readonly spacingMs: number;
     },
   ): Promise<number>;
   /** Written once per fact (`COMMERCE_WRITE_CONFLICT` twice); never changed. */

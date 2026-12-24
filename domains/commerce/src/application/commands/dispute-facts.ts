@@ -91,7 +91,8 @@ async function openItem(
 
 /**
  * G-COM-005-2: a kept report the sweep cannot apply (its receipt is gone, or it failed too often),
- * handed to a person as one item of the payment it disputes. Nothing moves. The payout stays refused
+ * handed to a person as one item of the payment it disputes, of a kind of its own: the dispute may be
+ * real, so it is closed only after a check at the provider. Nothing moves. The payout stays refused
  * until a staff member closes the item with a reason.
  */
 export async function handDisputeToPerson(
@@ -102,7 +103,7 @@ export async function handDisputeToPerson(
 ): Promise<string> {
   const payment = await runtime.payments.loadPayment(tx, paymentId);
   if (payment === undefined) throw new Error('handDisputeToPerson: the capture names no payment');
-  const itemId = await openItem(runtime, tx, payment, 'PROVIDER_FACT_REFUSED', context);
+  const itemId = await openItem(runtime, tx, payment, 'DISPUTE_NOT_RECORDED', context);
   await handOver(runtime, tx, 'OpenDispute', [], context.actor, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: itemId },
   ]);
