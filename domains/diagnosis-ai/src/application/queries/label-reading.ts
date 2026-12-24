@@ -1,8 +1,5 @@
-import {
-  type LabelProposal,
-  judgeReading,
-  labelPhotoType,
-} from '../../domain/value-objects/label-read.js';
+import { cleanLabelPhoto } from '../../domain/value-objects/label-photo.js';
+import { type LabelProposal, judgeReading } from '../../domain/value-objects/label-read.js';
 import type { LabelAccessPort, LabelReaderPort, LabelSubject } from '../ports/label-reader.js';
 
 /**
@@ -17,6 +14,7 @@ export interface LabelReadingDependencies {
   /** `undefined` where no provider is composed or no rollout is active: fails closed. */
   readonly reader: LabelReaderPort | undefined;
   readonly maxPhotoBytes: number;
+  /** For each check, and again for the provider call. */
   readonly timeoutMs: number;
 }
 
@@ -35,16 +33,46 @@ export type LabelReadingAnswer =
   /** The provider failed, timed out or answered something unusable; never an empty success. */
   | { readonly kind: 'FAILED'; readonly reason: 'TIMEOUT' | 'PROVIDER' | 'MALFORMED' };
 
+const TIMED_OUT = Symbol('timed out');
+
+/** The work's answer, or `TIMED_OUT`; work that ignores its limit still cannot hold the caller. */
+async function within<T>(
+  timeoutMs: number,
+  work: () => Promise<T>,
+  onTimeout?: () => void,
+): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<typeof TIMED_OUT>((done) => {
+    timer = setTimeout(() => {
+      done(TIMED_OUT);
+      onTimeout?.();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([(async () => work())(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const isLimit = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
+
 export async function extractEquipmentIdentity(
   dependencies: LabelReadingDependencies,
   { subject, photo }: LabelReadingRequest,
 ): Promise<LabelReadingAnswer> {
   const { access, reader, maxPhotoBytes, timeoutMs } = dependencies;
+  // a missing limit compares false and would let any size through: a composition fault, refused
+  if (!isLimit(maxPhotoBytes) || !isLimit(timeoutMs)) {
+    throw new RangeError('label reading needs a size limit and a time limit above zero');
+  }
   try {
     // the relation first: a stranger learns nothing about the consent. Only `true` passes.
-    const related: unknown = await access.mayRead(subject);
+    const related: unknown = await within(timeoutMs, () => access.mayRead(subject));
+    if (related === TIMED_OUT) return { kind: 'CHECK_UNAVAILABLE' };
     if (related !== true) return { kind: 'NOT_ALLOWED' };
-    const consented: unknown = await access.hasConsent(subject);
+    const consented: unknown = await within(timeoutMs, () => access.hasConsent(subject));
+    if (consented === TIMED_OUT) return { kind: 'CHECK_UNAVAILABLE' };
     if (consented !== true) return { kind: 'CONSENT_REQUIRED' };
   } catch {
     return { kind: 'CHECK_UNAVAILABLE' };
@@ -52,26 +80,24 @@ export async function extractEquipmentIdentity(
   if (reader === undefined) return { kind: 'NOT_AVAILABLE' };
   if (photo.byteLength === 0) return { kind: 'PHOTO_REFUSED', reason: 'EMPTY' };
   if (photo.byteLength > maxPhotoBytes) return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
-  const type = labelPhotoType(photo);
-  if (type === undefined) return { kind: 'PHOTO_REFUSED', reason: 'NOT_A_PHOTO' };
+  // the phone's position and device are in the file, not in the picture: they go no further
+  const cleaned = cleanLabelPhoto(photo);
+  if (cleaned === undefined) return { kind: 'PHOTO_REFUSED', reason: 'NOT_A_PHOTO' };
 
-  // an adapter that ignores the signal still cannot hold the caller past the time limit
   const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<'TIMEOUT'>((done) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      done('TIMEOUT');
-    }, timeoutMs);
-  });
-  const answered = (async () => reader.readLabel({ bytes: photo, type }, controller.signal))().then(
-    (raw) => ({ raw }),
-    () => 'PROVIDER' as const,
-  );
-  const outcome = await Promise.race([answered, timedOut]);
-  clearTimeout(timer);
-  if (controller.signal.aborted) return { kind: 'FAILED', reason: 'TIMEOUT' };
-  if (typeof outcome === 'string') return { kind: 'FAILED', reason: outcome };
-  const judged = judgeReading(outcome.raw);
+  let raw: unknown;
+  try {
+    raw = await within(
+      timeoutMs,
+      () => reader.readLabel(cleaned, controller.signal),
+      () => {
+        controller.abort();
+      },
+    );
+  } catch {
+    return { kind: 'FAILED', reason: 'PROVIDER' };
+  }
+  if (raw === TIMED_OUT) return { kind: 'FAILED', reason: 'TIMEOUT' };
+  const judged = judgeReading(raw);
   return judged.kind === 'MALFORMED' ? { kind: 'FAILED', reason: 'MALFORMED' } : judged;
 }

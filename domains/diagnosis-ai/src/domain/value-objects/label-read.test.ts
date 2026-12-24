@@ -52,7 +52,21 @@ describe('judgeReading (FIX-DIAG-013 D-2, D-3)', () => {
     ['a line break', reading({ model: field('AC\n1200') })],
     ['a right-to-left override', reading({ model: field('AC\u202e1200') })],
     ['a zero-width space', reading({ model: field('AC\u200b1200') })],
+    ['an invisible letter', reading({ model: field('AC\u31641200') })],
+    ['a variation selector', reading({ model: field('AC\ufe0f1200') })],
+    ['a blank braille cell', reading({ model: field('\u2800') })],
+    ['no letter or digit', reading({ model: field('---') })],
   ])('%s fails the whole reading', (_name, raw) => {
+    expect(judgeReading(raw)).toEqual({ kind: 'MALFORMED' });
+  });
+
+  test('an answer whose own accessor throws is malformed, not a crash', () => {
+    const raw = {
+      ...reading(),
+      get make(): unknown {
+        throw new Error('canary');
+      },
+    };
     expect(judgeReading(raw)).toEqual({ kind: 'MALFORMED' });
   });
 

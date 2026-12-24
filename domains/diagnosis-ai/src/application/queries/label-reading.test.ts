@@ -7,7 +7,9 @@ import {
 } from '../ports/label-reader.js';
 import { type LabelReadingDependencies, extractEquipmentIdentity } from './label-reading.js';
 
-const PHOTO = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3);
+const PICTURE = [0xff, 0xc0, 0, 4, 1, 1, 0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9];
+const GPS = [0xff, 0xe1, 0, 13, ...new TextEncoder().encode('GPS=51.5,-0')];
+const PHOTO = Uint8Array.of(0xff, 0xd8, ...GPS, ...PICTURE);
 const SUBJECT = { userId: 'user-1', kind: 'PROPERTY', id: 'property-1' } as const;
 const GOOD = {
   make: { value: 'Acme Air', confidence: 'CLEAR' },
@@ -114,6 +116,37 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     const reader = createScriptedLabelReader(() => ({ text: 'AC-1200' }));
     expect(await run({ reader })).toEqual({ kind: 'FAILED', reason: 'MALFORMED' });
   });
+
+  test("the phone's position never reaches the reader; the picture does", async () => {
+    let sent: Uint8Array | undefined;
+    const reader = createScriptedLabelReader((photo) => {
+      sent = photo.bytes;
+      return GOOD;
+    });
+    await run({ reader });
+    expect([...(sent ?? [])]).toEqual([0xff, 0xd8, ...PICTURE]);
+  });
+
+  test.each<[string, Partial<LabelAccessPort>]>([
+    ['relation', { mayRead: () => new Promise(() => undefined) }],
+    ['consent', { hasConsent: () => new Promise(() => undefined) }],
+  ])('a %s check that never answers refuses, with no provider call', async (_name, over) => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ access: access(over), reader, timeoutMs: 5 })).toEqual({
+      kind: 'CHECK_UNAVAILABLE',
+    });
+    expect(reader.calls).toBe(0);
+  });
+
+  test.each([Number.NaN, 0, -1, Infinity, undefined as unknown as number])(
+    'a size or time limit of %s is refused, not treated as no limit',
+    async (limit) => {
+      const reader = createScriptedLabelReader(() => GOOD);
+      await expect(run({ reader, maxPhotoBytes: limit })).rejects.toThrow(RangeError);
+      await expect(run({ reader, timeoutMs: limit })).rejects.toThrow(RangeError);
+      expect(reader.calls).toBe(0);
+    },
+  );
 
   test('a reader that never answers is aborted and reported as a time-out', async () => {
     let seen: AbortSignal | undefined;

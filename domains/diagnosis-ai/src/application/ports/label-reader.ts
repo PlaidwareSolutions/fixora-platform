@@ -1,16 +1,13 @@
-import type { LabelPhotoType } from '../../domain/value-objects/label-read.js';
+import type { LabelPhoto } from '../../domain/value-objects/label-photo.js';
 
 /**
  * The label reader port, `ExtractEquipmentIdentity` of the Day-4 target architecture section 18
  * (FIX-DIAG-013 D-1; ADR-0011 S2, S6). One still photo in, one raw answer out. The answer is
  * `unknown` on purpose: `judgeReading` judges it, so no adapter can vouch for its own output. An
  * adapter keeps no photo and logs no value. A rejection, or an abort, is a failed read.
+ *
+ * A `LabelPhoto` is only made by `cleanLabelPhoto`: the phone's metadata is already out of it.
  */
-export interface LabelPhoto {
-  readonly bytes: Uint8Array;
-  readonly type: LabelPhotoType;
-}
-
 export interface LabelReaderPort {
   readLabel(photo: LabelPhoto, signal: AbortSignal): Promise<unknown>;
 }

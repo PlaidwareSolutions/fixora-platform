@@ -29,8 +29,11 @@ export type JudgedReading =
 /** The part contract's own limit (`manufacturer`, `model_number`, `serial_number`). */
 export const MAX_LABEL_VALUE_LENGTH = 200;
 
-/** Control, format (bidirectional, zero-width), private and unpaired characters; line breaks. */
-const REFUSED_CHARACTERS = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
+/** Control, format (bidirectional, zero-width), invisible, private and unpaired characters; line breaks. */
+const REFUSED_CHARACTERS =
+  /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+/** A value with no letter or digit names nothing, and can look blank (U+2800). */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -46,13 +49,21 @@ function judgeField(raw: unknown): LabelValue | null | undefined {
   const { value, confidence } = raw;
   if (typeof value !== 'string' || REFUSED_CHARACTERS.test(value)) return undefined;
   const trimmed = value.trim();
-  if (trimmed === '' || trimmed.length > MAX_LABEL_VALUE_LENGTH) return undefined;
+  if (!LETTER_OR_DIGIT.test(trimmed) || trimmed.length > MAX_LABEL_VALUE_LENGTH) return undefined;
   const known = LABEL_CONFIDENCES.find((each) => each === confidence);
   return known === undefined ? undefined : Object.freeze({ value: trimmed, confidence: known });
 }
 
 /** Judge a reader's raw answer. Never throws; the answer's content is in no message. */
 export function judgeReading(raw: unknown): JudgedReading {
+  try {
+    return judge(raw);
+  } catch {
+    return { kind: 'MALFORMED' }; // an answer whose own accessor throws
+  }
+}
+
+function judge(raw: unknown): JudgedReading {
   if (!isRecord(raw) || !hasExactly(raw, LABEL_FIELDS)) return { kind: 'MALFORMED' };
   const make = judgeField(raw.make);
   const model = judgeField(raw.model);
