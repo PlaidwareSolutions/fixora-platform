@@ -144,6 +144,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 ### OD-W9-10 Attribution and how a campaign is judged (founder; founder value; ask, deferred to the round that switches marketing on; not a send gate)
 
 - **Deferred in founder round 27 (2026-11-28), not asked:** asked in the round that switches marketing on. The placeholder below (facts only) stands; not a send gate.
+- **Decided 2026-12-24 (a part-owner): A.** Record facts only: the send, and a later service request or completed job of the same household. No claim that the reminder caused it, and no window. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-reminder-results-as-facts.md`. Not built yet (G-VS-011-1).
 - **Question.** What counts as a conversion (a service request, a booking, a completed job), within how many days of a send, and which of the Phase J measures (incremental completed work, satisfaction, route density, contribution) the founder wants reported?
 - **Why.** "Attribution is derived and never mutates transactional truth" (Growth invariant 5); roadmap Phase J's exit gate names four measures (outline G-12); no window exists in any source.
 - **Blocks.** FIX-VS-011's conversion step; `AttributionProjection`.
