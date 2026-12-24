@@ -15,7 +15,7 @@ import {
   COMMERCE_PAYMENT_METHOD_NOT_READY,
   COMMERCE_POLICY_NOT_CONFIGURED,
 } from '../../domain/errors/commerce-application-errors.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
   latestHold,
   prepareAuthorizationAdjustment,
@@ -497,6 +497,11 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
+    // G-COM-005-2: no refund leaves a DISPUTED payment, and this one is about to be: the provider
+    // reported its dispute before the capture was recorded, and the sweep has not joined it yet
+    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+      throw precondition('DISPUTE_REPORTED');
+    }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     const now = runtime.clock();

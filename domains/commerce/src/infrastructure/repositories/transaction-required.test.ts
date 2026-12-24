@@ -37,7 +37,10 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-002-6: the captures awaiting their processing fee (one)
     // FIX-COM-002 Part 9: the payouts awaiting evaluation (one)
     // FIX-COM-002 Part 12: the payment of a disputed capture (one)
-    expect(entries).toHaveLength(65);
+    // G-COM-005-3: the payment locked before a report's event is inserted (one)
+    // G-COM-005-2: disputes kept before their capture, a payment's reported disputes and its
+    // unjoined ones, and a failed sweep of one fact (four)
+    expect(entries).toHaveLength(70);
   });
 
   test.each(entries)('$name', async ({ call }) => {

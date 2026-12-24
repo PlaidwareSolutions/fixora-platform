@@ -541,6 +541,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-004 Part 3 (migration 0113)
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
+        // G-COM-005-2 (migration 0149)
+        'commerce-provider-event-fact-sweep-failure',
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',

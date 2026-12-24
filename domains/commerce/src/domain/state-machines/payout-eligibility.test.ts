@@ -42,6 +42,7 @@ const records = (overrides: Partial<NonNullable<PayoutEligibilityFacts['paymentR
   payment: payment('CAPTURED'),
   refunds: [],
   disputes: [],
+  disputeReported: false,
   ...overrides,
 });
 
@@ -84,6 +85,11 @@ const SINGLE_FAILURES: readonly (readonly [string, PayoutEligibilityFacts, Eligi
   [
     'a dispute resolved',
     with_({ paymentRecords: records({ disputes: [dispute('RESOLVED')] }) }),
+    'DISPUTE_RECORDED',
+  ],
+  [
+    'G-COM-005-2: a dispute reported and not recorded',
+    with_({ paymentRecords: records({ disputeReported: true }) }),
     'DISPUTE_RECORDED',
   ],
   ['completion unknown', with_({ workCompletion: null }), 'WORK_COMPLETION_UNKNOWN'],
@@ -200,6 +206,7 @@ describe('AC-4: any eligibility input missing or adverse is not eligible', () =>
       { claimOpen: 'no' as never },
       { workCompletion: { completedAt: 'yesterday' } as never },
       { customerSignoff: {} as never },
+      { paymentRecords: records({ disputeReported: undefined as never }) },
       { paymentRecords: records({ payment: payment('CAPTURED', { id: OTHER_PAYMENT_ID }) }) },
     ];
     for (const overrides of cases) {
