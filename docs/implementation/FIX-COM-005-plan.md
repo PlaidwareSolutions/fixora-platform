@@ -393,7 +393,7 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 
 ## The payout after a dispute has ended (2026-12-24, its own pull request)
 
-Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `docs/04-domains/07-commerce.md` ("the payout after a dispute has ended"), adopted under the part-owner's standing approval of recommended options. The owner confirms it with counsel before real money; this blocks live keys. It answers one part of OD-COM-003-03 for testing.
+Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `docs/04-domains/07-commerce.md` ("the payout after a dispute has ended"), decided by a part-owner (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). The owners look at it again with counsel before real money; this blocks live keys. It answers one part of OD-COM-003-03 for testing.
 
 **What was replaced.** This place held a draft of five statements, not in force. The adopted text keeps its first four and is stricter: every report must be recorded, nothing may contradict the result, and every item must be closed. The draft's fifth statement ("judged by the worst of them") is gone, because Fixora records one dispute per payment: any second one keeps the payout refused.
 
@@ -405,11 +405,14 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 | E-13 | What it reads | `listDisputeReports`: every dispute report joined by the payment, by the charge a capture holds, or by the recorded dispute's reference. The third join adds to the accepted text and can only refuse more: it finds a report that names the dispute and no charge |
 | E-14 | Recorded or not | The report's own disposition decides and, for a kept one, the sweep's result. A closed item changes neither |
 | E-15 | `hasReportedDispute` | It does not veto a result that stands. It also counts later reports kept with the dispute, such as the return of the money, which the provider sends after a win. E-13 covers every report it counts |
+| E-17 | A refusal after a win is not silent | A report that shows the dispute open at or after the win is kept as before, and opens one `PROVIDER_FACT_REFUSED` item. When it came before the win, the item is opened with the closing. An existing kind, so no schema or contract change (G-COM-005-8) |
+| E-18 | Two joins kept in `listDisputeReports` | The item is also found through the fact or the sweep, and the report through the payment. Today the other joins find the same rows; both are kept because they can only refuse more |
 | E-16 | No migration, event, state or permission | The payment stays `DISPUTED`, and refunds stay refused |
 
 **Limits.**
 
-- The payout must already exist. A payment disputed before its payout is created may get a `PAYOUT_NOT_CREATED` item instead, and this rule does not create one.
+- The payout must already exist. A payment disputed before its payout is created may get a `PAYOUT_NOT_CREATED` item instead, and neither this rule nor any command creates one later (G-COM-005-9).
+- A payout withheld at the last check stays `RELEASE_PENDING`, and no command moves it (G-COM-005-9).
 - The last check runs just before the call. A report that arrives after it cannot stop that call.
 - One person may close the items and release the payout (G-COM-005-4 asks about this).
 
@@ -420,9 +423,13 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 | 1, 3, 4 | "still open"; "closed CLOSED_LOST"; "closed CLOSED_OTHER" |
 | 2c, 5: a second dispute, another outcome, an open report dated at or after the closing | "the homeowner lost, then ... is reported" |
 | 2b | "a report of the same dispute that names no charge", "... no amount"; "one early report that was never applied" (lost receipt, five failures) |
+| 2c: a person is told (E-17) | "a late update after the win", "an update that came first" |
+| 2d: each of two items of one report | "one report that opens two items" |
 | 7: refunds | "a refund asked before the dispute still refuses it" |
 | 7: evaluation, then release | "a dispute joined by the sweep and won" |
 | 7: release, then the provider call | "... between the release and the call to the provider" (nothing sent, `PROVIDER_CALL_NOT_SENT`) |
 | 7: retry | "a retry of a failed payout reads the dispute again" |
 
 **Broken by hand, each caught and restored (21).** In the rule: a second dispute; the payment state; the outcome; the status; no closing report; an unrecorded report; another dispute's report; an open item; the order in time; the same time; the first closing; each of the two reasons. In the query: a refused report; the sweep's result; a kept report with no payment; the open item; the joins by charge and by reference. In the commands: the check before the call; the reports not read. Four were not caught at first, because another condition refused too; tests that isolate them were added.
+
+**Broken by hand after the review of #740, each caught and restored (7).** A late update tells nobody; an update that came first tells nobody; the same second is not counted; any time counts; any stage counts; any closing is a win; the item is not looked for by its event.

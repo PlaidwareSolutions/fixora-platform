@@ -9,7 +9,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 | `DISPUTE_OPENED` | A dispute is open and recorded on the payment | You have handled it at the provider |
 | `DISPUTE_CLOSED` | The provider closed it; the outcome is on the payment | You have checked that the provider shows the same outcome. **If the homeowner lost, closing the last item can free the payout** (see below) |
 | `DISPUTE_NOT_RECORDED` | The provider reported a dispute, and **Fixora could not record it**. The payment looks normal, but the dispute may be real | **Only** when you have seen at the provider that no dispute of this charge is open |
-| `PROVIDER_FACT_REFUSED` | A report did not fit the payment, for example more money than was charged, or a second dispute | You have found out at the provider what it was, and no dispute of this charge is open |
+| `PROVIDER_FACT_REFUSED` | A report did not fit the payment, for example more money than was charged, a second dispute, or one that shows the dispute open after the homeowner lost | You have found out at the provider what it was, and no dispute of this charge is open |
 
 ## Before you close `DISPUTE_NOT_RECORDED`
 
@@ -32,6 +32,10 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | `LOST` | Refused. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | Refused. Ask the commerce lead |
 | A second dispute, a different outcome later, or a report Fixora could not record | Refused, **also after you close the item**. Ask the commerce lead (G-COM-005-5) |
+
+**An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
+
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). The same holds for a `PAYOUT_NOT_CREATED` item: no command creates that payout later.
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 

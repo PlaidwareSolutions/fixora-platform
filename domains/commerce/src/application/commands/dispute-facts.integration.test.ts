@@ -54,6 +54,8 @@ import {
  */
 const WEBHOOK_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.provider-webhook'];
 const AT = new Date('2026-12-02T09:59:58.000Z');
+/** An opening dated before the closing, as the provider sends it. */
+const BEFORE = new Date(AT.getTime() - 60_000);
 
 describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled by staff', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
@@ -255,7 +257,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       const job = seedJob(world);
       const { charge, reference, evt } = refs();
       const paymentId = await captured(job, charge);
-      await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price });
+      const opened = { reference, charge, stage: 'OPENED', amount: job.price } as const;
+      await dispute(`${evt}_1`, { ...opened, at: BEFORE });
       const outcome = await dispute(`${evt}_2`, { reference, charge, stage, amount: job.price });
       expect(outcome).toMatchObject({ disposition: 'APPLIED' });
       const staff = await app.queries.getPaymentAsStaff(paymentId);
@@ -476,7 +479,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       const { charge, reference, evt } = refs();
       const paymentId = await captured(job, charge);
       const report = { reference, charge, amount: job.price };
-      await dispute(`${evt}_1`, { ...report, stage: 'OPENED' });
+      await dispute(`${evt}_1`, { ...report, stage: 'OPENED', at: BEFORE });
       expect(
         await together(
           () => dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' }),
@@ -1351,10 +1354,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         );
       return { charge, reference, evt, report };
     }
-    /** A staff member closes every open item about the payment, each with a reason. */
-    async function closeAll(paymentId: string) {
+    /** A staff member closes every open item about the payment (or of one kind), with a reason. */
+    async function closeAll(paymentId: string, kind?: string) {
       for (const item of await itemsOf(paymentId)) {
-        if (item.status !== 'OPEN') continue;
+        if (item.status !== 'OPEN' || (kind !== undefined && item.kind !== kind)) continue;
         await inTx((tx) =>
           app.commands.resolveReconciliationItem(tx, {
             actor: person(STAFF),
@@ -1458,6 +1461,69 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         await refused(ready);
       },
     );
+
+    const kindsOf = async (paymentId: string) =>
+      (await itemsOf(paymentId)).map((item) => item.kind).sort();
+
+    test.each([
+      ['UPDATED', CLOSED_AT],
+      ['UPDATED', CLOSED_AT + 5],
+      ['FUNDS_WITHDRAWN', CLOSED_AT + 5],
+    ] as const)(
+      'a late update after the win (%s, %i): one item tells a person',
+      async (stage, minutes) => {
+        const ready = await withPayout();
+        await ended(ready);
+        await closeAll(ready.paymentId);
+        const answer = await ready.report(stage, minutes);
+        expect(answer).toMatchObject({ disposition: 'KEPT' });
+        const open = (await itemsOf(ready.paymentId)).filter((item) => item.status === 'OPEN');
+        expect(open.map((item) => item.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
+        expect(answer).toMatchObject({ reconciliationItemId: open[0]?.id });
+        await closeAll(ready.paymentId);
+        await refused(ready);
+      },
+    );
+
+    test('an update that came first, dated with the win: the closing tells a person too', async () => {
+      const ready = await withPayout();
+      await ready.report('OPENED', OPENED_AT);
+      await ready.report('UPDATED', CLOSED_AT);
+      expect(await kindsOf(ready.paymentId)).toEqual(['DISPUTE_OPENED']);
+      await ready.report('CLOSED_WON', CLOSED_AT);
+      expect(await kindsOf(ready.paymentId)).toEqual([
+        'DISPUTE_CLOSED',
+        'DISPUTE_OPENED',
+        'PROVIDER_FACT_REFUSED',
+      ]);
+      await closeAll(ready.paymentId);
+      await refused(ready);
+    });
+
+    test('no such item without a win, or for a report dated before it', async () => {
+      const won = await withPayout();
+      await ended(won);
+      await won.report('UPDATED', CLOSED_AT - 5);
+      await won.report('FUNDS_REINSTATED', CLOSED_AT + 5);
+      const lost = await withPayout();
+      await ended(lost, 'CLOSED_LOST');
+      await lost.report('UPDATED', CLOSED_AT + 5);
+      for (const { paymentId } of [won, lost]) {
+        expect(await kindsOf(paymentId)).toEqual(['DISPUTE_CLOSED', 'DISPUTE_OPENED']);
+      }
+    });
+
+    test('one report that opens two items: closing only the closing one does not free the payout', async () => {
+      const ready = await withPayout();
+      // the closing is the first report Fixora gets of this dispute
+      await ready.report('CLOSED_WON', CLOSED_AT);
+      expect(await kindsOf(ready.paymentId)).toEqual(['DISPUTE_CLOSED', 'DISPUTE_OPENED']);
+      await closeAll(ready.paymentId, 'DISPUTE_CLOSED');
+      await refused(ready);
+      await closeAll(ready.paymentId);
+      await ready.release();
+      expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+    });
 
     // each is dated before the closing and agrees with it: only that it was not recorded refuses
     test.each([

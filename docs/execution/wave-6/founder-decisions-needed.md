@@ -378,7 +378,7 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Decided in part 2026-12-02 (owner, decision card 16:19 UTC): the failed payout.** A staff member retries a failed payout, with a reason; two factors and a recent sign-in; audited; nothing retries by itself. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. Every other case below stays open with its placeholder.
 
-**Answered in part 2026-12-24, for test money only: a dispute's outcome.** The payment keeps the state `DISPUTED`; when the homeowner lost, the payout may be released under the conditions of the Commerce specification's amendment of that date. Who bears a loss stays open (G-COM-005-6).
+**Answered in part 2026-12-24, for test money only: a dispute's outcome.** The payment keeps the state `DISPUTED`; when the homeowner lost, the payout may be released under the conditions of the Commerce specification's amendment of that date (part-owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). Who bears a loss stays open (G-COM-005-6).
 
 **Built 2026-12-02 by FIX-COM-002 Part 10 (on its branch; plan P10-D1 to P10-D7).** `RetryFailedPayout` (`POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`) and two arrows by dated amendment: `FAILED -> RELEASE_PENDING` and `RELEASED -> FAILED` (the provider's report that a released payout failed, without which no payout the provider fails would reach `FAILED`). Not decided: a failure reported after `PAID`.
 
@@ -743,7 +743,7 @@ Not a new founder decision: OD-W6-08 option A (founder round 18) already says ev
 
 Not a founder decision: OD-W6-07 option A already says a payout with an open dispute is not eligible. A dispute joins its payment through the recorded capture. When the provider's report arrives while the capture is asked but its answer is not yet applied, no capture holds the charge: the report is kept with no payment (`KEPT`), and the provider sweep later records it `AWAITING_PERSON` and never joins it. The capture is then applied, the payment shows no dispute and no reconciliation item, and its payout is created, evaluated eligible and released. **Now:** no deployable composes a payment provider, capture is refused until a fee version is activated, and a person must release each payout, but nothing warns them. A test records the behaviour (`dispute-facts.integration`, "G-COM-005-2"). **Remedy:** join a kept dispute to its payment once the capture is recorded, and refuse to evaluate or release a payout while an unjoined dispute names its capture. Owner: the lead.
 
-**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2, on its branch).** The payout is refused from the moment the capture is recorded (`DISPUTE_RECORDED`), and the next provider sweep applies the kept dispute to its payment, with retries. A report the rules refuse stops the payout until a staff member closes its item. No refund is taken while a report waits to be joined. **A dispute that has ended (built for test money on its own branch):** a payout may be released when the homeowner lost, nothing contradicts that and staff closed every item (Commerce specification, amendment of 2026-12-24, adopted under the part-owner's standing approval of recommended options). In every other case it stays refused. **Blocks live keys:** the owner confirms the rule with counsel first; see also G-COM-005-5 and G-COM-005-6.
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2, on its branch).** The payout is refused from the moment the capture is recorded (`DISPUTE_RECORDED`), and the next provider sweep applies the kept dispute to its payment, with retries. A report the rules refuse stops the payout until a staff member closes its item. No refund is taken while a report waits to be joined. **A dispute that has ended (built for test money on its own branch):** a payout may be released when the homeowner lost, nothing contradicts that and staff closed every item (Commerce specification, amendment of 2026-12-24, decided by a part-owner for test money, record above). In every other case it stays refused. **Blocks live keys:** the owner confirms the rule with counsel first; see also G-COM-005-5 and G-COM-005-6.
 
 ### G-COM-005-3 Two simultaneous reports about one payment deadlock, and one relies on redelivery (lead item; raised by the FIX-COM-005 Part 2b review). **Blocks live keys.**
 
@@ -761,7 +761,7 @@ When Fixora cannot record a reported dispute (its webhook receipt is gone, or th
 
 ### G-COM-005-7 A dispute that names no charge does not stop its payout (lead item; raised by the review of #739; older than that pull request). **Blocks live keys.**
 
-(G-COM-005-5 and G-COM-005-6 are registered by the pull request on ended disputes.) A dispute report finds its payment by the charge it names. One that names no charge is kept, and after a day it is listed for a person. The payment gets no item, and its payout stays eligible. A test records this (`dispute-facts.integration`, "G-COM-005-7").
+A dispute report finds its payment by the charge it names. One that names no charge is kept, and after a day it is listed for a person. The payment gets no item, and its payout stays eligible. A test records this (`dispute-facts.integration`, "G-COM-005-7"). **The same holds for a second dispute** with a new reference and a charge no capture holds, for example when the adapter falls back to the `ch_` reference: the ended-dispute rule does not see it.
 
 **Can Stripe send one?** Not through today's adapter: it takes the disputed PaymentIntent, or the charge when there is none, and refuses an event with neither (`WEBHOOK_PAYLOAD_INVALID`; that event then reaches no person, G-COM-006-3). Whether Stripe ever sends one with neither is unknown; ADR-0021 does not say. **Remedy, before live keys:** an unmatched dispute opens an item a person sees (with G-COM-004-9), and a rule for payouts while one is open. Owner: the lead.
 
@@ -772,6 +772,19 @@ Fixora records one dispute per payment and one outcome per dispute. When the pro
 ### G-COM-005-6 Who bears a lost dispute, and the provider's dispute fee (owner, with counsel; raised by the ended-dispute amendment of 2026-12-24; links OD-COM-003-03, OD-W6-13, FD-11 F-6). **Blocks live keys.**
 
 When the homeowner wins, the bank takes the money back and the provider may charge a fee. **Now (fails closed):** the contractor's payout stays refused, and nothing is charged to anyone. If the payout was already sent, nothing takes it back. **Question for the owner:** when a homeowner wins a dispute, who carries the loss and the fee: Fixora, the contractor, or a split by the reason of the dispute? No option is recommended here: it depends on the contractor agreement and on counsel.
+
+### G-COM-005-8 An update at the same second as a win refuses the payout for good (lead item; raised by the review of #740). **Blocks live keys.**
+
+The provider's time has whole seconds, and the Stripe adapter reads every `charge.dispute.updated` as "still open" and drops its status. So an update sent in the same second as the win, or later, refuses the payout for good, even when that update itself says "won". **Now (fails closed):** nothing is sent, and one `PROVIDER_FACT_REFUSED` item tells a person. No command lifts the refusal.
+
+**Remedy, before live keys.** (1) Check in the Stripe sandbox which events follow a win, in what order and with what status. (2) Proposed, not built: the adapter reads an update whose status is `won`, `lost` or `warning_closed` as the matching closing stage. It needs no migration and no published contract change; it does change the mapping in ADR-0021 SC-6, so it needs a dated note there. An update that really shows the dispute open still refuses. Late updates must not simply be ignored. Owner: the lead.
+
+### G-COM-005-9 Two disputed payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
+
+1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
+2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
+
+**Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
