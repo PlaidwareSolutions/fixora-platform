@@ -637,3 +637,14 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 - **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
 - **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline. `needs_confirmation` says that a person must confirm the answer first (ADR-0019 PC-5a).
 - **Never answered:** a provider reference, event or text, card data, a person's name.
+
+# Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
+
+**Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
+
+1. **Who is refused.** Whoever closed an item about a dispute of a payment may not release its payout (`ReleasePayout`) or retry it (`RetryFailedPayout`). The items are `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED`, and `PROVIDER_FACT_REFUSED` when the refused report is about a dispute.
+2. **Several closers.** Each person who closed one is refused. Someone who closed none must act.
+3. **Read from the record.** The server reads who closed the item from the item itself. Every closed item has always named its closer, so items closed before this rule count too.
+4. **The answer.** `COMMERCE_PRECONDITION_NOT_MET` with `details.precondition` `SECOND_PERSON_NEEDED`. It names no person. The other release checks are made first.
+5. **Before the call.** The check is repeated just before the provider is called, for the person who released. If that person closed an item about a dispute in between, nothing is sent and a person gets a `PROVIDER_CALL_NOT_SENT` item.
+6. **Not covered.** Evaluating the payout, and confirming what the provider shows about one already sent, stay open to the same person. One person with two logins cannot be detected.

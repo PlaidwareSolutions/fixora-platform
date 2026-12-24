@@ -1,7 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  DISCONNECTED,
+  type MeAnswer,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+} from '../fixtures';
 import {
   CLAIMS_ME,
   ClaimStub,
@@ -317,6 +324,7 @@ test('a version conflict: the claim is read again and nothing is resent until co
 });
 
 test('nothing is sent before Confirm, and offline switches actions off', async ({ page }) => {
+  expectConsoleErrors(DISCONNECTED);
   const cs = new ClaimStub();
   cs.claims = [stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 2 })];
   await enter(page, cs, workbench(1));

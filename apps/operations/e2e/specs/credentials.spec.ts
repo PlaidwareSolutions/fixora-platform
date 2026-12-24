@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { DISCONNECTED, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import { STORAGE_ORIGIN } from '../playwright.config';
 import {
   CREDENTIAL_REVIEWER_ME,
@@ -459,6 +459,7 @@ test('offline: actions are switched off, and coming back online reads again befo
   page,
   context,
 }) => {
+  expectConsoleErrors(DISCONNECTED);
   const cs = new CredentialStub();
   cs.technicians = [technician(1, { status: 'REVIEW' })];
   await enter(page, cs, workbench(1));
