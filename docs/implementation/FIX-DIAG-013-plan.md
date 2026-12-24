@@ -22,7 +22,7 @@
 | D-5 | Keeping the photo | The operation is given no store, repository, transaction or event sink, so it cannot keep anything (OD-W12-03 A) | Storing it and deleting it afterwards |
 | D-6 | Photo formats | JPEG and PNG, recognised from the first bytes | HEIC in step 1: whether the phones' browsers convert it is checked with the screens |
 | D-7 | Time limit | The operation enforces it on each check and on the provider call, whether or not they obey it. A missing size or time limit is an error, never "no limit" | Trusting the adapter |
-| D-8 | The phone's metadata | Taken out before the port, by an allow list of the parts a decoder needs: GPS position, device, time, comments, colour profiles, a second image and anything after the end are dropped. The port only accepts a cleaned photo | Re-encoding, which needs an image tool in the calling service; or leaving it to the adapter. The same risk is why FIX-DIAG-007 sends no original photo |
+| D-8 | The phone's metadata | Taken out before the port, by an allow list of the parts a decoder needs: GPS position, device, time, comments, colour profiles, a second image and anything after the end are dropped. The port only accepts a cleaned photo. The size the file declares is bounded before anything decodes it | Re-encoding, which needs an image tool in the calling service; or leaving it to the adapter. The same risk is why FIX-DIAG-007 sends no original photo |
 
 ## 3. Steps
 
@@ -39,6 +39,7 @@
 - **O-2 (lead):** the adapter runs in `fixora-api`, which today holds no AI provider key, or behind `fixora-ai-worker`, which only takes queued work. This changes which service holds a secret and may need an ADR.
 - **O-3 (lead), before step 2: a repeated request.** The phone may retry after a lost answer, and each read is paid for. Replaying the first answer means storing the values read, for a while, which works against D-5. Options: (A) no replay: a repeat is a new read, bounded by the rate limit and the spend limit; (B) keep the answer for a few minutes under the idempotency key. Recommended: A, with the key used only to refuse a second read while the first is running.
 - **O-4 (lead), before step 2: what is recorded.** The operation has no event sink (D-5). Step 2 has to say which counts, durations and outcomes are measured and whether a read is audited; never the photo or a value read.
+- **O-5 (lead), before step 2: the purpose of the read.** The requirement has the app send it with the photo; step 1 does not take it. Step 2 has to name the allowed purposes in the contract and check them with the consent.
 - **Technician photos (OD-W12-04):** until counsel answers, a `WORK_ORDER` read is for synthetic data only. Step 2 must refuse it otherwise; step 1 does not, and is reachable from nowhere.
 - **What cleaning does not do (D-8):** the picture itself is still sent, so a face or an address in view is too. The rotation note is dropped with the rest, so a sideways photo arrives sideways; step 4 has to measure that. Both belong to O-1 and O-2 as well: whichever way the photo travels, it is cleaned before a provider sees it.
 - **Owner:** OD-W12-04 (with counsel), OD-W12-08, OD-W12-10 and the provider terms of OD-W2-09. All gate real use, and so DONE; none gates step 2.
@@ -58,8 +59,8 @@
 
 ## 6. Evidence (step 1)
 
-- `label-read.test.ts`, `label-photo.test.ts` and `label-reading.test.ts`: 60 tests. The domain's unit suite: 460 passed. Typecheck, lint and Prettier clean.
+- `label-read.test.ts`, `label-photo.test.ts` and `label-reading.test.ts`: 68 tests. The domain's unit suite: 468 passed. Typecheck, lint and Prettier clean.
 - Broken by hand, one at a time, each failing a named test: the consent check, the relation check, malformed shown as "could not read", the refused characters; and after the first independent review the cleaned photo at the port, both allow lists, the limits, the time limit on a check, invisible characters and values without a letter or digit.
 - One real JPEG and one real PNG were cleaned and opened again at the same size. No photo from a phone has been tried.
-- First independent review: changes needed (two major, five minor, one nit). The code points are fixed; idempotency and observability are O-3 and O-4, to be settled before step 2. The fixes need a second review.
+- First independent review: changes needed (two major, five minor, one nit). Second review: approved with minor points (memory use, no limit on the declared picture size, stricter headers), fixed since, each new rule broken by hand. Idempotency, observability and the purpose of the read are O-3 to O-5, to be settled before step 2.
 - No integration or browser suite ran: nothing is composed and no route exists.

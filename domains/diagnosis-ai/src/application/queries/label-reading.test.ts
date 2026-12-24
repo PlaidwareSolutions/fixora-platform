@@ -7,7 +7,7 @@ import {
 } from '../ports/label-reader.js';
 import { type LabelReadingDependencies, extractEquipmentIdentity } from './label-reading.js';
 
-const PICTURE = [0xff, 0xc0, 0, 4, 1, 1, 0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9];
+const PICTURE = [0xff, 0xc0, 0, 8, 8, 0, 20, 0, 50, 1, 0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9];
 const GPS = [0xff, 0xe1, 0, 13, ...new TextEncoder().encode('GPS=51.5,-0')];
 const PHOTO = Uint8Array.of(0xff, 0xd8, ...GPS, ...PICTURE);
 const SUBJECT = { userId: 'user-1', kind: 'PROPERTY', id: 'property-1' } as const;
@@ -28,6 +28,7 @@ const run = (over: Partial<LabelReadingDependencies> = {}, photo: Uint8Array = P
       access: access(),
       reader: createScriptedLabelReader(() => GOOD),
       maxPhotoBytes: 1000,
+      maxPhotoPixels: 1000,
       timeoutMs: 1000,
       ...over,
     },
@@ -100,6 +101,15 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     expect(reader.calls).toBe(0);
   });
 
+  test('a small file that declares a huge picture is refused before any provider call', async () => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ reader, maxPhotoPixels: 999 })).toEqual({
+      kind: 'PHOTO_REFUSED',
+      reason: 'TOO_LARGE',
+    });
+    expect(reader.calls).toBe(0);
+  });
+
   test('a provider failure, thrown or rejected, is a failed read', async () => {
     const throwing: LabelReaderPort = {
       readLabel: () => {
@@ -143,6 +153,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     async (limit) => {
       const reader = createScriptedLabelReader(() => GOOD);
       await expect(run({ reader, maxPhotoBytes: limit })).rejects.toThrow(RangeError);
+      await expect(run({ reader, maxPhotoPixels: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, timeoutMs: limit })).rejects.toThrow(RangeError);
       expect(reader.calls).toBe(0);
     },

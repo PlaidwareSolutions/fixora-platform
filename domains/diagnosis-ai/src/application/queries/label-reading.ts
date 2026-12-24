@@ -14,6 +14,8 @@ export interface LabelReadingDependencies {
   /** `undefined` where no provider is composed or no rollout is active: fails closed. */
   readonly reader: LabelReaderPort | undefined;
   readonly maxPhotoBytes: number;
+  /** Width times height, as the file declares it: a small file can declare a huge picture. */
+  readonly maxPhotoPixels: number;
   /** For each check, and again for the provider call. */
   readonly timeoutMs: number;
 }
@@ -61,10 +63,10 @@ export async function extractEquipmentIdentity(
   dependencies: LabelReadingDependencies,
   { subject, photo }: LabelReadingRequest,
 ): Promise<LabelReadingAnswer> {
-  const { access, reader, maxPhotoBytes, timeoutMs } = dependencies;
+  const { access, reader, maxPhotoBytes, maxPhotoPixels, timeoutMs } = dependencies;
   // a missing limit compares false and would let any size through: a composition fault, refused
-  if (!isLimit(maxPhotoBytes) || !isLimit(timeoutMs)) {
-    throw new RangeError('label reading needs a size limit and a time limit above zero');
+  if (![maxPhotoBytes, maxPhotoPixels, timeoutMs].every(isLimit)) {
+    throw new RangeError('label reading needs its size, pixel and time limits, each above zero');
   }
   try {
     // the relation first: a stranger learns nothing about the consent. Only `true` passes.
@@ -83,6 +85,9 @@ export async function extractEquipmentIdentity(
   // the phone's position and device are in the file, not in the picture: they go no further
   const cleaned = cleanLabelPhoto(photo);
   if (cleaned === undefined) return { kind: 'PHOTO_REFUSED', reason: 'NOT_A_PHOTO' };
+  if (cleaned.width * cleaned.height > maxPhotoPixels) {
+    return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
+  }
 
   const controller = new AbortController();
   let raw: unknown;
