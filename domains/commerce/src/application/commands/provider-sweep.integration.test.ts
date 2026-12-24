@@ -332,7 +332,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     expect(await itemsOf(paymentId)).toEqual([]);
   });
 
-  test('a fact still held waits within the margin, then is handed to a person with no item (G-COM-004-9)', async () => {
+  test('a fact still held waits within the margin, then is handed to a person as an item that names no payment (G-COM-004-9)', async () => {
     const job = seedJob(world);
     const paymentId = await authorized(job);
     const eventId = `evt_${randomUUID()}`;
@@ -351,8 +351,14 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       needs_confirmation: false,
       outcome: 'AWAITING_PERSON',
       awaiting_code: 'STILL_HELD',
-      reconciliation_item_id: null,
     });
+    const itemId = (await sweptOf(eventId))?.reconciliation_item_id;
+    expect(
+      await rows(
+        'SELECT kind, status, payment_id FROM commerce.reconciliation_items WHERE id = $1',
+        [itemId],
+      ),
+    ).toEqual([{ kind: 'UNMATCHED_REFUND', status: 'OPEN', payment_id: null }]);
     expect(await stateOf(paymentId)).toBe('AUTHORIZED');
     expect(await itemsOf(paymentId)).toEqual([]);
     expect((await sweepLater(30)).outcomes).toEqual({});

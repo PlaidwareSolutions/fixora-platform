@@ -947,12 +947,15 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect(fake.scripts.createPayout.callCount).toBe(0);
 
     // a second run, and the same dispute reported again, change nothing
-    const count = appended.length;
+    // (a report another test left behind may get its own item in the same run: it names no payment)
+    const published = () =>
+      appended.filter((e) => JSON.stringify(e.payload).includes(paymentId)).length;
+    const count = published();
     await sweepAfter(30);
     expect(
       await dispute(`${evt}_2`, { reference, charge, stage: 'UPDATED', amount: job.price }),
     ).toMatchObject({ disposition: 'KEPT' });
-    expect(appended.length).toBe(count);
+    expect(published()).toBe(count);
     expect(await itemsOf(paymentId)).toHaveLength(1);
   });
 

@@ -2948,6 +2948,18 @@ export type ResolveReconciliationItemResponse = {
   };
 };
 
+/** The resolved item of a provider report that matches no payment (G-COM-004-9). */
+export type ResolveUnmatchedReconciliationItemResponse = {
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "RESOLVED";
+    readonly resolved_by_user_id: string;
+    readonly resolved_at: string;
+    readonly version: number;
+  };
+};
+
 /** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
 export type PaymentAuthorization = {
   readonly id: string;
@@ -5949,6 +5961,12 @@ export interface OperationTypes {
     readonly query: { readonly status: "OPEN"; };
     readonly body: undefined;
     readonly data: ReconciliationItemListResponse;
+  };
+  readonly resolveUnmatchedReconciliationItem: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: ResolveReconciliationItemRequest;
+    readonly data: ResolveUnmatchedReconciliationItemResponse;
   };
   readonly listRefusedCompletions: {
     readonly params: undefined;

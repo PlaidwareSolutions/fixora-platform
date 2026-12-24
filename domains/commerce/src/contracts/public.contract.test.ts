@@ -55,6 +55,7 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'RECONCILIATION_EXCEPTION_CREATED',
       'REFUND_COMPLETED',
       'REFUND_REQUESTED',
+      'RETIRED_COMMERCE_EVENTS',
     ]);
     expect(events.COMMERCE_PUBLISHED_EVENTS.map((e) => e.eventType)).toEqual([
       'fixora.commerce.payment_created',

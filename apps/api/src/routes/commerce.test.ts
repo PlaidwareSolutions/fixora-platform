@@ -39,6 +39,7 @@ const OPERATIONS = [
   'refundPayment',
   'reconcilePayment',
   'resolveReconciliationItem',
+  'resolveUnmatchedReconciliationItem',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
