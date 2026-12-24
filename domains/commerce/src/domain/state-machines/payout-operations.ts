@@ -64,8 +64,8 @@ export interface PayoutEligibilityFacts {
     readonly refunds: readonly Refund[];
     readonly disputes: readonly Dispute[];
     /**
-     * G-COM-005-2: the provider reported a dispute of this payment's capture, even when no dispute
-     * could be recorded from the report (it came before the capture, or the rules refused it).
+     * G-COM-005-2: the provider reported a dispute of this payment's capture that nobody has dealt
+     * with: not joined to the payment yet, or refused and still with a person (its item is open).
      */
     readonly disputeReported: boolean;
   } | null;

@@ -26,8 +26,10 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
+import { providerEventRepository } from '../../infrastructure/repositories/repositories.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { COMMERCE_SYSTEM_ACTORS, RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { reconcileProviderFactsSweep } from './provider-sweep.js';
 import {
   type Job,
   type World,
@@ -37,6 +39,7 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
@@ -138,6 +141,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       readonly outcome?: 'CONFIRMED' | 'DECLINED';
     },
     provider: string = fake.providers.provider,
+    receipt = true,
   ) {
     const verified = await verifiedPaymentWebhook(
       eventId,
@@ -152,7 +156,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     );
     return inTx(async (tx) => {
       // as the API pipeline does, in the same transaction: the sweep restores only a receipted fact
-      await recordTestWebhookReceipt(tx, provider, eventId);
+      if (receipt) await recordTestWebhookReceipt(tx, provider, eventId);
       return app.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
     });
   }
@@ -986,10 +990,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
     expect(await waiting(5)).toBe(0);
     expect(await waiting(11)).toBe(others + 1);
-    expect(await waiting(60 * 24 * 7)).toBe(others + 1);
+    expect(await sweptOf(evt)).toBeUndefined();
+    await sweepAfter(60 * 24 * 7);
     expect(await sweptOf(evt)).toBeUndefined();
     await answered();
-    expect(await waiting(60 * 24 * 7)).toBe(others);
+    expect(await waiting(11)).toBe(others);
     expect(await sweptOf(evt)).toMatchObject({ outcome: 'APPLIED' });
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
   });
@@ -1010,26 +1015,206 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     }
   });
 
-  test('G-COM-005-2: a report the rules refuse, live or joined later, still stops the payout', async () => {
-    await drainCaptures();
-    for (const early of [false, true]) {
+  /** The payout evaluated again by a person. */
+  const evaluatedAgain = async (paymentId: string) => {
+    const payout = await payoutOf(paymentId);
+    if (payout === undefined) throw new Error('no payout');
+    const { data } = await inTx((tx) =>
+      app.commands.evaluatePayoutEligibility(tx, {
+        actor: person(STAFF),
+        payoutId: payout.id,
+        expectedVersion: payout.version,
+      }),
+    );
+    return data.eligibility;
+  };
+  const closeItem = async (paymentId: string) => {
+    const [item] = await itemsOf(paymentId);
+    await inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId,
+        reconciliationItemId: item?.id ?? '',
+        reason: 'checked at the provider: no dispute of this charge',
+        expectedVersion: 1,
+      }),
+    );
+  };
+  /** The payout is refused for the report; a staff member closes its one item, and it is eligible. */
+  async function heldUntilClosed(job: Job, paymentId: string, charge: string) {
+    expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('CAPTURED');
+    expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
+    const { evaluated } = await payable(job, paymentId, charge);
+    expect(evaluated.data.eligibility).toMatchObject({
+      eligible: false,
+      reasons: ['DISPUTE_RECORDED'],
+    });
+    await closeItem(paymentId);
+    expect(await evaluatedAgain(paymentId)).toMatchObject({ eligible: true, reasons: [] });
+  }
+
+  test.each([
+    ['above the capture', false],
+    ['above the capture', true],
+    ['with no amount', false],
+    ['with no amount', true],
+  ] as const)(
+    'G-COM-005-2: a report the rules refuse (%s; before the capture: %s) stops the payout until a staff member closes its item',
+    async (kind, early) => {
+      await drainCaptures();
       const job = seedJob(world);
       const { charge, reference, evt } = refs();
       const { paymentId, answered } = await captureAsked(job, charge);
-      const tooMuch = usd(job.price.amountMinor + 1n);
-      const report = () => dispute(evt, { reference, charge, stage: 'OPENED', amount: tooMuch });
+      const amount = kind === 'with no amount' ? null : usd(job.price.amountMinor + 1n);
+      const report = () => dispute(evt, { reference, charge, stage: 'OPENED', amount });
       if (early) await report();
       await answered();
       if (!early) expect(await report()).toMatchObject({ disposition: 'RECONCILIATION' });
       await sweepAfter(0);
-      expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('CAPTURED');
-      expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
-      const { evaluated } = await payable(job, paymentId, charge);
-      expect(evaluated.data.eligibility).toMatchObject({
-        eligible: false,
-        reasons: ['DISPUTE_RECORDED'],
-      });
+      await heldUntilClosed(job, paymentId, charge);
+    },
+  );
+
+  test.each([false, true])(
+    'G-COM-005-2: a report the provider does not confirm (before the capture: %s) reaches a person and stops nothing',
+    async (early) => {
+      await drainCaptures();
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const { paymentId, answered } = await captureAsked(job, charge);
+      const report = () =>
+        dispute(evt, { reference, charge, stage: 'OPENED', amount: null, outcome: 'DECLINED' });
+      if (early) await report();
+      await answered();
+      if (!early) await report();
+      const { evaluated, release, stateNow } = await payable(job, paymentId, charge);
+      expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
+      await sweepAfter(0);
+      expect(await itemsOf(paymentId)).toEqual([
+        expect.objectContaining({ kind: 'PROVIDER_FACT_REFUSED', status: 'OPEN' }),
+      ]);
+      await release();
+      expect(await stateNow()).toBe('RELEASE_PENDING');
+    },
+  );
+
+  /** One run of the sweep whose reads of the kept facts fail `failures` times, then work. */
+  const failingSweep = (failures: number, error: () => Error) => {
+    let left = failures;
+    return reconcileProviderFactsSweep(
+      {
+        ...runtimeFor(db(), world, fake.providers),
+        providerEvents: {
+          ...providerEventRepository,
+          recordFactSweep: (tx, record) => {
+            if (left > 0 && record.reason === null) {
+              left -= 1;
+              return Promise.reject(error());
+            }
+            return providerEventRepository.recordFactSweep(tx, record);
+          },
+        },
+      },
+      { now: world.now },
+    );
+  };
+  const lostConnection = () => new Error('connection terminated');
+
+  test('G-COM-005-2: one failure of the sweep is tried again by the next run, which joins the dispute', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    await answered();
+    expect((await failingSweep(1, lostConnection)).outcomes).toMatchObject({
+      fact_failed: 1,
+      fact_dispute_retried_later: 1,
+    });
+    // the failed attempt left nothing behind
+    expect(await sweptOf(evt)).toBeUndefined();
+    expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('CAPTURED');
+    expect(await itemsOf(paymentId)).toEqual([]);
+    await sweepAfter(0);
+    expect(await sweptOf(evt)).toEqual({ outcome: 'APPLIED', awaiting_code: null });
+    expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+  });
+
+  test('G-COM-005-2: a sweep that keeps failing hands the dispute to a person on its payment at the fifth attempt', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    await answered();
+    for (let attempt = 1; attempt < 5; attempt += 1) {
+      await failingSweep(1, lostConnection);
+      expect(await sweptOf(evt)).toBeUndefined();
+      expect(await itemsOf(paymentId)).toEqual([]);
     }
+    await failingSweep(1, lostConnection);
+    expect(await sweptOf(evt)).toEqual({
+      outcome: 'AWAITING_PERSON',
+      awaiting_code: 'SWEEP_FAILED',
+    });
+    const [item] = await itemsOf(paymentId);
+    expect(item?.provider_event_id).toBe((await eventRow(evt))?.id);
+    // and it is not tried again
+    await sweepAfter(30);
+    await heldUntilClosed(job, paymentId, charge);
+  });
+
+  test('G-COM-005-2: a dispute whose receipt is gone is never applied: its payment gets an item', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price }, undefined, false);
+    await answered();
+    await sweepAfter(0);
+    expect(await sweptOf(evt)).toEqual({ outcome: 'AWAITING_PERSON', awaiting_code: 'NO_RECEIPT' });
+    await heldUntilClosed(job, paymentId, charge);
+  });
+
+  test('G-COM-005-2: no refund is taken while a dispute of the charge waits to be joined', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    await answered();
+    const refusal = await appRejection(askRefund(paymentId, 500n));
+    expect(refusal.code).toBe('COMMERCE_PRECONDITION_NOT_MET');
+    expect(refusal.details).toEqual({ precondition: 'DISPUTE_REPORTED' });
+    expect((await app.queries.getPaymentAsStaff(paymentId)).refunds).toEqual([]);
+    await sweepAfter(0);
+    expect((await appRejection(askRefund(paymentId, 500n))).code).toBe(
+      'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
+    );
+  });
+
+  test('G-COM-005-2: a dispute whose charge never matches is listed for a person after a day, and still joins a later capture', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    const id = (await eventRow(evt))?.id;
+    const listed = async () =>
+      (
+        await inTx((tx) =>
+          providerEventRepository.listFactsAwaitingPerson(tx, {
+            limit: 1000,
+            unmatchedBefore: new Date(world.now.getTime() + 1),
+          }),
+        )
+      ).filter((fact) => fact.providerEventId === id);
+    const unmatched = async (minutes: number) =>
+      (await sweepAfter(minutes)).outcomes.fact_awaiting_unmatched_dispute ?? 0;
+    const others = await unmatched(60 * 24 - 1);
+    expect(await unmatched(60 * 24 + 1)).toBeGreaterThan(others);
+    expect(await listed()).toEqual([{ providerEventId: id, reason: 'DISPUTE', since: world.now }]);
+    await answered();
+    await sweepAfter(60 * 24 + 1);
+    expect(await listed()).toEqual([]);
+    expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
   });
 
   test('G-COM-005-2: a dispute of another charge, or of another provider, stops nothing', async () => {
