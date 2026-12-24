@@ -71,6 +71,8 @@ No ADR: no technology, deployable, vendor or boundary change; the read is Commer
 
 **Status:** IN PROGRESS (section 0): built and tested against seeded payouts and mocked answers; DONE only when FIX-COM-002, 004 and 005 are DONE and a pull request confirms the read against a created payout.
 
+**Confirmed against a created payout (2026-12-24).** `apps/api/src/payout-reads.integration.test.ts` asks this read over HTTP after every move of a payout the system itself created: none, `NOT_ELIGIBLE`, `HOLD`, `RELEASE_PENDING`, `RELEASED`, `PAID`. The homeowner creates and authorizes the payment over HTTP. Commerce's own commands, job and webhook recorder do the rest, on a second composition in the test, with the scripted provider and test values for the fee and the release rule. The visit and the technician's completion row are written by the test; no payout row is. The company's administrator sees the status and the amount paid out (the share less the card fee); another company sees nothing of it. Broken by hand, each caught: no company filter; the share shown as the amount; a fixed status. Not shown: `FAILED` on a created payout, real Stripe, Staging. **What still holds this requirement IN PROGRESS:** FIX-COM-002, FIX-COM-004 and FIX-COM-005.
+
 ### 5.1 Built
 
 | Area | What |
