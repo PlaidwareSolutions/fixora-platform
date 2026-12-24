@@ -433,3 +433,36 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 **Broken by hand, each caught and restored (21).** In the rule: a second dispute; the payment state; the outcome; the status; no closing report; an unrecorded report; another dispute's report; an open item; the order in time; the same time; the first closing; each of the two reasons. In the query: a refused report; the sweep's result; a kept report with no payment; the open item; the joins by charge and by reference. In the commands: the check before the call; the reports not read. Four were not caught at first, because another condition refused too; tests that isolate them were added.
 
 **Broken by hand after the review of #740, each caught and restored (7).** A late update tells nobody; an update that came first tells nobody; the same second is not counted; any time counts; any stage counts; any closing is a win; the item is not looked for by its event.
+
+# A declined charge may be tried again (2026-12-24, its own pull request)
+
+Tier HIGH. Test money only. Part of OD-COM-003-03. Owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`.
+
+**Facts read first (`origin/main` at `0d91290a9`).**
+
+- A declined capture stays `CAPTURE_PENDING` with a `PROVIDER_DECLINED` item. No command leaves that state.
+- The chosen provider's adapter answers a card refused on capture as `PROVIDER_REJECTED`, the same as a wrong key or a bad request. So a card refusal cannot be told apart from Fixora's own mistake.
+- The provider's public documentation does not say what a refused capture does to the hold, or whether the same hold can be charged again. The command must be safe either way.
+- A status read of a capture without a provider reference finds nothing at the chosen provider (ADR-0021 SC-7), so a staff `READ` cannot settle an unknown capture there.
+- The Operations case intake keeps one case per payment while it is open. Trust & Risk records one fraud signal for every `PAYMENT_CAPTURE_FAILED` event, and never removes one.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| R-1 | The adapter (its own commit) | A capture answers `DECLINED` only for HTTP 402 with `card_error` whose error names the PaymentIntent being captured. Every other error keeps its answer. ADR-0021 SC-8 row, adopted by the lead for test money |
+| R-2 | The command | `RetryDeclinedCapture`, `POST /api/v1/manage/payments/{paymentId}/capture/retry`, body `expected_version` and `reason`. Permission and sign-in of `CapturePayment`. Staff of the contractor company may use it for now, as they may charge (part-owner, 2026-12-24, OD-COM-002-03); never the payer. No job retries |
+| R-3 | The arrow | `CAPTURE_PENDING -> CAPTURE_PENDING` (`retryDeclinedCapture`), by dated amendment. Not back to `AUTHORIZED`: a raise could then change a hold that may be gone |
+| R-4 | A proven decline | Every earlier capture attempt of the payment is resolved and its call record holds the call's own answer `DECLINED`. A decline learned from a status read does not count: it means the hold was cancelled. Otherwise `DECLINE_NOT_PROVEN` |
+| R-5 | A reported success | Any capture report that is not a decline blocks a retry for good, matched by attempt, by payment or by the hold's reference, joined or not, its item open or closed: `CHARGE_REPORTED` |
+| R-6 | Open items | Any open item of the payment that is not a `PROVIDER_DECLINED` one refuses: `RECONCILIATION_ITEM_OPEN` |
+| R-7 | The hold | Exactly the held amount on the latest hold, which must still be the approved price. Refused 7 days after the hold was first made (`HOLD_LAPSED`): the provider's validity (ADR-0021; a raise does not extend it), not a business rule. A hold the provider ended earlier answers "unexpected state", which stays unknown and goes to a person |
+| R-8 | Locks | The earlier attempts, then the payment, then the new attempt. The version is compared under the payment's lock |
+| R-9 | The last check | R-4 and R-5 run again in the transaction that claims the call. If a success was reported meanwhile, nothing is sent and the attempt goes to a person |
+| R-10 | The declined item | The staff member who retries closes the open declined item, with their reason in the audit. A declined retry opens a new one |
+| R-11 | Events | `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only. Otherwise each press would add a fraud signal against the homeowner. A declined retry is seen as its open item. If staff closed the Operations case before, no new case opens |
+| R-12 | A late success | A success reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, even while the declined item is open (before: kept silently with it) |
+| R-13 | Database | Migration 0151: at most one open capture request per payment |
+| R-14 | Text | "The charge did not go through". Nothing says that the bank declined it |
+
+**Invariant.** At most one successful capture for each payment, whatever order the answers and reports arrive in. An unknown answer to any attempt blocks every further attempt.
+
+**Not solved here (register).** G-COM-005-10: a success reported for an attempt recorded as declined, and an unknown second attempt at the chosen provider, have no command that finishes the case. G-COM-005-11: the sandbox proof.
