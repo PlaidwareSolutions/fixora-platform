@@ -21,7 +21,7 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import type { PayeeCompanyPort } from '../ports/ports.js';
-import { reasonText } from './payment-commands.js';
+import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
   type UserActor,
