@@ -1541,7 +1541,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             action,
             reason: 'nobody reported on it',
             expectedVersion: current.version,
-            ...(named == null ? {} : { providerReadId: named }),
+            ...(typeof named === 'string' ? { providerReadId: named } : {}),
           }),
         );
       };
@@ -2000,21 +2000,21 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             occurredAt: PROVIDER_TIME,
           });
           await sending;
-          return { s, operationId, reference, settledBy: 'EARLY_EVENT' };
+          return { s, operationId, reference, lost: false };
         },
         'the created report settled a lost answer': async () => {
           const { s, operationId } = await lostAnswer();
           const reference = `po_${randomUUID().slice(0, 8)}`;
           await created(reference, operationId);
           await reconcile(s.payout.id, operationId, 'CONFIRM', STAFF, null);
-          return { s, operationId, reference, settledBy: 'EVENT' };
+          return { s, operationId, reference, lost: true };
         },
         'a read settled a lost answer': async () => {
           const { s, operationId } = await lostAnswer();
           const reference = `po_${randomUUID().slice(0, 8)}`;
           await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
           await reconcile(s.payout.id, operationId, 'CONFIRM', STAFF, null);
-          return { s, operationId, reference, settledBy: 'READ' };
+          return { s, operationId, reference, lost: true };
         },
       } as const;
       const created = (reference: string, operationId: string) =>
@@ -2042,14 +2042,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           ] as const)(
             'nobody reported on it: told to a person, a read of %s, confirmed, moves it to %s',
             async (status, state) => {
-              const { s, operationId, reference, settledBy } = await settledCalls[how]();
+              const { s, operationId, reference, lost } = await settledCalls[how]();
               expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
-              expect(
-                await rows(
-                  'SELECT state, settled_by FROM platform.payment_provider_calls WHERE operation_id = $1',
-                  [operationId],
-                ),
-              ).toEqual([{ state: 'SUCCEEDED', settled_by: settledBy }]);
+              // settled already; only a call whose answer was lost needs a person for its own result
+              expect(await inTx((tx) => readPaymentCall(tx, operationId))).toMatchObject({
+                status: 'SUCCEEDED',
+                fact: { needsConfirmation: lost },
+              });
               await sweepAt(8 * DAY);
               // conditions 3 and 4: an answer that is not exactly that payout counts for nothing
               await ask(s.payout.id, operationId, shows(status, reference, usd(8_699n)));
