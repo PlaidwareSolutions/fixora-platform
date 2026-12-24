@@ -338,7 +338,17 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 
 **Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once. The lock of a joined report removed: "two refund reports" (a deadlock) and "a refund report and the creation of the payout" (a write conflict).
 
-**Not raced:** a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. G-COM-005-3 stays open for these two.
+**The last two pairs (2026-12-24, its own pull request, tests only).** First left unraced here: a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. Five tests in `report-races.integration`, 12 rounds each, found no defect, so no product source changes. The kept order above holds for both.
+
+| Raced | Always true |
+| --- | --- |
+| A raise reported twice, the first hold reported again, and the raise's own answer | One report applied, the others already applied; two holds, no item |
+| A raise reported while the sweep applies the report it held | Applied once; the sweep fails nothing |
+| A raise reported while staff ask for the capture and read the raise | The report is applied. In every round seen the capture was refused; if it is ever accepted, it must be for the raised amount |
+| A staff retry of a failed payout and the failed attempt's report again | The report is accepted; the retry stays open |
+| A retried payout: both attempts' reports, its own answer, the evaluation job, a refund report and a dispute | The second attempt is released, then paid, once; the replaced attempt's reports move nothing and reach a person |
+
+**Broken by hand, caught and restored.** The lock of the release's record removed: "a retried payout". The locks of the call's record and of the payment both removed: "a raise reported twice"; with only one of the two removed the other still protects the raise. The second, third and fourth rows were not made to fail by any of these breaks: they show that no report is refused, not that one lock is needed.
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 

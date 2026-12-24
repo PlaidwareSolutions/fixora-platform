@@ -26,6 +26,7 @@ import {
   type World,
   STAFF,
   TEST_FEE_BPS,
+  approveChange,
   composeFor,
   followUpOf,
   newWorld,
@@ -51,6 +52,7 @@ interface Report {
   readonly subject: PaymentFactSubject;
   readonly reference: string;
   readonly amount: Money | null;
+  readonly outcome?: 'CONFIRMED' | 'DECLINED';
   readonly operationId?: string;
   /** The disputed charge, for a dispute. */
   readonly charge?: string;
@@ -96,7 +98,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       eventId,
       paymentWebhookData({
         subject: input.subject,
-        outcome: 'CONFIRMED',
+        outcome: input.outcome ?? 'CONFIRMED',
         providerReference: input.reference,
         amount: input.amount,
         occurredAt: AT,
@@ -117,7 +119,8 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
     });
   }
 
-  async function captureAsked(job: Job, charge: string) {
+  /** A payment whose card is held for the approved price. */
+  async function authorized(job: Job, charge: string) {
     await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const { payment } = (
       await inTx((tx) =>
@@ -137,21 +140,70 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       }),
     );
     await app.providerCalls.advance(followUpOf(held));
+    return { paymentId: payment.id, holdOperationId: followUpOf(held).operationId };
+  }
+
+  /** A raise of the hold to a newer approved price, asked and not yet sent. */
+  async function raiseAsked() {
+    const job = seedJob(world);
+    const charge = ref('pi');
+    const { paymentId, holdOperationId } = await authorized(job, charge);
+    const raised = usd(15_000n);
+    approveChange(world, job, raised);
+    const { version } = await app.queries.getPaymentAsStaff(paymentId);
+    const followUp = followUpOf(
+      await inTx((tx) =>
+        app.commands.adjustAuthorization(tx, {
+          actor: person(job.payerUserId),
+          paymentId,
+          expectedVersion: version,
+        }),
+      ),
+    );
+    const settled: Report = {
+      subject: 'AUTHORIZATION_ADJUSTMENT',
+      reference: charge,
+      amount: raised,
+      operationId: followUp.operationId,
+    };
+    const firstHold: Report = {
+      subject: 'AUTHORIZATION',
+      reference: charge,
+      amount: job.price,
+      operationId: holdOperationId,
+    };
+    /** The provider takes the raise and will report it later. */
+    const send = async () => {
+      fake.scripts.adjustAuthorization.script(answer('PENDING', charge, null));
+      expect(await app.providerCalls.advance(followUp)).toMatchObject({ kind: 'WAITING' });
+    };
+    return { paymentId, followUp, settled, firstHold, send };
+  }
+
+  const holdsOf = async (paymentId: string) =>
+    (await app.queries.getPaymentAsStaff(paymentId)).authorizations.map(
+      (hold) => hold.amount.amount_minor,
+    );
+  const dispositionOf = (outcome: Awaited<ReturnType<typeof report>>) =>
+    outcome.kind === 'RECORDED' ? outcome.disposition : outcome.kind;
+
+  async function captureAsked(job: Job, charge: string) {
+    const { paymentId } = await authorized(job, charge);
     world.policies.set('commerce.platform-fee', {
       version: 1,
       values: { feeRateBps: TEST_FEE_BPS },
     });
     world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
-    const { version } = await app.queries.getPaymentAsStaff(payment.id);
+    const { version } = await app.queries.getPaymentAsStaff(paymentId);
     const asked = await inTx((tx) =>
       app.commands.capturePayment(tx, {
         reason: 'the work is done',
         actor: person(STAFF),
-        paymentId: payment.id,
+        paymentId,
         expectedVersion: version,
       }),
     );
-    return { paymentId: payment.id, asked, operationId: followUpOf(asked).operationId };
+    return { paymentId, asked, operationId: followUpOf(asked).operationId };
   }
 
   async function captured() {
@@ -287,7 +339,24 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
           payout.id,
         ])
       )[0]?.state;
-    return { payout, evaluate, release, stateNow };
+    /** A staff member asks again for a payout that failed. */
+    const retry = async () => {
+      const [now] = await rows<{ version: number }>(
+        'SELECT version FROM commerce.payouts WHERE id = $1',
+        [payout.id],
+      );
+      const { followUp } = await inTx((tx) =>
+        app.commands.retryFailedPayout(tx, {
+          actor: person(STAFF),
+          payoutId: payout.id,
+          expectedVersion: now?.version ?? 0,
+          reason: 'test retry',
+        }),
+      );
+      if (followUp === undefined) throw new Error('the retry asked for nothing');
+      return followUp;
+    };
+    return { payout, evaluate, release, retry, stateNow };
   }
 
   const captureRead = (job: Job, charge: string) =>
@@ -303,20 +372,41 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
 
   /** The payout released at the provider and not yet reported, with its reports. */
   async function releasePending(job: Job, paymentId: string, charge: string) {
-    const { payout, evaluate, release, stateNow } = await payoutOf(job, paymentId, charge);
+    const { payout, evaluate, release, retry, stateNow } = await payoutOf(job, paymentId, charge);
     const evaluated = await evaluate();
     const { followUp } = await release(evaluated.data.payout.version);
     if (followUp === undefined) throw new Error('the release asked for nothing');
+    const attempt = await sent(followUp, usd(BigInt(payout.amount)));
+    /** The first attempt reported failed: the payout may be retried. */
+    const fail = async () => {
+      expect(await report(attempt.failed)).toMatchObject({ disposition: 'APPLIED' });
+      expect(await stateNow()).toBe('FAILED');
+    };
+    const retried = async () => sent(await retry(), usd(BigInt(payout.amount)));
+    return { stateNow, retry, fail, retried, ...attempt };
+  }
+
+  /** One attempt of a payout, sent and answered as pending, with its reports. */
+  async function sent(
+    followUp: Parameters<CommerceApplication['payoutCalls']['advance']>[0],
+    amount: Money,
+  ) {
     const reference = ref('po');
     fake.scripts.createPayout.script(answer('PENDING', reference, null));
     expect(await app.payoutCalls.advance(followUp)).toMatchObject({ kind: 'WAITING' });
-    const about = { reference, amount: usd(BigInt(payout.amount)) };
+    const about = { reference, amount };
     return {
-      stateNow,
       /** The release's own advance, asked again (its record answers; the provider is not called). */
       advance: () => app.payoutCalls.advance(followUp),
       released: { ...about, subject: 'PAYOUT_RELEASE', operationId: followUp.operationId } as const,
       paid: { ...about, subject: 'PAYOUT_PAID', operationId: followUp.operationId } as const,
+      failed: {
+        reference,
+        amount: null,
+        subject: 'PAYOUT_PAID',
+        outcome: 'DECLINED',
+        operationId: followUp.operationId,
+      } as const,
     };
   }
 
@@ -539,6 +629,131 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       const [reported] = await Promise.all([report(refund.settled), evaluate()]);
       expect(reported).toMatchObject({ disposition: 'APPLIED' });
       expect(await stateNow()).toBeDefined();
+    });
+  });
+
+  // the two pairs left open on 2026-12-24: a raise of a hold, and the reports of a retried payout
+
+  test("a raise reported twice, the first hold reported again and the raise's own answer", async () => {
+    await rounds(async () => {
+      const { paymentId, followUp, settled, firstHold, send } = await raiseAsked();
+      await send();
+      const [one, two, hold] = await Promise.all([
+        report(settled),
+        report(settled),
+        report(firstHold),
+        app.providerCalls.advance(followUp),
+      ]);
+      expect([one, two].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
+      expect(dispositionOf(hold)).toBe('ALREADY_APPLIED');
+      expect(await holdsOf(paymentId)).toEqual([12_550, 15_000]);
+      expect(await kindsOf(paymentId)).toEqual([]);
+    });
+  });
+
+  test('a raise reported while the sweep applies the report it held', async () => {
+    await rounds(async () => {
+      const { paymentId, settled, send } = await raiseAsked();
+      expect(await report({ ...settled, receipt: true })).toMatchObject({ disposition: 'HELD' });
+      await send();
+      const [reported, swept] = await Promise.all([
+        report(settled),
+        app.jobs.reconcileProviderFacts({ now: LATER(), factBatch: 1000, intentBatch: 1 }),
+      ]);
+      expect(dispositionOf(reported)).toBeOneOf(['ALREADY_APPLIED', 'APPLIED']);
+      expect(swept.outcomes.fact_failed).toBeUndefined();
+      expect(await holdsOf(paymentId)).toEqual([12_550, 15_000]);
+      expect(await kindsOf(paymentId)).toEqual([]);
+    });
+  });
+
+  test('a raise reported while staff ask for the capture and read the raise', async () => {
+    await rounds(async () => {
+      const { paymentId, settled, send } = await raiseAsked();
+      await send();
+      world.policies.set('commerce.platform-fee', {
+        version: 1,
+        values: { feeRateBps: TEST_FEE_BPS },
+      });
+      const { version } = await app.queries.getPaymentAsStaff(paymentId);
+      const [reported, captureAsk, read] = await Promise.allSettled([
+        report(settled),
+        inTx((tx) =>
+          app.commands.capturePayment(tx, {
+            reason: 'the work is done',
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: version,
+          }),
+        ),
+        reconcile(paymentId, settled.operationId ?? '', 'READ', version),
+      ]);
+      expect(reported).toMatchObject({ status: 'fulfilled' });
+      if (reported.status === 'fulfilled') expect(dispositionOf(reported.value)).toBe('APPLIED');
+      // the charge waits for the raise (or for the version the report moved), never for a deadlock
+      expect(refusalOf(captureAsk)).toBeOneOf([
+        null,
+        'COMMERCE_PRECONDITION_NOT_MET',
+        'VERSION_CONFLICT',
+      ]);
+      expect(refusalOf(read)).toBeOneOf([null, 'VERSION_CONFLICT']);
+      expect(await holdsOf(paymentId)).toEqual([12_550, 15_000]);
+      expect(await kindsOf(paymentId)).toEqual([]);
+      // a charge that was asked is for the raised hold, never the first
+      const asked = await rows<{ amount: string }>(
+        `SELECT amount_minor::text AS amount FROM commerce.provider_call_intents
+          WHERE payment_id = $1 AND command = 'CapturePayment'`,
+        [paymentId],
+      );
+      expect(asked).toEqual(captureAsk.status === 'fulfilled' ? [{ amount: '15000' }] : []);
+    });
+  });
+
+  test("a staff retry of a failed payout and the failed attempt's report again", async () => {
+    await rounds(async () => {
+      const { job, charge, paymentId } = await captured();
+      const first = await releasePending(job, paymentId, charge);
+      await first.fail();
+      const [again] = await Promise.all([report(first.failed), first.retry()]);
+      // before the retry the failure is known; after it, it is news about a replaced attempt
+      expect(dispositionOf(again)).toBeOneOf(['ALREADY_APPLIED', 'RECONCILIATION']);
+      expect(await first.stateNow()).toBe('RELEASE_PENDING');
+    });
+  });
+
+  test('a retried payout: the reports of both attempts, a refund report and a dispute', async () => {
+    await rounds(async () => {
+      const { job, charge, paymentId } = await captured();
+      const first = await releasePending(job, paymentId, charge);
+      await first.fail();
+      const second = await first.retried();
+      const refund = await refundPending(paymentId);
+      const [one, two, failedAgain, releasedLate, refunded, disputed] = await Promise.all([
+        report(second.released),
+        report(second.released),
+        report(first.failed),
+        report(first.released),
+        report(refund.settled),
+        report({ subject: 'DISPUTE', reference: ref('dp'), amount: job.price, charge }),
+        second.advance(),
+        app.jobs.evaluatePayouts({ now: LATER() }),
+      ]);
+      expect([one, two].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
+      // the replaced attempt moves nothing: a person looks at what it says
+      expect([failedAgain, releasedLate].map(dispositionOf)).toEqual([
+        'RECONCILIATION',
+        'RECONCILIATION',
+      ]);
+      expect([refunded, disputed].map(dispositionOf).sort()).toEqual(['APPLIED', 'RECONCILIATION']);
+      expect(await first.stateNow()).toBe('RELEASED');
+      const [paid, twice, late] = await Promise.all([
+        report(second.paid),
+        report(second.paid),
+        report(first.failed),
+      ]);
+      expect([paid, twice].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
+      expect(dispositionOf(late)).toBe('RECONCILIATION');
+      expect(await first.stateNow()).toBe('PAID');
     });
   });
 });
