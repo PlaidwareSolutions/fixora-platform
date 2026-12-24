@@ -1,6 +1,6 @@
 # G-COM-004-1: release the card hold when a job is cancelled (plan, not built)
 
-**Status of this plan:** a draft for review. It is built only after an owner accepts ADR-0023 and answers OD-SVC-004-01.
+**Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 
@@ -20,7 +20,7 @@ Service Execution publishes it in the transaction that moves a work order to `CA
 | `cancelled_at` | When it was cancelled |
 
 - Name: `WORK_ORDER_CANCELLED`, version 1, owner `service-execution`. It follows `WORK_ORDER_CLOSED`: identifiers, closed codes and instants only. It carries no staff reason, person, price or address.
-- Commerce consumes it. Marketplace Fulfillment may consume the same event to end the assignment, which is the other half of OD-SVC-004-01. That is a separate change.
+- Commerce consumes it. Marketplace Fulfillment may consume the same event to end the assignment, which is the other half of OD-SVC-004-01. That is a separate change, and it still needs the owner's answer.
 - Work orders cancelled before the event exists announce nothing. A one-time read of payments still `AUTHORIZED` on a cancelled work order finds them.
 
 ## 3. Build steps

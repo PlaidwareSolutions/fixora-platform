@@ -1,12 +1,14 @@
 # ADR-0023: Releasing a card hold when a job is cancelled
 
-**Status:** Proposed (drafted by engineering on 2026-12-24 for G-COM-004-1; nothing here is built, and nothing is built until an owner accepts it)
+**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); nothing here is built yet
 **Date:** 2026-12-24
-**Deciders:** Owner (acceptance and the three questions below); engineering drafted the record
+**Deciders:** Owner (the three questions below); engineering drafted the record
 
 Rules are cited as RH-1, RH-2 and so on. "PC" rules are ADR-0019's and "SC" rules are ADR-0021's.
 
-## Questions for the owner
+## Questions for the owner, answered 2026-12-24
+
+**Answers:** 1, yes: the whole hold, with nothing charged. 2, by itself. 3, yes, for the message Commerce needs; whether it also ends the technician's assignment was not asked and stays open. The questions are kept as they were asked.
 
 1. **When a job is cancelled before the card is charged, is the whole hold released, with nothing charged?** Recommended for test money: yes. Example: $300 is held on the homeowner's card, the job is cancelled, and the full $300 is freed. Whether a cancellation fee ever exists stays open under OD-W6-06. This record names no fee.
 2. **May Fixora release it by itself, or must a staff member press a button?** Recommended: by itself. A release only frees the homeowner's money. If the payment company's answer is unclear, a person takes over.
@@ -21,7 +23,7 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - Since FIX-COM-004 Part 1, Commerce refuses new payments, holds and charges for a cancelled work order. **Nothing releases a hold already placed.** The payment stays `AUTHORIZED` until the card's bank lets the hold lapse. ADR-0021 records 7 days for a card that is not present.
 - Three things are missing: an event that says the work order was cancelled, a release operation on the payments port, and payment states for a released hold.
 
-## Decision (proposed)
+## Decision
 
 - **RH-1. What is released.** The whole current hold, once, and only while the payment is `AUTHORIZED`. No amount is charged and no fee is taken.
 - **RH-2. What is never released here.** A payment that was charged, or whose charge was asked for. Returning that money is a refund, by a staff member (OD-W6-06).
@@ -38,7 +40,7 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 
 | Option | Result |
 | --- | --- |
-| A. Release by itself on the cancellation event (proposed) | The homeowner's money is freed quickly; needs the new event |
+| A. Release by itself on the cancellation event (chosen) | The homeowner's money is freed quickly; needs the new event |
 | B. A staff member releases each hold | One more daily task, and a forgotten one keeps a homeowner's money held |
 | C. Let the hold lapse at the bank (today) | No work, but the money stays held for days after a cancelled job |
 | D. Charge a cancellation fee from the hold | Not possible to propose: no fee or rule is decided (OD-W6-06, with counsel) |
