@@ -725,3 +725,10 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Staff API surface.** `GET /api/v1/manage/ai-cost` (`getAiCost`, query `GetAiCost`, permission `ai-rollout.read`, `platform_admin` only) answers, for one calendar month in UTC (`month=YYYY-MM`; absent, the current month), the recorded AI provider calls, those with no price, the units, the summed cost in whole micro-US-dollars and the monthly ceiling (OD-W2-12). Sums only: no case, person or call. A malformed or repeated `month`, or any other query parameter, is `DIAGNOSIS_REQUEST_INVALID`. A plain read: no recent sign-in and no audit row.
 
+# Amendment 2026-12-24: FIX-DIAG-013 (reading an equipment label)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, on OD-W12-02 and OD-W12-03 (2026-12-23); the text above is unchanged and reads together with this note (`docs/implementation/FIX-DIAG-013-plan.md`, decisions D-9 to D-16).
+
+- **New routes.** `POST /api/v1/properties/{propertyId}/equipment-label-reads` (`readEquipmentLabel`) and `POST /api/v1/technician/work-orders/{workOrderId}/equipment-label-reads` (`readEquipmentLabelAsTechnician`), query `ExtractEquipmentIdentity` (Diagnosis & AI amendment A-55). Body exactly `{ purpose, photo_base64 }`. Counted by a rate limit wherever a reader is composed.
+- **Section 8, a key that does not replay.** For an operation that calls a provider and whose answer must not be kept, a route may declare that its `Idempotency-Key` is required and only refuses a second request while the first is running (`IDEMPOTENCY_REQUEST_IN_PROGRESS`, 409). Nothing is stored or replayed, a repeat runs again, and `IDEMPOTENCY_KEY_REUSED` is not published. The operation's description in the contract says so. Every other mutation keeps the replay rule.
+- **Checks before the body.** Such a route may be authorised and checked before its body is read, and only then may it accept a body above the general limit, to its own.

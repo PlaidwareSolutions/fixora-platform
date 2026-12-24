@@ -138,6 +138,15 @@ than personal data and takes none it does not need in its body (the stored finge
 SHA-256 of the request, which a reader of the table could test guesses against for low-entropy
 values).
 
+## A key that does not replay (FIX-DIAG-013)
+
+`runExclusive(database, { operationId, key, actor, leaseMs }, work)` runs `work` unless a request with
+the same caller and key is running now (`IDEMPOTENCY_REQUEST_IN_PROGRESS`). It stores no fingerprint
+and no answer, so a repeat runs again: for an operation that calls a provider and whose answer must
+not be kept. The key is an `in_progress` row in the same `http:` namespace, taken and given back in two
+short transactions, so no connection is held while `work` runs, and covered by the same erasure and
+expiry. Only a process that stopped leaves a key behind; the next request takes it over when the lease
+(at most `MAX_LEASE_MS`, 10 minutes) ends. Every other mutation uses `runIdempotent`.
 ## Retention expiry (FIX-DATA-007)
 
 `HTTP_IDEMPOTENCY_RETENTION` is the expiry operation of the registry class `http-idempotency-key`

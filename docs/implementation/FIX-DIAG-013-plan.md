@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-12/FIX-DIAG-013.md` (Wave 12, sequence 01, P1, owner `diagnosis-ai`). **Review tier: HIGH** (an external provider would receive customer photos).
 **Branch:** `req/FIX-DIAG-013-label-reading`, from `main` at `bdf1018e4`.
-**Status of this plan:** step 1 is built. Steps 2 to 4 are proposed and not built, and the requirement is not complete.
+**Status of this plan:** steps 1 and 2 are built. Steps 3 and 4 are not, and the requirement is not complete.
 
 ## 1. Facts read on `main`
 
@@ -24,37 +24,51 @@
 | D-7 | Time limit | The operation enforces it on each check and on the provider call, whether or not they obey it. A missing size or time limit is an error, never "no limit" | Trusting the adapter |
 | D-8 | The phone's metadata | Taken out before the port, by an allow list of the parts a decoder needs: GPS position, device, time, comments, colour profiles, a second image and anything after the end are dropped. The port only accepts a cleaned photo. The size the file declares is bounded before anything decodes it | Re-encoding, which needs an image tool in the calling service; or leaving it to the adapter. The same risk is why FIX-DIAG-007 sends no original photo |
 
+Step 2 (2026-12-24). The lead adopted O-1 and O-3 to O-5 on 2026-12-24 under the owner's standing rule; section 4 has the answers.
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-9 | How the photo travels (O-1) | Base64 in a JSON body, with a limit derived from the composed photo limit. The largest body is held in memory about twice, once as text and once as bytes, so step 3 has to choose the photo limit with that in mind | A multipart or raw binary body: the pipeline has neither for a signed-in route |
+| D-10 | One route or two | Two routes over one operation: a route authorises one permission, and a homeowner and a technician hold different ones. The path fixes the purpose and the body has to name the same one | One route that picks the permission from the body |
+| D-11 | When the checks run | Before the body is read, and again before the photo is used, because an upload can outlast a withdrawn consent | Once, after the body: a stranger could make the server receive a large file |
+| D-12 | The key (O-3) | A new route mode, `exclusive`: the key is held for the time one request runs, with no fingerprint and no answer. No connection is held during the provider call (ADR-0011 P1). No table is added | The replaying mode, which stores the values read and holds a transaction |
+| D-13 | The rate limit | Bound wherever a reader is composed; an API that has a reader and no limiter or no number does not start. Today neither exists in `fixora-api` (no Redis, OD-SEC-002-01), and no body is received | A limit number, which nobody has decided |
+| D-14 | A technician's read (OD-W12-04) | Refused, unless the composition says every photo is synthetic; that switch cannot be composed outside `development` or for a release, and no deployable names it | An environment variable |
+| D-15 | Whose consent | The caller's own for a homeowner; for a technician, the homeowner who made the request, until counsel answers | The technician's own |
+| D-16 | The record (O-4) | One audit row with the purpose and the outcome, committed before the answer; if it cannot be written no value is returned. Two metrics, by purpose and outcome | An event: nothing reads one |
+
 ## 3. Steps
 
 | Step | What | State |
 | --- | --- | --- |
 | 1 | The rules, the port, a scripted reader and the operation, in the domain; composed nowhere | Built |
-| 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment and the manifest entry | Not built. To settle first: how the photo travels (O-1) |
+| 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment (A-55) and the manifest entry | Built, with a fake reader in tests and "not available" everywhere else |
 | 3 | The provider adapter, its prompt and rollout record (FIX-DIAG-011) and cost record (FIX-DIAG-012), switched off | Not built. To settle first: where it runs (O-2) |
 | 4 | The synthetic label set and the per-field measurement | Not built. A real measurement needs an approved trial and a spend limit (OD-W12-08) |
 
 ## 4. Open points
 
-- **O-1 (lead):** the photo goes in the request body, which needs a size limit of its own, or through the existing upload path, which stores it and so works against D-5. Recommended: the request body.
-- **O-2 (lead):** the adapter runs in `fixora-api`, which today holds no AI provider key, or behind `fixora-ai-worker`, which only takes queued work. This changes which service holds a secret and may need an ADR.
-- **O-3 (lead), before step 2: a repeated request.** The phone may retry after a lost answer, and each read is paid for. Replaying the first answer means storing the values read, for a while, which works against D-5. Options: (A) no replay: a repeat is a new read, bounded by the rate limit and the spend limit; (B) keep the answer for a few minutes under the idempotency key. Recommended: A, with the key used only to refuse a second read while the first is running.
-- **O-4 (lead), before step 2: what is recorded.** The operation has no event sink (D-5). Step 2 has to say which counts, durations and outcomes are measured and whether a read is audited; never the photo or a value read.
-- **O-5 (lead), before step 2: the purpose of the read.** The requirement has the app send it with the photo; step 1 does not take it. Step 2 has to name the allowed purposes in the contract and check them with the consent.
-- **Technician photos (OD-W12-04):** until counsel answers, a `WORK_ORDER` read is for synthetic data only. Step 2 must refuse it otherwise; step 1 does not, and is reachable from nowhere.
+- **O-1, answered 2026-12-24:** the photo travels in the request body, with its own size limit, and is never stored.
+- **O-2, to be decided with step 3:** the adapter runs in `fixora-api`, which today holds no AI provider key and no Redis for the rate limit, or behind `fixora-ai-worker`, which only takes queued work. This changes which service holds a secret and may need an ADR.
+- **O-3, answered 2026-12-24:** no replay. A repeat is a new read, bounded by the rate limit; the idempotency key only refuses a second read while the first is running.
+- **O-4, answered 2026-12-24:** counts, durations and outcomes are measured, and a read is audited (who, for which property or work order, purpose, outcome). Never the photo, a value read or a serial number.
+- **O-5, answered 2026-12-24:** the purposes are a closed list in the contract, one for a homeowner's own equipment and one for a technician's work order, each checked against its relation and consent.
+- **For step 3 to settle:** the photo, pixel, time and rate limits (no number is chosen; the reader's time limit has to end well inside the request deadline, or the client is told to retry a read that was paid for); the active rollout record (FIX-DIAG-011) and the cost record (FIX-DIAG-012); and whether a read needs a record written before the photo is sent, because a process that stops during a read leaves no audit row.
+- **Technician photos (OD-W12-04):** until counsel answers, a technician's read is for synthetic data only, and is refused everywhere else (D-14).
 - **What cleaning does not do (D-8):** the picture itself is still sent, so a face or an address in view is too. The rotation note is dropped with the rest, so a sideways photo arrives sideways; step 4 has to measure that. Both belong to O-1 and O-2 as well: whichever way the photo travels, it is cleaned before a provider sees it.
 - **Owner:** OD-W12-04 (with counsel), OD-W12-08, OD-W12-10 and the provider terms of OD-W2-09. All gate real use, and so DONE; none gates step 2.
 
-## 5. Acceptance criteria against step 1
+## 5. Acceptance criteria after step 2
 
-| Criterion | Step 1 |
+| Criterion | State |
 | --- | --- |
 | Three fields returned; a missing one returned as missing | Proved with a scripted reader |
-| An unreadable photo answers "could not read" and stores nothing | Proved for the answer; a real blurred photo needs step 3 |
-| No home fact, part or diagnosis record after a read | By construction (D-5); to be proved over the database in step 2 |
-| Refused before any provider call without the relation or the consent | Proved in the domain; over HTTP in step 2 |
-| "Not available" with no provider | Proved in the domain |
+| An unreadable photo answers "could not read" and stores nothing | Proved with a scripted reader, over the database; a real blurred photo needs step 3 |
+| No home fact, part or diagnosis record after a read | Proved over the database: for each purpose and each answer (read, could not read, failed), the only row added to any table is one audit row |
+| Refused before any provider call without the relation or the consent | Proved over HTTP with the real authoriser, for both purposes; also before the body is received |
+| "Not available" with no provider | Proved over HTTP. "No active rollout" is step 3, with the adapter |
 | No position or device data sent | Proved in the domain, for JPEG and PNG |
-| The photo is not kept | By construction; the leftover-object test is step 2 |
+| The photo is not kept | Proved: no object is written or signed in the two stores the test API holds, and no value or photo is in a log or audit row |
 | The measured label set | Step 4 |
 
 ## 6. Evidence (step 1)
@@ -64,3 +78,7 @@
 - One real JPEG and one real PNG were cleaned and opened again at the same size. No photo from a phone has been tried.
 - First independent review: changes needed (two major, five minor, one nit). Second review: approved with minor points (memory use, no limit on the declared picture size, stricter headers), fixed since, each new rule broken by hand. Idempotency, observability and the purpose of the read are O-3 to O-5, to be settled before step 2.
 - No integration or browser suite ran: nothing is composed and no route exists.
+
+## 7. Evidence (step 2)
+
+@@EVIDENCE@@

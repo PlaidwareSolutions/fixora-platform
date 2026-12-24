@@ -411,7 +411,10 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
         await expect.poll(() => a().diagnosis.consent.reads).toBe(readsBefore + 1);
         a().diagnosis.consent.withdraw(owner.userId);
         request.end(body);
-      })().catch(reject);
+      })().catch((error: unknown) => {
+        request.destroy();
+        reject(error instanceof Error ? error : new Error('the photo was not sent'));
+      });
     });
     expect(await status).toBe(403);
     expect(sent).toHaveLength(0);
@@ -427,6 +430,44 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       outcome(await readHome(owner.principal, { photo: photo(MAX_PHOTO_BYTES + 3000) })),
     ).toEqual([400, 'API_BODY_TOO_LARGE']);
     expect(sent).toHaveLength(1);
+  });
+
+  test('a body that is not JSON, is empty or never arrives is answered, unread, and the key is given back', async () => {
+    const key = randomUUID();
+    const send = (body: string | undefined, length = body?.length ?? 5) =>
+      new Promise<{ status: number | undefined; text: string }>((resolve, reject) => {
+        const request = httpRequest(`${a().base}${homePath()}`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${owner.principal.token}`,
+            'content-type': 'application/json',
+            'content-length': String(length),
+            'idempotency-key': key,
+          },
+        });
+        request.on('response', (response) => {
+          let text = '';
+          response.on('data', (chunk: Buffer) => (text += chunk.toString()));
+          response.on('end', () => {
+            request.destroy();
+            resolve({ status: response.statusCode, text });
+          });
+        });
+        request.on('error', reject);
+        if (body === undefined) request.flushHeaders();
+        else request.end(body);
+      });
+    for (const [body, status, code] of [
+      ['{"purpose":', 400, 'API_BODY_INVALID_JSON'],
+      ['     ', 400, 'API_BODY_INVALID_JSON'],
+      ['{}', 400, 'DIAGNOSIS_REQUEST_INVALID'],
+      [undefined, 503, 'API_REQUEST_TIMEOUT'],
+    ] as const) {
+      const got = await send(body);
+      expect([got.status, got.text], got.text).toEqual([status, expect.stringContaining(code)]);
+    }
+    expect(sent).toHaveLength(0);
+    expect((await readHome(owner.principal, { key })).status).toBe(200);
   });
 
   test('O-3: the key refuses a second read while the first runs; a repeat afterwards is a new read', async () => {
