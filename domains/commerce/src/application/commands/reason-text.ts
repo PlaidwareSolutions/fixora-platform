@@ -21,8 +21,11 @@ const INVISIBLE = /[\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 /** The same without the spaces, which separate the groups of a card number. */
 const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const DIGIT = /\p{Nd}/u;
-/** Digits, whole or in groups split by one to three of the separators people type. */
-const DIGIT_RUN = /\d+(?:[\s.,\-\u2010-\u2015\u2212_/]{1,3}\d+)*/gu;
+/**
+ * Digits, whole or in groups split by one to three characters that are no letter and no digit. Any
+ * run of spaces was made one space before.
+ */
+const DIGIT_RUN = /\d+(?:[^\p{L}\p{N}]{1,3}\d+)*/gu;
 
 /** A digit of any script as its ASCII digit: each script's ten digits are consecutive, from zero. */
 function asciiDigit(char: string): string {
@@ -67,19 +70,35 @@ function holdsCard(group: string): boolean {
   return false;
 }
 
+/** A common card number whose first four digits are `start`, in the groups that follow it. */
+function cardAfter(start: string, following: readonly string[]): boolean {
+  let digits = start;
+  if (digits.length < 4) return false;
+  for (const group of following) {
+    if (group.length < 4) return false;
+    digits += group;
+    if (digits.length > 16) return false;
+    if (isCard(digits)) return true;
+  }
+  return false;
+}
+
 /**
  * Cards are written whole or in groups of four or more digits, the last of three or more (4-4-4-4,
- * 4-6-5, 4-4-4-4-3). A group of a telephone number (555-123-4567) or the month and day of a date
- * therefore never takes part, and nothing is cut out of the text that could hide a card.
+ * 4-6-5, 4-4-4-4-3). The short groups of a hyphenated telephone number (555-123-4567) or date never
+ * take part. One typed as a single run of digits can, so it is sometimes refused by chance.
  */
 export function looksLikeCardNumber(text: string): boolean {
   const plain = text
     .normalize('NFKC')
     .replace(HIDDEN, '')
+    .replace(/\s+/gu, ' ')
     .replace(/\p{Nd}/gu, asciiDigit);
   for (const [run] of plain.matchAll(DIGIT_RUN)) {
     const groups = run.split(/\D+/u);
     for (let first = 0; first < groups.length; first += 1) {
+      // other digits typed directly against the first group: `124111 1111 1111 1111`
+      if (cardAfter((groups[first] ?? '').slice(-4), groups.slice(first + 1))) return true;
       let digits = '';
       for (const group of groups.slice(first)) {
         // the last group run together with an expiry: `4111 1111 1111 11111227`
