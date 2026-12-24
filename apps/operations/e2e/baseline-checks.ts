@@ -169,15 +169,27 @@ export interface Seen {
   readonly logs: string[];
   /** The policy violations the browser reported. */
   readonly policy: string[];
+  /** The console's arguments still being read as values; await them before judging `logs`. */
+  readonly pending: Promise<void>[];
 }
 
 /** Records what leaves the page from now on: request URLs, the console, and the app's reports. */
 export function record(page: Page): Seen {
-  const seen: Seen = { reports: [], urls: [], logs: [], policy: [] };
+  const seen: Seen = { reports: [], urls: [], logs: [], policy: [], pending: [] };
   page.on('request', (request) => seen.urls.push(request.url()));
   page.on('console', (message) => {
     const text = message.text();
     seen.logs.push(text);
+    // the text of a logged object is a short preview of it: its whole value is kept as well
+    for (const arg of message.args()) {
+      const whole = arg.jsonValue().then(
+        (value: unknown) => {
+          seen.logs.push(String(JSON.stringify(value)));
+        },
+        () => undefined,
+      );
+      seen.pending.push(whole);
+    }
     if (/Content Security Policy/i.test(text)) seen.policy.push(text);
     if (!text.startsWith('[fixora report]')) return;
     const value = message.args()[1];

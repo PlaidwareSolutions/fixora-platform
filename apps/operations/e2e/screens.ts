@@ -28,7 +28,7 @@ import { ExceptionsStub, meWith } from './exceptions-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { AGENT_ID, QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from './queue-stub';
 import { REVIEWER_ME, ReviewStub, caseId, review, reviewId } from './review-stub';
-import { SearchStub } from './search-stub';
+import { SearchStub, WO_ID } from './search-stub';
 
 /**
  * One row for every page of the Operations app (FIX-OPSW-015 D-3). `baseline.spec.ts` compares the
@@ -57,11 +57,11 @@ export interface ScreenRow {
   readonly handler: () => Handler;
   /** Visible only once the record itself is drawn. */
   readonly ready: string;
-  /** The field to fill before the screen reads or shows anything, and what to type. */
-  readonly type?: { readonly field: string; readonly text: string };
+  /** The field to fill before the screen reads or shows anything, what to type, and what to press. */
+  readonly type?: Typed & { readonly press?: string };
   /** The screen's own read; none for the search, which reads only on request (its own spec). */
   readonly read?: ScreenRead;
-  /** Its other reads: each may fail alone, on its own section. */
+  /** Its other reads: any one of them refused is announced and reported. */
   readonly otherReads?: readonly ScreenRead[];
   /** The state with nothing to show, where the screen has one. */
   readonly empty?: { readonly handler: () => Handler; readonly marker: string };
@@ -69,8 +69,22 @@ export interface ScreenRow {
   readonly opened?: 'queue_opened' | 'case_opened';
   /** The fields of the ready screen that have a rule of their own, and mark themselves invalid. */
   readonly checkedFields?: readonly string[];
-  /** Text of the record drawn on the ready screen, which must not travel anywhere else (D-7). */
+  /** What to fill so that an action is on, for the check that being offline switches it off. */
+  readonly fill?: readonly Typed[];
+  /** Why the screen has no action to switch off. A row with neither an action nor this fails. */
+  readonly noAction?: string;
+  /**
+   * Text of the record drawn on the ready screen, which must not travel anywhere else (D-7); never
+   * empty. Each value is written the same in the server's answer and on the screen, and is none the
+   * addresses carry (the page's own identifier), so a record logged or sent as it came is found too.
+   */
   readonly recordText: readonly string[];
+}
+
+/** A field and what to type in it, or to choose when it is a list. */
+export interface Typed {
+  readonly field: string;
+  readonly text: string;
 }
 
 const DIAGNOSIS_ONLY = REVIEWER_ME;
@@ -179,7 +193,8 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-testid="queue-table"]',
     read: { match: /^\/api\/v1\/manage\/ops\/queues$/, report: 'queue_list_load_failed' },
     empty: { handler: queues([]), marker: '[data-testid="my-cases-empty"]' },
-    recordText: [],
+    noAction: 'it shows counts and links',
+    recordText: ['2026-11-11'],
   },
   {
     page: '/ops/queues/[queueId]',
@@ -192,7 +207,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-case]',
     read: { match: /\/ops\/queues\/[^/]+\/cases$/, report: 'queue_load_failed' },
     empty: { handler: queues([]), marker: '[data-testid="queue-empty"]' },
-    recordText: [],
+    recordText: ['00001101', '2026-11-11'],
   },
   {
     page: '/ops/cases/[caseId]',
@@ -219,8 +234,9 @@ export const SCREENS: readonly ScreenRow[] = [
     me: QUEUE_AGENT_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: () => new SearchStub().handler,
-    ready: '#ops-search-text',
-    recordText: [],
+    type: { field: '#ops-search-text', text: WO_ID, press: 'Search' },
+    ready: '[data-kind="WORK_ORDER"]',
+    recordText: [WO_ID, 'AUTHORIZED'],
   },
   {
     page: '/ops/ai-review',
@@ -238,7 +254,7 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     otherReads: [{ match: /\/diagnostics\/held$/, report: 'review_load_failed' }],
     empty: { handler: reviews(false), marker: '[data-testid="queue-empty"]' },
-    recordText: [],
+    recordText: ['00000209', '2026-11-20'],
   },
   {
     page: '/ops/ai-review/[reviewId]',
@@ -255,7 +271,7 @@ export const SCREENS: readonly ScreenRow[] = [
       admission: 1,
     },
     empty: { handler: reviews(false), marker: '[data-testid="not-in-queue"]' },
-    recordText: [],
+    recordText: ['00000201', '2026-11-01'],
   },
   {
     page: '/ops/credentials',
@@ -272,7 +288,8 @@ export const SCREENS: readonly ScreenRow[] = [
       marker: '[data-testid="credential-queue-empty"]',
     },
     checkedFields: ['open-technician'],
-    recordText: [],
+    noAction: 'it lists technicians; the decisions are on the technician page',
+    recordText: ['00000601', '2026-11-11'],
   },
   {
     page: '/ops/credentials/[technicianId]',
@@ -288,7 +305,14 @@ export const SCREENS: readonly ScreenRow[] = [
       report: 'credential_load_failed',
     },
     checkedFields: ['background-provider'],
-    recordText: [],
+    otherReads: [
+      { match: /\/technicians\/[^/]+\/credentials$/, report: 'credential_load_failed' },
+      { match: /\/contractors\/[^/]+\/credentials$/, report: 'credential_load_failed' },
+      { match: /\/technicians\/[^/]+\/eligibility$/, report: 'credential_load_failed' },
+      { match: /\/eligibility-blocks$/, report: 'credential_load_failed' },
+      { match: /\/manual-overrides$/, report: 'credential_load_failed' },
+    ],
+    recordText: ['FIXTURE_LICENCE_1', 'FIXTURE_BLOCKED'],
   },
   {
     page: '/ops/dispatch',
@@ -301,6 +325,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-section="dispatch-list"] tbody tr',
     read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
     empty: { handler: dispatch(false), marker: '[data-testid="dispatch-list-empty"]' },
+    noAction: 'it lists requests; the commands are on the request page',
     recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE'],
   },
   {
@@ -313,7 +338,11 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: dispatch(true),
     ready: '[data-section="actions"]',
     read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
-    recordText: [],
+    otherReads: [
+      { match: /\/service-requests\/[^/]+\/candidates$/, report: 'dispatch_load_failed' },
+      { match: /\/service-requests\/[^/]+\/work-orders$/, report: 'dispatch_load_failed' },
+    ],
+    recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE', '00000501'],
   },
   {
     page: '/ops/exceptions',
@@ -335,6 +364,7 @@ export const SCREENS: readonly ScreenRow[] = [
       handler: () => new ExceptionsStub().handler,
       marker: '[data-testid="ended-assignments-empty"]',
     },
+    noAction: 'it only reads: each record is resolved from its case',
     recordText: ['OUTBOX_DISPATCH_FAILED'],
   },
   {
@@ -349,7 +379,8 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/manage\/claims$/, report: 'claim_load_failed' },
     empty: { handler: claims(false), marker: '[data-testid="claim-list-empty"]' },
     checkedFields: ['claim-incident', 'claim-work-order', 'open-claim-id'],
-    recordText: [],
+    fill: [{ field: '#claim-work-order', text: workOrderId(1) }],
+    recordText: ['00000601', '2026-11-21'],
   },
   {
     page: '/ops/claims/[claimId]',
@@ -362,7 +393,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-testid="claim-status"]',
     read: { match: /\/manage\/claims\/[^/]+$/, report: 'claim_load_failed' },
     checkedFields: ['claim-evidence-reference'],
-    recordText: [],
+    recordText: ['00000601', '00000301'],
   },
   {
     page: '/ops/complaints',
@@ -381,6 +412,11 @@ export const SCREENS: readonly ScreenRow[] = [
       'complaint-lookup',
       'complaint-work-order',
       'open-complaint-id',
+    ],
+    fill: [
+      { field: '#complaint-work-order', text: workOrderId(1) },
+      { field: '#complaint-subject', text: 'WORK_ORDER' },
+      { field: '#complaint-category', text: 'FIXTURE_LATE' },
     ],
     recordText: ['FIXTURE_LATE'],
   },
@@ -409,6 +445,11 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/manage\/incidents$/, report: 'incident_load_failed' },
     empty: { handler: complaints(false), marker: '[data-testid="incident-list-empty"]' },
     checkedFields: ['incident-lookup', 'incident-reason', 'incident-work-order'],
+    fill: [
+      { field: '#incident-work-order', text: workOrderId(1) },
+      { field: '#incident-reason', text: 'FIXTURE_WATER' },
+      { field: '#incident-occurred', text: '2026-11-21T09:00' },
+    ],
     recordText: ['FIXTURE_WATER'],
   },
   {
@@ -421,6 +462,7 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: complaints(true),
     ready: '[data-testid="incident-status"]',
     read: { match: /\/manage\/incidents\/[^/]+$/, report: 'incident_load_failed' },
+    noAction: 'an incident has no further step',
     recordText: ['FIXTURE_WATER'],
   },
 ];

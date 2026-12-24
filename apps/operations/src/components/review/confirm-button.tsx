@@ -18,10 +18,10 @@ export function ConfirmButton({
   readonly onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
-  const { step, trigger } = useConfirmFocus<HTMLSpanElement>(asking);
   const statementId = useId();
   const { degraded, staleLists } = useShell();
   const disabled = degraded !== undefined || staleLists === true || busy;
+  const { step, trigger } = useConfirmFocus<HTMLSpanElement>(asking, disabled);
   if (!asking) {
     return (
       <button

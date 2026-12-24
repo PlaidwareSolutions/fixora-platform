@@ -26,8 +26,9 @@ import {
   test,
 } from '../fixtures';
 import { STORAGE_ORIGIN } from '../playwright.config';
+import { QueueStub, stubCase } from '../queue-stub';
 import { ReviewStub, review } from '../review-stub';
-import { type Handler, SCREENS, type ScreenRead, type ScreenRow } from '../screens';
+import { type Handler, SCREENS, type ScreenRead, type ScreenRow, type Typed } from '../screens';
 
 /**
  * The Operations accessibility and security baseline (FIX-OPSW-015 Part 1; specification sections 16,
@@ -38,6 +39,8 @@ import { type Handler, SCREENS, type ScreenRead, type ScreenRow } from '../scree
 
 const NIL = '00000000-0000-4000-8000-000000000000';
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
+/** The buttons that start a command, and the search. */
+const ACTIONS = /^(Review and confirm|Take|Send to review|Search)$/;
 const NETWORK = /Failed to load resource|ERR_INTERNET_DISCONNECTED/;
 const failure: ApiAnswer = {
   status: 500,
@@ -77,9 +80,26 @@ async function enter(page: Page, row: ScreenRow, handler: Handler, me = row.me):
   return stubs;
 }
 
-/** Fills the field a screen needs before it reads anything (the work order lookups). */
+async function type(page: Page, { field, text }: Typed): Promise<void> {
+  const control = page.locator(field);
+  if ((await control.evaluate((el) => el.tagName)) === 'SELECT') await control.selectOption(text);
+  else await control.fill(text);
+}
+
+/** What a screen needs before it reads or shows anything (the work order lookups, the search). */
 async function typeFirst(page: Page, row: ScreenRow): Promise<void> {
-  if (row.type !== undefined) await page.locator(row.type.field).fill(row.type.text);
+  if (row.type === undefined) return;
+  await type(page, row.type);
+  const { press } = row.type;
+  if (press !== undefined) {
+    await page.locator('main').getByRole('button', { name: press, exact: true }).click();
+  }
+}
+
+/** The record's own text (D-7). None would make every check for it pass on nothing. */
+function recordOf(row: ScreenRow): readonly string[] {
+  expect(row.recordText, `${row.page} names text of its record`).not.toHaveLength(0);
+  return row.recordText;
 }
 
 /** The state has arrived and nothing is still being read. */
@@ -142,7 +162,7 @@ async function expectReasons(page: Page, ids: readonly string[]): Promise<void> 
 test('every page of the app has a row, and every row names a page that exists (D-3)', () => {
   const app = resolve(dirname(fileURLToPath(import.meta.url)), '../../src/app');
   const pages = readdirSync(app, { recursive: true, encoding: 'utf8' })
-    .filter((file) => /(^|[\\/])page\.tsx$/.test(file))
+    .filter((file) => /(^|[\\/])page\.[jt]sx?$/.test(file))
     .map(
       (file) =>
         `/${relative(app, dirname(join(app, file)))
@@ -171,16 +191,18 @@ for (const row of SCREENS) {
       const cookies = (await page.context().cookies()).map((cookie) => cookie.value);
       const { permissions } = (row.me.body as { data: { permissions: string[] } }).data;
       const main = await page.locator('main').innerText();
-      for (const text of row.recordText) expect(main, 'the record is on the page').toContain(text);
+      const recordText = recordOf(row);
+      for (const text of recordText) expect(main, 'the record is on the page').toContain(text);
       const secrets = [
         ...stubs.issuedJwts,
         ...cookies,
         ...permissions,
-        ...row.recordText,
+        ...recordText,
         'session-token-test',
         'staff@example.test',
       ];
       expect(cookies.length).toBeGreaterThan(0);
+      await Promise.all(seen.pending);
       for (const secret of secrets) {
         expect(seen.urls.join('\n').includes(secret), `${secret} in an address`).toBe(false);
         expect(seen.logs.join('\n').includes(secret), `${secret} in the console`).toBe(false);
@@ -208,6 +230,7 @@ for (const row of SCREENS) {
     }) => {
       const stubs = await stub(page, row.me);
       stubs.handler = row.handler();
+      const recordText = recordOf(row);
       const nonces = new Set<string>();
       for (let visit = 0; visit < 2; visit += 1) {
         const response = await page.goto(row.path);
@@ -219,9 +242,12 @@ for (const row of SCREENS) {
         expect(policy).toBe(strictPolicy(nonce));
         expect(headers['cache-control']).toBe('no-store');
         expect(headers['x-content-type-options']).toBe('nosniff');
+        expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+        expect(headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
+        expect(headers['x-robots-tag']).toBe('noindex, nofollow');
         const document = (await response?.text()) ?? '';
         expect(document).toContain('<html');
-        for (const text of row.recordText) expect(document.includes(text), text).toBe(false);
+        for (const text of recordText) expect(document.includes(text), text).toBe(false);
         await expect(heading(page, 'Sign in to continue')).toBeVisible();
       }
       expect(nonces.size, 'a nonce of its own for every response').toBe(2);
@@ -233,11 +259,14 @@ for (const row of SCREENS) {
     test('offline: says so, and every action is off', async ({ page, context }) => {
       expectConsoleErrors(NETWORK);
       await openReady(page, row);
+      for (const entry of row.fill ?? []) await type(page, entry);
+      const on = page.locator('main button:enabled', { hasText: ACTIONS });
+      // something was on before, or the row says why nothing can be: else the check proves nothing
+      if (row.noAction === undefined) await expect(on, 'an action is on').not.toHaveCount(0);
+      else await expect(page.locator('main button', { hasText: ACTIONS })).toHaveCount(0);
       await context.setOffline(true);
       await expect(page.getByTestId('offline')).toBeVisible();
-      for (const name of ['Review and confirm', 'Take', 'Send to review', 'Search']) {
-        await expect(page.locator('main button:enabled', { hasText: name })).toHaveCount(0);
-      }
+      await expect(on).toHaveCount(0);
       await expectAccessible(page, 'offline');
       await context.setOffline(false);
       await expect(page.getByTestId('offline')).toHaveCount(0);
@@ -276,7 +305,7 @@ for (const row of SCREENS) {
     }
 
     for (const other of row.otherReads ?? []) {
-      test(`only ${other.report} (${other.match.source}): an alert, the rest still shown`, async ({
+      test(`only ${other.report} (${other.match.source}): an alert with the reference of its report`, async ({
         page,
       }) => {
         expectConsoleErrors(NETWORK);
@@ -407,6 +436,45 @@ test('a confirmation takes the focus, and going back returns it (D-5)', async ({
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(route).toBeFocused();
+});
+
+test('a refused command from a table row returns the focus to its button (D-5)', async ({
+  page,
+}) => {
+  expectConsoleErrors(NETWORK);
+  const press = async (label: string): Promise<void> => {
+    await page.getByRole('button', { name: label }).first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('group', { name: `Confirm: ${label}` })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('main [data-refusal]')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: label }).first()).toBeFocused();
+  };
+
+  // a failure keeps the row; the button is off until the answer arrives
+  const reviewRow = SCREENS.find((row) => row.page === '/ops/ai-review');
+  if (reviewRow === undefined) throw new Error('no AI review row');
+  const real = reviewRow.handler();
+  await enter(page, reviewRow, (request) =>
+    request.method === 'POST' ? { ...failure, delayMs: 300 } : real(request),
+  );
+  await settled(page, reviewRow.ready);
+  await press('Send to review');
+
+  // a lost race reads the queue again; the button is off until that read answers too
+  const queueRow = SCREENS.find((row) => row.page === '/ops/queues/[queueId]');
+  if (queueRow === undefined) throw new Error('no queue row');
+  const queue = new QueueStub();
+  queue.cases = [stubCase(1, 0)];
+  queue.takenByOtherFirst = queue.cases[0]?.id;
+  await enter(page, queueRow, (request) => {
+    const answer = queue.handler(request);
+    return answer === undefined ? undefined : { ...answer, delayMs: 300 };
+  });
+  await settled(page, queueRow.ready);
+  await press('Take');
+  expect(queue.requestsTo(/^POST /)).toHaveLength(1);
 });
 
 test('the safety close, offered only for a refused case, says why its fields cannot be used', async ({
