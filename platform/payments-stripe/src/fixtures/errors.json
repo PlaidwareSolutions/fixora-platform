@@ -132,5 +132,63 @@
         "message": "fixture message, never read"
       }
     }
+  },
+  "capture_card_declined": {
+    "status": 402,
+    "body": {
+      "error": {
+        "type": "card_error",
+        "code": "card_declined",
+        "decline_code": "generic_decline",
+        "message": "fixture message, never read",
+        "payment_intent": {
+          "id": "pi_Fx0000000001",
+          "object": "payment_intent",
+          "status": "requires_payment_method"
+        }
+      }
+    }
+  },
+  "capture_card_declined_no_intent": {
+    "status": 402,
+    "body": {
+      "error": {
+        "type": "card_error",
+        "code": "card_declined",
+        "decline_code": "generic_decline",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "capture_card_error_other_status": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "card_error",
+        "code": "card_declined",
+        "decline_code": "generic_decline",
+        "message": "fixture message, never read",
+        "payment_intent": {
+          "id": "pi_Fx0000000001",
+          "object": "payment_intent",
+          "status": "requires_payment_method"
+        }
+      }
+    }
+  },
+  "capture_payment_required_other_type": {
+    "status": 402,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "parameter_invalid_integer",
+        "message": "fixture message, never read",
+        "payment_intent": {
+          "id": "pi_Fx0000000001",
+          "object": "payment_intent",
+          "status": "requires_payment_method"
+        }
+      }
+    }
   }
 }

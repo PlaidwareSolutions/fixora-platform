@@ -187,7 +187,7 @@ function field(value: unknown, key: string): unknown {
  * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted) |
  * | `429` | `PROVIDER_UNAVAILABLE` |
- * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`) |
+ * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`, and for a `capture` whose error names the captured intent) |
  * | `400` `balance_insufficient` | a declined payout (an answer for `createPayout`) |
  * | `404` | not found (a read), else `PROVIDER_REJECTED` |
  * | `400`, `401`, `402` (not a card), `403` | `PROVIDER_REJECTED` |
