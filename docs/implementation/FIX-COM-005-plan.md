@@ -342,7 +342,7 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 
-Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not eligible; this makes it hold when the report comes first. No new state, event, permission or published contract.
+Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not eligible; this makes it hold when the report comes first. No new state, event or permission. The third review added one item kind to a published event (E-11).
 
 **Corrected after the independent review of 2026-12-24.** The first text said "no new decision". Four choices below are engineering choices that the owner's rule does not state, each on the safe side and each reversible: a report handed to a person holds the payout until that person closes the item (E-5), no refund while a report waits to be joined (E-8), five attempts (E-9) and one day (E-4). They hold for test money and are for the lead to confirm. What a dispute that has ended does to the payout is a real open decision; see the draft at the end of this section.
 
@@ -355,13 +355,15 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 | E-5 | A refused or mistaken report | It moves nothing and a person gets one item, as before. The payout is refused while that item is open; when a staff member closes it with a reason (`ResolveReconciliationItem`, audited) the payout can be evaluated again. A report the provider declines is no dispute and never stops a payout. A report whose outcome is unknown (it states no amount) may be a real dispute, so it does stop the payout until its item is closed |
 | E-6 | ADR-0019 PC-7 | The fact is still rebuilt only by `restoreRecordedWebhookFact`, from its one caller, and only with the platform receipt. It now also gives back the stage and the charge the webhook stated |
 | E-7 | Lock order | The sweep takes the kept fact, then the payment. No path takes them the other way round |
-| E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. No new rule for the payment: the specification already allows no refund from `DISPUTED`, and this payment becomes `DISPUTED` on the next run |
-| E-9 | A sweep that fails | Each failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
+| E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. **Usually** the next run joins it and the payment is `DISPUTED`, from which no refund is allowed. **No receipt, or five failures:** the payment stays `CAPTURED`, and refunds wait until a staff member closes the item. **A report the rules refuse:** the sweep concludes it, so refunds are allowed again from then on, while the payout stays refused until the item is closed. Corrected after the third review |
+| E-9 | A sweep that fails | A failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. **A failure counts only 30 minutes or more after the last one counted**, so five take at least two hours (measured either way in time, so one failure recorded by a clock that was ahead cannot stop the count), and neither a short outage nor two runs at once can use them up; the dispute is still tried on every run. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
 | E-10 | No receipt | The dispute is never applied. The payment gets an item, and E-5 holds the payout until it is closed |
+| E-11 | An item of its own kind (third review) | A dispute Fixora could not record (E-9 at the limit, E-10) opens `DISPUTE_NOT_RECORDED`, not `PROVIDER_FACT_REFUSED`: the dispute may be real. Staff close it only after seeing at the provider that no dispute of the charge is open (`docs/runbooks/payment-dispute-item.md`). The kind is added to `RECONCILIATION_EXCEPTION_CREATED` version 1, as earlier kinds were. **Closing the item can still free the payout of a real dispute:** nothing checks the closer's word (G-COM-005-4, blocks live keys) |
+| E-11a | The card number rule (review of #739) | A reason is refused when it holds a card number of a known range and length whose check digit (Luhn) is valid: whole, in groups of four or more digits split by up to three separators, or run together with an expiry; digits of any script count. A date or telephone number has groups too short to be part of a card, so nothing is removed from the text and no date can hide a card. The refusal carries `details.problem: REASON_LOOKS_LIKE_CARD_NUMBER`; `details` is an open object, so no published body changes. **Refused by chance** (random digits, measured): about 5 in 100 references of 16 digits, 14 in 100 of 20 digits, 23 in 100 of 24; two telephone numbers with a date: none. **Not detected:** cards in groups of three or fewer digits, some rare networks, and everything that is not a card number (bank account, social security, security code, key) |
 
 **Side effect.** A later report about a dispute already recorded (an update, for example) used to be concluded by the sweep as awaiting a person. It is now concluded as already applied, because the payment shows the dispute.
 
-**Limit.** The retry limits (five attempts, one day) are engineering settings, not owner values.
+**Limit.** The retry limits (five attempts, 30 minutes between counted ones, one day) are engineering settings, not owner values.
 
 | Rule | Test (`dispute-facts.integration`, titles start "G-COM-005-2") |
 | --- | --- |
@@ -373,6 +375,9 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 | An unconfirmed report stops nothing | "a report the provider does not confirm", live and joined later |
 | A failure is retried; a person gets it at the limit | "one failure of the sweep is tried again by the next run"; "a sweep that keeps failing hands the dispute to a person" |
 | No receipt | "a dispute whose receipt is gone is never applied" |
+| One failure recorded by a clock a year ahead does not stop the count (review of #739) | "a clock that was once a year ahead"; `records-repository.integration` |
+| Recorded gap: a dispute that names no charge (G-COM-005-7) | "a dispute that names no charge reaches no payment" |
+| A reason never holds a card number and is never blank to the eye (#732 review; review of #739) | `reason-text.test`; every command that takes a reason uses the one rule |
 | No refund meanwhile | "no refund is taken while a dispute of the charge waits to be joined" |
 | Listed after a day, still joined later | "a dispute whose charge never matches is listed for a person after a day" |
 | Only its own charge and provider | "a dispute of another charge, or of another provider, stops nothing" |
@@ -381,6 +386,10 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 **Broken by hand, each caught and restored.** The payout ignores a reported dispute; the sweep never joins; an unmatched dispute is concluded after the margin; the recorder drops the charge; the provider is not compared.
 
 **Broken by hand after the review, each caught and restored.** A declined report counts; a closed item still stops the payout; an open one does not; a failure is not retried; it is retried without a limit; the handover opens no item; a refund is allowed; an unmatched dispute is not listed.
+
+**Broken by hand after the third review, each caught and restored.** Every failure counts; no spacing; the item keeps the old kind; the kind is missing in the event; card shapes, invisible text, or digits split by invisible characters pass.
+
+**Broken by hand after the review of #739, each caught and restored (12).** No check digit; no number ranges; two separators only; no commas; ASCII digits only; no search inside a long group; no expiry on the last group; groups of three count; the rarer cards pass; the refusal does not say why; a clock that was ahead stops the count; every failure dated before the last one counts.
 
 ## Draft specification amendment for the owner: a dispute that has ended (NOT IN FORCE)
 

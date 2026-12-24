@@ -30,6 +30,7 @@ import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import type { PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -450,20 +451,6 @@ export interface RefundPaymentInput extends PaymentCommandInput {
   readonly amount: unknown;
   /** OD-COM-002-02 placeholder: a reason text, recorded in the audit only. */
   readonly reason: unknown;
-}
-
-const MAX_REASON_LENGTH = 500;
-
-export function reasonText(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    value.trim() === '' ||
-    value.length > MAX_REASON_LENGTH ||
-    /\p{Cc}/u.test(value)
-  ) {
-    throw requestInvalid(['reason']);
-  }
-  return value;
 }
 
 function wireAmount(value: unknown, field: string): Money {
