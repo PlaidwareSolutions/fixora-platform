@@ -344,7 +344,7 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 
 Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not eligible; this makes it hold when the report comes first. No new state, event or permission. The third review added one item kind to a published event (E-11).
 
-**Corrected after the independent review of 2026-12-24.** The first text said "no new decision". Four choices below are engineering choices that the owner's rule does not state, each on the safe side and each reversible: a report handed to a person holds the payout until that person closes the item (E-5), no refund while a report waits to be joined (E-8), five attempts (E-9) and one day (E-4). They hold for test money and are for the lead to confirm. What a dispute that has ended does to the payout is a real open decision; see the draft at the end of this section.
+**Corrected after the independent review of 2026-12-24.** The first text said "no new decision". Four choices below are engineering choices that the owner's rule does not state, each on the safe side and each reversible: a report handed to a person holds the payout until that person closes the item (E-5), no refund while a report waits to be joined (E-8), five attempts (E-9) and one day (E-4). They hold for test money and are for the lead to confirm. What a dispute that has ended does to the payout was a real open decision; the end of this section holds the rule adopted for test money.
 
 | ID | Topic | Decision |
 | --- | --- | --- |
@@ -386,24 +386,38 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 
 **Broken by hand after the third review, each caught and restored.** Every failure counts; no spacing; the item keeps the old kind; the kind is missing in the event; card shapes, invisible text, or digits split by invisible characters pass.
 
-## Draft specification amendment for the owner: a dispute that has ended (NOT IN FORCE)
+## The payout after a dispute has ended (2026-12-24, its own pull request)
 
-**Status: draft, 2026-12-24. Not built. It needs the owner's acceptance.** It would amend `docs/04-domains/07-commerce.md` for test money only and would answer one part of OD-COM-003-03. It builds on the owner's testing rule of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, statement 3): staff handle each dispute, and both results must be testable.
+Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `docs/04-domains/07-commerce.md` ("the payout after a dispute has ended"), adopted under the part-owner's standing approval of recommended options. The owner confirms it with counsel before real money; this blocks live keys. It answers one part of OD-COM-003-03 for testing.
 
-**Today.** The owner's rule is "no payout with an open dispute" (OD-W6-07 option A). The system is stricter: a payment that was ever disputed stays `DISPUTED`, so its payout is refused for good, even after the contractor wins. This was so before G-COM-005-2.
+**What was replaced.** This place held a draft of five statements, not in force. The adopted text keeps its first four and is stricter: every report must be recorded, nothing may contradict the result, and every item must be closed. The draft's fifth statement ("judged by the worst of them") is gone, because Fixora records one dispute per payment: any second one keeps the payout refused.
 
-**Proposed text.**
+**Example.** A homeowner disputes a $300 repair. The bank decides for the contractor, and staff close both items: a staff member can then release the payout. If the bank decides for the homeowner, the payout waits.
 
-1. While a dispute is open, its payment's payout is not eligible. Unchanged.
-2. When the provider closes the dispute and the homeowner **lost** (the charge stands), the dispute no longer stops the payout. A staff member may evaluate and release it. Every other condition still applies, and nothing is released without a person.
-3. When the homeowner **won** (the money went back to them), the payout stays refused until the owner decides who bears the loss.
-4. When the provider closes the dispute any other way (`OTHER`), the payout stays refused and a person looks at it.
-5. A payment with more than one dispute is judged by the worst of them.
+| ID | Topic | Decision |
+| --- | --- | --- |
+| E-12 | One rule, four checks | `disputeStands` (`dispute-result.ts`, pure) decides statement 2. `evaluatePayoutEligibility` calls it, so evaluation (a person's and the job's), release, retry and the check just before the provider call all use it |
+| E-13 | What it reads | `listDisputeReports`: every dispute report joined by the payment, by the charge a capture holds, or by the recorded dispute's reference. The third join adds to the accepted text and can only refuse more: it finds a report that names the dispute and no charge |
+| E-14 | Recorded or not | The report's own disposition decides and, for a kept one, the sweep's result. A closed item changes neither |
+| E-15 | `hasReportedDispute` | It does not veto a result that stands. It also counts later reports kept with the dispute, such as the return of the money, which the provider sends after a win. E-13 covers every report it counts |
+| E-16 | No migration, event, state or permission | The payment stays `DISPUTED`, and refunds stay refused |
 
-**Example.** A homeowner disputes a $300 repair. The bank decides for the contractor: staff can then send the contractor's payout. If the bank decides for the homeowner, the payout waits.
+**Limits.**
 
-**In the records.** The provider names the outcome from the merchant's side: `WON` means the homeowner lost (statement 2), `LOST` means the homeowner won (statement 3).
+- The payout must already exist. A payment disputed before its payout is created may get a `PAYOUT_NOT_CREATED` item instead, and this rule does not create one.
+- The last check runs just before the call. A report that arrives after it cannot stop that call.
+- One person may close the items and release the payout (G-COM-005-4 asks about this).
 
-**What accepting it does not decide.** Who bears the loss or the provider's dispute fee, whether a refund is possible after a dispute, whether the payment gets a new state, and anything for real money.
+| Rule | Test (`dispute-facts.integration`, "ended disputes"; conditions one by one in `payout-eligibility.test`) |
+| --- | --- |
+| 2, 6, 7: released by a person, never a job; no refund; 2d: refused while an item is open | "the homeowner lost and every item is closed" |
+| 2c: reports that agree, also late | "reports that agree with the result do not refuse it" |
+| 1, 3, 4 | "still open"; "closed CLOSED_LOST"; "closed CLOSED_OTHER" |
+| 2c, 5: a second dispute, another outcome, an open report dated at or after the closing | "the homeowner lost, then ... is reported" |
+| 2b | "a report of the same dispute that names no charge", "... no amount"; "one early report that was never applied" (lost receipt, five failures) |
+| 7: refunds | "a refund asked before the dispute still refuses it" |
+| 7: evaluation, then release | "a dispute joined by the sweep and won" |
+| 7: release, then the provider call | "... between the release and the call to the provider" (nothing sent, `PROVIDER_CALL_NOT_SENT`) |
+| 7: retry | "a retry of a failed payout reads the dispute again" |
 
-**Question for the owner.** When the bank decides a dispute in the contractor's favour, may staff release that contractor's payout, while we use test money?
+**Broken by hand, each caught and restored (21).** In the rule: a second dispute; the payment state; the outcome; the status; no closing report; an unrecorded report; another dispute's report; an open item; the order in time; the same time; the first closing; each of the two reasons. In the query: a refused report; the sweep's result; a kept report with no payment; the open item; the joins by charge and by reference. In the commands: the check before the call; the reports not read. Four were not caught at first, because another condition refused too; tests that isolate them were added.
