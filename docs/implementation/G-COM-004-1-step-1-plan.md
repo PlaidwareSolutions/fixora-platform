@@ -34,3 +34,7 @@ Every arrow of the state table into `CANCELLED` is driven through its command ag
 ## 5. Not here
 
 Any consumer, Commerce, the payment provider, payment states, screens, and ending the technician's assignment (the open half of OD-SVC-004-01).
+
+## 6. Open: the Operations timeline (stops this step from merging)
+
+`domains/operations/src/application/commands/timeline-projection.test.ts` holds the Operations timeline equal to every registered event of another domain that names a work order or a service request (FIX-OPS-004 D-14). Registering `WORK_ORDER_CANCELLED` therefore makes that test fail until the timeline also reads the event: one entry in `timeline-sources.ts` and one line in the Operations manifest, as for `WORK_ORDER_CLOSED`. That is a consumer in another domain, which this step was told not to build, so it is reported and not done. The test is not changed.
