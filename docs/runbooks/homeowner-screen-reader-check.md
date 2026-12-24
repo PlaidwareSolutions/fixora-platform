@@ -2,7 +2,7 @@
 
 **Owner:** homeowner application (FIX-HO-020, gap G-HO-020-1). **Plan:** `docs/implementation/FIX-HO-020-plan.md`. **Why:** the automated checks prove that names, headings and messages exist. Only a person with a real phone can tell whether the app makes sense when it is heard instead of seen.
 
-> **Status: not run.** The plan gives this check to the owner. Record who the owner agreed may run it before starting.
+> **Status: not run.** The plan gives this check to the owner. A part-owner agreed on 2026-12-24 to run it, on an iPhone and an Android phone. It waits for a synthetic Homeowner account on Staging.
 
 You need an iPhone with Safari, an Android phone with Chrome, and a synthetic Homeowner account on Staging. Use made-up details only: never a real name, address or photo of a person. Do not copy a code, a password or a link from an email into this file.
 
