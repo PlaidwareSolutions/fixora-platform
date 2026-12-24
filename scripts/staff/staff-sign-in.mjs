@@ -114,7 +114,16 @@ export function checkCode(value) {
 }
 
 /** One vendor call. The answer is reduced to its status and error type; nothing else is kept in an error. */
-async function call({ fetchImpl, projectId, secret }, path, body) {
+async function call(context, path, body) {
+  context.onCall?.(1);
+  try {
+    return await send(context, path, body);
+  } finally {
+    context.onCall?.(-1);
+  }
+}
+
+async function send({ fetchImpl, projectId, secret }, path, body) {
   const pair = Buffer.from(`${projectId}:${secret}`, 'utf8').toString('base64');
   let response;
   try {
@@ -161,15 +170,26 @@ function tokenOf(answer, field) {
  * `{ sessionToken, revoke }`; `revoke()` ends the session at the provider and never throws. From the
  * first token on, any failure revokes; `onSession(revoke)` hands the same way out to a signal.
  */
-export async function signIn({ ask, fetchImpl = fetch, onSession = () => undefined }) {
+export async function signIn({
+  ask,
+  fetchImpl = fetch,
+  onSession = () => undefined,
+  onCall,
+  stopped = () => false,
+  onNotRevoked = () => undefined,
+}) {
+  const goOn = () => {
+    if (stopped()) refuse('SIGNIN_INTERRUPTED', 'the sign-in was interrupted');
+  };
   const projectId = checkProjectId(await ask('Stytch TEST project id', false));
   const secret = (await ask('Stytch project secret', true)).trim();
   if (!TOKEN.test(secret)) refuse('SIGNIN_SECRET', 'the project secret is empty or unreadable');
-  const context = { fetchImpl, projectId, secret };
+  const context = { fetchImpl, projectId, secret, onCall };
   const email = checkEmail(await ask('Your staff work email', false));
 
   // login only: an address the provider does not know creates nothing and sends nothing
   const sent = await call(context, '/v1/otps/email/send', { email, expiration_minutes: 10 });
+  goOn();
   const methodId = tokenOf(sent, sent.email_id === undefined ? 'method_id' : 'email_id');
   const code = checkCode(await ask('Email code', true));
   const first = await call(context, '/v1/otps/authenticate', {
@@ -178,8 +198,11 @@ export async function signIn({ ask, fetchImpl = fetch, onSession = () => undefin
     session_duration_minutes: SESSION_MINUTES,
   });
   const firstToken = tokenOf(first, 'session_token');
-  onSession(() => revokeQuietly(context, firstToken));
+  let current = firstToken;
+  const revoke = () => revokeQuietly(context, current);
+  onSession(revoke);
   try {
+    goOn();
     const userId = first.user_id ?? first.session?.user_id;
     if (typeof userId !== 'string' || userId === '') {
       refuse('SIGNIN_UNAVAILABLE', "the identity provider's answer had no user");
@@ -192,11 +215,11 @@ export async function signIn({ ask, fetchImpl = fetch, onSession = () => undefin
       session_token: firstToken,
     });
     const sessionToken = tokenOf(second, 'session_token');
-    const revoke = () => revokeQuietly(context, sessionToken);
-    onSession(revoke);
+    current = sessionToken;
+    goOn();
     return { sessionToken, revoke };
   } catch (error) {
-    await revokeQuietly(context, firstToken);
+    if (!(await revoke())) onNotRevoked();
     throw error;
   }
 }
@@ -294,16 +317,23 @@ export async function main(argv, env = process.env, deps = {}) {
   let session;
   let endSession;
   let ending = false;
-  // While a child runs, it gets the signal and `finally` revokes once it has ended. Before that,
-  // an open session is revoked here and the helper stops.
+  let calls = 0;
+  // A running child is told to hang up (an interactive shell ignores SIGTERM) and `finally` revokes
+  // once it has ended. A provider call in flight is left to answer, so a session it opens is known
+  // and revoked. At a prompt the helper revokes what is open and stops.
   const onSignal = (signal) => {
     if (child !== undefined) {
-      if (signal !== 'SIGINT') child.kill(signal);
+      if (signal !== 'SIGINT') child.kill('SIGHUP');
       return;
     }
     if (ending) return;
     ending = true;
-    void Promise.resolve(endSession?.()).then(() => process.exit(130));
+    print('Interrupted: ending any open session at the provider.');
+    if (calls > 0) return;
+    void Promise.resolve(endSession?.()).then((revoked) => {
+      if (revoked === false) print(NOT_REVOKED);
+      process.exit(130);
+    });
   };
   for (const signal of SIGNALS) process.on(signal, onSignal);
   try {
@@ -315,6 +345,11 @@ export async function main(argv, env = process.env, deps = {}) {
       onSession: (revoke) => {
         endSession = revoke;
       },
+      onCall: (change) => {
+        calls += change;
+      },
+      stopped: () => ending,
+      onNotRevoked: () => print(NOT_REVOKED),
     });
     print(
       rest.length === 0
@@ -338,16 +373,14 @@ export async function main(argv, env = process.env, deps = {}) {
   } finally {
     if (session !== undefined) {
       const revoked = await session.revoke();
-      print(
-        revoked
-          ? 'The session was revoked at the provider.'
-          : 'The session could not be revoked here: it ends by itself within 8 hours; sign out in the console or ask the owner to revoke it in the Stytch dashboard.',
-      );
+      print(revoked ? 'The session was revoked at the provider.' : NOT_REVOKED);
     }
     for (const signal of SIGNALS) process.off(signal, onSignal);
   }
 }
 
+const NOT_REVOKED =
+  'The session could not be revoked here: it ends by itself within 8 hours; sign out in the console or ask the owner to revoke it in the Stytch dashboard.';
 const SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP']);
 let child;
 

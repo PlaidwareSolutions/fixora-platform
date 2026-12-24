@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { describe, test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, test } from 'node:test';
 
 import {
   SignInError,
@@ -259,6 +262,27 @@ describe('the child', () => {
     assert.equal(live.seen.length, 0);
   });
 
+  test('main says so when a failed sign-in could not be revoked', async () => {
+    const printed = [];
+    const fetchImpl = async (url) => {
+      const path = new URL(url).pathname;
+      const ok = path.endsWith('/send') || path === '/v1/otps/authenticate';
+      const json = ok ? { email_id: 'e', user_id: 'u', session_token: FIRST } : {};
+      return { ok, status: ok ? 200 : 500, text: async () => JSON.stringify(json) };
+    };
+    const code = await main(
+      ['--environment', 'staging'],
+      {},
+      {
+        ask: async (name) => asks[name],
+        fetchImpl,
+        print: (line) => printed.push(line),
+      },
+    );
+    assert.equal(code, 1);
+    assert.ok(printed.some((line) => line.startsWith('The session could not be revoked here')));
+  });
+
   test('main refuses Production before asking anything', async () => {
     let asked = false;
     const code = await main(
@@ -280,7 +304,7 @@ describe('the child', () => {
 describe('signals (a real helper process, a fake provider)', () => {
   const module = new URL('./staff-sign-in.mjs', import.meta.url).href;
   // the child is `cat` standing in for the shell: it ends when its input closes or on a signal
-  const start = (hangAt) => {
+  const start = ({ slowAt = '', shell = '/bin/cat' } = {}) => {
     const source = `
       import { main } from ${JSON.stringify(module)};
       const asks = ${JSON.stringify(asks)};
@@ -288,15 +312,16 @@ describe('signals (a real helper process, a fake provider)', () => {
         const path = new URL(url).pathname;
         const body = JSON.parse(init.body);
         console.log(path + ' ' + (body.session_token ?? ''));
-        if (path === ${JSON.stringify(hangAt ?? '')}) return new Promise(() => setInterval(() => {}, 1000));
+        if (path === ${JSON.stringify(slowAt)}) await new Promise((done) => setTimeout(done, 400));
         const json = path.endsWith('/send') ? { email_id: 'e' }
           : path.startsWith('/v1/otps') ? { user_id: 'u', session_token: ${JSON.stringify(FIRST)} }
           : { user_id: 'u', session_token: ${JSON.stringify(SECOND)} };
         return { ok: true, status: 200, text: async () => JSON.stringify(json) };
       };
-      process.exitCode = await main(['--environment', 'staging'], { SHELL: '/bin/cat', PATH: process.env.PATH },
+      process.exitCode = await main(['--environment', 'staging'], { SHELL: ${JSON.stringify(shell)}, PATH: process.env.PATH },
         { ask: async (name) => asks[name], fetchImpl });`;
     const helper = spawn(process.execPath, ['--input-type=module', '-e', source]);
+    helpers.push(helper);
     let output = '';
     const waiting = [];
     const heard = (chunk) => {
@@ -315,6 +340,10 @@ describe('signals (a real helper process, a fake provider)', () => {
       });
     return { helper, ended, says };
   };
+  const helpers = [];
+  afterEach(() => {
+    for (const helper of helpers.splice(0)) helper.kill('SIGKILL');
+  });
   const settle = () => new Promise((done) => setTimeout(done, 200));
 
   for (const signal of ['SIGTERM', 'SIGHUP']) {
@@ -343,13 +372,39 @@ describe('signals (a real helper process, a fake provider)', () => {
   );
 
   test(
-    'SIGINT between the two factors revokes the first session',
+    'a shell that ignores SIGTERM is still ended, and the session revoked',
     { timeout: 20_000 },
     async () => {
-      const { helper, ended, says } = start('/v1/totps/authenticate');
-      await says('/v1/totps/authenticate');
-      helper.kill('SIGINT');
-      assert.match(await ended, new RegExp(`/v1/sessions/revoke ${FIRST}`));
+      const folder = mkdtempSync(join(tmpdir(), 'staff-sign-in-'));
+      try {
+        const shell = join(folder, 'shell');
+        writeFileSync(shell, "#!/bin/sh\ntrap '' TERM\nread -r line\n", { mode: 0o700 });
+        const { helper, ended, says } = start({ shell });
+        await says('Signed in with both factors.');
+        await settle();
+        helper.kill('SIGTERM');
+        assert.match(await ended, new RegExp(`/v1/sessions/revoke ${SECOND}`));
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
     },
   );
+
+  for (const [slowAt, token] of [
+    ['/v1/otps/authenticate', FIRST],
+    ['/v1/totps/authenticate', SECOND],
+  ]) {
+    test(
+      `SIGINT during ${slowAt}: the session it opens is revoked and no shell starts`,
+      { timeout: 20_000 },
+      async () => {
+        const { helper, ended, says } = start({ slowAt });
+        await says(slowAt);
+        helper.kill('SIGINT');
+        const output = await ended;
+        assert.match(output, new RegExp(`/v1/sessions/revoke ${token}`));
+        assert.ok(!output.includes('Signed in with both factors.'));
+      },
+    );
+  }
 });
