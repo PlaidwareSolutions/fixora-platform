@@ -32,7 +32,7 @@ import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort } from '../ports/ports.js';
-import { reasonText } from './payment-commands.js';
+import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
   type CommerceRuntime,
