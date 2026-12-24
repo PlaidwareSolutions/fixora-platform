@@ -21,7 +21,7 @@ import {
   releasePaidPayout,
 } from '../../domain/state-machines/payout-operations.js';
 import { asksReconciliation, closeItem, isWriteConflict } from './advance.js';
-import { reasonText } from './payment-commands.js';
+import { reasonText } from './reason-text.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import {
   type PayoutCommandResult,

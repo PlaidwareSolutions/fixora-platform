@@ -809,16 +809,33 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'a stable code',
       );
       assertThat(isDate(input.failedAt), operation, 'failedAt', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(input.spacingMs) && input.spacingMs >= 0,
+        operation,
+        'spacingMs',
+        'a whole number of milliseconds',
+      );
       // the caller holds the fact's lock, so two runs number their failures one after the other
+      const last = (
+        await tx.query<{ attempt: number; failed_at: Date } & QueryRow>(
+          `SELECT attempt, failed_at FROM commerce.provider_event_fact_sweep_failures
+            WHERE provider_event_id = $1 ORDER BY attempt DESC LIMIT 1`,
+          [input.providerEventId],
+        )
+      ).rows[0];
+      if (
+        last !== undefined &&
+        input.failedAt.getTime() - last.failed_at.getTime() < input.spacingMs
+      ) {
+        return last.attempt;
+      }
       const row = await insertOne<{ attempt: number } & QueryRow>(
         tx,
         operation,
         `INSERT INTO commerce.provider_event_fact_sweep_failures
            (provider_event_id, attempt, error_code, failed_at)
-         SELECT $1::uuid, COALESCE(max(attempt), 0) + 1, $2::text, $3::timestamptz
-           FROM commerce.provider_event_fact_sweep_failures WHERE provider_event_id = $1::uuid
-         RETURNING attempt`,
-        [input.providerEventId, input.errorCode, input.failedAt],
+         VALUES ($1, $2, $3, $4) RETURNING attempt`,
+        [input.providerEventId, (last?.attempt ?? 0) + 1, input.errorCode, input.failedAt],
       );
       return row.attempt;
     },

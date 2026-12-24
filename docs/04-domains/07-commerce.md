@@ -592,9 +592,13 @@ Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) an
 
 - A dispute can be reported before the answer of the capture it disputes is recorded. The report is kept with the stage and the disputed charge it stated.
 - A payout is not eligible (`DISPUTE_RECORDED`) while a reported dispute of its payment's capture is not dealt with: not yet joined to the payment, or refused by the rules and still with a person. When a staff member closes that item with a reason, the report no longer counts. A report the provider declines never counts.
-- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, or without a receipt, a person gets an item on the payment.
+- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, counted at least 30 minutes apart, or without a receipt, a person gets an item on the payment. Its kind is `DISPUTE_NOT_RECORDED`: the dispute may be real, so staff close it only after seeing at the provider that no dispute of the charge is open.
 - Until a capture holds the charge the report stays open and each run counts it. After one day it is listed among the facts that await a person.
-- `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`.
+- `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`. Three cases differ:
+  - without a receipt, refunds wait until staff close the item;
+  - after five failures, the same;
+  - when the rules refuse the report, refunds are allowed again once the sweep has concluded it, while the payout stays refused until staff close the item.
+- **Reasons of money actions.** A reason needs a visible character and is refused when it holds something shaped like a card number (13 to 19 digits). One rule for every command that takes a reason.
 
 # Amendment 2026-12-24: a payout the provider never reported on (G-COM-002-10; sections 7, 14 and 15)
 

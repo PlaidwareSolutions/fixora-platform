@@ -741,6 +741,14 @@ Not a founder decision. The insert of the provider event takes a shared lock on 
 
 **Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-3, on its branch).** The payment is locked before the event is inserted, for a dispute and for every report joined to a payment call (capture, authorization, refund). Two simultaneous reports are both accepted on their first delivery; each pair raced is listed in the plan. **Still open:** a raise of a hold and the reports of a retried payout were not raced. The entry closes when they are.
 
+### G-COM-005-4 Closing one item can free a payout although the dispute is real (lead item with an owner question; raised by the third review of G-COM-005-2). **Blocks live keys.**
+
+When Fixora cannot record a reported dispute (its webhook receipt is gone, or the sweep failed five times), the payment shows no dispute and a person gets a `DISPUTE_NOT_RECORDED` item. Closing it lets the payout be evaluated and released. If the person closed it without checking, or by mistake, the contractor is paid while the homeowner's bank may take the money back.
+
+**Now:** the item has a kind of its own, and `docs/runbooks/payment-dispute-item.md` says to close it only after seeing at the provider that no dispute of the charge is open. The payout stays refused and refunds are refused until then. The close is audited with its reason. Nothing checks it.
+
+**Question for the owner (a new rule, so not built).** Should the person who closed such an item be refused the release of that payout, so that two people look? **Recommended: yes, before real money.** Today one staff member may close the item, evaluate the payout and release it.
+
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** the Stripe endpoint is not subscribed to the cancellation event, so no fact is created from it; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.
