@@ -117,7 +117,7 @@ describe('G-COM-004-9: Operations lists the RECONCILIATION_EXCEPTION_CREATED ver
   const example = version2?.examples[0] as Record<string, unknown>;
   const { payment_id: paymentId, ...withoutPayment } = example.payload as Record<string, unknown>;
   const valid = (payload: Record<string, unknown>) =>
-    validateEvent(contracts, { ...example, payload }).valid;
+    validateEvent(contracts, { ...example, payload }).ok;
 
   test('version 2: an unmatched report never names a payment; any other kind may name one or none', () => {
     const matched = ['PROVIDER_OUTCOME_UNKNOWN', 'PROVIDER_ANSWER_CONFLICT', 'DISPUTE_OPENED'];
