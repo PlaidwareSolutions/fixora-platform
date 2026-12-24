@@ -348,8 +348,9 @@ Every report goes through the redacting reporter (`@fixora/staff-shell`, `create
 name, a route with no identifier, a closed state and, on an error, the correlation id that joins it to the
 server's logs. Any other field drops the report, so no case text, name, address, code or identifier of a
 record leaves the page. No vendor is chosen, so nothing is sent outside development (OD-W8-26 A). The
-server's events and audit rows stay the record of what happened. `report-catalog.test.ts` holds this table
-and the source equal, both ways.
+server's events and audit rows stay the record of what happened. `report-catalog.test.ts` compares the report
+names and the action names below with the source: none missing here, none left over. It does not compare the
+kind, the route, the time or the state.
 
 | Name                              | Kind   | Route                   | When                                                                                                                    | State                                  |
 | --------------------------------- | ------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |

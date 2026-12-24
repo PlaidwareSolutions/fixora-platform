@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-8/FIX-OPSW-015.md` (Wave 8, sequence 27 of 30, P1; owner platform; client Operations).
 **Branch:** `req/FIX-OPSW-015-baseline`, from `origin/main` at `ec0b8b7cf`.
-**Review tier:** assigned STANDARD with an independent review by the lead for this part (tests, documentation and small client fixes; no server, contract or permission change). The requirement's own Definition of Done names tier HIGH with `/security-review`: that gate is not waived here and stays with the change that completes the requirement (section 5, G-OPSW-015-1).
+**Review tier:** HIGH. The independent review of this part was done at tier HIGH, with a security pass by hand; the `/security-review` command itself was not run (section 5, G-OPSW-015-1). The part is tests, documentation and small client fixes, with no server, contract or permission change.
 **Binding:** rule R-1 (stubs only, no real staff data); OD-W8-26 A (section 15 names with identifiers and categories only, no vendor; axe with the WCAG 2.2 AA tags plus a recorded keyboard and screen-reader pass); G-MGMT-001-3 (Chromium only); ADR-0013, ADR-0014, ADR-0015.
 **Precedent:** `docs/implementation/FIX-MGMT-015-plan.md` (the same split), FIX-HO-020 (the page coverage test, the structure and keyboard checks).
 **Server and contract:** none.
@@ -50,9 +50,9 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 | 1. Authentication and authorization proven | `shell.spec.ts`, `second-factor.spec.ts` (AC-05, AC-08, AC-09, D16), `session-transport.spec.ts` (AC-11, AC-12, D-8), `entry-rule.spec.ts`, the refused state of every page with a key of its own (`baseline.spec.ts`), `access.test.ts`; on the server `staff-routes.test.ts`, `authorization-matrix.integration.test.ts`, `ops-review-chain.integration.test.ts` | The FIX-SEC-005 live proof |
 | 2. Core navigation stable | `shell.spec.ts` (`/` reaches the gate, a reload restores the session), `access.test.ts` (navigation by permission), every page opened by its own address and an unknown address (`baseline.spec.ts`) | |
 | 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec | All of it: run against Staging |
-| 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each of its reads refused, empty and offline, where it has the state; a page that cannot be drawn | |
+| 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused, empty and offline, where it has the state; a page that cannot be drawn. Not tested: the home's AI review count refused (G-OPSW-015-5). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
 | 5. Audit-relevant actions reach backend audit | The server's tests of the audit rows: `audit-inventory.test.ts` and `case-commands.integration.test.ts` (operations), `reviewer-result.integration.test.ts` and `safety-close.integration.test.ts` (diagnosis); `audit-history.spec.ts` shows the trail | Seen in the Staging audit history |
-| 6. Correlation ids in client and server telemetry | `baseline.spec.ts`: each refused read shows as its support reference the correlation id of its one report (D-6); `api-client.integration.test.ts` AC-02 (the server keeps the id the client sends) | Seen in Staging logs |
+| 6. Correlation ids in client and server telemetry | `baseline.spec.ts`: each refused read of item 4 shows as its support reference the correlation id of its one report (D-6); `api-client.integration.test.ts` AC-02 (the server keeps the id the client sends) | Seen in Staging logs |
 | 7. Accessibility passes the agreed gates | `baseline.spec.ts`: axe, structure, keyboard and focus, 320 px, no motion, a reason in text for every field that marks itself invalid | The recorded keyboard and screen-reader pass |
 | 8. Analytics documented | README "Analytics catalogue"; `report-catalog.test.ts` | |
 | 9. Failure paths have recovery | `shell.spec.ts` (the server down, a retry recovers), `review.spec.ts` (M-2, a failed re-read), `cases.spec.ts` (a lost race, offline), `live-refresh.spec.ts` (a broken stream), `baseline.spec.ts` (every page comes back from offline) | |
@@ -74,11 +74,13 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 
 ## 5. Open decisions and gaps
 
-- **G-OPSW-015-1 (tier).** The requirement names tier HIGH and `/security-review`. This part was assigned STANDARD. The change that completes the requirement carries the HIGH review, and it should read this diff too.
+- **G-OPSW-015-1 (tier).** The requirement names tier HIGH and `/security-review`. This part was reviewed at tier HIGH with a security pass by hand, and the `/security-review` command was not run. The change that completes the requirement runs it, and it should read this diff too.
 - **G-OPSW-015-2 (AC-18).** See section 3. It belongs to the API's tests, not to this client.
 - **G-OPSW-015-3 (page titles).** Every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
 - **G-OPSW-015-4 (evidence reads).** A refused evidence read is shown with its reference and is not reported (F9). The rule that keeps the reporter out of the evidence components protects the signed links and stands.
-- **G-OPSW-015-5 (home count).** When the AI review count cannot be read, the home reports `review_count_load_failed` and leaves the count out without saying so.
+- **G-OPSW-015-5 (home count).** When the AI review count cannot be read, the home reports `review_count_load_failed` and leaves the count out without saying so. No test covers that refusal.
+- **G-OPSW-015-6 (focus after a conflict).** When an action panel's command is refused and the record is read again (a version conflict), the panel's button is off while the focus returns, so the focus is lost. A table row's button waits for it (section 6); the panel does not yet. The fix is one argument to `use-confirm-focus.ts`.
+- **G-OPSW-015-7 (favicon).** The app has no icon, so full Chrome asks for `/favicon.ico` and logs a 404 in the console. The headless browser of the suite does not ask, so no test sees it.
 - **Not sent:** `sla_risk_viewed` (no target is set, OD-W8-05) and `payment_exception_resolved` (its screen is FIX-OPSW-008).
 - **Not covered by a test:** `global-error.tsx`; where the focus goes after an accepted command (the recorded pass); tables at 320 px may scroll sideways, which WCAG 1.4.10 allows.
 - **The Management app** was not checked for the defects of section 6; its confirmations and field reasons are worth the same look in FIX-MGMT-015 Part 2.
@@ -95,7 +97,7 @@ Built as decided, with these additions to D-4: a reason in text for every invali
 | The title of a refusal was an h3 directly under the h1 | A paragraph in the alert, in six notice components |
 | A list and a text area smaller than the target size | At least 44 px, as buttons and inputs were |
 | No offline notice on the home, AI review, credential, dispatch and exception screens, and the AI review actions stayed on while offline | One `OfflineNotice`; the actions are off until the lists are read again |
-| Keyboard focus lost when a confirmation opens or is left (F11) | `use-confirm-focus.ts` |
+| Keyboard focus lost when a confirmation opens or is left (F11), and after a refused command from a table row | `use-confirm-focus.ts` |
 | A field marked invalid without saying why | `CheckedField`: the reason, tied to the field |
 | Content wider than the window at 320 px | The header wraps; lists, fieldsets and code break |
 | The manual actions and staff list refusals of the case page had no support reference | `SupportReference` |
@@ -121,6 +123,14 @@ Built as decided, with these additions to D-4: a reason in text for every invali
 | The origin check switched off | `session-transport.spec.ts` D-8 |
 | Evidence kept after its expiry | `review.spec.ts` AC-04 |
 | A catalogue row removed | `report-catalog.test.ts` |
+| The whole record logged to the console on the claim page and on the technician page | "ready" on each |
+| A row with no record text; the record's text put in the signed-out document | "ready" and "signed out"; "signed out" |
+| Each of the five further reads of the technician page and the two of the dispatch request answered as if empty | that read's own test, all seven |
+| The offline switch removed from search, claims, complaints and incidents | "offline" on each |
+| A form not filled; a "no action" reason on a page that has one | "offline" on that page |
+| A `page.ts` and a `page.jsx` added without a row | the coverage test (D-3) |
+| `referrer-policy`, `permissions-policy` and `x-robots-tag` removed, one at a time | "signed out" |
+| The focus return of a table row not waiting for its button | "a refused command from a table row" |
 
 Three first attempts proved nothing and were redone: two changed a line that was not the one doing the work, and one did not compile.
 
@@ -130,8 +140,18 @@ Three first attempts proved nothing and were redone: two changed a line that was
 - The full Operations browser suite after the fixes: 279 of 279. Two tests that visited every page were then split into one test per page, because one of the 453 repeated runs passed its 30 second limit while other work kept the processor busy.
 - After the split: `baseline`, `review` and `session-transport` three times with every core kept busy, 552 of 552.
 - Operations unit tests 767 of 767; lint, types, Prettier; workspace, secrets, conflict and script checks; architecture tests 36 of 36.
+- After the review fixes, on `main` with #758: the full browser suite 320 of 320; the offline, focus and further-read checks twice more, 72 of 72; unit tests 767 of 767; architecture 36 of 36.
 - Not run here: Staging, a screen reader, a second browser, the other applications' suites (CI runs those that this change selects).
 
 ## 7. Review
 
-Pending: independent review at STANDARD.
+Independent review at tier HIGH, with a security pass by hand, at `9aee1bd1f`: small changes asked for, no blocker. The `/security-review` command was not run.
+
+| Finding | Settled |
+| --- | --- |
+| M-1: ten pages named no text of their record, so the "nothing leaves the page" checks looked for nothing | Every row names text the page draws, none may be empty, and the whole value of a logged object is searched, not its preview. The search page is now judged with a result on it |
+| M-2: seven reads were not tested refused | Added as `otherReads`; the home's count stays G-OPSW-015-5 and item 4 of section 3 claims only what is tested |
+| L-1: focus lost after a refused command from a table row | Fixed for "Send to review" and "Take", with a test. The larger panel has a narrower case of it, recorded as G-OPSW-015-6 |
+| L-2: the offline check passed on nine pages with nothing switched on | Forms are filled first; a page with no action says why, and a wrong reason fails |
+| L-3: the tier | Corrected here and in the pull request |
+| Smaller points | README wording, `page.ts` and `page.jsx`, three more headers, the favicon (G-OPSW-015-7) |

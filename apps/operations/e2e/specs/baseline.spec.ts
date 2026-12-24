@@ -17,6 +17,7 @@ import { CASE_ADMIN_ME, CASE_ID, CaseStub, timelineEntry } from '../case-stub';
 import { CREDENTIAL_REVIEWER_ME, CredentialStub, technician } from '../credential-stub';
 import {
   type ApiAnswer,
+  DISCONNECTED,
   FORBIDDEN_ME,
   STAFF_ME,
   type Stubs,
@@ -41,7 +42,8 @@ const NIL = '00000000-0000-4000-8000-000000000000';
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 /** The buttons that start a command, and the search. */
 const ACTIONS = /^(Review and confirm|Take|Send to review|Search)$/;
-const NETWORK = /Failed to load resource|ERR_INTERNET_DISCONNECTED/;
+/** The browser's own message for a read the stub refuses. */
+const NETWORK = /^Failed to load resource: the server responded with a status of/;
 const failure: ApiAnswer = {
   status: 500,
   body: {
@@ -257,7 +259,7 @@ for (const row of SCREENS) {
     });
 
     test('offline: says so, and every action is off', async ({ page, context }) => {
-      expectConsoleErrors(NETWORK);
+      expectConsoleErrors(DISCONNECTED);
       await openReady(page, row);
       for (const entry of row.fill ?? []) await type(page, entry);
       const on = page.locator('main button:enabled', { hasText: ACTIONS });
