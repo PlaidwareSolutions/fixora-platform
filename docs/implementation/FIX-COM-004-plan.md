@@ -499,3 +499,16 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 **Pointer (2026-12-02): `EvaluatePayouts` built by FIX-COM-002 Part 9** (`docs/implementation/FIX-COM-002-plan.md`, Part 9, on its branch): it runs inside the `commerce.reconcile-payments` job. `ReleaseEligiblePayouts` stays not built (OD-W6-07 A) and `RetryFailedPayout` waits on OD-COM-003-03.
 
 **Pointer (2026-12-02): `RetryFailedPayout` built by FIX-COM-002 Part 10** as a staff command, not a job (owner decision 2026-12-02: a staff member retries, nothing retries by itself).
+
+# G-COM-004-3: Trust & Risk's own claims before a payout (2026-12-24)
+
+**Branch:** `req/G-COM-004-3-claims-read`, from `origin/main`. **Review tier: HIGH** (a payout gate). No migration, no published contract change (`CLAIM_OPEN` and `CLAIM_STATUS_UNKNOWN` are already published reasons), no owner decision: OD-W6-16's rule, an open claim holds the payout, is unchanged.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| C-1 | A claim is open when Commerce's record **or** Trust & Risk says so | Commerce's record misses a claim whose event never arrived; Trust & Risk's answer can be ahead of an event still on its way |
+| C-2 | Only Trust & Risk's `NONE` means no claim. `UNKNOWN`, a failed read, any other answer or no port is unknown, so not eligible | Fails closed, as the risk hold does (P3-D3) |
+| C-3 | An existence query over the work order's claims, not the bounded staff list | A list cut at its limit could miss the open one |
+| C-4 | One place, `eligibilityFactsOf`, so the evaluation, the release, the retry, the job and the last check before the provider call all ask it | No path can forget it |
+
+**Tests.** Commerce `payouts.integration.test.ts` (Trust & Risk alone says open, cannot say, fails, no port; Commerce's own hold alone; a claim found just before the call sends nothing), Trust & Risk `open-claim-state.test.ts` and `claim-repository.integration.test.ts` (every claim state), and the adapter test of `fixora-api`. The wiring in `fixora-api` and `fixora-worker` is type-checked only; if it were missing, no payout would be eligible.

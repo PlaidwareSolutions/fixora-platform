@@ -335,6 +335,45 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(world.recorded).toEqual([]);
     });
 
+    // G-COM-004-3: a claim whose event never reached Commerce, as one opened before the consumers ran
+    test.each([
+      ['Trust & Risk knows an open claim Commerce never heard of', 'OPEN', 'CLAIM_OPEN'],
+      ['Trust & Risk cannot say', 'UNKNOWN', 'CLAIM_STATUS_UNKNOWN'],
+      ['the answer is not one of the three', 'none', 'CLAIM_STATUS_UNKNOWN'],
+      ['the read fails', 'throws', 'CLAIM_STATUS_UNKNOWN'],
+    ] as const)('%s: not eligible, nothing moves', async (_name, answer, reason) => {
+      const s = await favourable();
+      if (answer === 'throws') {
+        world.claims.get = () => {
+          throw new Error('decision pool closed');
+        };
+      } else world.claims.set(s.workOrderId, answer as never);
+      const result = await evaluate(s.payout.id);
+      expect(result.data.eligibility).toMatchObject({ eligible: false, reasons: [reason] });
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+    });
+
+    test("G-COM-004-3: Commerce's own hold counts even when Trust & Risk says there is no claim", async () => {
+      const s = await favourable();
+      await openClaim(s);
+      world.claims.set(s.workOrderId, 'NONE');
+      expect((await evaluate(s.payout.id)).data.eligibility?.reasons).toEqual(['CLAIM_OPEN']);
+    });
+
+    test('no claims port composed: the claim status is unknown, never clear', async () => {
+      const s = await favourable();
+      const bare = composeFor(db(), world, fake.providers, { noClaimsPort: true });
+      const current = await payoutNow(s.payout.id);
+      const result = await inTx((tx) =>
+        bare.commands.evaluatePayoutEligibility(tx, {
+          actor: person(STAFF),
+          payoutId: s.payout.id,
+          expectedVersion: current.version,
+        }),
+      );
+      expect(result.data.eligibility?.reasons).toEqual(['CLAIM_STATUS_UNKNOWN']);
+    });
+
     test('no risk port composed: the risk hold is unknown, never clear', async () => {
       const s = await favourable();
       const bare = composeFor(db(), world, fake.providers, { noRiskPort: true });
@@ -563,12 +602,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     test.each([
       ['a dispute', 'dispute'],
       ['a risk hold', 'risk'],
+      ['a claim only Trust & Risk knows', 'claim'],
     ] as const)(
       '%s recorded after the release committed: the advance sends nothing',
       async (_n, what) => {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));
         if (what === 'dispute') await openDispute(s);
+        else if (what === 'claim') world.claims.set(s.workOrderId, 'OPEN');
         else world.risk.set(s.payeeOrganizationId, 'BLOCKED');
         fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
         expect(await app.payoutCalls.advance(followUp)).toMatchObject({

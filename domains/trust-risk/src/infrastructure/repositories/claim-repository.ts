@@ -77,6 +77,8 @@ export const SELECT_CLAIM_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.claims WHERE 
 export const SELECT_CLAIM_FOR_UPDATE_SQL = `${SELECT_CLAIM_SQL} FOR UPDATE`;
 export const SELECT_CLAIM_BY_OPERATION_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.claims WHERE operation_id = $1`;
 export const SELECT_CLAIMS_BY_WORK_ORDER_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.claims WHERE work_order_id = $1 ORDER BY created_at, id LIMIT $2`;
+/** `CLOSED` is the one state with no step out; served by `claims_work_order_idx`. */
+export const SELECT_OPEN_CLAIM_EXISTS_SQL = `SELECT EXISTS (SELECT 1 FROM risk.claims WHERE work_order_id = $1 AND status <> 'CLOSED') AS found`;
 export const SELECT_CLAIMS_BY_STATUS_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.claims WHERE status = $1 ORDER BY created_at, id LIMIT $2`;
 export const ADVANCE_CLAIM_SQL = `UPDATE risk.claims SET status = $3, outcome_code = COALESCE($5, outcome_code), outcome_policy_version_id = COALESCE($6, outcome_policy_version_id), version = version + 1, updated_at = now() WHERE id = $1 AND status = $2 AND version = $4 RETURNING ${CLAIM_COLUMNS}`;
 /** The withdrawal of a claim opened in error (migration 0099): to CLOSED, the outcome untouched. */
@@ -235,6 +237,16 @@ export function createClaimRepository(): ClaimRepository {
         ])
       ).rows;
       return Object.freeze(rows.map(toClaim));
+    },
+
+    async hasOpenClaim(tx, workOrderId) {
+      const operation = 'hasOpenClaim';
+      assertTransaction(tx, operation);
+      const result = await tx.query<QueryRow & { readonly found: boolean }>(
+        SELECT_OPEN_CLAIM_EXISTS_SQL,
+        [assertUuid(workOrderId, operation, 'workOrderId')],
+      );
+      return onlyRow(result, operation).found;
     },
 
     async listByStatus(tx, status, limit) {
