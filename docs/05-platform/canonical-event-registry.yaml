@@ -610,6 +610,12 @@ events:
   owner: commerce
   version: 1
   classification: business_fact
+# G-COM-004-9: version 2 lets an item name no payment
+- constant: RECONCILIATION_EXCEPTION_CREATED
+  event_type: fixora.commerce.reconciliation_exception_created
+  owner: commerce
+  version: 2
+  classification: business_fact
 - constant: MEMBERSHIP_ACTIVATED
   event_type: fixora.commerce.membership_activated
   owner: commerce

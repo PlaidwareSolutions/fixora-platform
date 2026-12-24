@@ -385,7 +385,8 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
   source('commerce', 'fixora.commerce.payout_released', [1], ['payment_id', 'payout_id']),
   source('commerce', 'fixora.commerce.payout_paid', [1], ['payment_id', 'payout_id']),
   source('commerce', 'fixora.commerce.payout_failed', [1], ['payment_id', 'payout_id']),
-  source('commerce', 'fixora.commerce.reconciliation_exception_created', [1], ['payment_id']),
+  // G-COM-004-9: version 2 may name no payment; such an event has no case subject and adds nothing
+  source('commerce', 'fixora.commerce.reconciliation_exception_created', [1, 2], ['payment_id']),
   source(
     'trust-risk',
     'fixora.trust_risk.incident_opened',
