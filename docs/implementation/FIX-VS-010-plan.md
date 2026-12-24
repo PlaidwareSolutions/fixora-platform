@@ -145,3 +145,36 @@ Run on `req/FIX-VS-010` against PostgreSQL 16 and Redis 7 (a Redis of the suite'
 | 3 | Switched off on the screen, the next accept is withheld (`PREFERENCE_NOT_ENABLED`) and absent from the inbox, while the request page shows the technician assigned; switched on again it is not resent, and the next notice arrives |
 | 4 | A permanent failure ends `FAILED_FINAL`, is absent from the inbox and is not resent; the request, its assignment and both people's screens are as before; one `NOTIFICATION_FAILURE` case is taken, noted, resolved and closed by the agent, the homeowner refused; the same job's next notice arrives |
 
+
+### 10.3 Findings
+
+- No production code, migration, contract, permission or owner decision was needed, and no product gap was found.
+- A withheld notice is kept from being resent by two independent rules (10.4, B4): the send job does not list it, and the send's operation id is derived from the notice, so a second send answers unchanged.
+
+### 10.4 Hand-breaks (once each, then restored)
+
+Each: the rule changed, its package (or the E2E composition) rebuilt, the spec run, the rule restored and rebuilt. The spec is serial, so the tests after a red one do not run.
+
+| Break | Rule changed | Result |
+| --- | --- | --- |
+| B1 | Engagement's delivery rule never refuses on the preference (`delivery-rules.ts`) | test 3 red: the switched-off notice is delivered |
+| B2 | The inbox also lists queued notices (`notification-repository.ts`) | test 2 red: shown before it was sent |
+| B3 | The inbox is not limited to its recipient (the same file) | test 2 red on the screen: the other homeowner's inbox is not empty |
+| B4 | The send job lists withheld notices again (the same file) | **still green**: the second rule holds (10.3) |
+| B4b | B4 and a fresh operation id for each send (`jobs.ts`) | test 3 red: the withheld notice is resent after switching on |
+| B5 | A permanent failure is retried (`delivery-rules.ts`) | test 4 red: not `FAILED_FINAL` |
+| B6 | Operations opens no case for a final failure (`case-signals.ts`) | test 4 red: no case |
+| B7 | The failing delivery also ends the job's assignment (written into the channel stand-in, since no production path does this) | test 4 red: `live_assignments` 0, not 1. A first attempt wrote an invalid value, failed in the stand-in and proved nothing; it was redone |
+
+### 10.5 Completion record (Part 2a)
+
+Files: the spec; `apps/api/src/test-support/e2e-server.ts`; `tests/e2e/src/harness/engagement-fixtures.ts` and `index.ts`; `tests/e2e/README.md`; `scripts/exit-journey-no-mock.test.mjs` (names the spec); this section.
+
+Run on the branch with its own PostgreSQL 16, its own ports and the pinned Chromium:
+
+- The spec alone: green on its first run, then six consecutive runs, each 4 passed in about 10 s.
+- `chromium`, every `vs-*` and `ho-017-*` spec in one run: 55 passed. `technician` with `--no-deps`, `ful-006`, `ful-008`, `tech-003` (accept and decline), `tech-012`, `tech-020` (my jobs) and `ho-014` (completion): 43 passed.
+- Lint and typecheck of `@fixora/api` and `@fixora/e2e-tests`, `@fixora/api` unit tests, root lint, Prettier, workspace validation, workspace tests, architecture tests, the secrets scan and the conflict-marker check: green.
+- Not run: the rest of the `chromium` and `technician` projects, `pwa` and `technician-pwa`, the integration suites, CI, anything on Staging.
+
+**Proved here:** on real screens, a technician's accept and visit time reach the homeowner's inbox through the real outbox, consumer and send job; the preference set on the screen decides the next notice; a final failure leaves the job as it was and is closed by a person. **Not proved here:** the worker process, Redis and the schedule (S2, S3; Part 1 proves them in CI), the other four notices on a screen, a real channel failure (S4), the Operations app's screens, the gauges, real sign-in, a phone-width browser, and everything on Staging. All of that which section 8 lists stays with **Part 2b**.
