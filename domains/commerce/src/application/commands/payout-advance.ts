@@ -10,7 +10,7 @@ import {
   type RegisteredPaymentProviders,
   callPaymentProvider,
   readPaymentCall,
-  readPendingPayout,
+  readSilentPayout,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -472,11 +472,11 @@ async function askAboutSilentPayout(
     return (await mayAskAboutPayout(runtime, tx, payout, intent)) ? { intent, payout } : undefined;
   };
   if ((await database.transaction((tx) => load(tx, false))) === undefined) return undefined;
-  const read = await readPendingPayout(database, providers, operationId, {
+  const read = await readSilentPayout(database, providers, operationId, {
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   });
-  if (read.kind === 'NOT_PENDING') return undefined;
+  if (read.kind === 'NOT_ACCEPTED') return undefined;
   if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
   if (read.finding === 'NOTHING') return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
   return database.transaction(async (tx) => {
@@ -484,7 +484,7 @@ async function askAboutSilentPayout(
     // a report applied while the provider was read: nothing is left to confirm
     if (release === undefined) return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
     const itemId =
-      (await openSilenceItem(runtime, tx, operationId)) ??
+      (await openSilenceItem(runtime, tx, release.intent)) ??
       (await openItemForRelease(runtime, tx, release, 'CONFIRMATION_REQUIRED', { actor }));
     return Object.freeze({
       kind: 'RECONCILIATION' as const,

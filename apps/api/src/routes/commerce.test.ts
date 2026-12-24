@@ -422,7 +422,9 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
       { operationId: OPERATION, read: true },
       { resolverUserId: USER },
     ]);
-    const confirm = await byId('reconcilePayout').handle(request({ ...body, action: 'CONFIRM' }));
+    const confirm = await byId('reconcilePayout').handle(
+      request({ ...body, action: 'CONFIRM', provider_read_id: OPERATION }),
+    );
     expect(confirm.status).toBe(200);
     expect(committed).toHaveLength(before + 1);
     await byId('reconcilePayout').afterReplay?.(request({}), {

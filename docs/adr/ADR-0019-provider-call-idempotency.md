@@ -105,6 +105,8 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
     5. The payout moves only after a staff member who meets condition 2 confirms what the latest read found. The asker and the confirmer may be the same person. A confirmed "paid" records the payout as released, if it was not yet, and then paid; a confirmed "failed" records it as failed. Nobody types a result.
     6. A webhook is still the ordinary flow, before or after the read. One that agrees is applied without a person, or recognised as already applied. One that disagrees with a read not yet confirmed blocks the confirmation, and a person reconciles the two (PC-9). One that arrives after the confirmation follows the ordinary payout rules. The record keeps this read apart from the read of a lost answer, so later webhooks do not need a person because of it.
 
+    **Correction 2026-12-24 to condition 1 (review of pull request #736).** The text above is kept as approved. Its words "its row is "pending"" were too narrow for case (b), and shut out by accident a case the approval names: the provider says the payout was created, and never says whether it was paid. When that first report arrives before the call's own answer is saved, the row is already settled. So in case (b) the row need not be "pending": it is enough that the payout is `RELEASED`, its call holds the provider's reference, and no paid or failed result was applied, however the call was settled (its own answer, the created report, or a confirmed read of a lost answer). Case (a) still needs a "pending" row. Conditions 2 to 6 are unchanged and apply in full.
+
     Holds, charges and refunds are not covered: a read never changes their pending rows.
 
   - **Every unsettled call reaches a person** through a reconciliation item (OD-W6-25 option A, lead-adopted: every mismatch reaches a person).
@@ -190,7 +192,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
   - a repeated completion, its in-process retries, and a late answer that conflicts with a webhook that settled the call first;
   - the lease lapsing into reconciliation;
   - settling by a bound read (nothing found, pending, another subject or amount, and a match);
-  - the amendment of 2026-12-24 (built with G-COM-002-10): a person's read of a payout never reported on, before and after `payout.created`; a webhook before, during and after the read; an old read never confirmed over a newer webhook; and a paid report that arrives before the created one;
+  - the amendment of 2026-12-24 (built with G-COM-002-10): a person's read of a payout never reported on, before and after `payout.created`, and released with its call already settled (the correction to condition 1); a webhook before, during and after the read; an old read never confirmed over a newer webhook; and a paid report that arrives before the created one;
   - matching webhooks and reads, held facts matched again after the answer is saved, and a raise or charge never matched by a reference alone;
   - a matched webhook settling a lost answer only after its own transaction is saved;
   - stored amounts and provider times, and a replay returning the same fact;

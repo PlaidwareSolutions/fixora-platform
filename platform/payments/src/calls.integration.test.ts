@@ -37,7 +37,7 @@ import {
   resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
-import { latestPendingPayoutRead, readPendingPayout } from './pending-payouts.js';
+import { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
 import {
@@ -1092,9 +1092,9 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         occurredAt: PROVIDER_TIME,
       });
     const ask = (fake: ScriptedPaymentProvider, operationId: string) =>
-      readPendingPayout(db(), fake.providers, operationId, CONTEXT);
+      readSilentPayout(db(), fake.providers, operationId, CONTEXT);
     const latest = (operationId: string) =>
-      db().transaction((tx) => latestPendingPayoutRead(tx, operationId));
+      db().transaction((tx) => latestSilentPayoutRead(tx, operationId));
 
     test.each([
       ['paid', 'SUCCEEDED', 'PAID', 'CONFIRMED'],
@@ -1167,9 +1167,9 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await latest(operationId)).toMatchObject({ finding: 'FAILED' });
     });
 
-    test('only a pending payout call is read, outside any transaction, and the reads are append only', async () => {
+    test('only a payout call the provider accepted is read, outside any transaction, and the reads are append only', async () => {
       const fake = createScriptedPaymentProvider();
-      expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_PENDING' });
+      expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_ACCEPTED' });
       fake.scripts.capture.script(
         succeed({
           status: 'PENDING',
@@ -1180,15 +1180,25 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       );
       const held = capture();
       await run(fake, held);
-      expect(await ask(fake, held.input.operationId)).toEqual({ kind: 'NOT_PENDING' });
+      expect(await ask(fake, held.input.operationId)).toEqual({ kind: 'NOT_ACCEPTED' });
       fake.scripts.createPayout.script(answer('po_done', ASKED));
       const done = randomUUID();
       await run(fake, {
         operation: 'createPayout',
         input: { operationId: done, payeeReference: 'acct_1', amount: USD(ASKED) },
       });
-      expect(await ask(fake, done)).toEqual({ kind: 'NOT_PENDING' });
       expect(fake.scripts.getPayoutStatus.callCount).toBe(0);
+      // review M1: an accepted payout whose call is settled is read too, by its reference
+      fake.scripts.getPayoutStatus.script(shows('SUCCEEDED', 'po_done', ASKED));
+      expect(await ask(fake, done)).toMatchObject({ kind: 'READ', finding: 'PAID' });
+      expect(await row(done)).toMatchObject({ state: 'SUCCEEDED', settled_by: 'ANSWER' });
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'));
+      const lost = randomUUID();
+      await run(fake, {
+        operation: 'createPayout',
+        input: { operationId: lost, payeeReference: 'acct_1', amount: USD(ASKED) },
+      });
+      expect(await ask(fake, lost)).toEqual({ kind: 'NOT_ACCEPTED' });
 
       const { operationId, reference } = await pendingPayout(fake);
       await expect(db().transaction(() => ask(fake, operationId))).rejects.toThrow(/transaction/);

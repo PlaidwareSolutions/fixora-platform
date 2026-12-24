@@ -154,7 +154,7 @@ async function handSilentToPerson(
     if (intent === undefined) throw new Error('payout sweep: the intent vanished');
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout?.state !== 'RELEASED') return undefined;
-    if ((await openSilenceItem(runtime, tx, operationId)) !== undefined) return undefined;
+    if ((await openSilenceItem(runtime, tx, intent)) !== undefined) return undefined;
     await openItemForRelease(runtime, tx, { intent, payout }, 'PROVIDER_OUTCOME_UNKNOWN', {
       actor: RECONCILE_PAYMENTS_ACTOR,
     });

@@ -600,9 +600,9 @@ Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) an
 
 Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-COM-002-plan.md`, Part 13. The text above is unchanged except where it says so; this amendment adds to it.
 
-- **Section 7: `ReconcilePayout` also serves a silent payout.** The provider accepted it (`PENDING`) and reported neither paid nor failed. Either its release is still open and handed to a person, or it is `RELEASED`. `READ` keeps what the provider shows for exactly that payout; the latest answer replaces the earlier one. `CONFIRM` applies what the latest read found: paid (released first, if it was not) or failed. Nobody types a result.
+- **Section 7: `ReconcilePayout` also serves a silent payout.** The provider accepted it and reported neither paid nor failed. Either its release is still open, its call `PENDING`, and handed to a person, or it is `RELEASED`, however its call was settled. `READ` keeps what the provider shows for exactly that payout; the latest answer replaces the earlier one. `CONFIRM` applies what the latest read found: paid (released first, if it was not) or failed. Nobody types a result. `CONFIRM` names the read it confirms (`provider_read_id`) and is refused when a newer one replaced it.
 - **What counts.** Only a paid, failed or canceled payout with the recorded reference and the asked amount. Anything else changes nothing.
-- **Webhooks stay the ordinary flow.** One that disagrees with a read nobody has confirmed moves nothing, reaches a person and blocks the confirmation.
+- **Webhooks stay the ordinary flow.** One that disagrees with a read nobody has confirmed moves nothing, reaches a person and blocks the confirmation. A paid report that arrives while a failure was reported and not applied moves nothing either.
 - **A paid report before the created one** is applied as released, then paid. It no longer needs a person.
 - **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
 - **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.

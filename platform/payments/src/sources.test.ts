@@ -54,12 +54,12 @@ const MINT = /\bmintPaymentFact\b/;
 const TEST_ONLY =
   /\btestPaymentFact\b|\bcreateScriptedPaymentProvider\b|platform-payments\/testing/;
 const WEBHOOK_READER = /\b(readPaymentWebhook|settleCallFromWebhook)\b/;
-// pending-payouts: a person's status read of a silent payout (G-COM-002-10; PC-7's third source)
+// silent-payouts: a person's status read of a silent payout (G-COM-002-10; PC-7's third source)
 const MINTING_MODULES = [
   'facts',
   'record',
   'reads',
-  'pending-payouts',
+  'silent-payouts',
   'webhook-facts',
   'testing',
 ].map((name) => `platform/payments/src/${name}.ts`);
@@ -145,7 +145,7 @@ const callersOf = (pattern: RegExp): string[] =>
 const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
 const REGISTER = /\bregisterPaymentProviders\b/;
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readPayeeStatus|readPaymentCall|rejoinPaymentFact|isPaymentCallInLease|restoreRecordedWebhookFact|settleFromRecordedEvent|readPendingPayout|latestPendingPayoutRead)\b/;
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readPayeeStatus|readPaymentCall|rejoinPaymentFact|isPaymentCallInLease|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|latestSilentPayoutRead)\b/;
 const STEPS =
   /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
 const VERIFY = /\bverifyDelivery\b/;

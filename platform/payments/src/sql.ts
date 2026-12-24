@@ -73,12 +73,12 @@ export const READ_WEBHOOK_RECEIPT_SQL =
   "SELECT 1 AS found FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 AND status = 'completed'";
 
 /**
- * G-COM-002-10 (ADR-0019 PC-5, amendment 2026-12-24): a person's read of a pending payout, kept apart
- * from the call's row. The start is read as text, so its microseconds order two reads; the insert
- * writes nothing unless the call is still a pending payout.
+ * G-COM-002-10 (ADR-0019 PC-5, amendment 2026-12-24): a person's read of a payout never reported on, kept
+ * apart from the call's row. The start is read as text, so its microseconds order two reads; the insert
+ * writes nothing unless the call is a payout the provider accepted.
  */
 export const READ_STARTED_SQL = 'SELECT clock_timestamp()::text AS started_at';
 export const INSERT_PAYOUT_READ_SQL =
-  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state = 'PENDING'";
+  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
 export const LATEST_PAYOUT_READ_SQL =
-  'SELECT finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';

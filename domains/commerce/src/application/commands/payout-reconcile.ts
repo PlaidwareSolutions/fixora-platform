@@ -2,7 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
   type PaymentProviderFact,
-  latestPendingPayoutRead,
+  latestSilentPayoutRead,
   readPaymentCall,
 } from '@fixora/platform-payments';
 
@@ -67,7 +67,8 @@ import {
  * G-COM-002-10 (ADR-0019 PC-5, amendment 2026-12-24): both also serve a payout the provider accepted
  * and never reported on, its release handed to a person or already `RELEASED`. `READ` keeps what the
  * provider shows; `CONFIRM` applies what the LATEST read found (paid: released if it was not, then
- * paid; failed: failed), unless a report says otherwise (`REPORT_DISAGREES`).
+ * paid; failed: failed), unless a report says otherwise (`REPORT_DISAGREES`). That `CONFIRM` names the
+ * read (`provider_read_id`); one replaced since is refused (`READ_REPLACED`).
  *
  * Never the payer of the payment and never a member of the company being paid. `expected_version`
  * is the payout's.
@@ -78,6 +79,8 @@ export interface ReconcilePayoutInput {
   readonly operationId: unknown;
   readonly action: unknown;
   readonly reason: unknown;
+  /** CONFIRM of a payout never reported on: the id of the read being confirmed (review M3). */
+  readonly providerReadId?: unknown;
   readonly expectedVersion?: unknown;
 }
 
@@ -146,20 +149,23 @@ async function confirmRead(
     readonly payout: Payout;
     readonly intent: PayoutReleaseIntent;
     readonly reason: string;
+    readonly providerReadId: string | null;
   },
 ): Promise<PayoutCommandResult> {
   const name = 'ReconcilePayout';
   const { actor, payout, intent } = input;
   const operationId = intent.operationId;
-  const read = await latestPendingPayoutRead(tx, operationId);
+  const read = await latestSilentPayoutRead(tx, operationId);
   const fact = read?.fact ?? null;
   if (read === undefined || fact === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  // review M3: the person confirms the read they saw, never one a colleague made since
+  if (input.providerReadId === null) throw requestInvalid(['provider_read_id']);
+  if (input.providerReadId !== read.id) throw notApplicable('READ_REPLACED');
   if (await reportDisagreesWith(runtime, tx, payout, intent, fact)) {
     throw notApplicable('REPORT_DISAGREES');
   }
   const itemId =
-    (await openSilenceItem(runtime, tx, operationId)) ??
-    intent.reconciliationItemId ??
+    (await openSilenceItem(runtime, tx, intent)) ??
     (await openItemForRelease(runtime, tx, { intent, payout }, 'CONFIRMATION_REQUIRED', {
       actor: personActor(actor),
       fact,
@@ -203,6 +209,7 @@ async function confirmRead(
       reconciliation_item_id: itemId,
       confirmed_by_user_id: actor.userId,
       provider_read: read.finding,
+      provider_read_id: read.id,
       provider_read_at: read.readAt.toISOString(),
       result: 'APPLIED',
     },
@@ -227,6 +234,10 @@ export async function reconcilePayoutCommand(
     const action = input.action;
     if (action !== 'READ' && action !== 'CONFIRM') throw requestInvalid(['action']);
     const reason = reasonText(input.reason);
+    const providerReadId =
+      input.providerReadId === undefined ? null : readId(input.providerReadId, 'provider_read_id');
+    // only a confirmation names a read
+    if (action === 'READ' && providerReadId !== null) throw requestInvalid(['provider_read_id']);
     requireProviders(runtime);
     const payout = await loadPayoutForStaff(runtime, tx, payoutId);
     requireExpectedVersion(payout.version, input.expectedVersion);
@@ -262,8 +273,10 @@ export async function reconcilePayoutCommand(
     if (silent) {
       // a report applied since the payout was read above moved it: the person looks again
       requireExpectedVersion(current.version, input.expectedVersion);
-      return confirmRead(runtime, tx, { actor, payout: current, intent, reason });
+      return confirmRead(runtime, tx, { actor, payout: current, intent, reason, providerReadId });
     }
+    // a read was named and there is none to confirm any more
+    if (providerReadId !== null) throw notApplicable('READ_REPLACED');
 
     // CONFIRM: PC-5a option B. The recorded result, from the call record (PC-8)
     const result = await readPaymentCall(tx, operationId);

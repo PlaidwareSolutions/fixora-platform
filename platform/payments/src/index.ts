@@ -117,12 +117,12 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { latestPendingPayoutRead, readPendingPayout } from './pending-payouts.js';
+export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 export type {
-  PendingPayoutFinding,
-  PendingPayoutRead,
-  PendingPayoutReadOutcome,
-} from './pending-payouts.js';
+  SilentPayoutFinding,
+  SilentPayoutRead,
+  SilentPayoutReadOutcome,
+} from './silent-payouts.js';
 export {
   PAYMENT_CALLS_TABLE,
   PAYMENT_CALL_AMOUNTS_TABLE,
