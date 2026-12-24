@@ -62,6 +62,19 @@ S-1 to S-3 can be one small Commerce change: three reads, no migration, event, c
 
 Step 1 does not wait for the server gaps. It does wait for D-3, which decides how every money action is sent.
 
+## 4a. Update 2026-12-24
+
+- **D-3 is decided: straight from the payment.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-staff-money-actions.md`. The action controls may be built.
+- **S-1 to S-3 are in pull request #761,** in review. `provider_answer` is never null there: it has seven statuses (`NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED`, `DECLINED`), and the screen words each one. An open item may name no payment and no payout (G-COM-004-9): it is listed without a link.
+
+| ID | Topic | Decision | Rejected |
+| --- | --- | --- | --- |
+| D-15 | **A release that is still pending** | A payout can stay `RELEASE_PENDING` when the safety reads gave no answer (review of #749). The server lets only the same person ask again, with the same request key. The screen keeps that key across a reload, in the tab's session storage, tied to the person and the payout, and offers "Ask again" with it. The key is never in a URL, a log or a report. It is removed when the payout leaves `RELEASE_PENDING` and at sign-out. **A new key is never made for a release that is still pending.** Without the key, the payout reads as waiting for a person and has no button that pretends to fix it | A new key, or a button that the server will refuse |
+
+To settle when it is built: a repeated request must equal the first one, reason included. What must be kept beside the key follows from the server's comparison, and the privacy test of section 5 names exactly that one stored entry. What becomes of a stranded payout is an open owner question (G-COM-005-9).
+
+Two more hand breaks: a new key made for a pending release; "Ask again" offered without the kept key.
+
 ## 5. Acceptance criteria to tests
 
 | Criterion | Tests |

@@ -1037,6 +1037,7 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **Options.** (A) The workbench calls Commerce's staff commands, which already require the sign-in within 15 minutes and a reason and write the audit record. (B) Commerce kinds are declared first, with an amount in the recorded input and a closed list of money reasons.
 - **Recommendation.** A.
 - **Placeholder.** No money action is sent until this is answered.
+- **Answered 2026-12-24: A,** by a part-owner (`docs/01-business/founder-decisions/owner-decision-2026-12-24-staff-money-actions.md`). Closed.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
