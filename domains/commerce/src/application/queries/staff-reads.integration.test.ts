@@ -1,0 +1,296 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import type { Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  scriptedFailure,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
+import {
+  STAFF,
+  type World,
+  composeFor,
+  followUpOf,
+  newWorld,
+  person,
+  seedJob,
+  seedPayeeReference,
+  seedProfile,
+  usd,
+} from '../commands/application.test-support.js';
+import { providerAnswerOf } from './provider-answer.js';
+
+/**
+ * FIX-OPSW-008, the server reads: what the provider answered to each request of a payment, and the
+ * open reconciliation items, on a real PostgreSQL with the scripted provider. Every amount is a test
+ * value. The payout half is in `payouts.integration.test.ts`.
+ */
+const PROVIDER_TIME = new Date('2026-11-27T09:59:58.000Z');
+const PRICE = 12_550n;
+
+describe('FIX-OPSW-008: the staff payment reads', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      handle.inTx(work),
+    );
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    app = composeFor(handle.db(), world, fake.providers);
+  });
+
+  /** A payment whose authorization is recorded and not yet sent. */
+  async function asked(): Promise<{ paymentId: string; followUp: FollowUp }> {
+    const job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    await inTx((tx) => seedPayeeReference(tx, job, fake.providers.provider));
+    const created = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const { payment } = created.data;
+    const result = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    return { paymentId: payment.id, followUp: followUpOf(result) };
+  }
+  const answerOf = async (paymentId: string) =>
+    (await app.queries.getPaymentAsStaff(paymentId)).intents.map((i) => i.provider_answer);
+  const plain = (status: string) => ({ status, amount: null, needs_confirmation: false });
+
+  describe('provider_answer', () => {
+    test('a request nobody sent yet is NOT_ASKED, and one being sent is IN_PROGRESS', async () => {
+      const { paymentId, followUp } = await asked();
+      expect(await answerOf(paymentId)).toEqual([plain('NOT_ASKED')]);
+      // the view is read from inside the provider call, so the call is really running
+      const during: unknown[] = [];
+      const watched = registerPaymentProviders({
+        payouts: fake.payouts,
+        gateway: {
+          ...fake.gateway,
+          authorize: async (input, context) => {
+            during.push(...(await answerOf(paymentId)));
+            return fake.gateway.authorize(input, context);
+          },
+        },
+      });
+      fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+      await composeFor(handle.db(), world, watched).providerCalls.advance(followUp);
+      expect(during).toEqual([plain('IN_PROGRESS')]);
+      expect(await answerOf(paymentId)).toEqual([plain('UNKNOWN')]);
+    });
+
+    test.each([
+      ['UNKNOWN', scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize')],
+      ['NOT_APPLIED', scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize')],
+      ['NOT_APPLIED', scriptedFailure(PROVIDER_REJECTED, 'authorize')],
+      [
+        'PENDING',
+        succeed({
+          status: 'PENDING' as const,
+          providerReference: 'pi_needle_pending',
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      ],
+      [
+        'DECLINED',
+        succeed({
+          status: 'DECLINED' as const,
+          providerReference: 'pi_needle_declined',
+          amount: usd(PRICE),
+          occurredAt: PROVIDER_TIME,
+        }),
+      ],
+    ] as const)('%s is said as itself, with no amount and no reference', async (status, script) => {
+      const { paymentId, followUp } = await asked();
+      fake.scripts.authorize.script(script);
+      await app.providerCalls.advance({ ...followUp, paymentMethodReference: 'pm_test_1' });
+      expect(await answerOf(paymentId)).toEqual([plain(status)]);
+      expect(JSON.stringify(await app.queries.getPaymentAsStaff(paymentId))).not.toMatch(
+        /needle|pm_test|acct_|PROVIDER_REJECTED/,
+      );
+    });
+
+    test('the ordinary answer is CONFIRMED with its amount and needs nobody', async () => {
+      const { paymentId, followUp } = await asked();
+      fake.scripts.authorize.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 'pi_needle_1',
+          amount: usd(PRICE),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await app.providerCalls.advance(followUp);
+      const view = await app.queries.getPaymentAsStaff(paymentId);
+      expect(view.intents[0]?.provider_answer).toEqual({
+        status: 'CONFIRMED',
+        amount: { amount_minor: 12_550, currency: 'USD' },
+        needs_confirmation: false,
+      });
+      expect(view.payouts).toEqual([]);
+      expect(view.payouts_truncated).toBe(false);
+      expect(JSON.stringify(view)).not.toMatch(/needle/);
+    });
+
+    test('a lost answer found by a read is CONFIRMED and says that a person must confirm it, while the item keeps its first kind', async () => {
+      const { paymentId, followUp } = await asked();
+      fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+      await app.providerCalls.advance(followUp);
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'AUTHORIZATION',
+          status: 'SUCCEEDED',
+          providerReference: 'pi_needle_2',
+          amount: usd(PRICE),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      const { version } = await app.queries.getPaymentAsStaff(paymentId);
+      const read = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          operationId: followUp.operationId,
+          action: 'READ',
+          reason: 'the authorization answer was lost',
+          expectedVersion: version,
+        }),
+      );
+      await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+      const view = await app.queries.getPaymentAsStaff(paymentId);
+      expect(view.state).toBe('AUTHORIZATION_PENDING');
+      expect(view.reconciliation_items[0]?.kind).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      expect(view.intents[0]?.provider_answer).toEqual({
+        status: 'CONFIRMED',
+        amount: { amount_minor: 12_550, currency: 'USD' },
+        needs_confirmation: true,
+      });
+    });
+
+    test('a recorded call of another request is never shown as this request’s answer', async () => {
+      const { followUp } = await asked();
+      fake.scripts.authorize.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 'pi_needle_3',
+          amount: usd(PRICE),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await app.providerCalls.advance(followUp);
+      const ask = { operationId: followUp.operationId, operation: 'authorize' as const };
+      const of = (change: object) =>
+        inTx((tx) => providerAnswerOf(tx, { ...ask, amount: usd(PRICE), ...change }));
+      expect((await of({})).status).toBe('CONFIRMED');
+      expect(await of({ amount: usd(PRICE + 1n) })).toEqual(plain('UNKNOWN'));
+      expect(await of({ operation: 'capture' })).toEqual(plain('UNKNOWN'));
+    });
+  });
+
+  describe('the open reconciliation items', () => {
+    const item = (minute: number, about: { paymentId?: string } = {}) =>
+      inTx((tx) =>
+        reconciliationRepository.createReconciliationItem(tx, {
+          kind: 'TEST_ITEM',
+          difference: usd(-5n),
+          // before every other suite's items, so that these come first
+          detectedAt: new Date(Date.UTC(2020, 0, 1, 0, minute)),
+          ...about,
+        }),
+      );
+    const resolve = (id: string, version: number) =>
+      inTx((tx) =>
+        reconciliationRepository.resolveReconciliationItem(tx, {
+          id,
+          version,
+          resolvedByUserId: STAFF,
+          resolvedAt: new Date(),
+        }),
+      );
+
+    test('oldest first, with the payment or with neither id, and no resolved item', async () => {
+      const { paymentId } = await asked();
+      const second = await item(2, { paymentId });
+      const first = await item(1);
+      const closed = await item(0);
+      await resolve(closed.id, closed.version);
+      const { items } = await app.queries.listReconciliationItems('OPEN');
+      expect(items.map((i) => i.id).slice(0, 2)).toEqual([first.id, second.id]);
+      expect(items[0]).toEqual({
+        id: first.id,
+        kind: 'TEST_ITEM',
+        status: 'OPEN',
+        difference: { amount_minor: -5, currency: 'USD' },
+        detected_at: '2020-01-01T00:01:00.000Z',
+        version: 1,
+        payment_id: null,
+        payout_id: null,
+      });
+      expect(items[1]?.payment_id).toBe(paymentId);
+      expect(items.some((i) => i.id === closed.id)).toBe(false);
+      await resolve(first.id, first.version);
+      await resolve(second.id, second.version);
+    });
+
+    test('at most 50, and it says when more exist', async () => {
+      // this suite's own open items are all counted, whatever the tests before left open
+      const open = async () => {
+        const { rows } = await inTx((tx) =>
+          tx.query<{ n: number }>(
+            "SELECT count(*)::int AS n FROM commerce.reconciliation_items WHERE status = 'OPEN'",
+          ),
+        );
+        return rows[0]?.n ?? 0;
+      };
+      const made = [];
+      while ((await open()) < 50) made.push(await item(10 + made.length));
+      const full = await app.queries.listReconciliationItems('OPEN');
+      expect([full.items.length, full.truncated]).toEqual([50, false]);
+      made.push(await item(9));
+      const over = await app.queries.listReconciliationItems('OPEN');
+      expect([over.items.length, over.truncated]).toEqual([50, true]);
+      for (const one of made) await resolve(one.id, one.version);
+    });
+
+    test.each([undefined, null, '', 'open', 'RESOLVED', ['OPEN']])(
+      'any other status is refused: %s',
+      async (status) => {
+        const refused = await appRejection(app.queries.listReconciliationItems(status));
+        expect(refused.code).toBe('COMMERCE_REQUEST_INVALID');
+        expect(refused.details).toEqual({ fields: ['status'] });
+      },
+    );
+  });
+});

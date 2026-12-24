@@ -127,6 +127,7 @@ listPartners
 listPendingScopeChanges
 listPolicies
 listPolicyVersions
+listReconciliationItems
 listRefusedCompletions
 listRiskQueue
 listRoleAssignments

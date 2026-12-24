@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import type { CommerceApplication } from '@fixora/domain-commerce/application';
 import { describe, expect, test } from 'vitest';
 
+import type { ApiRequest } from '../http/router.js';
 import { stubCommerceRoutes } from '../test-support/domains.js';
 import { commerceRoutes } from './commerce.js';
 
@@ -38,6 +40,8 @@ const OPERATIONS = [
   'reconcilePayment',
   'resolveReconciliationItem',
   'getPaymentAsStaff',
+  // FIX-OPSW-008: the open reconciliation items
+  'listReconciliationItems',
   // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
   'evaluatePayoutEligibility',
   'releasePayout',
@@ -109,7 +113,7 @@ const CARD_DATA =
   /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
-  test('the routes are exactly the sixteen published operations', () => {
+  test('the routes are exactly the published operations', () => {
     expect(
       commerceRoutes(stubCommerceRoutes())
         .map((r) => r.operationId)
@@ -185,6 +189,40 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     });
     expect(access.getPayoutAsStaff?.permission?.key).toBe('payment.staff-read');
     expect(access.getPayoutAsStaff?.recentAuthentication).not.toBe(true);
+    // FIX-OPSW-008
+    expect(access.listReconciliationItems?.permission?.key).toBe('payment.staff-read');
+    expect(access.listReconciliationItems?.recentAuthentication).not.toBe(true);
+  });
+});
+
+describe('FIX-OPSW-008: the filter of the open reconciliation items is closed', () => {
+  const asked: unknown[] = [];
+  const route = commerceRoutes({
+    application: {
+      queries: {
+        listReconciliationItems: (status: unknown) => {
+          asked.push(status);
+          return Promise.resolve({ items: [], truncated: false });
+        },
+      },
+    } as unknown as CommerceApplication,
+  }).find((r) => r.operationId === 'listReconciliationItems');
+  const get = (query: string) =>
+    route?.handle({ params: {}, query: new URLSearchParams(query) } as unknown as ApiRequest);
+
+  test('one status reaches the query; a missing or repeated one never reads as OPEN', async () => {
+    await get('status=OPEN');
+    await get('');
+    await get('status=OPEN&status=OPEN');
+    expect(asked).toEqual(['OPEN', null, null]);
+  });
+
+  test('an unknown parameter is refused', async () => {
+    asked.length = 0;
+    await expect(get('status=OPEN&payment_id=x')).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+    });
+    expect(asked).toEqual([]);
   });
 });
 

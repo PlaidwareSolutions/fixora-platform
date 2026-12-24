@@ -3059,6 +3059,7 @@ export type PayoutReleaseRequestStatus = {
     readonly found: "PAID" | "FAILED" | "NOTHING";
     readonly read_at: string;
   } | null;
+  readonly provider_answer: ProviderAnswer;
 };
 
 /** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
@@ -3156,6 +3157,7 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly id: string;
@@ -3175,6 +3177,39 @@ export type StaffPaymentResponse = {
     readonly opened_at: string;
     readonly resolved_at: string | null;
   }>;
+  readonly payouts: ReadonlyArray<{
+    readonly id: string;
+    readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+    readonly version: number;
+    readonly amount: Money;
+    readonly state_changed_at: string;
+  }>;
+  readonly payouts_truncated: boolean;
+};
+
+/** FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline. CONFIRMED and DECLINED: the recorded answer. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text. */
+export type ProviderAnswer = {
+  readonly status: "NOT_ASKED" | "IN_PROGRESS" | "PENDING" | "NOT_APPLIED" | "UNKNOWN" | "CONFIRMED" | "DECLINED";
+  readonly amount: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
+  readonly needs_confirmation: boolean;
+};
+
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match. */
+export type ReconciliationItemListResponse = {
+  readonly items: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "OPEN" | "RESOLVED";
+    readonly difference: SignedMoney;
+    readonly detected_at: string;
+    readonly version: number;
+    readonly payment_id: string | null;
+    readonly payout_id: string | null;
+  }>;
+  readonly truncated: boolean;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -5908,6 +5943,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GrantPropertyAccessRequest;
     readonly data: PropertyAccessGrantResponse;
+  };
+  readonly listReconciliationItems: {
+    readonly params: undefined;
+    readonly query: { readonly status: "OPEN"; };
+    readonly body: undefined;
+    readonly data: ReconciliationItemListResponse;
   };
   readonly listRefusedCompletions: {
     readonly params: undefined;

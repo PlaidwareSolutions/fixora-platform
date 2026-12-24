@@ -43,9 +43,17 @@ import {
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
 import { createManualActionPorts } from '../bootstrap.js';
+import { createDiagnosisCaseOwnerReader } from '@fixora/domain-diagnosis-ai/application';
+import {
+  createContactFactsAdapter,
+  createDeliveryAddressAdapter,
+  createEngagementWorker,
+  validateDeliverySettings,
+} from '@fixora/domain-engagement/application';
 import {
   ESCALATION_REASONS,
   composeOperationsApplication,
+  createOperationsCaseIntake,
 } from '@fixora/domain-operations/application';
 import { composeGrowthApplication } from '@fixora/domain-growth/application';
 import {
@@ -572,12 +580,21 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // through `POST /service/consumers` (off by default: the specs that create their work order through
   // the staff route keep the H-9 shape of FIX-SVC-004)
   let serviceConsumers: typeof consumers = [];
+  // FIX-VS-010 Part 2a: the Engagement consumers of `fixora-worker` (a producer's event makes the
+  // homeowner's notice) and the Operations case intake (a final failure opens a case), switched the
+  // same way through `POST /engagement/consumers` (off by default: no earlier spec gets a notice)
+  let engagementConsumers: typeof consumers = [];
   const dispatcher = createOutboxDispatcher({
     database,
     logger,
     publisher: {
       async publish(event) {
-        for (const consumer of [...consumers, ...fulfillmentConsumers, ...serviceConsumers]) {
+        for (const consumer of [
+          ...consumers,
+          ...fulfillmentConsumers,
+          ...serviceConsumers,
+          ...engagementConsumers,
+        ]) {
           if (consumer.eventType !== event.event_type) continue;
           if (!consumer.versions.includes(event.event_version)) continue;
           await database.transaction((tx) =>
@@ -926,6 +943,47 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       composeFulfillmentApplication({ database: decisionDatabase, logger, outbox }).lookups,
     ),
   });
+  // FIX-VS-010 Part 2a (plan P2a-4, P2a-5): the Engagement worker and the Operations case intake,
+  // wired as `fixora-worker` wires them (`apps/worker/src/engagement-composition.ts`, which an
+  // application may not import): contact facts and recipients on the decision pool, the worker's
+  // engineering settings, no email channel, promotional delivery off. The jobs run ON DEMAND
+  // (`POST /engagement/jobs/run`) in place of the worker's one-minute schedule.
+  const caseOwners = createDiagnosisCaseOwnerReader({ database: decisionDatabase });
+  const decisionServiceLookups = composeServiceApplication({
+    database: decisionDatabase,
+    logger,
+    outbox, // never used: only the lookups of this instance are read
+  }).lookups;
+  const engagementWorker = createEngagementWorker({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    contactFacts: createContactFactsAdapter(identityFacade),
+    deliveryAddress: createDeliveryAddressAdapter(identityFacade),
+    recipients: Object.freeze({
+      diagnosticCaseOwner: async (id: string) => (await caseOwners.caseOwner(id)) ?? null,
+      serviceRequestRequester: async (id: string) =>
+        (await decisionFulfillmentLookups.requestFacts(id))?.requesterUserId ?? null,
+      workOrderServiceRequest: async (id: string) =>
+        (await decisionServiceLookups.workOrderFacts(id))?.serviceRequestId ?? null,
+    }),
+    ...validateDeliverySettings(
+      { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },
+      {
+        maxAttempts: 3,
+        settingsVersion: 1,
+        backoffBaseMs: 60_000,
+        backoffMaxMs: 900_000,
+        staleSentAfterMs: 900_000,
+      },
+    ),
+  });
+  const engagementJobs = {
+    send: engagementWorker.sendNotificationJob,
+    retry: engagementWorker.retryDeliveryJob,
+  } as const;
+  const operationsIntake = createOperationsCaseIntake({ outbox, logger });
   const server = createApiServer({
     router: createRouter(
       apiRoutes(
@@ -1637,6 +1695,100 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             notification_id: notificationId,
             state: sent.data.notification.state,
           });
+          return;
+        }
+        // FIX-VS-010 Part 2a: the worker's Engagement consumers and the Operations case intake, on or
+        // off (off by default)
+        if (request.method === 'POST' && url.pathname === '/engagement/consumers') {
+          const body = (await readJson(request)) as { on?: unknown };
+          if (typeof body.on !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          engagementConsumers = body.on
+            ? [...engagementWorker.consumers, ...operationsIntake.consumers]
+            : [];
+          send(response, 204, {});
+          return;
+        }
+        // FIX-VS-010 Part 2a: one run of the worker's SendNotification or RetryDelivery job
+        if (request.method === 'POST' && url.pathname === '/engagement/jobs/run') {
+          const body = (await readJson(request)) as { job?: unknown };
+          if (body.job !== 'send' && body.job !== 'retry') {
+            send(response, 400, {});
+            return;
+          }
+          const job = engagementJobs[body.job];
+          const correlationId = randomUUID();
+          const result = await runWithContext(
+            { request_id: `job-${randomUUID()}`, correlation_id: correlationId },
+            () =>
+              job.run({
+                signal: new AbortController().signal,
+                correlationId,
+                runBoundMs: 30_000,
+                boundReached: () => false,
+              }),
+          );
+          send(response, 200, { job: job.name, correlation_id: correlationId, result });
+          return;
+        }
+        // FIX-VS-010 Part 2a (plan D-7, P2a-6): the channel stand-in. The in-app channel does not fail,
+        // so a queued notice is sent through Engagement's own command and the channel's answer is a
+        // permanent failure; what follows (RetryDelivery, the event, the case) is the real path
+        if (request.method === 'POST' && url.pathname === '/engagement/channel-answer') {
+          const body = (await readJson(request)) as { notification_id?: unknown };
+          const notificationId = body.notification_id;
+          const sender = SYSTEM_ACTORS.entries.find(
+            (e) => e.key === 'engagement.send-notification',
+          );
+          if (typeof notificationId !== 'string' || sender === undefined) {
+            send(response, 400, {});
+            return;
+          }
+          const actor = { type: 'system' as const, id: sender.actor_id };
+          const sent = await inContext(() =>
+            database.transaction((tx) =>
+              engagementApplication.commands.sendMessage(tx, {
+                actor,
+                operationId: randomUUID(),
+                notificationId,
+              }),
+            ),
+          );
+          await inContext(() =>
+            database.transaction((tx) =>
+              engagementApplication.commands.recordDeliveryStatus(tx, {
+                actor,
+                operationId: randomUUID(),
+                notificationId,
+                deliveryAttemptId: sent.data.delivery_attempt_id,
+                outcome: 'FAILED_PERMANENT',
+              }),
+            ),
+          );
+          send(response, 204, {});
+          return;
+        }
+        // FIX-VS-010 Part 2a: read-only evidence, the notices one event made (ids, codes and counts;
+        // never an address or a word of a notice)
+        if (request.method === 'GET' && url.pathname === '/engagement/rows') {
+          const eventId = url.searchParams.get('source_event_id') ?? '';
+          if (!/^[0-9a-f-]{36}$/.test(eventId)) {
+            send(response, 400, {});
+            return;
+          }
+          const rows = await database.transaction((tx) =>
+            tx.query(
+              `SELECT n.id, n.notification_type, n.channel, n.state, n.withheld_reason,
+                      n.related_record_type, n.related_record_id,
+                      (SELECT count(*)::int FROM engagement.delivery_attempts d
+                        WHERE d.notification_id = n.id) AS attempts
+                 FROM engagement.notifications n WHERE n.source_event_id = $1 ORDER BY n.id`,
+              [eventId],
+            ),
+          );
+          send(response, 200, { notices: rows.rows });
           return;
         }
         // FIX-VS-004 Part 2a: the worker's Fulfillment consumers on or off (off by default)
