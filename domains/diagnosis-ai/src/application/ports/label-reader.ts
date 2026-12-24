@@ -1,0 +1,53 @@
+import type { LabelPhotoType } from '../../domain/value-objects/label-read.js';
+
+/**
+ * The label reader port, `ExtractEquipmentIdentity` of the Day-4 target architecture section 18
+ * (FIX-DIAG-013 D-1; ADR-0011 S2, S6). One still photo in, one raw answer out. The answer is
+ * `unknown` on purpose: `judgeReading` judges it, so no adapter can vouch for its own output. An
+ * adapter keeps no photo and logs no value. A rejection, or an abort, is a failed read.
+ */
+export interface LabelPhoto {
+  readonly bytes: Uint8Array;
+  readonly type: LabelPhotoType;
+}
+
+export interface LabelReaderPort {
+  readLabel(photo: LabelPhoto, signal: AbortSignal): Promise<unknown>;
+}
+
+/**
+ * May this person have a label read, for this subject? Both are asked at decision time and never
+ * cached; a rejection means "unknown" and refuses. `mayRead` is the caller's relation to the home or
+ * the work order; `hasConsent` is the consent the read needs (OD-W12-04: until counsel answers, the
+ * homeowner's media capture consent, for a technician's photo too).
+ */
+export interface LabelSubject {
+  readonly userId: string;
+  readonly kind: 'PROPERTY' | 'WORK_ORDER';
+  readonly id: string;
+}
+
+export interface LabelAccessPort {
+  mayRead(subject: LabelSubject): Promise<boolean>;
+  hasConsent(subject: LabelSubject): Promise<boolean>;
+}
+
+/** The consumer's fake: answers what the test scripted and keeps no photo. */
+export interface ScriptedLabelReader extends LabelReaderPort {
+  readonly calls: number;
+}
+
+export function createScriptedLabelReader(
+  answer: (photo: LabelPhoto, signal: AbortSignal) => unknown,
+): ScriptedLabelReader {
+  let calls = 0;
+  return {
+    get calls() {
+      return calls;
+    },
+    async readLabel(photo, signal) {
+      calls += 1;
+      return Promise.resolve(answer(photo, signal));
+    },
+  };
+}

@@ -1,0 +1,129 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  type LabelAccessPort,
+  type LabelReaderPort,
+  createScriptedLabelReader,
+} from '../ports/label-reader.js';
+import { type LabelReadingDependencies, extractEquipmentIdentity } from './label-reading.js';
+
+const PHOTO = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3);
+const SUBJECT = { userId: 'user-1', kind: 'PROPERTY', id: 'property-1' } as const;
+const GOOD = {
+  make: { value: 'Acme Air', confidence: 'CLEAR' },
+  model: { value: 'AC-1200', confidence: 'CLEAR' },
+  serialNumber: null,
+};
+
+const access = (over: Partial<LabelAccessPort> = {}): LabelAccessPort => ({
+  mayRead: () => Promise.resolve(true),
+  hasConsent: () => Promise.resolve(true),
+  ...over,
+});
+const run = (over: Partial<LabelReadingDependencies> = {}, photo: Uint8Array = PHOTO) =>
+  extractEquipmentIdentity(
+    {
+      access: access(),
+      reader: createScriptedLabelReader(() => GOOD),
+      maxPhotoBytes: 1000,
+      timeoutMs: 1000,
+      ...over,
+    },
+    { subject: SUBJECT, photo },
+  );
+
+describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
+  test('a clear label answers a proposal, with the missing field missing', async () => {
+    expect(await run()).toEqual({ kind: 'READ', proposal: GOOD });
+  });
+
+  test('an unreadable label answers "could not read"', async () => {
+    const reader = createScriptedLabelReader(() => ({
+      make: null,
+      model: null,
+      serialNumber: null,
+    }));
+    expect(await run({ reader })).toEqual({ kind: 'COULD_NOT_READ' });
+  });
+
+  test.each<[string, Partial<LabelAccessPort>, string]>([
+    ['no relation', { mayRead: () => Promise.resolve(false) }, 'NOT_ALLOWED'],
+    ['no consent', { hasConsent: () => Promise.resolve(false) }, 'CONSENT_REQUIRED'],
+    [
+      'the relation unknown',
+      { mayRead: () => Promise.reject(new Error('down')) },
+      'CHECK_UNAVAILABLE',
+    ],
+    [
+      'the consent unknown',
+      { hasConsent: () => Promise.reject(new Error('down')) },
+      'CHECK_UNAVAILABLE',
+    ],
+    [
+      'an answer that is not a yes',
+      { mayRead: () => Promise.resolve('yes' as unknown as boolean) },
+      'NOT_ALLOWED',
+    ],
+  ])('%s is refused before any provider call', async (_name, over, kind) => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ access: access(over), reader })).toEqual({ kind });
+    expect(reader.calls).toBe(0);
+  });
+
+  test('a stranger is refused without the consent being read', async () => {
+    let asked = 0;
+    await run({
+      access: access({
+        mayRead: () => Promise.resolve(false),
+        hasConsent: () => {
+          asked += 1;
+          return Promise.resolve(true);
+        },
+      }),
+    });
+    expect(asked).toBe(0);
+  });
+
+  test('with no reader composed the answer is "not available"', async () => {
+    expect(await run({ reader: undefined })).toEqual({ kind: 'NOT_AVAILABLE' });
+  });
+
+  test.each<[string, Uint8Array, string]>([
+    ['an empty file', new Uint8Array(), 'EMPTY'],
+    ['a file over the limit', Uint8Array.from({ length: 1001 }, () => 0xff), 'TOO_LARGE'],
+    ['a document', new TextEncoder().encode('%PDF-1.7'), 'NOT_A_PHOTO'],
+  ])('%s is refused before any provider call', async (_name, photo, reason) => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ reader }, photo)).toEqual({ kind: 'PHOTO_REFUSED', reason });
+    expect(reader.calls).toBe(0);
+  });
+
+  test('a provider failure, thrown or rejected, is a failed read', async () => {
+    const throwing: LabelReaderPort = {
+      readLabel: () => {
+        throw new Error('canary-value');
+      },
+    };
+    const rejecting: LabelReaderPort = { readLabel: () => Promise.reject(new Error('canary')) };
+    for (const reader of [throwing, rejecting]) {
+      expect(await run({ reader })).toEqual({ kind: 'FAILED', reason: 'PROVIDER' });
+    }
+  });
+
+  test('malformed output is a failed read, never an empty success', async () => {
+    const reader = createScriptedLabelReader(() => ({ text: 'AC-1200' }));
+    expect(await run({ reader })).toEqual({ kind: 'FAILED', reason: 'MALFORMED' });
+  });
+
+  test('a reader that never answers is aborted and reported as a time-out', async () => {
+    let seen: AbortSignal | undefined;
+    const reader: LabelReaderPort = {
+      readLabel: (_photo, signal) => {
+        seen = signal;
+        return new Promise(() => undefined);
+      },
+    };
+    expect(await run({ reader, timeoutMs: 5 })).toEqual({ kind: 'FAILED', reason: 'TIMEOUT' });
+    expect(seen?.aborted).toBe(true);
+  });
+});
