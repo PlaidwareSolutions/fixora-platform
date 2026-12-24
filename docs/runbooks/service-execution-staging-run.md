@@ -21,20 +21,20 @@ No session, code, secret or one-time link goes into chat, a ticket or the run re
 
 | # | Must be true | How to check |
 | --- | --- | --- |
-| P1 | The owner has said who runs the session and who Staff A and Staff B are | the owner's written answer |
+| P1 | The owner has said who runs the session and who Staff A and Staff B are | Runner and Staff A named 2026-12-24 (a part-owner takes both); Staff B is chosen but their login is not confirmed |
 | P2 | The owner has approved a staff sign-in for the Staging script | `staff-sign-in.mjs --environment staging` is on `main`; see [Staff script](staff-script.md), "Before a run" |
 | P3 | `main` is green and Staging runs it | `node scripts/railway/smoke.mjs --environment staging`; the deployment list |
 | P4 | The dispatch run's own preconditions hold (its section "Before the session"), with a technician who is **not** the one its phase 11 suspended for good | Staff A: `getTechnicianEligibility`, `technicianId` |
 | P5 | The dispatch run's fixture policy versions are ACTIVE again (its phase 12 retired them) | Staff A: `listPolicies` |
 | P6 | **No** version of `service.completion-evidence` is ACTIVE | Staff A: `listPolicies` |
-| P7 | Gap G-VS-005-2b-1 (below) is answered | the owner's written answer |
+| P7 | Gap G-VS-005-2b-1 (below) is answered | answered 2026-12-24: option A |
 | P8 | The local rehearsal passed on the commit Staging runs | the CI run of that commit |
 
 ### Two steps no screen offers
 
 Found while this sheet was written, by reading the code; both concern the forced failure of FIX-VS-005 section 8 item 4.
 
-- **G-VS-005-2b-1: nobody can cancel a request in the middle of the work.** `cancelServiceRequest` exists in the API, but no homeowner screen calls it (the source scans of `apps/homeowner/src/lib/booking` and `lib/tracking` name it), and the staff script refuses it. So a stranded work order cannot be made on Staging through any supported path. Options for the owner: (A) accept the server-side proof (`apps/api/src/vs-005-service-execution.integration.test.ts`, test 7) for this one leg, and let phase 5 below stand as the Staging forced failure; (B) let the staff script send this one call with the synthetic homeowner's own session; (C) build a cancel button first, as a new requirement. **Recommended: A.** Phase 5 already ends in a recorded manual resolution, which is what the acceptance criterion asks.
+- **G-VS-005-2b-1: nobody can cancel a request in the middle of the work.** `cancelServiceRequest` exists in the API, but no homeowner screen calls it (the source scans of `apps/homeowner/src/lib/booking` and `lib/tracking` name it), and the staff script refuses it. So a stranded work order cannot be made on Staging through any supported path. Options for the owner: (A) accept the server-side proof (`apps/api/src/vs-005-service-execution.integration.test.ts`, test 7) for this one leg, and let phase 5 below stand as the Staging forced failure; (B) let the staff script send this one call with the synthetic homeowner's own session; (C) build a cancel button first, as a new requirement. **Decided 2026-12-24 (a part-owner): A.** Phase 5 already ends in a recorded manual resolution, which is what the acceptance criterion asks.
 - **G-VS-005-2b-2: the refusal for a missing completion rule leaves no record when the screen is opened after the rule is gone.** The screen then hides the button, so nothing is sent. Phase 5 gets the record by opening the confirmation first and retiring the version second. This order has not been rehearsed.
 
 ## The run
