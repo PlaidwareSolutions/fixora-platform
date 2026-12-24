@@ -32,7 +32,8 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-TECH-013 and FIX-CON-010 on a payout the SYSTEM created (their plans, section 0). The
  * homeowner creates and authorizes the payment over HTTP; Commerce's own commands, job and webhook
  * recorder capture it, create the payout and move it to `PAID`. After every move both reads are
- * asked over HTTP. No payout row is written by the test.
+ * asked over HTTP. No payout row is written by the test. A second payout is disputed, won, held for a
+ * second person, fails and is sent again.
  *
  * The API composes no payout job, fee version or risk port in this harness, so those run on a second
  * Commerce composition over the same database, with the scripted provider. The fee rate, the release
@@ -68,6 +69,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
   let workOrderId = '';
   /** A second completed job of the same technician, never paid: its payouts stay empty. */
   let unpaidWorkOrderId = '';
+  /** A third one, completed and paid only in the second test, whose payment is disputed. */
+  let disputedWorkOrderId = '';
   let commerce: ReturnType<typeof composeCommerceApplication>;
 
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -178,6 +181,7 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     workOrderId = await pricedWorkOrder(propertyId);
     // a technician's visits may not overlap
     unpaidWorkOrderId = await pricedWorkOrder(propertyId, 3);
+    disputedWorkOrderId = await pricedWorkOrder(propertyId, 6);
     await world.sql(
       `INSERT INTO commerce.payee_provider_references (payee_organization_id, provider, provider_payee_reference, recorded_at)
        VALUES ($1, $2, 'acct_fixture', now())`,
@@ -247,24 +251,28 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     );
     return completionId;
   }
-  /** Both completed jobs, whatever their order: the paid one with `payouts`, the other with none. */
-  function expectJobs(data: Readonly<Record<string, unknown>>, payouts: readonly unknown[]): void {
-    const jobs = data.jobs as readonly { work_order_id: string; payouts: unknown }[];
-    expect(jobs).toHaveLength(2);
-    expect(new Map(jobs.map((job) => [job.work_order_id, job.payouts]))).toEqual(
-      new Map([
-        [workOrderId, payouts],
-        [unpaidWorkOrderId, []],
-      ]),
-    );
+  /** What each read must answer now: every completed job with its payouts, and the whole report. */
+  const jobs = new Map<string, readonly unknown[]>();
+  let rows: readonly Readonly<Record<string, unknown>>[] = [];
+  async function bothAnswer(): Promise<void> {
+    const mine = await earnings(company.tech, company.id);
+    expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+    const listed = mine.data.jobs as readonly { work_order_id: string; payouts: unknown }[];
+    expect(listed).toHaveLength(jobs.size);
+    expect(new Map(listed.map((job) => [job.work_order_id, job.payouts]))).toEqual(jobs);
+    expect(JSON.stringify(mine.data)).not.toMatch(/amount|currency|10995|po_fixture|disput/i);
+    const all = await report(company.admin, company.id);
+    expect(all.status, JSON.stringify(all.body)).toBe(200);
+    expect(all.data.payouts).toEqual(rows);
+    expect(JSON.stringify(all.data)).not.toMatch(/po_fixture|pi_fixture|disput/i);
   }
 
   let lastChange = 0;
   /**
-   * Both reads show the one payout in `state`, with the time Commerce recorded for that change, later
-   * than the change before it; the technician's carries no amount.
+   * Both reads show the payout of `job` in `state`, with the time Commerce recorded for that change,
+   * later than the change before it; everything else they answer is as it was.
    */
-  async function bothRead(payoutId: string, state: string): Promise<void> {
+  async function bothRead(job: string, payoutId: string, state: string): Promise<void> {
     const [row] = await world.sql<{ state_changed_at: Date; created_at: Date }>(
       'SELECT state_changed_at, created_at FROM commerce.payouts WHERE id = $1',
       [payoutId],
@@ -273,43 +281,37 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     const changedAt = row.state_changed_at.toISOString();
     expect(row.state_changed_at.getTime()).toBeGreaterThan(lastChange);
     lastChange = row.state_changed_at.getTime();
-    const mine = await earnings(company.tech, company.id);
-    expect(mine.status, JSON.stringify(mine.body)).toBe(200);
-    expectJobs(mine.data, [{ status: state, status_changed_at: changedAt }]);
-    expect(JSON.stringify(mine.data)).not.toMatch(/amount|currency|10995|po_fixture/);
-    const all = await report(company.admin, company.id);
-    expect(all.status, JSON.stringify(all.body)).toBe(200);
-    expect(all.data.payouts).toEqual([
+    jobs.set(job, [{ status: state, status_changed_at: changedAt }]);
+    // newest first
+    rows = [
       {
         payout_id: payoutId,
-        work_order_id: workOrderId,
+        work_order_id: job,
         status: state,
         amount: PAID_OUT,
         recorded_at: row.created_at.toISOString(),
         status_changed_at: changedAt,
       },
-    ]);
-    expect(JSON.stringify(all.data)).not.toMatch(/po_fixture|pi_fixture/);
+      ...rows.filter((other) => other.payout_id !== payoutId),
+    ];
+    await bothAnswer();
   }
 
-  test('from the homeowner’s payment to PAID: each move shows in both reads, to the right people only', async () => {
-    // the homeowner, over HTTP
+  const staff = () => ({ type: 'user', userId: world.reviewer.userId }) as const;
+
+  /** The homeowner pays for the job over HTTP and staff capture it; the provider names it `charge`. */
+  async function captured(job: string, charge: string): Promise<string> {
+    const answer = () =>
+      succeed({ status: 'SUCCEEDED', providerReference: charge, amount: PRICE, occurredAt: AT });
     const created = await call(
       'createPayment',
       'POST',
-      `/work-orders/${workOrderId}/payments`,
+      `/work-orders/${job}/payments`,
       owner.principal,
     );
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const { id: paymentId, version } = created.data.payment as { id: string; version: number };
-    fake.scripts.authorize.script(
-      succeed({
-        status: 'SUCCEEDED',
-        providerReference: 'pi_fixture',
-        amount: PRICE,
-        occurredAt: AT,
-      }),
-    );
+    fake.scripts.authorize.script(answer());
     const asked = await call(
       'authorizePayment',
       'POST',
@@ -320,34 +322,26 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     expect(asked.status, JSON.stringify(asked.body)).toBe(202);
     const staffView = () => commerce.queries.getPaymentAsStaff(paymentId);
     await expect.poll(async () => (await staffView()).state).toBe('AUTHORIZED');
-
-    // staff capture it; the provider answers
-    const staff = { type: 'user', userId: world.reviewer.userId } as const;
     const authorizedVersion = (await staffView()).version;
     const capture = await inTx((tx) =>
       commerce.commands.capturePayment(tx, {
-        actor: staff,
+        actor: staff(),
         paymentId,
         expectedVersion: authorizedVersion,
         reason: 'the work is done',
       }),
     );
     if (capture.followUp === undefined) throw new Error('no follow-up');
-    fake.scripts.capture.script(
-      succeed({
-        status: 'SUCCEEDED',
-        providerReference: 'pi_fixture',
-        amount: PRICE,
-        occurredAt: AT,
-      }),
-    );
+    fake.scripts.capture.script(answer());
     expect(await commerce.providerCalls.advance(capture.followUp)).toMatchObject({
       kind: 'APPLIED',
     });
+    return paymentId;
+  }
 
-    // the technician's completion: the row the read lists, and the event Commerce consumes
-    const completionId = await completed(workOrderId);
-    await completed(unpaidWorkOrderId);
+  /** The technician completed the job: the row the read lists, and the event Commerce consumes. */
+  async function workCompleted(job: string): Promise<void> {
+    const completionId = await completed(job);
     const consumer = commerce.consumers.find((c) => c.name === 'commerce.work-completed');
     if (consumer === undefined) throw new Error('no consumer');
     await inTx((tx) =>
@@ -357,24 +351,21 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
         event_version: 1,
         payload: {
           technician_completion_id: completionId,
-          work_order_id: workOrderId,
+          work_order_id: job,
           completed_at: AT.toISOString(),
         },
       } as never),
     );
+  }
 
-    // before the payout exists: two jobs without one, and an empty report
-    const before = await earnings(company.tech, company.id);
-    expectJobs(before.data, []);
-    expect((await report(company.admin, company.id)).data.payouts).toEqual([]);
-
-    // the job creates the payout: the share less the card fee the provider shows
+  /** The jobs create the payout, the share less the card fee the provider shows, and hold it. */
+  async function heldPayout(job: string, paymentId: string, charge: string): Promise<string> {
     fake.scripts.getPaymentStatus.script(
       succeed({
         found: true,
         subject: 'CAPTURE',
         status: 'SUCCEEDED',
-        providerReference: 'pi_fixture',
+        providerReference: charge,
         amount: PRICE,
         occurredAt: AT,
         processingFee: CARD_FEE,
@@ -388,61 +379,89 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
       [paymentId],
     );
     const payoutId = payout?.id ?? '';
-    await bothRead(payoutId, 'NOT_ELIGIBLE');
-
-    // the job holds the eligible payout; a person releases it
+    await bothRead(job, payoutId, 'NOT_ELIGIBLE');
     expect(await commerce.jobs.evaluatePayouts()).toMatchObject({
       outcomes: { evaluation_held: 1 },
     });
-    await bothRead(payoutId, 'HOLD');
-    const heldVersion = (await commerce.queries.getPayoutAsStaff(payoutId)).version;
-    const release = await inTx((tx) =>
-      commerce.commands.releasePayout(tx, {
-        actor: staff,
+    await bothRead(job, payoutId, 'HOLD');
+    return payoutId;
+  }
+
+  const ask = async (
+    command: 'releasePayout' | 'retryFailedPayout',
+    payoutId: string,
+    userId: string,
+  ) => {
+    const { version } = await commerce.queries.getPayoutAsStaff(payoutId);
+    return inTx((tx) =>
+      commerce.commands[command](tx, {
+        actor: { type: 'user', userId },
         payoutId,
-        expectedVersion: heldVersion,
+        expectedVersion: version,
         reason: 'the work is done',
       }),
     );
-    if (release.followUp === undefined) throw new Error('no follow-up');
-    const { operationId } = release.followUp;
+  };
+  /** A person sends the payout (or sends it again) and the provider takes it; its operation id. */
+  async function sent(
+    command: 'releasePayout' | 'retryFailedPayout',
+    payoutId: string,
+    userId: string,
+    reference: string,
+  ): Promise<string> {
+    const { followUp } = await ask(command, payoutId, userId);
+    if (followUp === undefined) throw new Error('no follow-up');
     fake.scripts.createPayout.script(
-      succeed({
-        status: 'PENDING',
-        providerReference: 'po_fixture',
-        amount: null,
-        occurredAt: AT,
-      }),
+      succeed({ status: 'PENDING', providerReference: reference, amount: null, occurredAt: AT }),
     );
-    expect(await commerce.payoutCalls.advance(release.followUp)).toMatchObject({ kind: 'WAITING' });
-    await bothRead(payoutId, 'RELEASE_PENDING');
+    expect(await commerce.payoutCalls.advance(followUp)).toMatchObject({ kind: 'WAITING' });
+    return followUp.operationId;
+  }
 
-    // the provider's two reports
-    const reported = async (subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID') => {
-      const eventId = `evt_${randomUUID()}`;
-      const verified = await verifiedPaymentWebhook(
-        eventId,
-        paymentWebhookData({
-          subject,
-          outcome: 'CONFIRMED',
-          providerReference: 'po_fixture',
-          amount: money(BigInt(PAID_OUT.amount_minor), 'USD'),
-          operationId: subject === 'PAYOUT_RELEASE' ? operationId : null,
-          occurredAt: AT,
-        }),
-      );
-      return inTx(async (tx) => {
-        await recordTestWebhookReceipt(tx, provider, eventId);
-        return commerce.providerWebhooks.record(
-          tx,
-          await readPaymentWebhook(tx, verified, provider),
-        );
-      });
-    };
-    expect(await reported('PAYOUT_RELEASE')).toMatchObject({ disposition: 'APPLIED' });
-    await bothRead(payoutId, 'RELEASED');
-    expect(await reported('PAYOUT_PAID')).toMatchObject({ disposition: 'APPLIED' });
-    await bothRead(payoutId, 'PAID');
+  /** A report the provider sends by itself. */
+  async function reported(data: Parameters<typeof paymentWebhookData>[0]) {
+    const eventId = `evt_${randomUUID()}`;
+    const verified = await verifiedPaymentWebhook(eventId, paymentWebhookData(data));
+    return inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, provider, eventId);
+      return commerce.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
+    });
+  }
+  const payoutReport = (
+    subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID',
+    reference: string,
+    operationId: string | null = null,
+  ) =>
+    reported({
+      subject,
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: money(BigInt(PAID_OUT.amount_minor), 'USD'),
+      operationId,
+      occurredAt: AT,
+    });
+
+  test('from the homeowner’s payment to PAID: each move shows in both reads, to the right people only', async () => {
+    const paymentId = await captured(workOrderId, 'pi_fixture');
+    await workCompleted(workOrderId);
+    await completed(unpaidWorkOrderId);
+
+    // before the payout exists: two jobs without one, and an empty report
+    jobs.set(workOrderId, []).set(unpaidWorkOrderId, []);
+    await bothAnswer();
+
+    // the jobs create and hold it; a person releases it; the provider reports twice
+    const payoutId = await heldPayout(workOrderId, paymentId, 'pi_fixture');
+    const operationId = await sent('releasePayout', payoutId, staff().userId, 'po_fixture');
+    await bothRead(workOrderId, payoutId, 'RELEASE_PENDING');
+    expect(await payoutReport('PAYOUT_RELEASE', 'po_fixture', operationId)).toMatchObject({
+      disposition: 'APPLIED',
+    });
+    await bothRead(workOrderId, payoutId, 'RELEASED');
+    expect(await payoutReport('PAYOUT_PAID', 'po_fixture')).toMatchObject({
+      disposition: 'APPLIED',
+    });
+    await bothRead(workOrderId, payoutId, 'PAID');
 
     // nobody else reaches it: a colleague and another company see none of it, the rest are refused
     expect((await earnings(colleague, company.id)).data.jobs).toEqual([]);
@@ -456,5 +475,90 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     ]) {
       expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
     }
+  }, 120_000);
+
+  test('a disputed payout: held through the dispute, the win and the second person; then FAILED, sent again and PAID', async () => {
+    const paymentId = await captured(disputedWorkOrderId, 'pi_fixture_2');
+    await workCompleted(disputedWorkOrderId);
+    jobs.set(disputedWorkOrderId, []);
+    await bothAnswer();
+    const payoutId = await heldPayout(disputedWorkOrderId, paymentId, 'pi_fixture_2');
+
+    const disputeReport = (stage: 'OPENED' | 'CLOSED_WON', minutesBefore: number) =>
+      reported({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: 'dp_fixture',
+        amount: PRICE,
+        occurredAt: new Date(AT.getTime() - minutesBefore * 60_000),
+        dispute: { stage, disputedReference: 'pi_fixture_2' },
+      });
+    const refusedFor = (asked: Promise<unknown>) =>
+      asked.then(
+        () => 'accepted',
+        (error: unknown) => (error as { details?: unknown }).details,
+      );
+
+    // disputed, then won: nobody may send it yet, and both reads answer exactly what they did
+    const closer = staff().userId;
+    const second = randomUUID();
+    for (const [stage, minutesBefore] of [
+      ['OPENED', 60],
+      ['CLOSED_WON', 30],
+    ] as const) {
+      expect(await disputeReport(stage, minutesBefore)).toMatchObject({ disposition: 'APPLIED' });
+      expect(await refusedFor(ask('releasePayout', payoutId, second))).toMatchObject({
+        reasons: expect.arrayContaining(['DISPUTE_RECORDED']) as unknown,
+      });
+      await bothAnswer();
+    }
+
+    // one person closes its items: that person may not send it, another may
+    const items = await world.sql<{ id: string }>(
+      "SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1 AND status = 'OPEN'",
+      [paymentId],
+    );
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      await inTx((tx) =>
+        commerce.commands.resolveReconciliationItem(tx, {
+          actor: staff(),
+          paymentId,
+          reconciliationItemId: item.id,
+          reason: 'looked at with the provider',
+          expectedVersion: 1,
+        }),
+      );
+    }
+    const secondPerson = { precondition: 'SECOND_PERSON_NEEDED' };
+    expect(await refusedFor(ask('releasePayout', payoutId, closer))).toEqual(secondPerson);
+    await bothAnswer();
+    const first = await sent('releasePayout', payoutId, second, 'po_fixture_2');
+    await bothRead(disputedWorkOrderId, payoutId, 'RELEASE_PENDING');
+
+    // the provider could not pay it: FAILED, until another person sends it again
+    expect(
+      await reported({
+        subject: 'PAYOUT_PAID',
+        outcome: 'DECLINED',
+        providerReference: 'po_fixture_2',
+        amount: null,
+        occurredAt: AT,
+      }),
+    ).toMatchObject({ disposition: 'APPLIED' });
+    await bothRead(disputedWorkOrderId, payoutId, 'FAILED');
+    expect(await refusedFor(ask('retryFailedPayout', payoutId, closer))).toEqual(secondPerson);
+    await bothAnswer();
+    const again = await sent('retryFailedPayout', payoutId, second, 'po_fixture_3');
+    expect(again).not.toBe(first);
+    await bothRead(disputedWorkOrderId, payoutId, 'RELEASE_PENDING');
+    expect(await payoutReport('PAYOUT_RELEASE', 'po_fixture_3', again)).toMatchObject({
+      disposition: 'APPLIED',
+    });
+    await bothRead(disputedWorkOrderId, payoutId, 'RELEASED');
+    expect(await payoutReport('PAYOUT_PAID', 'po_fixture_3')).toMatchObject({
+      disposition: 'APPLIED',
+    });
+    await bothRead(disputedWorkOrderId, payoutId, 'PAID');
   }, 120_000);
 });
