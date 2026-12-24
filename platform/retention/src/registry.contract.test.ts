@@ -591,6 +591,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_provider_call_amounts',
         'CONFIDENTIAL',
       ],
+      // G-COM-002-10: a person's reads of a payout never reported on, with the call record
+      [
+        'payment-payout-read',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_payout_reads',
+        'CONFIDENTIAL',
+      ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
       [
         'event-redelivery-request',
@@ -1391,6 +1399,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
+      ['payment-payout-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named

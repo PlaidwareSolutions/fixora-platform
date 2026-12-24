@@ -117,4 +117,14 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';
+export { latestPendingPayoutRead, readPendingPayout } from './pending-payouts.js';
+export type {
+  PendingPayoutFinding,
+  PendingPayoutRead,
+  PendingPayoutReadOutcome,
+} from './pending-payouts.js';
+export {
+  PAYMENT_CALLS_TABLE,
+  PAYMENT_CALL_AMOUNTS_TABLE,
+  PAYMENT_PAYOUT_READS_TABLE,
+} from './sql.js';

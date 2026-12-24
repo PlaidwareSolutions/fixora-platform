@@ -441,6 +441,17 @@ export const confirmPayoutPaid = (
 ): PayoutResult | AlreadyApplied => providerMove(payout, 'confirmPayoutPaid', 'CONFIRMED', input);
 
 /**
+ * G-COM-002-10 (ADR-0019 PC-5, amendment 2026-12-24): the provider shows the payout paid before
+ * Commerce applied its release: a paid payout was released. The caller then applies
+ * `confirmPayoutPaid` with the same fact, in the same transaction.
+ */
+export const releasePaidPayout = (
+  payout: Payout,
+  input: ProviderMoveInput,
+): PayoutResult | AlreadyApplied =>
+  providerMove(payout, 'confirmPayoutRelease', 'CONFIRMED', input, 'PAYOUT_PAID');
+
+/**
  * The provider reports that the payout object itself failed before Commerce applied its release
  * (the report about the payout, not about the release call): the release failed.
  */

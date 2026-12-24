@@ -10,7 +10,7 @@ network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, wi
 | Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                |
 | Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                    |
 | Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                           |
-| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`); retention deferred to OD-W6-14                                                           |
+| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10); retention deferred to OD-W6-14                                                           |
 | Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`) |
 
 ## The ports

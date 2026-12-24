@@ -10,6 +10,7 @@ import {
   type RegisteredPaymentProviders,
   callPaymentProvider,
   readPaymentCall,
+  readPendingPayout,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -35,6 +36,7 @@ import {
   isWriteConflict,
 } from './advance.js';
 import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
+import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -72,6 +74,7 @@ export interface PayoutAdvanceOptions {
    * record is read as the sweep reads it; a call whose outcome is unknown is then read from the
    * provider, bound to that call (`resolvePaymentCall`, ADR-0019 PC-5), on the payee's account. A
    * read-settled fact always needs a person (PC-5a B): the intent keeps its item for `CONFIRM`.
+   * A payout the provider accepted and never reported on is asked about too (G-COM-002-10).
    */
   readonly read?: boolean;
 }
@@ -133,6 +136,34 @@ export async function openItem(
     reconciliationItemId: itemId,
     resolved: options.resolve,
   });
+}
+
+/** An item of its own for a release already resolved: it names the payout and the release's call. */
+export async function openItemForRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  release: { readonly intent: PayoutReleaseIntent; readonly payout: Payout },
+  kind: ReconciliationKind,
+  options: {
+    readonly actor: CommerceEventActor;
+    readonly fact?: PaymentProviderFact | null;
+    readonly providerEventId?: string;
+  },
+): Promise<string> {
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind,
+    paymentId: release.payout.paymentId,
+    payoutId: release.payout.id,
+    ...(options.providerEventId === undefined ? {} : { providerEventId: options.providerEventId }),
+    difference: differenceOf(release.intent, options.fact ?? null),
+    detectedAt: runtime.clock(),
+  });
+  await runtime.reconciliation.recordItemOperation(tx, item.id, release.intent.operationId);
+  await handOver(runtime, tx, 'ReleasePayout', [], options.actor, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+  return item.id;
 }
 
 async function applyPayoutOutcome(
@@ -340,6 +371,10 @@ async function advanceInContext(
   const read = options.read === true;
   if (recordOnly || read) {
     const providers = read ? requireProviders(runtime) : undefined;
+    if (providers !== undefined) {
+      const asked = await askAboutSilentPayout(runtime, providers, operationId, actor);
+      if (asked !== undefined) return asked;
+    }
     const resolution = await database.transaction(async (tx) => {
       const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
       if (intent === undefined)
@@ -414,6 +449,70 @@ async function advanceInContext(
 }
 
 /**
+ * A person's READ of a payout the provider accepted and never reported on (G-COM-002-10; ADR-0019
+ * PC-5, amendment 2026-12-24): the provider's record of exactly that payout, read outside any
+ * transaction and kept beside the call record. Nothing moves: a finding waits for `CONFIRM`, with
+ * the item a person already holds or one opened here. `undefined` when the payout is not one that
+ * may be asked about; the ordinary READ then answers.
+ */
+async function askAboutSilentPayout(
+  runtime: PayoutRuntime,
+  providers: RegisteredPaymentProviders,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const load = async (tx: Transaction, lock: boolean) => {
+    const intent = lock
+      ? await runtime.releaseIntents.lockReleaseIntent(tx, operationId)
+      : await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new TypeError('advancePayoutRelease: no intent under this id');
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    return (await mayAskAboutPayout(runtime, tx, payout, intent)) ? { intent, payout } : undefined;
+  };
+  if ((await database.transaction((tx) => load(tx, false))) === undefined) return undefined;
+  const read = await readPendingPayout(database, providers, operationId, {
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: NEVER_CANCELLED,
+  });
+  if (read.kind === 'NOT_PENDING') return undefined;
+  if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
+  if (read.finding === 'NOTHING') return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
+  return database.transaction(async (tx) => {
+    const release = await load(tx, true);
+    // a report applied while the provider was read: nothing is left to confirm
+    if (release === undefined) return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
+    const itemId =
+      (await openSilenceItem(runtime, tx, operationId)) ??
+      (await openItemForRelease(runtime, tx, release, 'CONFIRMATION_REQUIRED', { actor }));
+    return Object.freeze({
+      kind: 'RECONCILIATION' as const,
+      reconciliationKind: 'CONFIRMATION_REQUIRED' as const,
+      reconciliationItemId: itemId,
+      resolved: false,
+    });
+  });
+}
+
+/** A read the provider did not answer: counted and logged by its stable code, never an id. */
+function reportUnsettledRead(runtime: PayoutRuntime, code: string): void {
+  try {
+    runtime.logger.warn('commerce: a bound status read did not settle the payout call', {
+      operation: 'ReconcilePayout',
+      error_code: code,
+    });
+    runtime.counter.add(1, {
+      operation: 'ReconcilePayoutRead',
+      result: 'unsettled',
+      error_code: code,
+    });
+  } catch {
+    // telemetry never fails the work it observes
+  }
+}
+
+/**
  * A person's READ of a release whose outcome is unknown (Part 8): the provider's own record of that
  * call, read outside any transaction with the payee's account as its scope. A read the provider
  * could not answer settles nothing (ADR-0019 PC-5); a defect throws.
@@ -447,19 +546,7 @@ async function readUnknownRelease(
     );
   } catch (error) {
     if (!isProviderFailure(error)) throw error;
-    try {
-      runtime.logger.warn('commerce: a bound status read did not settle the payout call', {
-        operation: 'ReconcilePayout',
-        error_code: error.code,
-      });
-      runtime.counter.add(1, {
-        operation: 'ReconcilePayoutRead',
-        result: 'unsettled',
-        error_code: error.code,
-      });
-    } catch {
-      // telemetry never fails the work it observes
-    }
+    reportUnsettledRead(runtime, error.code);
     return recorded;
   }
   if (resolved.kind !== 'RESOLVED' && resolved.kind !== 'NOT_OPEN') return recorded;
