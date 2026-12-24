@@ -578,3 +578,10 @@ Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisi
 - **Section 15.** `payment.dispute.open` and `payment.dispute.resolve`, under the webhook recorder: the payment, its states and versions, the dispute and the outcome.
 - **Not decided.** Any exit from `DISPUTED`; who carries a chargeback loss (FD-11 F-6); what a dispute does to a payout; evidence (counsel, OD-W6-13).
 
+# Amendment 2026-12-24: every capture carries a reason (G-COM-005-1; sections 7 and 15)
+
+Recorded on OD-W6-08 option A (founder round 18: a reason and an audit record for every money action) and `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-1. The text above is unchanged; this amendment adds to it.
+
+- **Section 7: `CapturePayment` requires a reason**, as `RefundPayment` does. Without one it is refused before anything is read, written or asked.
+- **Section 15.** The `payment.capture` audit row holds the reason. No event, log line or provider call carries it.
+- **The API.** `capturePaymentV2` requires the reason. The first version is retired in place and captures nothing.

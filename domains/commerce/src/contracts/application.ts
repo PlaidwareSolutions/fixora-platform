@@ -26,6 +26,7 @@ import {
 } from '../application/commands/advance.js';
 import {
   type AuthorizePaymentInput,
+  type CapturePaymentInput,
   type CreatePaymentInput,
   type PaymentCommandData,
   type PaymentCommandInput,
@@ -322,6 +323,7 @@ export type { ContractorPayoutDto, ContractorPayoutsDto };
 export type {
   AdvanceOutcome,
   AuthorizePaymentInput,
+  CapturePaymentInput,
   CommandResult,
   CreatePaymentInput,
   FollowUp,
@@ -405,7 +407,7 @@ export interface CommerceApplication {
     readonly createPayment: Command<CreatePaymentInput>;
     readonly authorizePayment: Command<AuthorizePaymentInput>;
     readonly adjustAuthorization: Command<PaymentCommandInput>;
-    readonly capturePayment: Command<PaymentCommandInput>;
+    readonly capturePayment: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */

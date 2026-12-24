@@ -283,5 +283,25 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 - G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout.
 - G-COM-005-3: two simultaneous reports rely on the provider's redelivery.
 - G-COM-002-10: a release answered `PENDING` and never reported on cannot be settled (an ADR-0019 amendment), so its case cannot be written.
-- G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action.
+- G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action. Built in the next section.
 - The changes made after the independent review of 2026-12-24 have not been reviewed again.
+
+# G-COM-005-1 (2026-12-24): every capture carries a reason
+
+Tier HIGH. OD-W6-08 option A (founder round 18) already says every money action carries a reason and an audit record; this closes the one action that did not. No new decision.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| R-1 | The rule | `CapturePayment` takes a required `reason`, read by `reasonText` as `RefundPayment` does (1 to 500 characters, not blank, no control characters), checked before anything is read, written or asked. It is recorded in the `payment.capture` audit row only: not in an event, a log line or the provider call |
+| R-2 | The contract | A request property made required is `OAS_BREAKING`, with no exemption; the remedy is a new versioned path (contract README; precedent FIX-TECH-021 D-2, D-3). `capturePaymentV2`, `POST /api/v1/manage/payments/{paymentId}/capture/v2`, body `CapturePaymentRequest` (`expected_version`, `reason`, both required, closed). Same permission, audience, two factors, recent sign-in, idempotency and replay as version 1 |
+| R-3 | Version 1 | Retired in place: path, id and schemas stay and it is marked `deprecated`. Its closed body cannot carry a reason, so it always answers `COMMERCE_REQUEST_INVALID` naming `reason` and captures nothing. No client calls it |
+| R-4 | Not changed | The amount (still the held price, never from the client), who may capture, and the fee policy. No migration, event, permission or policy |
+
+| Rule | Test |
+| --- | --- |
+| No capture without a reason | `commands.integration` "G-COM-005-1: a capture without a usable reason is refused before any write or call" |
+| The reason is audited | `commands.integration` "G-COM-005-1: the reason is on the capture's audit row and nowhere else" |
+| Version 1 captures nothing; version 2 has the full matrix | `commerce-matrix.integration` rows `capturePayment` and `capturePaymentV2`; the "Part 2b over HTTP" journey captures by version 2 |
+| The contract requires it | `routes/commerce.test` "G-COM-005-1: version 2 requires a reason; version 1 is deprecated" |
+
+**Broken by hand, each caught and restored.** The reason is not checked: the first test. The reason is not audited: the second. Version 1 is given a reason by the route: the matrix row `capturePayment`.

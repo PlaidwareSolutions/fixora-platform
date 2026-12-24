@@ -245,6 +245,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     const before = await app.queries.getPaymentAsStaff(paymentId);
     return inTx((tx) =>
       app.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(STAFF),
         paymentId,
         expectedVersion: before.version,

@@ -248,6 +248,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     const before = await using.queries.getPaymentAsStaff(paymentId);
     return inTx((tx) =>
       using.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(STAFF),
         paymentId,
         expectedVersion: before.version,

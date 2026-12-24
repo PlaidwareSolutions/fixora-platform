@@ -32,6 +32,7 @@ cancelAppointmentAsHomeowner
 cancelAppointmentAsTechnician
 cancelServiceRequest
 capturePayment
+capturePaymentV2
 changeOrganizationMemberRoles
 checkCaseSafety
 checkServiceability

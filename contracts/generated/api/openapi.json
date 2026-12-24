@@ -249,7 +249,8 @@
       "post": {
         "operationId": "capturePayment",
         "summary": "Capture a payment (staff)",
-        "description": "CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
+        "description": "CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture. RETIRED IN PLACE by G-COM-005-1: every capture carries a reason, which this body cannot, so it always answers COMMERCE_REQUEST_INVALID (reason) and captures nothing; the successor is capturePaymentV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -282,6 +283,136 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PaymentVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYMENT_NOT_FOUND",
+          "COMMERCE_POLICY_NOT_CONFIGURED",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/payments/{paymentId}/capture/v2": {
+      "post": {
+        "operationId": "capturePaymentV2",
+        "summary": "Capture a payment with a reason (staff)",
+        "description": "CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. A reason is required and audited (G-COM-005-1; OD-W6-08 option A). Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapturePaymentRequest"
               }
             }
           }
@@ -55534,6 +55665,26 @@
           "payment_method_reference": {
             "type": "string",
             "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+          }
+        }
+      },
+      "CapturePaymentRequest": {
+        "description": "A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         }
       },

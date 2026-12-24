@@ -602,6 +602,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const error = await appRejection(
         inTx((tx) =>
           app.commands.capturePayment(tx, {
+            reason: 'the work is done',
             actor: person(STAFF),
             paymentId,
             expectedVersion: before.version,
@@ -627,6 +628,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', 12_550n));
       const asked = await inTx((tx) =>
         app.commands.capturePayment(tx, {
+          reason: 'the work is done',
           actor: person(STAFF),
           paymentId,
           expectedVersion: before.version,
@@ -660,6 +662,79 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       ]);
     });
 
+    test.each([
+      ['absent', undefined],
+      ['null', null],
+      ['empty', ''],
+      ['blank', '   '],
+      ['longer than 500 characters', 'x'.repeat(501)],
+      ['holding a control character', 'done\u0007'],
+      ['not a text', 7],
+    ])(
+      'G-COM-005-1: a capture without a usable reason is refused before any write or call (%s)',
+      async (_name, reason) => {
+        const job = seedJob(world);
+        const paymentId = await authorized(job);
+        world.policies.set('commerce.platform-fee', {
+          version: 1,
+          values: { feeRateBps: TEST_FEE_BPS },
+        });
+        const before = await paymentOf(paymentId);
+        const error = await appRejection(
+          inTx((tx) =>
+            app.commands.capturePayment(tx, {
+              actor: person(STAFF),
+              paymentId,
+              expectedVersion: before.version,
+              reason,
+            }),
+          ),
+        );
+        expect(error.code).toBe('COMMERCE_REQUEST_INVALID');
+        expect(error.details).toEqual({ fields: ['reason'] });
+        expect(await paymentOf(paymentId)).toEqual(before);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      },
+    );
+
+    test("G-COM-005-1: the reason is on the capture's audit row and nowhere else", async () => {
+      const job = seedJob(world);
+      const paymentId = await authorized(job);
+      world.policies.set('commerce.platform-fee', {
+        version: 1,
+        values: { feeRateBps: TEST_FEE_BPS },
+      });
+      const before = await paymentOf(paymentId);
+      const reason = 'reason-canary: the technician finished';
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+      const asked = await inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          expectedVersion: before.version,
+          reason,
+        }),
+      );
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+      const audit = (await readAuditEvents(db(), { actorId: STAFF }))
+        .filter((row) => row.resource_id === paymentId && row.action === 'payment.capture')
+        .map((row) => row.reason);
+      expect(audit).toEqual([reason]);
+      const elsewhere = [
+        world.recorded,
+        fake.sentInputs('capture'),
+        await paymentOf(paymentId),
+        await rows('SELECT * FROM commerce.provider_call_intents WHERE payment_id = $1', [
+          paymentId,
+        ]),
+      ];
+      expect(
+        JSON.stringify(elsewhere, (_key, value: unknown) =>
+          typeof value === 'bigint' ? value.toString() : value,
+        ),
+      ).not.toContain('reason-canary');
+    });
+
     test('the payer may not press charge on their own payment (FIX-COM-003 review m4)', async () => {
       const job = seedJob(world);
       const paymentId = await authorized(job);
@@ -671,6 +746,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const error = await appRejection(
         inTx((tx) =>
           app.commands.capturePayment(tx, {
+            reason: 'the work is done',
             actor: person(job.payerUserId),
             paymentId,
             expectedVersion: before.version,
@@ -692,6 +768,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
       const asked = await inTx((tx) =>
         app.commands.capturePayment(tx, {
+          reason: 'the work is done',
           actor: person(STAFF),
           paymentId,
           expectedVersion: before.version,
@@ -830,6 +907,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
       const asked = await inTx((tx) =>
         app.commands.capturePayment(tx, {
+          reason: 'the work is done',
           actor: person(STAFF),
           paymentId,
           expectedVersion: before.version,
@@ -969,6 +1047,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         const before = await paymentOf(paymentId);
         const asked = await inTx((tx) =>
           app.commands.capturePayment(tx, {
+            reason: 'the work is done',
             actor: person(STAFF),
             paymentId,
             expectedVersion: before.version,
@@ -1128,6 +1207,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           }),
         (tx: Transaction) =>
           app.commands.capturePayment(tx, {
+            reason: 'the work is done',
             actor: person(STAFF),
             paymentId,
             expectedVersion: before.version,
@@ -1166,6 +1246,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         const before = await paymentOf(paymentId);
         const asked = await inTx((tx) =>
           app.commands.capturePayment(tx, {
+            reason: 'the work is done',
             actor: person(STAFF),
             paymentId,
             expectedVersion: before.version,
@@ -1220,6 +1301,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           }),
         (tx: Transaction) =>
           app.commands.capturePayment(tx, {
+            reason: 'the work is done',
             actor: person(STAFF),
             paymentId,
             expectedVersion: before.version,
