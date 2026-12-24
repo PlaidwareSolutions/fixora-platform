@@ -81,4 +81,8 @@ Step 2 (2026-12-24). The lead adopted O-1 and O-3 to O-5 on 2026-12-24 under the
 
 ## 7. Evidence (step 2)
 
-@@EVIDENCE@@
+- New tests: the domain operation (`read-equipment-label.test.ts`, `label-reading.test.ts`), the key (`exclusive.integration.test.ts`, on PostgreSQL), the composition (`composition/label-reading.test.ts`), the route options (`router.test.ts`) and the whole read over HTTP (`label-read.integration.test.ts`, on PostgreSQL and Redis with the real authoriser and a fake reader). The media consent is the consumer fake there; the real consent adapter has its own tests.
+- One defect found by the HTTP suite and fixed: the first wiring read the work order through an instance without its technicians port, which refused every technician. The deployed wiring is now pinned by a test.
+- 22 rules broken by hand, one at a time, each failing a named test: the check before the body (removed, and moved after the body), the second check, the body limit, the assignment rule, whose consent is read, the rate limit, the synthetic-only rule (three places), "not available", the purpose in the body, the cleaned photo, a value in the audit row, an extra row, a missing audit row, an ignored audit failure, the running key (taken twice, not given back, given back for another request), a reader named in the bootstrap, and a check before the body on a replaying route.
+- Not proven: any real photo, label or provider; the memory use of many large photos at once; behaviour in a deployed environment. No browser suite ran locally: there is no screen.
+- What remains before DONE: steps 3 and 4, O-2, the owner and counsel decisions of section 4, and an independent review of step 2.

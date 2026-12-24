@@ -698,6 +698,8 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
       .contract.operations.filter((operation) =>
         PATH_PREFIXES.some((prefix) => operation.path.startsWith(prefix)),
       )
+      // FIX-DIAG-013: a Diagnosis & AI route on a property; its cells are in the Diagnosis matrix
+      .filter((operation) => operation.operationId !== 'readEquipmentLabel')
       .map((operation) => operation.operationId)
       .sort();
     expect(operationIds).toEqual(published);

@@ -147,6 +147,7 @@ not be kept. The key is an `in_progress` row in the same `http:` namespace, take
 short transactions, so no connection is held while `work` runs, and covered by the same erasure and
 expiry. Only a process that stopped leaves a key behind; the next request takes it over when the lease
 (at most `MAX_LEASE_MS`, 10 minutes) ends. Every other mutation uses `runIdempotent`.
+
 ## Retention expiry (FIX-DATA-007)
 
 `HTTP_IDEMPOTENCY_RETENTION` is the expiry operation of the registry class `http-idempotency-key`

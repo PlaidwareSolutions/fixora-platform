@@ -295,6 +295,8 @@ describe('FIX-HOME-002 route access through the API', () => {
   test('the table covers every Home Intelligence operation of the contract', () => {
     const published = a()
       .contract.operations.filter((operation) => operation.path.startsWith('/api/v1/properties'))
+      // FIX-DIAG-013: a Diagnosis & AI route on a property; its cells are in the Diagnosis matrix
+      .filter((operation) => operation.operationId !== 'readEquipmentLabel')
       .map((operation) => operation.operationId)
       .sort();
     expect(ROUTES.map((route) => route.operationId).sort()).toEqual(published);
