@@ -402,31 +402,14 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       providerCalls: Object.values(fake.scripts).reduce((n, script) => n + script.callCount, 0),
     };
   };
-  /** What a receipt that lost a race answers: PostgreSQL ended it, or the payment had moved. */
-  const LOST_RACE = [
-    'DATABASE_SERIALIZATION_FAILURE',
-    'VERSION_CONFLICT',
-    'COMMERCE_WRITE_CONFLICT',
-  ];
-  /**
-   * Two receipts at once; one that lost the race rolled back and is delivered again (G-COM-005-3).
-   * Any other failure is a defect, never a lost race.
-   */
+  /** What a staff command that lost a race answers: the payment had moved. */
+  const LOST_RACE = ['VERSION_CONFLICT', 'COMMERCE_WRITE_CONFLICT'];
+  /** G-COM-005-3: two receipts at once; the payment is locked first, so neither may be refused. */
   async function together(
     first: () => ReturnType<typeof dispute>,
     second: () => ReturnType<typeof dispute>,
   ) {
-    const settled = await Promise.allSettled([first(), second()]);
-    expect(settled.some((one) => one.status === 'fulfilled')).toBe(true);
-    const outcomes = [];
-    for (const [index, one] of settled.entries()) {
-      if (one.status === 'rejected') {
-        expect(LOST_RACE).toContain((await appRejection(Promise.reject(one.reason as Error))).code);
-      }
-      outcomes.push(
-        one.status === 'fulfilled' ? one.value : await (index === 0 ? first() : second()),
-      );
-    }
+    const outcomes = await Promise.all([first(), second()]);
     return outcomes.map((one) => (one.kind === 'RECORDED' ? one.disposition : one.kind)).sort();
   }
 
@@ -659,18 +642,12 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     },
   );
 
-  /** Races a report with a staff command; the report is delivered again when it lost. */
+  /** Races a report with a staff command; the report is never the one refused (G-COM-005-3). */
   async function raced(report: () => ReturnType<typeof dispute>, command: () => Promise<unknown>) {
     const [reported, commanded] = await Promise.allSettled([report(), command()]);
-    let outcome = reported.status === 'fulfilled' ? reported.value : undefined;
-    if (reported.status === 'rejected') {
-      expect(LOST_RACE).toContain(
-        (await appRejection(Promise.reject(reported.reason as Error))).code,
-      );
-      outcome = await report();
-    }
+    if (reported.status === 'rejected') throw reported.reason;
     return {
-      outcome,
+      outcome: reported.value,
       refusedWith:
         commanded.status === 'rejected'
           ? (await appRejection(Promise.reject(commanded.reason as Error))).code
@@ -715,20 +692,28 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     });
   }
 
+  const captureRead = (job: Job, charge: string) =>
+    succeed({
+      found: true,
+      subject: 'CAPTURE',
+      status: 'SUCCEEDED',
+      providerReference: charge,
+      amount: job.price,
+      occurredAt: AT,
+      processingFee: usd(300n),
+    });
+  const payoutOf = async (paymentId: string) =>
+    (
+      await rows<{ id: string; version: number }>(
+        'SELECT id, version FROM commerce.payouts WHERE payment_id = $1',
+        [paymentId],
+      )
+    )[0];
+
   /** The payout of a captured payment, with every condition of OD-W6-07 option A favourable. */
   async function payable(job: Job, paymentId: string, charge: string) {
     const later = new Date(Date.now() + 3_600_000);
-    fake.scripts.getPaymentStatus.script(
-      succeed({
-        found: true,
-        subject: 'CAPTURE',
-        status: 'SUCCEEDED',
-        providerReference: charge,
-        amount: job.price,
-        occurredAt: AT,
-        processingFee: usd(300n),
-      }),
-    );
+    fake.scripts.getPaymentStatus.script(captureRead(job, charge));
     await app.jobs.createCapturePayouts({ now: later });
     world.policies.set('commerce.payout-release', {
       version: 1,
@@ -750,10 +735,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         recordedAt: world.now,
       });
     });
-    const [payout] = await rows<{ id: string; version: number }>(
-      'SELECT id, version FROM commerce.payouts WHERE payment_id = $1',
-      [paymentId],
-    );
+    const payout = await payoutOf(paymentId);
     if (payout === undefined) throw new Error('no payout');
     const evaluated = await inTx((tx) =>
       app.commands.evaluatePayoutEligibility(tx, {
@@ -803,6 +785,57 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           reasons: expect.arrayContaining(['DISPUTE_RECORDED']) as unknown,
         });
       }
+    }
+  });
+
+  test('G-COM-005-3: a dispute racing the answer of a refund already asked: neither is lost, and each order ends as its rule says', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      const asked = await askRefund(paymentId, 500n);
+      fake.scripts.refund.script(answer('SUCCEEDED', `re_${evt}`, usd(500n)));
+      const [reported, advanced] = await Promise.all([
+        dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+        app.providerCalls.advance(followUpOf(asked)),
+      ]);
+      const { state } = await app.queries.getPaymentAsStaff(paymentId);
+      // the refund first: no arrow leads to DISPUTED; the dispute first: a person gets the refund
+      const refundFirst = state === 'PARTIALLY_REFUNDED';
+      expect(reported).toMatchObject({ disposition: refundFirst ? 'RECONCILIATION' : 'APPLIED' });
+      expect(advanced.kind).toBe(refundFirst ? 'APPLIED' : 'RECONCILIATION');
+      expect(fake.scripts.refund.callCount).toBe(round + 1);
+    }
+  });
+
+  test('G-COM-005-3: a dispute racing the creation of the payout: the dispute is recorded, and there is no payout or one that is not eligible', async () => {
+    await drainCaptures();
+    for (let round = 0; round < 5; round += 1) {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      fake.scripts.getPaymentStatus.script(captureRead(job, charge));
+      const [reported] = await Promise.all([
+        dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+        app.jobs.createCapturePayouts({ now: new Date(Date.now() + 3_600_000) }),
+      ]);
+      expect(reported).toMatchObject({ disposition: 'APPLIED' });
+      const payout = await payoutOf(paymentId);
+      const kinds = (await itemsOf(paymentId)).map((i) => i.kind).sort();
+      if (payout === undefined) {
+        // the payment moved under the job and this capture is past its margin: a person gets it
+        expect(kinds).toEqual(['DISPUTE_OPENED', 'PAYOUT_NOT_CREATED']);
+        continue;
+      }
+      expect(kinds).toEqual(['DISPUTE_OPENED']);
+      const evaluated = await inTx((tx) =>
+        app.commands.evaluatePayoutEligibility(tx, {
+          actor: person(STAFF),
+          payoutId: payout.id,
+          expectedVersion: payout.version,
+        }),
+      );
+      expect(evaluated.data.eligibility?.reasons).toContain('DISPUTE_RECORDED');
     }
   });
 

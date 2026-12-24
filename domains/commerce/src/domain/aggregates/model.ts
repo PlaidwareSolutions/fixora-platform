@@ -334,10 +334,17 @@ export interface PaymentRepository {
   ): Promise<UnderVersion<'dispute', Dispute>>;
   listDisputes(tx: Transaction, paymentId: string): Promise<readonly Dispute[]>;
   /**
-   * FIX-COM-002 Part 12 (plan P12-D2): the payment a provider's capture reference belongs to, for a
-   * dispute that names the disputed charge. `undefined` when no capture of that provider holds it.
+   * G-COM-005-3: the payment, its row locked `FOR UPDATE` for the rest of the transaction. A writer
+   * that inserts a row naming the payment (a provider event, an item) before it saves the payment
+   * takes this first, after the lock of the call's record. `undefined` when there is none.
    */
-  findPaymentOfCapture(
+  lockPayment(tx: Transaction, id: string): Promise<Payment | undefined>;
+  /**
+   * FIX-COM-002 Part 12 (plan P12-D2): the payment a provider's capture reference belongs to, for a
+   * dispute that names the disputed charge, its row locked `FOR UPDATE` for the rest of the
+   * transaction (G-COM-005-3). `undefined` when no capture of that provider holds it.
+   */
+  lockPaymentOfCapture(
     tx: Transaction,
     provider: string,
     providerReference: string,

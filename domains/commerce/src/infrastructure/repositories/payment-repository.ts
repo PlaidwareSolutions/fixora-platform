@@ -834,8 +834,20 @@ export function createPaymentRepository(): PaymentRepository {
       return Object.freeze(rows.map(toDispute));
     },
 
-    async findPaymentOfCapture(tx: Transaction, provider, providerReference) {
-      const operation = 'findPaymentOfCapture';
+    async lockPayment(tx: Transaction, id) {
+      assertTransaction(tx, 'lockPayment');
+      assertThat(isUuid(id), 'lockPayment', 'id', 'a lowercase uuid');
+      const row = (
+        await tx.query<PaymentRow>(
+          `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments WHERE id = $1 FOR UPDATE`,
+          [id],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toPayment(row);
+    },
+
+    async lockPaymentOfCapture(tx: Transaction, provider, providerReference) {
+      const operation = 'lockPaymentOfCapture';
       assertTransaction(tx, operation);
       assertThat(isProvider(provider), operation, 'provider', 'a provider key');
       assertThat(
@@ -848,7 +860,8 @@ export function createPaymentRepository(): PaymentRepository {
         `SELECT c.payment_id FROM commerce.payment_captures c
            JOIN commerce.payments p ON p.id = c.payment_id
           WHERE p.provider = $1 AND c.provider_reference = $2
-          ORDER BY c.captured_at, c.id LIMIT 1`,
+          ORDER BY c.captured_at, c.id LIMIT 1
+            FOR UPDATE OF p`,
         [provider, providerReference],
       );
       return rows[0]?.payment_id;
