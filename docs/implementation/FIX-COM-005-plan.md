@@ -384,7 +384,7 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 
 ## Draft specification amendment for the owner: a dispute that has ended (NOT IN FORCE)
 
-**Status: draft, 2026-12-24. Not built. It needs the owner's acceptance.** It would amend `docs/04-domains/07-commerce.md` for test money only and would answer one part of OD-COM-003-03.
+**Status: draft, 2026-12-24. Not built. It needs the owner's acceptance.** It would amend `docs/04-domains/07-commerce.md` for test money only and would answer one part of OD-COM-003-03. It builds on the owner's testing rule of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, statement 3): staff handle each dispute, and both results must be testable.
 
 **Today.** The owner's rule is "no payout with an open dispute" (OD-W6-07 option A). The system is stricter: a payment that was ever disputed stays `DISPUTED`, so its payout is refused for good, even after the contractor wins. This was so before G-COM-005-2.
 
@@ -397,6 +397,8 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 5. A payment with more than one dispute is judged by the worst of them.
 
 **Example.** A homeowner disputes a $300 repair. The bank decides for the contractor: staff can then send the contractor's payout. If the bank decides for the homeowner, the payout waits.
+
+**In the records.** The provider names the outcome from the merchant's side: `WON` means the homeowner lost (statement 2), `LOST` means the homeowner won (statement 3).
 
 **What accepting it does not decide.** Who bears the loss or the provider's dispute fee, whether a refund is possible after a dispute, whether the payment gets a new state, and anything for real money.
 
