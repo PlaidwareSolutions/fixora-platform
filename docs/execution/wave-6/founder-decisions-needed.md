@@ -477,7 +477,7 @@ Not a founder decision. The release's own answer is applied by its after-commit 
 
 Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a webhook settles it. If no webhook ever arrives, the sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item after 10 minutes and the release stays open; a late webhook is still applied. A person's `READ` cannot settle it: `resolvePaymentCall` reads only a call whose outcome is unknown or whose lease lapsed (ADR-0019 PC-5), and `ResolveReconciliationItem` refuses an item whose release is open. **Remedy:** an ADR-0019 amendment that lets a bound read by the recorded reference settle a `PENDING` money call, then the same `READ`. **Precondition of live keys, not of the Staging switch-on:** the provider retries a webhook for days, and the kept-fact sweep re-joins a late one.
 
-### G-COM-002-11 A payout whose reports and reads never agree can drop out of sight (lead item with an owner question; raised by the review of pull request #736). **Blocks live keys.**
+### G-COM-002-12 A payout whose reports and reads never agree can drop out of sight (lead item with an owner question; raised by the review of pull request #736). **Blocks live keys.**
 
 Example: Stripe pays a contractor, then the bank sends the money back. Staff ask and Stripe shows the payout failed. Stripe's "paid" report arrives late and disagrees; the "failed" report never comes. Every new read says failed, and `CONFIRM` always answers `REPORT_DISAGREES` (ADR-0019 PC-5, amendment 2026-12-24, condition 6). A failure that arrives before a delayed paid report ends here too: since the fix of review H1 neither is applied by itself.
 
