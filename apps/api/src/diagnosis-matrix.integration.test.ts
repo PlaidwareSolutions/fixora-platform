@@ -88,6 +88,15 @@ const D = '/api/v1/diagnostics';
 const M = '/api/v1/manage';
 const ROUTES: readonly MatrixRoute[] = [
   {
+    // FIX-DIAG-013: the household's own equipment; no consent is granted in this suite. The
+    // technician's read is under Service Execution's permission (`label-read.integration.test.ts`)
+    operationId: 'readEquipmentLabel',
+    method: 'POST',
+    path: (c) => `/api/v1/properties/${c.propertyId}/equipment-label-reads`,
+    body: () => ({ purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: 'AA==' }),
+    cells: caseCells([403, 'DIAGNOSIS_MEDIA_CONSENT_REQUIRED'], FORBIDDEN),
+  },
+  {
     operationId: 'createDiagnosticCase',
     method: 'POST',
     path: () => D,
@@ -438,7 +447,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(31);
+    expect(running).toHaveLength(32);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());

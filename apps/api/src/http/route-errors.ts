@@ -18,7 +18,12 @@ import {
   EXPECTED_VERSION_REQUIRED,
 } from '@fixora/platform-database';
 import { type ErrorDefinition, INTERNAL_UNEXPECTED } from '@fixora/platform-errors';
-import { IDEMPOTENCY_ERRORS } from '@fixora/platform-idempotency';
+import {
+  IDEMPOTENCY_ERRORS,
+  IDEMPOTENCY_KEY_INVALID,
+  IDEMPOTENCY_KEY_REQUIRED,
+  IDEMPOTENCY_REQUEST_IN_PROGRESS,
+} from '@fixora/platform-idempotency';
 import { RATE_LIMITED, RATE_LIMIT_UNAVAILABLE } from '@fixora/platform-security';
 
 import {
@@ -53,6 +58,8 @@ import type { RouteDefinition } from './router.js';
  *   keep those two for the route's own rule;
  * - a JSON body: its media type, size and syntax codes;
  * - `idempotency: 'required'` (FIX-API-003): the key codes and the request transaction's codes;
+ * - `idempotency: 'exclusive'` (FIX-DIAG-013): the key codes except the reused one, nothing being
+ *   remembered to compare a second request with;
  * - `concurrency: 'expected-version'` (FIX-API-004): the version field's codes (the conflict itself
  *   is the handler's, so the route declares `VERSION_CONFLICT` in its `errors`);
  * - a bound rate limit (FIX-SEC-002): its two codes;
@@ -99,6 +106,10 @@ export function pipelineErrors(route: RouteDefinition): readonly ErrorDefinition
       DATABASE_SERIALIZATION_FAILURE,
       DATABASE_COMMIT_UNKNOWN,
     );
+  }
+  if (route.idempotency === 'exclusive') {
+    // the two short transactions that take and give back the key can answer the actor step's codes
+    errors.push(IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID, IDEMPOTENCY_REQUEST_IN_PROGRESS);
   }
   if (route.concurrency === 'expected-version') {
     errors.push(EXPECTED_VERSION_REQUIRED, EXPECTED_VERSION_INVALID);

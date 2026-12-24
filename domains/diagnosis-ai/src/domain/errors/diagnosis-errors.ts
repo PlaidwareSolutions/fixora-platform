@@ -752,3 +752,64 @@ export const DIAGNOSIS_AI_ROLLOUT_ERRORS = Object.freeze([
   DIAGNOSIS_AI_ROLLOUT_NO_CHANGE,
   DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID,
 ]);
+
+const labelError = (
+  code: string,
+  category: 'VALIDATION' | 'POLICY' | 'PROVIDER' | 'INTERNAL',
+  status: 403 | 422 | 502 | 503,
+  retryable: boolean,
+  message: string,
+) => defineError({ code, category, status, retryable, message, owner: 'FIX-DIAG-013' });
+
+/** No reader is composed in this environment, or no rollout is active: the form is typed. */
+export const DIAGNOSIS_LABEL_READING_NOT_AVAILABLE = labelError(
+  'DIAGNOSIS_LABEL_READING_NOT_AVAILABLE',
+  'INTERNAL',
+  503,
+  false,
+  'Reading a label from a photo is not available yet. Type the details instead.',
+);
+/** OD-W12-04 is with counsel: a technician's photo is not read outside synthetic tests. */
+export const DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED = labelError(
+  'DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED',
+  'POLICY',
+  403,
+  false,
+  'Labels cannot be read from a photo for this purpose. Type the details instead.',
+);
+/** The relation or the consent could not be read: fail closed, nothing was sent (ADR-0011 S6). */
+export const DIAGNOSIS_LABEL_CHECK_UNAVAILABLE = labelError(
+  'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE',
+  'INTERNAL',
+  503,
+  true,
+  'The label could not be read right now. Try again.',
+);
+/** `details.reason` is `EMPTY`, `TOO_LARGE` or `NOT_A_PHOTO`; nothing was sent. */
+export const DIAGNOSIS_LABEL_PHOTO_REFUSED = labelError(
+  'DIAGNOSIS_LABEL_PHOTO_REFUSED',
+  'VALIDATION',
+  422,
+  false,
+  'This photo cannot be used. Take another one or type the details.',
+);
+/**
+ * The reader failed, timed out or answered something unusable (`details.reason`). Not retryable:
+ * each read is paid for, so a client never repeats one on its own; the person may.
+ */
+export const DIAGNOSIS_LABEL_READ_FAILED = labelError(
+  'DIAGNOSIS_LABEL_READ_FAILED',
+  'PROVIDER',
+  502,
+  false,
+  'The label could not be read. Take another photo or type the details.',
+);
+
+/** The refusals of `ExtractEquipmentIdentity` (FIX-DIAG-013); the consent's own code is reused. */
+export const DIAGNOSIS_LABEL_ERRORS = Object.freeze([
+  DIAGNOSIS_LABEL_READING_NOT_AVAILABLE,
+  DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED,
+  DIAGNOSIS_LABEL_CHECK_UNAVAILABLE,
+  DIAGNOSIS_LABEL_PHOTO_REFUSED,
+  DIAGNOSIS_LABEL_READ_FAILED,
+]);

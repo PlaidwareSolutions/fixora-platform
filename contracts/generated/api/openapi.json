@@ -15968,6 +15968,259 @@
         ]
       }
     },
+    "/api/v1/properties/{propertyId}/equipment-label-reads": {
+      "post": {
+        "operationId": "readEquipmentLabel",
+        "summary": "Read an equipment label",
+        "description": "ExtractEquipmentIdentity (specification amendment A-55): reads make, model and serial number from one photo of a label on the caller's own equipment. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Needs the media capture consent of the caller. Permission diagnostic.media.upload.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "propertyId",
+            "in": "path",
+            "required": true,
+            "description": "The property the equipment is in.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadEquipmentLabelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the label showed; a proposal, not a saved value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EquipmentLabelReadResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_CHECK_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_PHOTO_REFUSED",
+          "DIAGNOSIS_LABEL_READING_NOT_AVAILABLE",
+          "DIAGNOSIS_LABEL_READ_FAILED",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RATE_LIMITED",
+          "RATE_LIMIT_UNAVAILABLE"
+        ]
+      }
+    },
+    "/api/v1/technician/work-orders/{workOrderId}/equipment-label-reads": {
+      "post": {
+        "operationId": "readEquipmentLabelAsTechnician",
+        "summary": "Read an equipment label on a job",
+        "description": "ExtractEquipmentIdentity (specification amendment A-55) for the technician the work order is assigned to now. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Until counsel answers OD-W12-04 it reads synthetic test photos only: everywhere else it answers 403 DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED. Needs the media capture consent of the homeowner who made the request. Permission technician.work-order.record.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadEquipmentLabelAsTechnicianRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the label showed; a proposal, not a saved value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EquipmentLabelReadResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_CHECK_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_PHOTO_REFUSED",
+          "DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED",
+          "DIAGNOSIS_LABEL_READING_NOT_AVAILABLE",
+          "DIAGNOSIS_LABEL_READ_FAILED",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RATE_LIMITED",
+          "RATE_LIMIT_UNAVAILABLE"
+        ]
+      }
+    },
     "/api/v1/diagnostics/{diagnosticId}/media/upload-requests": {
       "post": {
         "operationId": "requestMediaUpload",
@@ -50344,6 +50597,105 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "ReadEquipmentLabelRequest": {
+        "description": "One photo of a label on the equipment of the caller. The purpose is a closed list, one value for each operation.",
+        "type": "object",
+        "required": [
+          "purpose",
+          "photo_base64"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "HOMEOWNER_EQUIPMENT"
+            ]
+          },
+          "photo_base64": {
+            "description": "One JPEG or PNG photo, standard base64 with padding. Its position and device data are removed before anything reads it.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "ReadEquipmentLabelAsTechnicianRequest": {
+        "description": "One photo of a label, for the work order. The purpose is a closed list, one value for each operation.",
+        "type": "object",
+        "required": [
+          "purpose",
+          "photo_base64"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "WORK_ORDER_EQUIPMENT"
+            ]
+          },
+          "photo_base64": {
+            "description": "One JPEG or PNG photo, standard base64 with padding. Its position and device data are removed before anything reads it.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "EquipmentLabelValueResponse": {
+        "description": "One value a label showed; null when it does not show it, never a guess. UNSURE: ask the person to check it.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "value",
+          "confidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "CLEAR",
+              "UNSURE"
+            ]
+          }
+        }
+      },
+      "EquipmentLabelReadResponse": {
+        "description": "What one label showed. COULD_NOT_READ has all three values null.",
+        "type": "object",
+        "required": [
+          "outcome",
+          "make",
+          "model",
+          "serial_number"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "READ",
+              "COULD_NOT_READ"
+            ]
+          },
+          "make": {
+            "$ref": "#/components/schemas/EquipmentLabelValueResponse"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EquipmentLabelValueResponse"
+          },
+          "serial_number": {
+            "$ref": "#/components/schemas/EquipmentLabelValueResponse"
+          }
+        }
       },
       "CheckedSafetyResponse": {
         "description": "The outcome of the pre-capture safety check (amendment A-18); nothing is stored.",

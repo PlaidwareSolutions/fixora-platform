@@ -18,6 +18,7 @@ import {
   DIAGNOSIS_AI_ROLLOUT_ERRORS,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_LABEL_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
   DIAGNOSTIC_CREATE,
@@ -29,7 +30,9 @@ import {
   DIAGNOSTIC_SUBMIT,
   type DiagnosisApplication,
   type DiagnosisPermission,
+  type LabelPurpose,
   type PropertyContext,
+  type ReadEquipmentLabelInput,
   type UserActor,
 } from '@fixora/domain-diagnosis-ai/application';
 
@@ -74,9 +77,32 @@ export interface DiagnosisRoutesOptions {
   /** Counts the refusals above; no counting when absent. */
   readonly telemetry?: Telemetry;
   readonly application: DiagnosisApplication;
+  /**
+   * FIX-DIAG-013 (ADR-0011 S4, S5): what a technician's label read needs from Service Execution,
+   * Fulfillment and Supply, composed by the bootstrap (`composition/label-reading.ts`).
+   */
+  readonly workOrderLabels: WorkOrderLabelFacts;
   /** Built by the bootstrap over Home Intelligence (D-3); `undefined` for an unknown property. */
   readonly propertyContext: (propertyId: string) => Promise<PropertyContext | undefined>;
 }
+
+/** The facts of a work order a label read is decided on; every one is read at decision time. */
+export interface WorkOrderLabelFacts {
+  /** The permission a technician records parts with; no key of its own exists for a label read. */
+  readonly permission: PermissionDefinition;
+  /** The company of the work order's technician; `undefined` for an unknown work order. */
+  readonly organizationOf: (workOrderId: string) => Promise<string | undefined>;
+  /** Whether the user is the technician this work order is assigned to now. */
+  readonly isAssignedTechnician: (userId: string, workOrderId: string) => Promise<boolean>;
+  /** The homeowner who made the request, whose media capture consent covers the photo. */
+  readonly homeownerOf: (workOrderId: string) => Promise<string | undefined>;
+}
+
+/** The rate-limit bucket of a label read, both purposes together (FIX-SEC-002 D12). */
+export const LABEL_READ_BUCKET = 'equipment-label-read';
+
+/** The JSON around the photo: `{"purpose":"...","photo_base64":"..."}`. */
+const LABEL_BODY_OVERHEAD_BYTES = 1024;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const byCode = new Map(
@@ -86,6 +112,7 @@ const byCode = new Map(
     ...DIAGNOSIS_SAFETY_ERRORS,
     ...DIAGNOSIS_APPLICATION_ERRORS,
     ...DIAGNOSIS_AI_ROLLOUT_ERRORS,
+    ...DIAGNOSIS_LABEL_ERRORS,
   ].map((definition) => [definition.code, definition]),
 );
 function error(code: string): ErrorDefinition {
@@ -159,7 +186,7 @@ function access(declared: DiagnosisPermission, resource?: RouteAccess['resource'
 }
 
 export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinition[] {
-  const { application, propertyContext } = options;
+  const { application, propertyContext, workOrderLabels } = options;
   const { commands, queries } = application;
   const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(DIAGNOSIS_ROUTE_REFUSED);
 
@@ -279,7 +306,124 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
   const caseId = (request: ApiRequest): string =>
     pathId(request, 'diagnosticId', 'diagnostic_case_id');
 
+  /**
+   * FIX-DIAG-013 (A-55): one label photo in the body, a proposal out. The relation, the consent and
+   * the availability are checked before the body is read and again before the photo is used. Not
+   * idempotent by replay (O-3): the key refuses a second read while the first is running. Where a
+   * reader is composed the route has its own body limit and is counted, so no composition can pay
+   * for reads without a rate limit; where none is, no body is ever read.
+   */
+  function labelRoute(input: {
+    readonly path: string;
+    readonly operationId: string;
+    readonly purpose: LabelPurpose;
+    readonly access: RouteAccess;
+    readonly read: (request: ApiRequest) => Omit<ReadEquipmentLabelInput, 'actor' | 'purpose'>;
+  }): RouteDefinition {
+    const composed = application.labelReading;
+    const readOf = (request: ApiRequest): ReadEquipmentLabelInput => ({
+      actor: actingUser(request),
+      purpose: input.purpose,
+      ...input.read(request),
+    });
+    return defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}${input.path}`,
+      operationId: input.operationId,
+      auth: 'authenticated',
+      body: 'json',
+      idempotency: 'exclusive',
+      ...(composed === undefined
+        ? {}
+        : {
+            bodyLimitBytes: Math.ceil(composed.maxPhotoBytes / 3) * 4 + LABEL_BODY_OVERHEAD_BYTES,
+            rateLimit: { bucket: LABEL_READ_BUCKET },
+          }),
+      access: input.access,
+      errors: [
+        REQUEST_INVALID,
+        error('DIAGNOSIS_MEDIA_CONSENT_REQUIRED'),
+        // only a technician's purpose can be refused as such (OD-W12-04)
+        ...DIAGNOSIS_LABEL_ERRORS.filter(
+          (each) =>
+            input.purpose === 'WORK_ORDER_EQUIPMENT' ||
+            each.code !== 'DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED',
+        ),
+      ],
+      beforeBody: counted(input.operationId, (request: ApiRequest) =>
+        queries.assertLabelMayBeRead(readOf(request)),
+      ),
+      handle: counted(input.operationId, async (request: ApiRequest) =>
+        ok(
+          await queries.extractEquipmentIdentity({
+            ...readOf(request),
+            body: request.body,
+            signal: request.signal,
+          }),
+        ),
+      ),
+    });
+  }
+
+  /** The caller may upload media for the property, asked of the authoriser again at each check. */
+  async function mayUploadFor(request: ApiRequest, propertyId: string): Promise<boolean> {
+    try {
+      await authorize(
+        {
+          principal: request.principal,
+          permission: DIAGNOSTIC_MEDIA_UPLOAD.permission,
+          resource: { type: 'property', id: propertyId },
+        },
+        { authorizer: request.authorizer },
+      );
+      return true;
+    } catch (failure) {
+      if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) return false;
+      throw failure;
+    }
+  }
+
   return [
+    labelRoute({
+      path: '/properties/:propertyId/equipment-label-reads',
+      operationId: 'readEquipmentLabel',
+      purpose: 'HOMEOWNER_EQUIPMENT',
+      access: access(DIAGNOSTIC_MEDIA_UPLOAD, (request) =>
+        Object.freeze({ type: 'property', id: pathId(request, 'propertyId', 'property_id') }),
+      ),
+      read: (request) => {
+        const propertyId = pathId(request, 'propertyId', 'property_id');
+        return {
+          subjectId: propertyId,
+          relation: {
+            mayRead: () => mayUploadFor(request, propertyId),
+            // the person taking the photo consents for themselves
+            consentingUser: () => Promise.resolve(actingUser(request).userId),
+          },
+        };
+      },
+    }),
+    labelRoute({
+      path: '/technician/work-orders/:workOrderId/equipment-label-reads',
+      operationId: 'readEquipmentLabelAsTechnician',
+      purpose: 'WORK_ORDER_EQUIPMENT',
+      access: Object.freeze({
+        permission: workOrderLabels.permission,
+        organization: (request: ApiRequest) =>
+          workOrderLabels.organizationOf(pathId(request, 'workOrderId', 'work_order_id')),
+      }),
+      read: (request) => {
+        const workOrderId = pathId(request, 'workOrderId', 'work_order_id');
+        return {
+          subjectId: workOrderId,
+          relation: {
+            mayRead: () =>
+              workOrderLabels.isAssignedTechnician(actingUser(request).userId, workOrderId),
+            consentingUser: () => workOrderLabels.homeownerOf(workOrderId),
+          },
+        };
+      },
+    }),
     route({
       method: 'POST',
       path: '/diagnostics',

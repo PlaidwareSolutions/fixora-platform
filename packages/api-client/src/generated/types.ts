@@ -1656,6 +1656,32 @@ export type ConfirmMediaUploadRequest = Readonly<Record<string, never>>;
 /** An empty body: the check reads the case, never an answer. */
 export type CheckCaseSafetyRequest = Readonly<Record<string, never>>;
 
+/** One photo of a label on the equipment of the caller. The purpose is a closed list, one value for each operation. */
+export type ReadEquipmentLabelRequest = {
+  readonly purpose: "HOMEOWNER_EQUIPMENT";
+  readonly photo_base64: string;
+};
+
+/** One photo of a label, for the work order. The purpose is a closed list, one value for each operation. */
+export type ReadEquipmentLabelAsTechnicianRequest = {
+  readonly purpose: "WORK_ORDER_EQUIPMENT";
+  readonly photo_base64: string;
+};
+
+/** One value a label showed; null when it does not show it, never a guess. UNSURE: ask the person to check it. */
+export type EquipmentLabelValueResponse = {
+  readonly value: string;
+  readonly confidence: "CLEAR" | "UNSURE";
+} | null;
+
+/** What one label showed. COULD_NOT_READ has all three values null. */
+export type EquipmentLabelReadResponse = {
+  readonly outcome: "READ" | "COULD_NOT_READ";
+  readonly make: EquipmentLabelValueResponse;
+  readonly model: EquipmentLabelValueResponse;
+  readonly serial_number: EquipmentLabelValueResponse;
+};
+
 /** The outcome of the pre-capture safety check (amendment A-18); nothing is stored. */
 export type CheckedSafetyResponse = {
   readonly diagnostic_case_id: string;
@@ -6503,6 +6529,12 @@ export interface OperationTypes {
     readonly body: AddEquipmentRequest;
     readonly data: EquipmentAddedResponse;
   };
+  readonly readEquipmentLabel: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: undefined;
+    readonly body: ReadEquipmentLabelRequest;
+    readonly data: EquipmentLabelReadResponse;
+  };
   readonly getEquipment: {
     readonly params: { readonly propertyId: string; readonly equipmentId: string; };
     readonly query: undefined;
@@ -6784,6 +6816,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly readEquipmentLabelAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: ReadEquipmentLabelAsTechnicianRequest;
+    readonly data: EquipmentLabelReadResponse;
   };
   readonly getCompletionEvidence: {
     readonly params: { readonly workOrderId: string; };

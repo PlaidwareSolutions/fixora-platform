@@ -105,6 +105,10 @@ operations:
     - GetActiveAiRollout
     # Amendment A-54 (2026-12-02, FIX-DIAG-012): a month's recorded AI provider cost
     - GetAiCost
+    # Amendment A-55 (2026-12-24, FIX-DIAG-013): one label photo in, a proposal out; it is given no
+    # store and writes no domain row. The reader behind it is a vendor port of this domain, not a
+    # cross-domain port, so it is not listed under `ports`
+    - ExtractEquipmentIdentity
   # Section 16
   jobs:
     - ValidateMedia

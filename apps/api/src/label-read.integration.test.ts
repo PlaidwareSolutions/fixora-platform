@@ -1,0 +1,521 @@
+import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+
+import {
+  type LabelReadingComposition,
+  createScriptedLabelReader,
+} from '@fixora/domain-diagnosis-ai/application';
+import { SecretValue } from '@fixora/platform-config';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { type RedisStore, createRedisStore, redisSection } from '@fixora/platform-queues';
+import { type RateLimiter, createRateLimiter } from '@fixora/platform-security';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import { LABEL_READ_BUCKET } from './routes/diagnosis.js';
+import { setUpDiagnosisActors } from './test-support/diagnosis-actors.js';
+import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
+import {
+  type CallResult,
+  type IdentityApi,
+  type Principal,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
+
+/**
+ * FIX-DIAG-013 step 2 over HTTP, the real pipeline, PostgreSQL, Redis and the real `Authorizer`, with
+ * a fake reader and synthetic pictures: who may read a label, in which order the checks run, and that
+ * a read leaves one audit row and nothing else. Fails closed without `DATABASE_URL` and `REDIS_URL`.
+ */
+const LIMIT = 5;
+const RUN = randomUUID().slice(0, 8);
+const DEADLINE_MS = 4000;
+const MAX_PHOTO_BYTES = 40_000;
+
+const SERIAL = 'CANARY-SERIAL-77';
+const PLACE = 'GPS=51.5,-0';
+const PICTURE = [0xff, 0xc0, 0, 8, 8, 0, 20, 0, 50, 1, 0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9];
+const jpeg = (...note: number[]) =>
+  Buffer.from([
+    0xff,
+    0xd8,
+    0xff,
+    0xe1,
+    (note.length + 2) >> 8,
+    (note.length + 2) & 0xff,
+    ...note,
+    ...PICTURE,
+  ]);
+const PHOTO = jpeg(...Buffer.from(PLACE)).toString('base64');
+const READING = {
+  make: { value: 'CANARY-MAKE', confidence: 'CLEAR' },
+  model: { value: 'CANARY-MODEL', confidence: 'UNSURE' },
+  serialNumber: { value: SERIAL, confidence: 'CLEAR' },
+};
+
+function redisStore(): RedisStore {
+  const raw = process.env.REDIS_URL;
+  if (raw === undefined || raw === '') {
+    throw new Error('REDIS_URL must name a Redis server; the label-read suite fails closed');
+  }
+  const outcome = redisSection.fields.REDIS_URL.spec.parse(raw);
+  if (!outcome.ok) throw new Error(`REDIS_URL ${outcome.reason}`);
+  return createRedisStore({
+    config: { REDIS_URL: new SecretValue(outcome.value) },
+    logger: createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    }),
+  });
+}
+
+/** Every table of the database with its row count, whoever owns it. */
+async function everyRow(api: IdentityApi): Promise<Record<string, number>> {
+  const tables = await api.admin.rows<{ name: string }>(
+    "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
+  );
+  const out: Record<string, number> = {};
+  for (const { name } of tables) {
+    // the names come from the catalog, never from input
+    const [row] = await api.admin.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${name}`);
+    out[name] = Number(row?.n);
+  }
+  return out;
+}
+const changed = (before: Record<string, number>, after: Record<string, number>) =>
+  Object.fromEntries(
+    Object.entries(after)
+      .filter(([name, n]) => n !== before[name])
+      .map(([name, n]) => [name, n - (before[name] ?? 0)]),
+  );
+
+describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  const sent: Uint8Array[] = [];
+  let answer: () => unknown = () => READING;
+  const reader = createScriptedLabelReader((photo) => {
+    sent.push(photo.bytes);
+    return answer();
+  });
+  const evidence = createMemoryObjectStore();
+  let redis: RedisStore | undefined;
+  /** The real limiter over Redis; a test that is not about the limit starts a fresh window. */
+  let window = 0;
+  let world: SupplyWorld;
+  let company: Company;
+  let colleague: Person;
+  let otherCompany: Company;
+  let owner: { principal: Principal; userId: string };
+  /** A stranger with a home of their own, and a reviewer. */
+  const outsiders: Principal[] = [];
+  let propertyId = '';
+  let workOrderId = '';
+  let assignmentId = '';
+
+  const composition: LabelReadingComposition = {
+    reader,
+    maxPhotoBytes: MAX_PHOTO_BYTES,
+    maxPhotoPixels: 2000,
+    timeoutMs: 2000,
+    syntheticWorkOrderReads: true,
+  };
+
+  beforeAll(async () => {
+    const store = redisStore();
+    redis = store;
+    await store.ping();
+    const limiters = new Map<number, RateLimiter>();
+    const limiter = (): RateLimiter => {
+      const bucket = `${LABEL_READ_BUCKET}-${RUN}-${String(window)}`;
+      const existing = limiters.get(window);
+      if (existing !== undefined) return existing;
+      const made = createRateLimiter({
+        store,
+        environment: 'development',
+        rules: { [bucket]: { limit: LIMIT, windowMs: 60_000 } },
+      });
+      limiters.set(window, made);
+      return made;
+    };
+    api = await startIdentityApi({
+      requestTimeoutMs: DEADLINE_MS,
+      labelReading: composition,
+      rateLimiter: {
+        buckets: [LABEL_READ_BUCKET],
+        hit: (_bucket, identity) =>
+          limiter().hit(`${LABEL_READ_BUCKET}-${RUN}-${String(window)}`, identity),
+      },
+      serviceExecution: {
+        objectStore: evidence,
+        evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 1000 },
+        portsOnDecisionPool: true,
+      },
+    });
+    world = new SupplyWorld(a());
+    await world.start();
+    company = await world.company();
+    otherCompany = await world.company();
+    colleague = await world.member(company.id, 'technician');
+    const technicianId = randomUUID();
+    for (const [id, who, org] of [
+      [technicianId, company.tech, company.id],
+      [randomUUID(), colleague, company.id],
+      [randomUUID(), otherCompany.tech, otherCompany.id],
+    ] as const) {
+      await world.sql(
+        "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+        [id, org, who.userId],
+      );
+    }
+    const fixtures = await setUpDiagnosisActors(a());
+    for (const kind of ['stranger', 'reviewer'] as const) {
+      const { principal } = fixtures.actors[kind];
+      if (principal === undefined) throw new Error(`no ${kind}`);
+      outsiders.push(principal);
+    }
+    const home = await homeowner(a());
+    owner = home;
+    const created = await createPropertyCall(a(), home.principal, home.householdId);
+    propertyId = String(created.data.property_id);
+    await grantHousehold(a(), propertyId, home.householdId);
+
+    const requestId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+      [requestId, owner.userId, propertyId, randomUUID()],
+    );
+    const candidateId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidateId, requestId, technicianId],
+    );
+    assignmentId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignmentId, candidateId, requestId, technicianId],
+    );
+    await world.sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now() + interval '1 day', now() + interval '26 hours', now(), now())`,
+      [randomUUID(), requestId, assignmentId, technicianId],
+    );
+    const made = await a().call({
+      operationId: 'createWorkOrder',
+      method: 'POST',
+      path: '/api/v1/manage/work-orders',
+      principal: world.reviewer.principal,
+      body: { assignment_id: assignmentId },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    workOrderId = (made.data.work_order as { id: string }).id;
+  }, 180_000);
+  afterAll(async () => {
+    await api?.close();
+    await redis?.close();
+  });
+  beforeEach(() => {
+    window += 1;
+    answer = () => READING;
+    sent.length = 0;
+    a().diagnosis.consent.fail(undefined);
+    a().diagnosis.consent.grant(owner.userId);
+  });
+
+  const homePath = () => `/api/v1/properties/${propertyId}/equipment-label-reads`;
+  const jobPath = () => `/api/v1/technician/work-orders/${workOrderId}/equipment-label-reads`;
+  const readHome = (
+    principal: Principal = owner.principal,
+    over: { photo?: string; key?: string; path?: string } = {},
+  ): Promise<CallResult> =>
+    a().call({
+      operationId: 'readEquipmentLabel',
+      method: 'POST',
+      path: over.path ?? homePath(),
+      principal,
+      ...(over.key === undefined ? {} : { key: over.key }),
+      body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: over.photo ?? PHOTO },
+    });
+  const readJob = (who: Person = company.tech, path = jobPath()): Promise<CallResult> =>
+    a().call({
+      operationId: 'readEquipmentLabelAsTechnician',
+      method: 'POST',
+      path,
+      principal: who.principal,
+      body: { purpose: 'WORK_ORDER_EQUIPMENT', photo_base64: PHOTO },
+    });
+  const outcome = (got: CallResult) => [got.status, got.code];
+  const noObjects = () => {
+    const { store } = a().diagnosis;
+    return [...store.issued(), ...store.deleted(), ...evidence.issued(), ...evidence.deleted()];
+  };
+
+  test('AC: a read changes no table but one audit row, keeps no key and no object, and shows no value anywhere', async () => {
+    const calls = [
+      ['property', () => propertyId, 'HOMEOWNER_EQUIPMENT', owner.userId, () => readHome()],
+      [
+        'work_order',
+        () => workOrderId,
+        'WORK_ORDER_EQUIPMENT',
+        company.tech.userId,
+        () => readJob(),
+      ],
+    ] as const;
+    for (const [type, id, purpose, actorId, read] of calls) {
+      for (const [scripted, result] of [
+        [() => READING, 'READ'],
+        [() => ({ make: null, model: null, serialNumber: null }), 'COULD_NOT_READ'],
+        [
+          () => {
+            throw new Error(SERIAL);
+          },
+          'FAILED_PROVIDER',
+        ],
+      ] as const) {
+        answer = scripted;
+        a().sink.clear();
+        const before = await everyRow(a());
+        const got = await read();
+        expect(changed(before, await everyRow(a())), `${type} ${result}`).toEqual({
+          'platform.audit_events': 1,
+        });
+        expect(got.status, JSON.stringify(got.body)).toBe(result === 'FAILED_PROVIDER' ? 502 : 200);
+        if (result === 'READ') {
+          expect(got.data).toEqual({
+            outcome: 'READ',
+            make: READING.make,
+            model: READING.model,
+            serial_number: READING.serialNumber,
+          });
+        }
+        const [row] = await a().admin.rows<Record<string, unknown>>(
+          'SELECT * FROM platform.audit_events ORDER BY occurred_at DESC LIMIT 1',
+        );
+        expect(row).toMatchObject({
+          action: 'equipment-label.read',
+          resource_type: type,
+          resource_id: id(),
+          actor_id: actorId,
+        });
+        const kept = JSON.stringify([row, a().sink.records]);
+        expect(kept).toContain(purpose);
+        expect(kept).toContain(result);
+        for (const secret of ['CANARY', PLACE, PHOTO]) expect(kept).not.toContain(secret);
+      }
+    }
+    expect(noObjects()).toEqual([]);
+  });
+
+  test("the phone's position is gone before the reader sees the photo", async () => {
+    expect((await readHome()).status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect([...(sent[0] ?? [])]).toEqual([0xff, 0xd8, ...PICTURE]);
+  });
+
+  test('only the household may read its own, and only the assigned technician the work order: everyone else is refused, unread and unrecorded', async () => {
+    const before = await everyRow(a());
+    for (const who of [...outsiders, company.tech.principal]) {
+      expect(outcome(await readHome(who))).toEqual([403, 'AUTH_FORBIDDEN']);
+    }
+    expect(outcome(await readHome())).toEqual([200, undefined]);
+    const signedOut = await a().call({
+      operationId: 'readEquipmentLabel',
+      method: 'POST',
+      path: homePath(),
+      body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
+    });
+    expect(outcome(signedOut)).toEqual([401, 'AUTH_REQUIRED']);
+    for (const who of [
+      colleague, // the same company, not this work order
+      company.admin,
+      otherCompany.tech,
+      { principal: owner.principal, userId: owner.userId },
+    ]) {
+      expect(outcome(await readJob(who))).toEqual([403, 'AUTH_FORBIDDEN']);
+    }
+    const unknown = `/api/v1/technician/work-orders/${randomUUID()}/equipment-label-reads`;
+    expect(outcome(await readJob(company.tech, unknown))).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(sent).toHaveLength(1);
+    expect(changed(before, await everyRow(a()))).toEqual({ 'platform.audit_events': 1 });
+  });
+
+  test("a technician's read needs the homeowner's consent, not their own", async () => {
+    a().diagnosis.consent.withdraw(owner.userId);
+    a().diagnosis.consent.grant(company.tech.userId); // their own consent is not the homeowner's
+    expect(outcome(await readJob())).toEqual([403, 'DIAGNOSIS_MEDIA_CONSENT_REQUIRED']);
+    a().diagnosis.consent.grant(owner.userId);
+    expect((await readJob()).status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  test('no consent, or a consent that cannot be read, refuses before the photo is received', async () => {
+    a().diagnosis.consent.withdraw(owner.userId);
+    // the headers promise a photo that is never sent: an answer proves the body was not waited for
+    const refused = (principal: Principal) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const request = httpRequest(`${a().base}${homePath()}`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${principal.token}`,
+            'content-type': 'application/json',
+            'content-length': '30000',
+            'idempotency-key': randomUUID(),
+          },
+        });
+        request.on('response', (response) => {
+          resolve(response.statusCode);
+          request.destroy();
+        });
+        request.on('error', reject);
+        request.flushHeaders();
+      });
+    const startedAt = performance.now();
+    expect(await refused(owner.principal)).toBe(403);
+    for (const outsider of outsiders) expect(await refused(outsider)).toBe(403);
+    a().diagnosis.consent.fail(new Error('consent down'));
+    expect(await refused(owner.principal)).toBe(503);
+    expect(performance.now() - startedAt).toBeLessThan(DEADLINE_MS);
+    expect(outcome(await readHome())).toEqual([503, 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE']);
+    expect(sent).toHaveLength(0);
+  });
+
+  test('consent withdrawn while the photo is on its way: the photo is not read', async () => {
+    const body = JSON.stringify({ purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO });
+    const readsBefore = a().diagnosis.consent.reads;
+    const status = new Promise<number | undefined>((resolve, reject) => {
+      const request = httpRequest(`${a().base}${homePath()}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${owner.principal.token}`,
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body)),
+          'idempotency-key': randomUUID(),
+        },
+      });
+      request.on('response', (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      request.on('error', reject);
+      request.flushHeaders();
+      void (async () => {
+        await expect.poll(() => a().diagnosis.consent.reads).toBe(readsBefore + 1);
+        a().diagnosis.consent.withdraw(owner.userId);
+        request.end(body);
+      })().catch(reject);
+    });
+    expect(await status).toBe(403);
+    expect(sent).toHaveLength(0);
+  });
+
+  test('its own size limit: over the general body limit is read, over the photo limit is refused unread', async () => {
+    const photo = (bytes: number) => jpeg(...new Uint8Array(bytes)).toString('base64');
+    expect((await readHome(owner.principal, { photo: photo(20_000) })).status).toBe(200);
+    expect(outcome(await readHome(owner.principal, { photo: photo(MAX_PHOTO_BYTES + 1) }))).toEqual(
+      [422, 'DIAGNOSIS_LABEL_PHOTO_REFUSED'],
+    );
+    expect(
+      outcome(await readHome(owner.principal, { photo: photo(MAX_PHOTO_BYTES + 3000) })),
+    ).toEqual([400, 'API_BODY_TOO_LARGE']);
+    expect(sent).toHaveLength(1);
+  });
+
+  test('O-3: the key refuses a second read while the first runs; a repeat afterwards is a new read', async () => {
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    answer = () => gate.then(() => READING);
+    const key = randomUUID();
+    const first = readHome(owner.principal, { key });
+    await expect.poll(() => sent.length).toBe(1);
+    expect(outcome(await readHome(owner.principal, { key }))).toEqual([
+      409,
+      'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+    ]);
+    open();
+    expect((await first).status).toBe(200);
+    const repeat = await readHome(owner.principal, { key });
+    expect(repeat.status).toBe(200);
+    expect(repeat.headers.get('idempotency-replayed')).toBeNull();
+    expect(sent).toHaveLength(2);
+    const kept = await a().admin.rows(
+      "SELECT 1 FROM platform.idempotency_records WHERE operation LIKE '%readEquipmentLabel%'",
+    );
+    expect(kept).toEqual([]);
+  });
+
+  test('the limit counts both purposes per caller, refused attempts included, and the reader is never called past it', async () => {
+    for (let i = 0; i < LIMIT; i += 1) expect((await readHome()).status).toBe(200);
+    const over = await readHome();
+    expect(outcome(over)).toEqual([429, 'RATE_LIMITED']);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(outcome(await readJob({ principal: owner.principal, userId: owner.userId }))).toEqual([
+      429,
+      'RATE_LIMITED',
+    ]);
+    expect((await readJob()).status).toBe(200); // another caller
+    expect(sent).toHaveLength(LIMIT + 1);
+  });
+
+  test('a read that cannot be recorded gives no value', async () => {
+    await world.sql(
+      `CREATE FUNCTION platform.label_audit_down() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'audit down'; END $$`,
+    );
+    await world.sql(
+      `CREATE TRIGGER label_audit_down BEFORE INSERT ON platform.audit_events FOR EACH ROW
+         WHEN (NEW.action = 'equipment-label.read') EXECUTE FUNCTION platform.label_audit_down()`,
+    );
+    try {
+      const got = await readHome();
+      expect(got.status).toBeGreaterThanOrEqual(500);
+      expect(JSON.stringify(got.body)).not.toContain('CANARY');
+    } finally {
+      await world.sql('DROP TRIGGER label_audit_down ON platform.audit_events');
+      await world.sql('DROP FUNCTION platform.label_audit_down()');
+    }
+  });
+
+  // the last of this group: an ended assignment is not reopened
+  test('a technician whose assignment has ended is refused', async () => {
+    expect((await readJob()).status).toBe(200);
+    await world.sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+      [assignmentId],
+    );
+    expect(outcome(await readJob())).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('FIX-DIAG-013: with no reader composed, as every deployable', () => {
+  test('a read answers "not available" and writes nothing', async () => {
+    const api = await startIdentityApi({});
+    try {
+      const fixtures = await setUpDiagnosisActors(api);
+      const owner = fixtures.actors.owner;
+      if (owner.principal === undefined || owner.userId === undefined) throw new Error('no owner');
+      api.diagnosis.consent.grant(owner.userId);
+      const before = await everyRow(api);
+      const got = await api.call({
+        operationId: 'readEquipmentLabel',
+        method: 'POST',
+        path: `/api/v1/properties/${fixtures.propertyId}/equipment-label-reads`,
+        principal: owner.principal,
+        body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
+      });
+      expect([got.status, got.code]).toEqual([503, 'DIAGNOSIS_LABEL_READING_NOT_AVAILABLE']);
+      expect(changed(before, await everyRow(api))).toEqual({});
+    } finally {
+      await api.close();
+    }
+  }, 60_000);
+});

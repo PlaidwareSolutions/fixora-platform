@@ -13,6 +13,16 @@ export interface LabelReaderPort {
 }
 
 /**
+ * What a label may be read for, a closed list (O-5): a homeowner's own equipment, on their property,
+ * or a technician's work order. Each has its own relation and its own consent.
+ */
+export const LABEL_PURPOSES = Object.freeze([
+  'HOMEOWNER_EQUIPMENT',
+  'WORK_ORDER_EQUIPMENT',
+] as const);
+export type LabelPurpose = (typeof LABEL_PURPOSES)[number];
+
+/**
  * May this person have a label read, for this subject? Both are asked at decision time and never
  * cached; a rejection means "unknown" and refuses. `mayRead` is the caller's relation to the home or
  * the work order; `hasConsent` is the consent the read needs (OD-W12-04: until counsel answers, the
@@ -20,7 +30,8 @@ export interface LabelReaderPort {
  */
 export interface LabelSubject {
   readonly userId: string;
-  readonly kind: 'PROPERTY' | 'WORK_ORDER';
+  readonly purpose: LabelPurpose;
+  /** The property, or the work order, the purpose names. */
   readonly id: string;
 }
 

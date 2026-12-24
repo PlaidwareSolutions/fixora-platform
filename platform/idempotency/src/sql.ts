@@ -121,3 +121,15 @@ export const OLDEST_HTTP_OVERDUE_SQL =
 /** FIX-EVT-003B: the markers among the given consumer operations and event ids, one read, no lock. */
 export const SELECT_PROCESSED_EVENTS_SQL =
   'SELECT operation, idempotency_key FROM platform.idempotency_records WHERE operation = ANY($1::text[]) AND idempotency_key = ANY($2::text[])';
+
+/**
+ * FIX-DIAG-013: takes a key for the time one request runs, on its own statement. An expired lease (a
+ * process that stopped mid-request) is taken over. It stores no fingerprint and no result: the row
+ * says that a request with this key is running, nothing else. `$4` is the lease in milliseconds.
+ */
+export const TAKE_RUNNING_KEY_SQL =
+  "INSERT INTO platform.idempotency_records AS held (operation, idempotency_key, actor_id, status, expires_at) VALUES ($1, $2, $3, 'in_progress', clock_timestamp() + make_interval(secs => $4::int / 1000.0)) ON CONFLICT (operation, idempotency_key) DO UPDATE SET expires_at = excluded.expires_at, created_at = now() WHERE held.status = 'in_progress' AND held.expires_at <= clock_timestamp() RETURNING expires_at::text AS lease";
+
+/** Gives the key back, only while the lease is still the taker's own (`$3`). */
+export const RELEASE_RUNNING_KEY_SQL =
+  'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 AND expires_at = $3::timestamptz';

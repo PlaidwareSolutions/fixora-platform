@@ -7,7 +7,11 @@
  */
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
-import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
+import {
+  createDiagnosisApplication,
+  type LabelReadingComposition,
+  createScriptedLabelReader,
+} from '@fixora/domain-diagnosis-ai/application';
 import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import {
@@ -22,6 +26,7 @@ import {
 import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   PENDING_TRANSITION_SINK,
+  TECHNICIAN_WORK_ORDER_RECORD,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import {
@@ -246,12 +251,25 @@ export function stubEcosystemRoutes(): ApiDomains['ecosystem'] {
 }
 
 /**
+ * FIX-DIAG-013: a label route is counted only where a reader is composed, and the contract publishes
+ * that form (429 included). For the contract suite; a server built from it needs a rate limiter.
+ */
+export const STUB_LABEL_READING: LabelReadingComposition = Object.freeze({
+  reader: createScriptedLabelReader(() => {
+    throw new Error('the route-table stub reads no label');
+  }),
+  maxPhotoBytes: 1024,
+  maxPhotoPixels: 1024,
+  timeoutMs: 1000,
+});
+
+/**
  * The stub domains of a process that has its stream settings (FIX-OPSW-014 D-2): the route table
  * then holds the Operations queue and case streams. For the suites that hold the whole route table
  * to the contract; a server built from it needs `settings.stream`.
  */
-export function stubApiDomainsWithStreams(): ApiDomains {
-  const domains = stubApiDomains();
+export function stubApiDomainsWithStreams(labelReading?: LabelReadingComposition): ApiDomains {
+  const domains = stubApiDomains(labelReading);
   return Object.freeze({
     ...domains,
     operations: Object.freeze({
@@ -261,7 +279,8 @@ export function stubApiDomainsWithStreams(): ApiDomains {
   });
 }
 
-export function stubApiDomains(): ApiDomains {
+/** No label reader by default, as every deployable (FIX-DIAG-013 O-2). */
+export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomains {
   const logger = createLogger({
     identity: {
       service_name: 'fixora-api',
@@ -374,9 +393,17 @@ export function stubApiDomains(): ApiDomains {
         outbox: NO_OUTBOX,
         logger,
         telemetry: NOOP_TELEMETRY,
+        ...(labelReading === undefined ? {} : { labelReading }),
       }),
       propertyContext: () =>
         Promise.reject(new Error('the route-table stub reads no property context')),
+      workOrderLabels: {
+        permission: TECHNICIAN_WORK_ORDER_RECORD.permission,
+        organizationOf: () => Promise.reject(new Error('the route-table stub reads no work order')),
+        isAssignedTechnician: () =>
+          Promise.reject(new Error('the route-table stub reads no work order')),
+        homeownerOf: () => Promise.reject(new Error('the route-table stub reads no work order')),
+      },
     }),
   });
 }

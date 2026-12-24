@@ -120,6 +120,13 @@ import {
   getAiCost,
 } from '../application/queries/ai-cost-queries.js';
 import { aiProviderCallRepository } from '../infrastructure/repositories/ai-provider-call-repository.js';
+import {
+  type EquipmentLabelReadResponse,
+  type LabelReadingComposition,
+  type ReadEquipmentLabelInput,
+  assertLabelMayBeRead,
+  readEquipmentLabel,
+} from '../application/queries/read-equipment-label.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
   type EstimateInput,
@@ -226,6 +233,7 @@ export {
   DIAGNOSIS_AI_ROLLOUT_ERRORS,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_LABEL_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
 } from '../domain/errors/diagnosis-errors.js';
@@ -400,6 +408,19 @@ export {
 } from '../domain/value-objects/ai-rollout.js';
 export type { AiRolloutStaffGrants };
 // FIX-DIAG-012: the AI provider cost record and its staff read
+// FIX-DIAG-013: reading an equipment label (amendment A-55)
+export {
+  LABEL_PURPOSES,
+  type LabelPurpose,
+  type LabelReaderPort,
+  createScriptedLabelReader,
+} from '../application/ports/label-reader.js';
+export {
+  DIAGNOSIS_LABEL_READS_COUNTER,
+  DIAGNOSIS_LABEL_READ_DURATION,
+  LABEL_READ_AUDIT_ACTION,
+} from '../application/queries/read-equipment-label.js';
+export type { EquipmentLabelReadResponse, LabelReadingComposition, ReadEquipmentLabelInput };
 export { AI_MONTHLY_COST_CEILING_MICRO_USD } from '../domain/value-objects/ai-cost.js';
 export type { AiCostInput, AiCostResponse, RecordAiProviderCallInput };
 export type {
@@ -481,6 +502,11 @@ export interface DiagnosisApplicationOptions {
    * refuses to run.
    */
   readonly rolloutStaffGrants?: AiRolloutStaffGrants;
+  /**
+   * FIX-DIAG-013 (A-55): the label reader and its limits. No deployable passes it: absent, reading a
+   * label answers `DIAGNOSIS_LABEL_READING_NOT_AVAILABLE` and the forms are typed.
+   */
+  readonly labelReading?: LabelReadingComposition;
   /** Test-only: an audit writer wrapping `recordAuditEvent`. */
   readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   /** Test-only. */
@@ -579,7 +605,18 @@ export interface DiagnosisApplication {
     readonly getAiCost: (input?: AiCostInput) => Promise<AiCostResponse>;
     /** FIX-DIAG-011: what the AI worker runs as (the AI worker only); `null` when none is active. */
     readonly getActiveAiRollout: (input: ActiveAiRolloutInput) => Promise<ActiveAiRollout | null>;
+    /** FIX-DIAG-013: refuses a label read that may not happen, before the photo is received. */
+    readonly assertLabelMayBeRead: (input: ReadEquipmentLabelInput) => Promise<void>;
+    /** FIX-DIAG-013: `ExtractEquipmentIdentity`; a proposal, and one audit row that a read happened. */
+    readonly extractEquipmentIdentity: (
+      input: ReadEquipmentLabelInput & { readonly body: unknown; readonly signal?: AbortSignal },
+    ) => Promise<EquipmentLabelReadResponse>;
   };
+  /**
+   * FIX-DIAG-013: set where a reader is composed: the largest photo, which bounds the request body.
+   * The routes count such reads against a rate limit; `undefined` means no photo is ever received.
+   */
+  readonly labelReading: { readonly maxPhotoBytes: number } | undefined;
   /** The event consumers of this domain, for the composition's consumer runner (FIX-DIAG-006). */
   readonly consumers: readonly EventConsumer[];
   readonly permissions: typeof DIAGNOSIS_PERMISSIONS;
@@ -621,6 +658,23 @@ export function createDiagnosisApplication(
       typeof options.rolloutStaffGrants.proposerStillEligible !== 'function')
   ) {
     throw new TypeError(`${owner}: rolloutStaffGrants must be an AiRolloutStaffGrants port`);
+  }
+  const labelReading = options.labelReading;
+  if (labelReading !== undefined) {
+    if (
+      !isRecord(labelReading) ||
+      !isRecord(labelReading.reader) ||
+      typeof labelReading.reader.readLabel !== 'function'
+    ) {
+      throw new TypeError(`${owner}: labelReading must hold a LabelReaderPort and its limits`);
+    }
+    // OD-W12-04: a technician's photo is synthetic test data only, until counsel answers
+    if (
+      labelReading.syntheticWorkOrderReads === true &&
+      (options.environment !== 'development' || options.release === true)
+    ) {
+      throw new TypeError(`${owner}: work order labels are read as synthetic test data only`);
+    }
   }
   const governance = options.governance ?? placeholderGovernance();
   assertMediaLimits(governance.mediaLimits, owner);
@@ -693,6 +747,7 @@ export function createDiagnosisApplication(
     technicianMediaReleased: options.technicianMediaReleased === true,
     stateAge: telemetry.histogram(CASE_STATE_AGE),
   });
+  const labelDeps = Object.freeze({ runtime, database, telemetry, composition: labelReading });
   type Tx = Transaction;
   const bind =
     <I, R>(fn: (r: DiagnosisRuntime, tx: Tx, input: I) => Promise<R>) =>
@@ -760,7 +815,15 @@ export function createDiagnosisApplication(
       getAiCost: (input?: AiCostInput) => getAiCost(runtime, database, input),
       getActiveAiRollout: (input: ActiveAiRolloutInput) =>
         getActiveAiRollout(runtime, database, input),
+      assertLabelMayBeRead: (input: ReadEquipmentLabelInput) =>
+        assertLabelMayBeRead(labelDeps, input),
+      extractEquipmentIdentity: (input: Parameters<typeof readEquipmentLabel>[1]) =>
+        readEquipmentLabel(labelDeps, input),
     }),
+    labelReading:
+      labelReading === undefined
+        ? undefined
+        : Object.freeze({ maxPhotoBytes: labelReading.maxPhotoBytes }),
     consumers: Object.freeze([createMediaUploadedConsumer(runtime)]),
     permissions: DIAGNOSIS_PERMISSIONS,
     retentionHold: options.retentionHold,

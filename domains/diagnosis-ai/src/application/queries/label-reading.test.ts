@@ -3,14 +3,19 @@ import { describe, expect, test } from 'vitest';
 import {
   type LabelAccessPort,
   type LabelReaderPort,
+  type LabelSubject,
   createScriptedLabelReader,
 } from '../ports/label-reader.js';
-import { type LabelReadingDependencies, extractEquipmentIdentity } from './label-reading.js';
+import {
+  type LabelReading,
+  type LabelReadingDependencies,
+  extractEquipmentIdentity,
+} from './label-reading.js';
 
 const PICTURE = [0xff, 0xc0, 0, 8, 8, 0, 20, 0, 50, 1, 0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9];
 const GPS = [0xff, 0xe1, 0, 13, ...new TextEncoder().encode('GPS=51.5,-0')];
 const PHOTO = Uint8Array.of(0xff, 0xd8, ...GPS, ...PICTURE);
-const SUBJECT = { userId: 'user-1', kind: 'PROPERTY', id: 'property-1' } as const;
+const SUBJECT = { userId: 'user-1', purpose: 'HOMEOWNER_EQUIPMENT', id: 'property-1' } as const;
 const GOOD = {
   make: { value: 'Acme Air', confidence: 'CLEAR' },
   model: { value: 'AC-1200', confidence: 'CLEAR' },
@@ -22,18 +27,27 @@ const access = (over: Partial<LabelAccessPort> = {}): LabelAccessPort => ({
   hasConsent: () => Promise.resolve(true),
   ...over,
 });
-const run = (over: Partial<LabelReadingDependencies> = {}, photo: Uint8Array = PHOTO) =>
-  extractEquipmentIdentity(
+type Over = Partial<Omit<LabelReadingDependencies, 'reading'>> &
+  Partial<LabelReading> & { readonly subject?: LabelSubject; readonly signal?: AbortSignal };
+const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
+  const { reader, maxPhotoBytes, maxPhotoPixels, timeoutMs, subject, signal, ...rest } = {
+    reader: createScriptedLabelReader(() => GOOD),
+    maxPhotoBytes: 1000,
+    maxPhotoPixels: 1000,
+    timeoutMs: 1000,
+    ...over,
+  };
+  return extractEquipmentIdentity(
     {
       access: access(),
-      reader: createScriptedLabelReader(() => GOOD),
-      maxPhotoBytes: 1000,
-      maxPhotoPixels: 1000,
-      timeoutMs: 1000,
-      ...over,
+      reading: { reader, maxPhotoBytes, maxPhotoPixels, timeoutMs },
+      workOrderReads: 'REFUSED',
+      checkTimeoutMs: 1000,
+      ...rest,
     },
-    { subject: SUBJECT, photo },
+    { subject: subject ?? SUBJECT, photo, ...(signal === undefined ? {} : { signal }) },
   );
+};
 
 describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
   test('a clear label answers a proposal, with the missing field missing', async () => {
@@ -88,7 +102,44 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
   });
 
   test('with no reader composed the answer is "not available"', async () => {
-    expect(await run({ reader: undefined })).toEqual({ kind: 'NOT_AVAILABLE' });
+    const answer = await extractEquipmentIdentity(
+      { access: access(), reading: undefined, workOrderReads: 'REFUSED', checkTimeoutMs: 1000 },
+      { subject: SUBJECT, photo: PHOTO },
+    );
+    expect(answer).toEqual({ kind: 'NOT_AVAILABLE' });
+  });
+
+  test('a work order is refused, relation and consent given, unless its photos are synthetic (OD-W12-04)', async () => {
+    const subject = { userId: 'user-1', purpose: 'WORK_ORDER_EQUIPMENT', id: 'order-1' } as const;
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ subject, reader })).toEqual({ kind: 'PURPOSE_NOT_PERMITTED' });
+    expect(reader.calls).toBe(0);
+    expect(await run({ subject, reader, workOrderReads: 'SYNTHETIC_ONLY' })).toMatchObject({
+      kind: 'READ',
+    });
+  });
+
+  test('a caller who is no longer waiting: nothing is sent, and a call under way is aborted', async () => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ reader, signal: AbortSignal.abort() })).toEqual({
+      kind: 'CHECK_UNAVAILABLE',
+    });
+    expect(reader.calls).toBe(0);
+
+    const caller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const slow: LabelReaderPort = {
+      readLabel: (_photo, signal) => {
+        seen = signal;
+        caller.abort();
+        return new Promise(() => undefined);
+      },
+    };
+    expect(await run({ reader: slow, signal: caller.signal })).toEqual({
+      kind: 'FAILED',
+      reason: 'TIMEOUT',
+    });
+    expect(seen?.aborted).toBe(true);
   });
 
   test.each<[string, Uint8Array, string]>([
@@ -142,7 +193,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     ['consent', { hasConsent: () => new Promise(() => undefined) }],
   ])('a %s check that never answers refuses, with no provider call', async (_name, over) => {
     const reader = createScriptedLabelReader(() => GOOD);
-    expect(await run({ access: access(over), reader, timeoutMs: 5 })).toEqual({
+    expect(await run({ access: access(over), reader, checkTimeoutMs: 5 })).toEqual({
       kind: 'CHECK_UNAVAILABLE',
     });
     expect(reader.calls).toBe(0);
@@ -155,6 +206,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
       await expect(run({ reader, maxPhotoBytes: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, maxPhotoPixels: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, timeoutMs: limit })).rejects.toThrow(RangeError);
+      await expect(run({ reader, checkTimeoutMs: limit })).rejects.toThrow(RangeError);
       expect(reader.calls).toBe(0);
     },
   );

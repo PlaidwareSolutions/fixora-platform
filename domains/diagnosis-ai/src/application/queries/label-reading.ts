@@ -5,32 +5,51 @@ import type { LabelAccessPort, LabelReaderPort, LabelSubject } from '../ports/la
 /**
  * `ExtractEquipmentIdentity` (FIX-DIAG-013): read make, model and serial number from one photo and
  * answer a proposal. It writes nothing: it is given no transaction, repository, store or event sink,
- * so no home fact, part, diagnosis record or photo can remain after it, whatever the answer.
- *
- * Not reachable from any route yet and composed nowhere: with no reader it answers `NOT_AVAILABLE`.
+ * so no home fact, part, diagnosis record or photo can remain after it, whatever the answer. The
+ * caller records that a read happened (`read-equipment-label.ts`), never the photo or a value.
  */
-export interface LabelReadingDependencies {
-  readonly access: LabelAccessPort;
-  /** `undefined` where no provider is composed or no rollout is active: fails closed. */
-  readonly reader: LabelReaderPort | undefined;
+export interface LabelReading {
+  readonly reader: LabelReaderPort;
   readonly maxPhotoBytes: number;
   /** Width times height, as the file declares it: a small file can declare a huge picture. */
   readonly maxPhotoPixels: number;
-  /** For each check, and again for the provider call. */
+  /** For the provider call. */
   readonly timeoutMs: number;
+}
+
+export interface LabelReadingDependencies {
+  readonly access: LabelAccessPort;
+  /** `undefined` where no provider is composed or no rollout is active: fails closed. */
+  readonly reading: LabelReading | undefined;
+  /**
+   * OD-W12-04 is with counsel: a technician's photo is read as synthetic test data only, and refused
+   * otherwise.
+   */
+  readonly workOrderReads: 'REFUSED' | 'SYNTHETIC_ONLY';
+  /** For each check. */
+  readonly checkTimeoutMs: number;
 }
 
 export interface LabelReadingRequest {
   readonly subject: LabelSubject;
   readonly photo: Uint8Array;
+  /** The caller's own deadline: once it has passed nothing is sent, and a call under way is aborted. */
+  readonly signal?: AbortSignal;
 }
+
+/** Why a read is refused before the photo is looked at. */
+export type LabelRefusal =
+  | 'NOT_ALLOWED'
+  | 'PURPOSE_NOT_PERMITTED'
+  | 'CONSENT_REQUIRED'
+  | 'CHECK_UNAVAILABLE'
+  | 'NOT_AVAILABLE';
 
 export type LabelReadingAnswer =
   | { readonly kind: 'READ'; readonly proposal: LabelProposal }
   | { readonly kind: 'COULD_NOT_READ' }
   /** Refused before any provider call. */
-  | { readonly kind: 'NOT_ALLOWED' | 'CONSENT_REQUIRED' | 'CHECK_UNAVAILABLE' }
-  | { readonly kind: 'NOT_AVAILABLE' }
+  | { readonly kind: LabelRefusal }
   | { readonly kind: 'PHOTO_REFUSED'; readonly reason: 'EMPTY' | 'TOO_LARGE' | 'NOT_A_PHOTO' }
   /** The provider failed, timed out or answered something unusable; never an empty success. */
   | { readonly kind: 'FAILED'; readonly reason: 'TIMEOUT' | 'PROVIDER' | 'MALFORMED' };
@@ -40,46 +59,73 @@ const TIMED_OUT = Symbol('timed out');
 /** The work's answer, or `TIMED_OUT`; work that ignores its limit still cannot hold the caller. */
 async function within<T>(
   timeoutMs: number,
-  work: () => Promise<T>,
-  onTimeout?: () => void,
+  work: (signal: AbortSignal) => Promise<T>,
+  caller?: AbortSignal,
 ): Promise<T | typeof TIMED_OUT> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+  let stop = (): void => undefined;
   const limit = new Promise<typeof TIMED_OUT>((done) => {
-    timer = setTimeout(() => {
+    stop = () => {
       done(TIMED_OUT);
-      onTimeout?.();
-    }, timeoutMs);
+      controller.abort();
+    };
   });
+  const timer = setTimeout(stop, timeoutMs);
+  caller?.addEventListener('abort', stop, { once: true });
   try {
-    return await Promise.race([(async () => work())(), limit]);
+    return await Promise.race([(async () => work(controller.signal))(), limit]);
   } finally {
     clearTimeout(timer);
+    caller?.removeEventListener('abort', stop);
   }
 }
 
-const isLimit = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
+const isLimit = (value: number | undefined): boolean =>
+  value !== undefined && Number.isSafeInteger(value) && value > 0;
 
-export async function extractEquipmentIdentity(
-  dependencies: LabelReadingDependencies,
-  { subject, photo }: LabelReadingRequest,
-): Promise<LabelReadingAnswer> {
-  const { access, reader, maxPhotoBytes, maxPhotoPixels, timeoutMs } = dependencies;
+/**
+ * Whether this read may happen at all, with nothing of the photo needed to say so: the API asks it
+ * before it reads the request body, and `extractEquipmentIdentity` asks it again before the photo is
+ * used, because an upload can outlast a withdrawn consent.
+ */
+export async function labelReadRefusal(
+  { access, reading, workOrderReads, checkTimeoutMs }: LabelReadingDependencies,
+  subject: LabelSubject,
+): Promise<LabelRefusal | undefined> {
+  const { maxPhotoBytes, maxPhotoPixels, timeoutMs } = reading ?? {};
   // a missing limit compares false and would let any size through: a composition fault, refused
-  if (![maxPhotoBytes, maxPhotoPixels, timeoutMs].every(isLimit)) {
+  if (
+    !isLimit(checkTimeoutMs) ||
+    (reading !== undefined && ![maxPhotoBytes, maxPhotoPixels, timeoutMs].every(isLimit))
+  ) {
     throw new RangeError('label reading needs its size, pixel and time limits, each above zero');
   }
   try {
     // the relation first: a stranger learns nothing about the consent. Only `true` passes.
-    const related: unknown = await within(timeoutMs, () => access.mayRead(subject));
-    if (related === TIMED_OUT) return { kind: 'CHECK_UNAVAILABLE' };
-    if (related !== true) return { kind: 'NOT_ALLOWED' };
-    const consented: unknown = await within(timeoutMs, () => access.hasConsent(subject));
-    if (consented === TIMED_OUT) return { kind: 'CHECK_UNAVAILABLE' };
-    if (consented !== true) return { kind: 'CONSENT_REQUIRED' };
+    const related: unknown = await within(checkTimeoutMs, () => access.mayRead(subject));
+    if (related === TIMED_OUT) return 'CHECK_UNAVAILABLE';
+    if (related !== true) return 'NOT_ALLOWED';
+    if (subject.purpose !== 'HOMEOWNER_EQUIPMENT' && workOrderReads !== 'SYNTHETIC_ONLY') {
+      return 'PURPOSE_NOT_PERMITTED';
+    }
+    const consented: unknown = await within(checkTimeoutMs, () => access.hasConsent(subject));
+    if (consented === TIMED_OUT) return 'CHECK_UNAVAILABLE';
+    if (consented !== true) return 'CONSENT_REQUIRED';
   } catch {
-    return { kind: 'CHECK_UNAVAILABLE' };
+    return 'CHECK_UNAVAILABLE';
   }
-  if (reader === undefined) return { kind: 'NOT_AVAILABLE' };
+  return reading === undefined ? 'NOT_AVAILABLE' : undefined;
+}
+
+export async function extractEquipmentIdentity(
+  dependencies: LabelReadingDependencies,
+  { subject, photo, signal }: LabelReadingRequest,
+): Promise<LabelReadingAnswer> {
+  const refusal = await labelReadRefusal(dependencies, subject);
+  if (refusal !== undefined) return { kind: refusal };
+  const { reading } = dependencies;
+  if (reading === undefined) return { kind: 'NOT_AVAILABLE' };
+  const { reader, maxPhotoBytes, maxPhotoPixels, timeoutMs } = reading;
   if (photo.byteLength === 0) return { kind: 'PHOTO_REFUSED', reason: 'EMPTY' };
   if (photo.byteLength > maxPhotoBytes) return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   // the phone's position and device are in the file, not in the picture: they go no further
@@ -88,17 +134,12 @@ export async function extractEquipmentIdentity(
   if (cleaned.width * cleaned.height > maxPhotoPixels) {
     return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   }
+  // nobody is waiting any more: nothing is sent, so this is not a read
+  if (signal?.aborted === true) return { kind: 'CHECK_UNAVAILABLE' };
 
-  const controller = new AbortController();
   let raw: unknown;
   try {
-    raw = await within(
-      timeoutMs,
-      () => reader.readLabel(cleaned, controller.signal),
-      () => {
-        controller.abort();
-      },
-    );
+    raw = await within(timeoutMs, (limit) => reader.readLabel(cleaned, limit), signal);
   } catch {
     return { kind: 'FAILED', reason: 'PROVIDER' };
   }

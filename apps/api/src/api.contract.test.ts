@@ -11,6 +11,7 @@ import {
   DIAGNOSIS_AI_ROLLOUT_ERRORS,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_LABEL_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -79,7 +80,11 @@ import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.j
 import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
 import { AUDIT_REVEAL_ERRORS, PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
-import { stubApiDomains, stubApiDomainsWithStreams } from './test-support/domains.js';
+import {
+  STUB_LABEL_READING,
+  stubApiDomains,
+  stubApiDomainsWithStreams,
+} from './test-support/domains.js';
 
 /**
  * The gate that keeps the running API and the published contract equal (FIX-API-002, decision D7):
@@ -97,7 +102,7 @@ const identity = {
 } as const;
 
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
-const ROUTES = apiRoutes(identity, HEALTH, stubApiDomainsWithStreams());
+const ROUTES = apiRoutes(identity, HEALTH, stubApiDomainsWithStreams(STUB_LABEL_READING));
 const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
 const UPDATE_PINS =
   'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
@@ -121,6 +126,7 @@ const CATALOG = createErrorCatalog([
   ...(HOME_ERRORS as readonly ErrorDefinition[]),
   ...(RISK_ERRORS as readonly ErrorDefinition[]),
   ...DIAGNOSIS_ERRORS,
+  ...DIAGNOSIS_LABEL_ERRORS,
   ...DIAGNOSIS_TRANSITION_ERRORS,
   ...DIAGNOSIS_SAFETY_ERRORS,
   ...DIAGNOSIS_APPLICATION_ERRORS,
@@ -190,7 +196,8 @@ describe('the API and its OpenAPI contract', () => {
       method: route.method,
       path: route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
       authenticated: route.auth === 'authenticated',
-      idempotent: route.idempotency === 'required',
+      // FIX-DIAG-013: an `exclusive` route requires the key too; its description says nothing replays
+      idempotent: route.idempotency !== 'none',
       versioned: route.concurrency === 'expected-version',
       stream: route.stream !== undefined,
     })).sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
@@ -395,7 +402,7 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
   const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
 
   test('every Diagnosis operation publishes the authorization failures, the hidden 404s, the version conflict and the bad request', () => {
-    expect(DIAGNOSIS).toHaveLength(31);
+    expect(DIAGNOSIS).toHaveLength(32);
     for (const route of DIAGNOSIS) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const operation = byId.get(route.operationId);

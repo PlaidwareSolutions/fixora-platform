@@ -6,6 +6,7 @@
 import {
   type AiRolloutEnvironment,
   type DiagnosisApplication,
+  type LabelReadingComposition,
   type MediaConsentPort,
   type MediaLimits,
   type PropertyContext,
@@ -55,7 +56,9 @@ export function diagnosisRoutesForTests(input: {
    * composition binds it; absent, an AI rollout approval refuses to run.
    */
   readonly staffGrants?: StaffGrantChecks;
-}): DiagnosisRoutesOptions & {
+  /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
+  readonly labelReading?: LabelReadingComposition;
+}): Omit<DiagnosisRoutesOptions, 'workOrderLabels'> & {
   /** The governed settings the application reads each time; a test sets `maxWaitSeconds` (FIX-HO-006). */
   readonly settings: { maxEvidenceReturns: number | null; maxWaitSeconds: number | null };
   readonly consent: ReturnType<typeof createStaticMediaConsent>;
@@ -92,6 +95,7 @@ export function diagnosisRoutesForTests(input: {
     tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
     objectStore: store,
     environment: input.environment ?? 'development',
+    ...(input.labelReading === undefined ? {} : { labelReading: input.labelReading }),
     ...(input.staffGrants === undefined
       ? {}
       : { rolloutStaffGrants: composeRolloutStaffGrants(input.staffGrants) }),

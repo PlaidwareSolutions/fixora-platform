@@ -59,6 +59,12 @@ export type {
   IdempotentResult,
   RunIdempotentInput,
 } from './http.js';
+/*
+ * One request per key at a time, nothing replayed (FIX-DIAG-013): for an operation whose answer may
+ * not be stored.
+ */
+export { MAX_LEASE_MS, runExclusive } from './exclusive.js';
+export type { RunExclusiveInput } from './exclusive.js';
 export {
   IDEMPOTENCY_ERRORS,
   IDEMPOTENCY_KEY_INVALID,

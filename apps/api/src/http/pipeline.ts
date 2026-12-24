@@ -18,9 +18,11 @@ import { AppError, toAppError } from '@fixora/platform-errors';
 import {
   IDEMPOTENCY_KEY_HEADER,
   type IdempotentResult,
+  MAX_LEASE_MS,
   requestFingerprint,
   receiveOnce,
   requireIdempotencyKey,
+  runExclusive,
   runIdempotent,
 } from '@fixora/platform-idempotency';
 import {
@@ -89,6 +91,12 @@ import {
   type StreamSettings,
   runStatusStream,
 } from './stream.js';
+
+/**
+ * The lease of an `exclusive` route's key, in request deadlines (FIX-DIAG-013): the handler observes
+ * the deadline, so only a process that stopped leaves a key to its lease.
+ */
+const EXCLUSIVE_LEASE_DEADLINES = 2;
 
 export interface PipelineSettings {
   readonly bodyLimitBytes: number;
@@ -397,7 +405,8 @@ function rateLimitUnavailable(cause: unknown): AppError {
  * request: identifiers and context, client headers, the cross-origin policy of `/api/v1` (a preflight
  * is answered here; FIX-SEC-002), routing, authentication, the rate limit of a bound route
  * (FIX-SEC-002), the internal actor of an authenticated route (FIX-ID-002 D4), the idempotency key,
- * the body, the expected version, the route's resource and its authorisation under the deadline
+ * the body (after the authorisation and the route's own check on a `beforeBody` route,
+ * FIX-DIAG-013), the expected version, the route's resource and its authorisation under the deadline
  * (ADR-0011 S5), then the handler (in the request transaction on an idempotent route), the
  * envelope, one log line. Every failure is translated through `toErrorResponse`; the listener
  * itself never throws and never rejects.
@@ -422,7 +431,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
   }
   if (
     database === undefined &&
-    router.routes.some((route) => route.idempotency === 'required' || route.auth === 'signature')
+    router.routes.some((route) => route.idempotency !== 'none' || route.auth === 'signature')
   ) {
     throw new TypeError(
       'createRequestListener: an idempotent or webhook route needs deps.database for its transaction',
@@ -686,6 +695,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     }
     return status >= 500 ? failure : undefined;
 
+    function readBodyOf(route: RouteDefinition): Promise<unknown> {
+      return underDeadline(
+        readJsonBody(request, route.bodyLimitBytes ?? settings.bodyLimitBytes, controller.signal),
+        controller.signal,
+      );
+    }
+
     /**
      * From the idempotency key to the written response, inside the actor's context. Assigns the
      * outcome variables of `serve`; a failure rejects to its catch.
@@ -698,16 +714,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       requestContext: RequestContext,
     ): Promise<void> {
       const key =
-        route.idempotency === 'required'
-          ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
-          : undefined;
+        route.idempotency === 'none'
+          ? undefined
+          : requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER));
+      // FIX-DIAG-013: a route with `beforeBody` is authorised and checked first; its body is read below
+      const early = route.beforeBody;
       const body: unknown =
-        route.body === 'json'
-          ? await underDeadline(
-              readJsonBody(request, settings.bodyLimitBytes, controller.signal),
-              controller.signal,
-            )
-          : undefined;
+        route.body === 'json' && early === undefined ? await readBodyOf(route) : undefined;
       const rawBody =
         route.body === 'raw'
           ? await underDeadline(
@@ -768,6 +781,12 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             },
             { authorizer },
           ),
+          controller.signal,
+        );
+      }
+      if (early !== undefined) {
+        await underDeadline(
+          Promise.resolve().then(() => early(apiRequest)),
           controller.signal,
         );
       }
@@ -882,6 +901,38 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           { status: 202, data: { event_id: event.eventId, duplicate } },
           cors.headers,
         );
+      } else if (route.idempotency === 'exclusive') {
+        // FIX-DIAG-013 O-3: one running request per caller and key; nothing is stored or replayed. The
+        // key is given back when the work has settled, not when the deadline answered the client.
+        if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
+          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+          throw new Error('an exclusive route was reached without its key, database or identity');
+        }
+        const result = await underDeadline(
+          runExclusive(
+            database,
+            {
+              operationId: route.operationId,
+              key,
+              actor: principal.identity,
+              leaseMs: Math.min(
+                MAX_LEASE_MS,
+                settings.requestTimeoutMs * EXCLUSIVE_LEASE_DEADLINES,
+              ),
+            },
+            async () =>
+              route.handle(
+                early === undefined
+                  ? apiRequest
+                  : Object.freeze({ ...apiRequest, body: await readBodyOf(route) }),
+              ),
+          ),
+          controller.signal,
+        );
+        if (onceOf(result) !== undefined) {
+          throw new Error('a route without an idempotency record returned a one-time field');
+        }
+        status = writeSuccess(response, context, result, cors.headers);
       } else if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);
         if (onceOf(result) !== undefined) {

@@ -39,6 +39,7 @@ import {
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 import {
+  TECHNICIAN_WORK_ORDER_RECORD,
   composeServiceApplication,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
@@ -96,6 +97,7 @@ import {
 import { composeGrowthPorts } from '../composition/growth.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
+import { composeWorkOrderLabels } from '../composition/label-reading.js';
 import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
@@ -889,6 +891,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     profileOf: (subject) => provider.profileOf(subject),
   });
   const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
+  const serviceOnDecisionPool = composeServiceApplication({
+    database: decisionDatabase,
+    logger,
+    outbox, // never used: only the lookups of this instance are read
+  });
   // FIX-OPS-002 Part 2: hoisted so the Operations manual-action ports reach the same application
   // (FIX-HO-015: also the service history's text reads)
   const serviceExecutionApplication = composeServiceApplication({
@@ -1049,11 +1056,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
             // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, on the decision pool
             workOrderEquipmentIds: composeWorkOrderEquipment({
-              workOrderFacts: composeServiceApplication({
-                database: decisionDatabase,
-                logger,
-                outbox, // never used: only the lookups of this instance are read
-              }).lookups.workOrderFacts,
+              workOrderFacts: serviceOnDecisionPool.lookups.workOrderFacts,
               requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
               home: homeOnDecisionPool,
             }),
@@ -1090,7 +1093,19 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               workOrders: serviceExecutionApplication.queries,
             }),
           },
-          diagnosis,
+          diagnosis: {
+            ...diagnosis,
+            // FIX-DIAG-013: as the bootstrap; no reader is composed, so a label read is not available
+            workOrderLabels: composeWorkOrderLabels({
+              permission: TECHNICIAN_WORK_ORDER_RECORD.permission,
+              workOrderFacts: (id) => serviceOnDecisionPool.lookups.workOrderFacts(id),
+              contractorOfTechnician: async (technicianId) =>
+                (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+              getWorkOrder: (viewer, id) =>
+                serviceExecutionApplication.queries.getWorkOrder(viewer, id),
+              requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
+            }),
+          },
           trustRisk: {
             application: trustRisk,
             geography: (id) => homeGeography.getGeographyPath(id),

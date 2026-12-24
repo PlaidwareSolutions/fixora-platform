@@ -159,8 +159,13 @@ export interface RouteWebhookDefinition extends RouteWebhook {
  * outbox and idempotency rows (ADR-0011 T1). The one sanctioned effect outside it is a synchronous
  * provider command under ADR-0011 S3, which commits in its own transaction before the handler
  * writes any domain row.
+ *
+ * `exclusive` (FIX-DIAG-013, O-3) also requires the key, and only refuses a second request with it
+ * while the first is running (`runExclusive`). Nothing is replayed or stored and the pipeline opens no
+ * transaction around the handler: for an operation that calls a provider and whose answer must not
+ * be kept.
  */
-export type RouteIdempotency = 'none' | 'required';
+export type RouteIdempotency = 'none' | 'required' | 'exclusive';
 
 /**
  * Whether a command carries the version it read (FIX-API-004; API & Contract Specification section
@@ -279,6 +284,17 @@ export interface RouteInput {
   readonly body?: RouteBody;
   /** `required` makes the route idempotent (FIX-API-003); `none` by default. */
   readonly idempotency?: RouteIdempotency;
+  /**
+   * The route's own bound on its JSON body, in place of `API_BODY_LIMIT_BYTES` (FIX-DIAG-013, O-1);
+   * only with `beforeBody`, so a larger body is never read for a caller nobody has checked.
+   */
+  readonly bodyLimitBytes?: number;
+  /**
+   * Refuses a request before its body is read (FIX-DIAG-013). With it, the route's `access` is
+   * authorised first, then this runs, then the body is read; `request.body` is `undefined` here, so
+   * neither may use it. Only on an `exclusive` route with a JSON body.
+   */
+  readonly beforeBody?: RouteGate;
   /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
   readonly concurrency?: RouteConcurrency;
   /**
@@ -322,6 +338,8 @@ export interface RouteInput {
   readonly afterReplay?: RouteAfterReplay;
 }
 
+export type RouteGate = (request: ApiRequest) => Promise<void>;
+
 export type RouteAfterReplay = (request: ApiRequest, data: JsonValue) => Promise<void> | void;
 
 export interface RouteDefinition {
@@ -331,6 +349,10 @@ export interface RouteDefinition {
   readonly auth: RouteAuth;
   readonly body: RouteBody;
   readonly idempotency: RouteIdempotency;
+  /** FIX-DIAG-013: present only on a route that declared its own body limit. */
+  readonly bodyLimitBytes?: number;
+  /** FIX-DIAG-013: present only on a route that is checked before its body is read. */
+  readonly beforeBody?: RouteGate;
   readonly concurrency: RouteConcurrency;
   /** Retries of the whole unit of work after a serialization failure; 0 unless the route opts in. */
   readonly serializationRetries: number;
@@ -452,12 +474,18 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     throw new TypeError('defineRoute: body must be "none", "json" or "raw" when given');
   }
   const idempotencyKind: unknown = idempotency ?? 'none';
-  if (idempotencyKind !== 'none' && idempotencyKind !== 'required') {
-    throw new TypeError('defineRoute: idempotency must be "none" or "required" when given');
-  }
-  if (idempotencyKind === 'required' && (auth !== 'authenticated' || method === 'GET')) {
+  if (
+    idempotencyKind !== 'none' &&
+    idempotencyKind !== 'required' &&
+    idempotencyKind !== 'exclusive'
+  ) {
     throw new TypeError(
-      'defineRoute: idempotency "required" needs an authenticated POST, PUT, PATCH or DELETE route; keys are scoped by verified identity',
+      'defineRoute: idempotency must be "none", "required" or "exclusive" when given',
+    );
+  }
+  if (idempotencyKind !== 'none' && (auth !== 'authenticated' || method === 'GET')) {
+    throw new TypeError(
+      `defineRoute: idempotency "${idempotencyKind}" needs an authenticated POST, PUT, PATCH or DELETE route; keys are scoped by verified identity`,
     );
   }
   const retries: unknown = serializationRetries ?? 0;
@@ -483,6 +511,23 @@ export function defineRoute(input: RouteInput): RouteDefinition {
   if (concurrencyKind === 'expected-version' && (method === 'GET' || bodyKind !== 'json')) {
     throw new TypeError(
       'defineRoute: concurrency "expected-version" needs a POST, PUT, PATCH or DELETE route with a json body carrying expected_version',
+    );
+  }
+  const { bodyLimitBytes, beforeBody } = input;
+  if (
+    beforeBody !== undefined &&
+    (typeof beforeBody !== 'function' || idempotencyKind !== 'exclusive' || bodyKind !== 'json')
+  ) {
+    throw new TypeError(
+      'defineRoute: beforeBody is a function, only on an "exclusive" route with a json body',
+    );
+  }
+  if (
+    bodyLimitBytes !== undefined &&
+    (!Number.isSafeInteger(bodyLimitBytes) || bodyLimitBytes < 1 || beforeBody === undefined)
+  ) {
+    throw new TypeError(
+      'defineRoute: bodyLimitBytes is a positive integer, only on a route with beforeBody',
     );
   }
   const webhookRoute = defineWebhook(
@@ -545,6 +590,8 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     access: accessRoute,
     errors: defineErrors(errors),
     handle: input.handle ?? STREAM_HANDLE,
+    ...(bodyLimitBytes === undefined ? {} : { bodyLimitBytes }),
+    ...(beforeBody === undefined ? {} : { beforeBody }),
     ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
   };
   return Object.freeze(route);
@@ -901,7 +948,18 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         value.auth === 'authenticated' &&
         value.stream === undefined &&
         !value.probe)) &&
-    (value.idempotency === 'none' || value.idempotency === 'required') &&
+    (value.idempotency === 'none' ||
+      value.idempotency === 'required' ||
+      value.idempotency === 'exclusive') &&
+    // the body rules of defineRoute, again (FIX-DIAG-013)
+    (value.beforeBody === undefined ||
+      (typeof value.beforeBody === 'function' &&
+        value.idempotency === 'exclusive' &&
+        value.body === 'json')) &&
+    (value.bodyLimitBytes === undefined ||
+      (Number.isSafeInteger(value.bodyLimitBytes) &&
+        Number(value.bodyLimitBytes) > 0 &&
+        value.beforeBody !== undefined)) &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     // the access rules of defineRoute, again (ADR-0011 S5)
     (value.access === undefined) ===

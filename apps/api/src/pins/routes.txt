@@ -296,6 +296,8 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+readEquipmentLabel
+readEquipmentLabelAsTechnician
 rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout

@@ -107,6 +107,43 @@ describe('defineRoute', () => {
     expect(() => defineRoute({ ...base, idempotency: 'optional' as never })).toThrow(TypeError);
   });
 
+  test('beforeBody needs an "exclusive" json route, and its own body limit needs beforeBody (FIX-DIAG-013)', () => {
+    const gate = () => Promise.resolve();
+    const counted = {
+      ...base,
+      method: 'POST' as const,
+      auth: 'authenticated' as const,
+      body: 'json' as const,
+      idempotency: 'exclusive' as const,
+      access,
+    };
+    const route = defineRoute({ ...counted, beforeBody: gate, bodyLimitBytes: 9 });
+    expect([route.idempotency, route.beforeBody, route.bodyLimitBytes]).toEqual([
+      'exclusive',
+      gate,
+      9,
+    ]);
+    expect(() => defineRoute({ ...base, method: 'POST', idempotency: 'exclusive' })).toThrow(
+      /authenticated POST, PUT, PATCH or DELETE/,
+    );
+    for (const idempotency of ['required', 'none'] as const) {
+      expect(() => defineRoute({ ...counted, idempotency, beforeBody: gate })).toThrow(
+        /beforeBody is a function, only on an "exclusive" route/,
+      );
+    }
+    expect(() => defineRoute({ ...counted, body: 'none', beforeBody: gate })).toThrow(/beforeBody/);
+    expect(() => defineRoute({ ...counted, beforeBody: true as never })).toThrow(/beforeBody/);
+    expect(() => defineRoute({ ...counted, bodyLimitBytes: 9 })).toThrow(/bodyLimitBytes/);
+    for (const bodyLimitBytes of [0, -1, 1.5, Number.NaN]) {
+      expect(() => defineRoute({ ...counted, beforeBody: gate, bodyLimitBytes })).toThrow(
+        /bodyLimitBytes/,
+      );
+    }
+    // a hand-made route meets the same rules
+    expect(() => createRouter([{ ...route, idempotency: 'required' }])).toThrow(TypeError);
+    expect(() => createRouter([{ ...route, beforeBody: undefined as never }])).toThrow(TypeError);
+  });
+
   test('concurrency "expected-version" needs a mutating route with a json body (FIX-API-004)', () => {
     const versioned = {
       ...base,
