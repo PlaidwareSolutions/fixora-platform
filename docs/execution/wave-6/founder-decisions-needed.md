@@ -471,7 +471,7 @@ Not a founder decision. The release's own answer is applied by its after-commit 
 
 ### G-COM-002-10 A release the provider answered `PENDING` and never reported on cannot be settled by a read (lead item; raised by the FIX-COM-002 Part 8 plan, P8-4)
 
-**Direction decided 2026-12-24 (a part-owner):** staff may ask the provider and record its answer. The ADR-0019 amendment is written up for approval before anything is built. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
+**Decided 2026-12-24 (a part-owner):** staff may ask the provider, and a staff member confirms its answer, for payouts only. The rule is the ADR-0019 amendment of that date. Not built. The build must also cover two cases its review found: a payout already `RELEASED` that is never reported paid, and a `payout.paid` report that arrives before `payout.created`, which leaves the payout stuck today. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
 
 Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a webhook settles it. If no webhook ever arrives, the sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item after 10 minutes and the release stays open; a late webhook is still applied. A person's `READ` cannot settle it: `resolvePaymentCall` reads only a call whose outcome is unknown or whose lease lapsed (ADR-0019 PC-5), and `ResolveReconciliationItem` refuses an item whose release is open. **Remedy:** an ADR-0019 amendment that lets a bound read by the recorded reference settle a `PENDING` money call, then the same `READ`. **Precondition of live keys, not of the Staging switch-on:** the provider retries a webhook for days, and the kept-fact sweep re-joins a late one.
 

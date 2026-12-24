@@ -11,7 +11,7 @@
 
 ## Decision
 
-1. **G-COM-002-10: when the provider never says whether a payout arrived, staff may ask the provider and record its answer.** Staff record only what the provider reports. The change to ADR-0019 this needs is written up first and comes back for approval before it is built.
+1. **G-COM-002-10: when the provider never says whether a payout arrived, staff may ask the provider and record its answer.** Staff record only what the provider reports. This covers a payout the provider accepted and never mentioned again, and one it reported as created but never as paid. A staff member confirms what the provider shows, and a confirmed payout is recorded as paid. The rule is the ADR-0019 amendment of 2026-12-24, approved on two further cards the same day.
 2. **OD-COM-002-03, option B for now: a staff member who also belongs to the contractor company may charge or refund that company's jobs.** The reason given: everything has to be testable from every side. It may change closer to release.
 3. **Disputes: staff handle each one for now, and both results must be testable** (the homeowner wins, the homeowner loses). The final rule is not decided.
 
@@ -23,7 +23,7 @@
 
 ## Consequences (engineering reading)
 
-- **Stuck payout.** Nothing is built until the ADR-0019 amendment is approved.
+- **Stuck payout.** The amendment (pull request #731) is the design; the build follows it. The part-owner was told that a payout returned after it was recorded as paid cannot be retried and goes to a person.
 - **Own company.** No code changes: capture and refund already work this way. Releasing or retrying a payout, and confirming a lost answer, still refuse a member of the company being paid. Only charge and refund were asked about.
 - **Disputes.** No code changes: the provider's report already records the result as won, lost or other, and a staff member handles each case. Statement 2 of the decision of 2026-12-02 stands: Fixora sends no evidence automatically.
 
