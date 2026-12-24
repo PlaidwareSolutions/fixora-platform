@@ -92,6 +92,15 @@ export type {
   SeededVisit,
 } from './fulfillment-fixtures.js';
 export {
+  ensureNoticeTemplate,
+  failDelivery,
+  mintOpsAgent,
+  noticesOfEvent,
+  runEngagementJob,
+  setEngagementConsumers,
+} from './engagement-fixtures.js';
+export type { NoticeRow } from './engagement-fixtures.js';
+export {
   checkMockedAnswer,
   servesMalformedOnPurpose,
   takeContractViolations,
