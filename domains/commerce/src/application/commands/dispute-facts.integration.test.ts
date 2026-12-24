@@ -20,7 +20,12 @@ import type {
   CommerceOutbox,
   CommerceOutboxEventInput,
 } from '../../contracts/application.js';
-import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
+import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
   type Job,
@@ -111,6 +116,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     const before = await app.queries.getPaymentAsStaff(paymentId);
     const asked = await inTx((tx) =>
       app.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(STAFF),
         paymentId,
         expectedVersion: before.version,
@@ -128,13 +134,14 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       readonly charge: string | null;
       readonly stage: PaymentDisputeStage;
       readonly amount: Money | null;
+      readonly outcome?: 'CONFIRMED' | 'DECLINED';
     },
   ) {
     const verified = await verifiedPaymentWebhook(
       eventId,
       paymentWebhookData({
         subject: 'DISPUTE',
-        outcome: 'CONFIRMED',
+        outcome: input.outcome ?? 'CONFIRMED',
         providerReference: input.reference,
         amount: input.amount,
         occurredAt: AT,
@@ -377,5 +384,476 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('AUTHORIZED');
     expect(await itemsOf(paymentId)).toEqual([]);
     expect(appended.length).toBe(before);
+  });
+
+  // ---- FIX-COM-005 Part 2b: the dispute cells of the failure battery ---------------------------
+  /** A payment, its disputes, items, audit rows and every event and provider call so far. */
+  const picture = async (paymentId: string) => {
+    const staff = await app.queries.getPaymentAsStaff(paymentId);
+    return {
+      state: staff.state,
+      version: staff.version,
+      disputes: staff.disputes,
+      items: await itemsOf(paymentId),
+      audit: (await readAuditEvents(db(), { actorId: WEBHOOK_ACTOR })).filter(
+        (row) => row.resource_id === paymentId,
+      ).length,
+      events: appended.length,
+      providerCalls: Object.values(fake.scripts).reduce((n, script) => n + script.callCount, 0),
+    };
+  };
+  /** What a receipt that lost a race answers: PostgreSQL ended it, or the payment had moved. */
+  const LOST_RACE = [
+    'DATABASE_SERIALIZATION_FAILURE',
+    'VERSION_CONFLICT',
+    'COMMERCE_WRITE_CONFLICT',
+  ];
+  /**
+   * Two receipts at once; one that lost the race rolled back and is delivered again (G-COM-005-3).
+   * Any other failure is a defect, never a lost race.
+   */
+  async function together(
+    first: () => ReturnType<typeof dispute>,
+    second: () => ReturnType<typeof dispute>,
+  ) {
+    const settled = await Promise.allSettled([first(), second()]);
+    expect(settled.some((one) => one.status === 'fulfilled')).toBe(true);
+    const outcomes = [];
+    for (const [index, one] of settled.entries()) {
+      if (one.status === 'rejected') {
+        expect(LOST_RACE).toContain((await appRejection(Promise.reject(one.reason as Error))).code);
+      }
+      outcomes.push(
+        one.status === 'fulfilled' ? one.value : await (index === 0 ? first() : second()),
+      );
+    }
+    return outcomes.map((one) => (one.kind === 'RECORDED' ? one.disposition : one.kind)).sort();
+  }
+
+  test('FIX-COM-005 Part 2b: one delivery redelivered, or its changed body under the same event id, is a duplicate', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    await dispute(`${evt}_1`, { ...report, stage: 'OPENED' });
+    const opened = await picture(paymentId);
+    expect(await dispute(`${evt}_1`, { ...report, stage: 'OPENED' })).toEqual({
+      kind: 'DUPLICATE',
+    });
+    expect(await dispute(`${evt}_1`, { ...report, stage: 'CLOSED_LOST' })).toEqual({
+      kind: 'DUPLICATE',
+    });
+    expect(await picture(paymentId)).toEqual(opened);
+    await dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' });
+    const closed = await picture(paymentId);
+    expect(await dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' })).toEqual({
+      kind: 'DUPLICATE',
+    });
+    expect(await picture(paymentId)).toEqual(closed);
+  });
+
+  test('FIX-COM-005 Part 2b: two reports of one new dispute at once open it once', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    expect(
+      await together(
+        () => dispute(`${evt}_1`, { ...report, stage: 'OPENED' }),
+        () => dispute(`${evt}_2`, { ...report, stage: 'UPDATED' }),
+      ),
+    ).toEqual(['APPLIED', 'KEPT']);
+    const now = await picture(paymentId);
+    expect(now).toMatchObject({ state: 'DISPUTED', audit: 1 });
+    expect(now.disputes).toHaveLength(1);
+    expect(now.items.map((i) => i.kind)).toEqual(['DISPUTE_OPENED']);
+    expect(ofType('dispute_opened')).toHaveLength(1);
+  });
+
+  test.each([
+    ['the same outcome', 'CLOSED_WON', ['ALREADY_APPLIED', 'APPLIED'], ['DISPUTE_CLOSED']],
+    [
+      'another outcome',
+      'CLOSED_LOST',
+      ['APPLIED', 'RECONCILIATION'],
+      ['DISPUTE_CLOSED', 'PROVIDER_FACT_REFUSED'],
+    ],
+  ] as const)(
+    'FIX-COM-005 Part 2b: two closing reports at once with %s record one outcome',
+    async (_name, stage, dispositions, kinds) => {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      const report = { reference, charge, amount: job.price };
+      await dispute(`${evt}_1`, { ...report, stage: 'OPENED' });
+      expect(
+        await together(
+          () => dispute(`${evt}_2`, { ...report, stage: 'CLOSED_WON' }),
+          () => dispute(`${evt}_3`, { ...report, stage }),
+        ),
+      ).toEqual(dispositions);
+      const now = await picture(paymentId);
+      expect(now.state).toBe('DISPUTED');
+      expect(now.disputes).toEqual([expect.objectContaining({ status: 'RESOLVED' })]);
+      expect(now.items.map((i) => i.kind).sort()).toEqual([
+        kinds[0],
+        'DISPUTE_OPENED',
+        ...kinds.slice(1),
+      ]);
+      expect(ofType('dispute_resolved')).toHaveLength(1);
+    },
+  );
+
+  test('FIX-COM-005 Part 2b: reports that arrive after the closing never reopen the dispute', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    await dispute(`${evt}_closed`, { ...report, stage: 'CLOSED_LOST' });
+    const closed = await picture(paymentId);
+    for (const stage of ['OPENED', 'UPDATED', 'FUNDS_WITHDRAWN'] as const) {
+      expect(await dispute(`${evt}_${stage}`, { ...report, stage })).toMatchObject({
+        disposition: 'KEPT',
+        reconciliationItemId: null,
+      });
+    }
+    expect(await picture(paymentId)).toEqual(closed);
+    expect(closed.disputes).toEqual([
+      expect.objectContaining({ status: 'RESOLVED', outcome: 'LOST' }),
+    ]);
+  });
+
+  test('FIX-COM-005 Part 2b: a report the provider does not confirm opens and closes nothing; a person gets it', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, amount: job.price };
+    expect(
+      await dispute(`${evt}_1`, { ...report, stage: 'OPENED', outcome: 'DECLINED' }),
+    ).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await picture(paymentId)).toMatchObject({ state: 'CAPTURED', disputes: [], audit: 0 });
+    await dispute(`${evt}_2`, { ...report, stage: 'OPENED' });
+    expect(
+      await dispute(`${evt}_3`, { ...report, stage: 'CLOSED_WON', outcome: 'DECLINED' }),
+    ).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect((await picture(paymentId)).disputes).toEqual([
+      expect.objectContaining({ status: 'OPENED', outcome: null }),
+    ]);
+    expect(ofType('dispute_resolved')).toEqual([]);
+  });
+
+  test('FIX-COM-005 Part 2b: only the command of a person outside the job closes a dispute item, once; the dispute and the provider are untouched', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price });
+    const before = await picture(paymentId);
+    const itemId = before.items[0]?.id ?? '';
+    const close = (
+      actor: Parameters<typeof app.commands.resolveReconciliationItem>[1]['actor'],
+      reason = 'handled at the provider',
+    ) =>
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor,
+          paymentId,
+          reconciliationItemId: itemId,
+          reason,
+          expectedVersion: 1,
+        }),
+      );
+    const member = randomUUID();
+    world.memberships.set(member, [job.payeeOrganizationId]);
+    for (const refused of [person(job.payerUserId), person(member)]) {
+      expect((await appRejection(close(refused))).code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+    }
+    expect((await appRejection(close(person(STAFF), ' '))).code).toBe('COMMERCE_REQUEST_INVALID');
+    await expect(close({ type: 'system', id: WEBHOOK_ACTOR })).rejects.toThrow(/user/i);
+    expect(await picture(paymentId)).toEqual(before);
+
+    const other = randomUUID();
+    const settled = await Promise.allSettled([close(person(STAFF)), close(person(other))]);
+    expect(settled.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refusal = settled.find((one) => one.status === 'rejected');
+    expect(refusal?.reason).toMatchObject({ code: 'VERSION_CONFLICT' });
+    const after = await picture(paymentId);
+    expect(after.items).toEqual([expect.objectContaining({ id: itemId, status: 'RESOLVED' })]);
+    // the item is closed; the dispute stays open until the provider reports its outcome
+    expect({ ...after, items: [], events: 0 }).toEqual({ ...before, items: [], events: 0 });
+    const winner = settled[0].status === 'fulfilled' ? STAFF : other;
+    const closes = [
+      ...(await readAuditEvents(db(), { actorId: STAFF })),
+      ...(await readAuditEvents(db(), { actorId: other })),
+    ].filter(
+      (row) =>
+        row.resource_id === paymentId && row.action === 'payment.reconciliation-item.resolve',
+    );
+    expect(closes).toHaveLength(1);
+    expect(closes[0]).toMatchObject({ actor_id: winner, reason: 'handled at the provider' });
+    expect(closes[0]?.after_summary).toMatchObject({
+      state: 'DISPUTED',
+      reconciliation_kind: 'DISPUTE_OPENED',
+    });
+  });
+
+  test('FIX-COM-005 Part 2b: two different disputes at once on one payment: one is recorded, the other reaches a person', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { charge, stage: 'OPENED', amount: job.price } as const;
+    expect(
+      await together(
+        () => dispute(`${evt}_1`, { ...report, reference }),
+        () => dispute(`${evt}_2`, { ...report, reference: `${reference}b` }),
+      ),
+    ).toEqual(['APPLIED', 'RECONCILIATION']);
+    const now = await picture(paymentId);
+    expect(now).toMatchObject({ state: 'DISPUTED', audit: 1 });
+    expect(now.disputes).toHaveLength(1);
+    expect(now.items.map((i) => i.kind).sort()).toEqual([
+      'DISPUTE_OPENED',
+      'PROVIDER_FACT_REFUSED',
+    ]);
+  });
+
+  const askRefund = async (paymentId: string, minor: bigint) => {
+    world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
+    const { version } = await app.queries.getPaymentAsStaff(paymentId);
+    return inTx((tx) =>
+      app.commands.refundPayment(tx, {
+        actor: person(STAFF),
+        paymentId,
+        expectedVersion: version,
+        amount: { amount_minor: Number(minor), currency: 'USD' },
+        reason: 'test refund',
+      }),
+    );
+  };
+  const refund = async (paymentId: string, minor: bigint) => {
+    const asked = await askRefund(paymentId, minor);
+    fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 8)}`, usd(minor)));
+    expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+  };
+
+  // no arrow leads from a refunded payment to DISPUTED (OD-COM-003-03): a person gets the report
+  test.each([
+    ['partly', 'PARTIALLY_REFUNDED'],
+    ['fully', 'REFUNDED'],
+  ] as const)(
+    'FIX-COM-005 Part 2b: a dispute on a %s refunded payment moves nothing and reaches a person',
+    async (_name, state) => {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      await refund(paymentId, 500n);
+      if (state === 'REFUNDED') await refund(paymentId, job.price.amountMinor - 500n);
+      const before = await picture(paymentId);
+      expect(before.state).toBe(state);
+      expect(
+        await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+      ).toMatchObject({ disposition: 'RECONCILIATION' });
+      const after = await picture(paymentId);
+      expect(after).toMatchObject({ state, version: before.version, disputes: [], audit: 0 });
+      expect(after.items.map((i) => i.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
+      expect(ofType('dispute_opened')).toEqual([]);
+    },
+  );
+
+  /** Races a report with a staff command; the report is delivered again when it lost. */
+  async function raced(report: () => ReturnType<typeof dispute>, command: () => Promise<unknown>) {
+    const [reported, commanded] = await Promise.allSettled([report(), command()]);
+    let outcome = reported.status === 'fulfilled' ? reported.value : undefined;
+    if (reported.status === 'rejected') {
+      expect(LOST_RACE).toContain(
+        (await appRejection(Promise.reject(reported.reason as Error))).code,
+      );
+      outcome = await report();
+    }
+    return {
+      outcome,
+      refusedWith:
+        commanded.status === 'rejected'
+          ? (await appRejection(Promise.reject(commanded.reason as Error))).code
+          : null,
+    };
+  }
+
+  test('FIX-COM-005 Part 2b: a dispute racing a refund request: the dispute is recorded, and at most the one refund is asked for', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      const { outcome, refusedWith } = await raced(
+        () => dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+        () => askRefund(paymentId, 500n),
+      );
+      expect(outcome).toMatchObject({ disposition: 'APPLIED' });
+      const staff = await app.queries.getPaymentAsStaff(paymentId);
+      expect(staff.state).toBe('DISPUTED');
+      expect(staff.disputes).toHaveLength(1);
+      expect(staff.refunds).toHaveLength(refusedWith === null ? 1 : 0);
+      if (refusedWith !== null) {
+        expect([...LOST_RACE, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE']).toContain(refusedWith);
+      }
+      // once disputed, no refund is taken
+      expect((await appRejection(askRefund(paymentId, 500n))).code).toBe(
+        'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
+      );
+    }
+  });
+
+  /** Hands the captures earlier tests left without a payout to a person, so a run sees only its own. */
+  async function drainCaptures(): Promise<void> {
+    const other = createScriptedPaymentProvider();
+    other.scripts.getPaymentStatus.script(
+      ...Array.from({ length: 200 }, () => succeed({ found: false as const })),
+    );
+    await composeFor(db(), world, other.providers, { outbox }).jobs.createCapturePayouts({
+      now: new Date(Date.now() + 3_600_000),
+      giveUpAfterMs: 0,
+      captureBatch: 200,
+    });
+  }
+
+  /** The payout of a captured payment, with every condition of OD-W6-07 option A favourable. */
+  async function payable(job: Job, paymentId: string, charge: string) {
+    const later = new Date(Date.now() + 3_600_000);
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'CAPTURE',
+        status: 'SUCCEEDED',
+        providerReference: charge,
+        amount: job.price,
+        occurredAt: AT,
+        processingFee: usd(300n),
+      }),
+    );
+    await app.jobs.createCapturePayouts({ now: later });
+    world.policies.set('commerce.payout-release', {
+      version: 1,
+      values: { requireCustomerSignoff: false, reviewPeriodSeconds: 0 },
+    });
+    world.risk.set(job.payeeOrganizationId, 'CLEAR');
+    await inTx(async (tx) => {
+      await consumedFactRepository.recordServiceFact(tx, {
+        kind: 'WORK_COMPLETED',
+        subjectId: randomUUID(),
+        workOrderId: job.workOrderId,
+        eventId: randomUUID(),
+        occurredAt: new Date(world.now.getTime() - 3_600_000),
+      });
+      await payeeReferenceRepository.recordPayeeReference(tx, {
+        payeeOrganizationId: job.payeeOrganizationId,
+        provider: fake.providers.provider,
+        providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 8)}`,
+        recordedAt: world.now,
+      });
+    });
+    const [payout] = await rows<{ id: string; version: number }>(
+      'SELECT id, version FROM commerce.payouts WHERE payment_id = $1',
+      [paymentId],
+    );
+    if (payout === undefined) throw new Error('no payout');
+    const evaluated = await inTx((tx) =>
+      app.commands.evaluatePayoutEligibility(tx, {
+        actor: person(STAFF),
+        payoutId: payout.id,
+        expectedVersion: payout.version,
+      }),
+    );
+    const release = () =>
+      inTx((tx) =>
+        app.commands.releasePayout(tx, {
+          actor: person(STAFF),
+          payoutId: payout.id,
+          expectedVersion: evaluated.data.payout.version,
+          reason: 'test release',
+        }),
+      );
+    const stateNow = async () =>
+      (
+        await rows<{ state: string }>('SELECT state FROM commerce.payouts WHERE id = $1', [
+          payout.id,
+        ])
+      )[0]?.state;
+    return { evaluated, release, stateNow };
+  }
+
+  test('FIX-COM-005 Part 2b: a dispute racing a payout release: the release was asked first, or it is refused', async () => {
+    await drainCaptures();
+    for (let round = 0; round < 5; round += 1) {
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const paymentId = await captured(job, charge);
+      const { evaluated, release, stateNow } = await payable(job, paymentId, charge);
+      expect(evaluated.data.payout.state).toBe('HOLD');
+      const { outcome, refusedWith } = await raced(
+        () => dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+        release,
+      );
+      expect(outcome).toMatchObject({ disposition: 'APPLIED' });
+      expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+      if (refusedWith === null) {
+        expect(await stateNow()).toBe('RELEASE_PENDING');
+      } else {
+        expect(refusedWith).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
+        expect(await stateNow()).toBe('HOLD');
+        expect((await appRejection(release())).details).toMatchObject({
+          reasons: expect.arrayContaining(['DISPUTE_RECORDED']) as unknown,
+        });
+      }
+    }
+  });
+
+  test('FIX-COM-005 Part 2b: a payout already held is refused its release once a dispute is recorded', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const { release, stateNow } = await payable(job, paymentId, charge);
+    expect(await stateNow()).toBe('HOLD');
+    await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price });
+    const refusal = await appRejection(release());
+    expect(refusal.code).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
+    expect(refusal.details).toEqual({ reasons: ['PAYMENT_NOT_CAPTURED', 'DISPUTE_RECORDED'] });
+    expect(await stateNow()).toBe('HOLD');
+    expect(fake.scripts.createPayout.callCount).toBe(0);
+  });
+
+  test('G-COM-005-2 (a known gap, recorded as it is today): a dispute reported before its capture is recorded does not stop the payout', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await authorized(job, charge);
+    world.policies.set('commerce.platform-fee', {
+      version: 1,
+      values: { feeRateBps: TEST_FEE_BPS },
+    });
+    const before = await app.queries.getPaymentAsStaff(paymentId);
+    const asked = await inTx((tx) =>
+      app.commands.capturePayment(tx, {
+        reason: 'the work is done',
+        actor: person(STAFF),
+        paymentId,
+        expectedVersion: before.version,
+      }),
+    );
+    // the capture is asked and its answer not yet applied: no capture holds the charge
+    expect(
+      await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+    ).toMatchObject({ disposition: 'KEPT', reconciliationItemId: null });
+    fake.scripts.capture.script(answer('SUCCEEDED', charge, job.price));
+    expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+    await app.jobs.reconcileProviderFacts({ now: new Date(Date.now() + 3_600_000) });
+
+    // the fix must turn each of these around: the payment shows no dispute and the payout may go
+    const staff = await app.queries.getPaymentAsStaff(paymentId);
+    expect(staff).toMatchObject({ state: 'CAPTURED', disputes: [] });
+    expect(await itemsOf(paymentId)).toEqual([]);
+    const { evaluated, release, stateNow } = await payable(job, paymentId, charge);
+    expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
+    await release();
+    expect(await stateNow()).toBe('RELEASE_PENDING');
   });
 });

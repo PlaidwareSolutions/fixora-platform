@@ -124,6 +124,7 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
     const before = await app.queries.getPaymentAsStaff(paymentId);
     return inTx((tx) =>
       app.commands.capturePayment(tx, {
+        reason: 'the work is done',
         actor: person(STAFF),
         paymentId,
         expectedVersion: before.version,

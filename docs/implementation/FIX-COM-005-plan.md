@@ -116,7 +116,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | Fallback: reconciliation mismatch | PW "Part 2: ResolveReconciliationItem closes an unlinked conflict item"; PF new (amount mismatch closed, audit shape) |
 | Fallback: failed payout | P "ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved"; PF new (audit shape) |
 | Fallback: refund request | C "a staff refund of part of the capture ... with the reason audited"; PF new (before, after, policy version) |
-| Fallback: dispute | Part 2 (section 0) |
+| Fallback: dispute | Part 2b (section P2b-2) |
 | Confirmer is never the payer or a payee member | R "the payer and a member of the payee company may not confirm"; PW "Part 2: the payer and a member of the payee company may not confirm a webhook-settled fact"; P "a member of the payee company cannot release its own payout"; C "the payer may not press charge" |
 | Staff, two factors, recent sign-in on every money action | M new (D-7) |
 | Every route against every actor | M new |
@@ -130,7 +130,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | The matrix passes for every route; every refusal returns the non-participant answer where required | M (14 routes x 16 kinds, the inventory, the one-answer rule) |
 | No retry, replay or concurrent request creates a second authorization, capture, refund or payout | CC, PF concurrency (D-9), the replay rows of 4.2, the replay-path advance of every D-8 cell, which calls nothing (O-1) |
 | An unknown outcome is never reported as success in the API, the event stream or the audit | PF D-8 cells (no success fact, no success state, the advance's kind is never `APPLIED`); M fallback journey (the answer stays pending until the person confirms) |
-| Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; dispute in Part 2 |
+| Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; disputes in Part 2b (section P2b-2) |
 | No log line, event or audit row contains a card number, payment credential or provider secret | M secret scan |
 | Hand-off FIX-COM-003: who captures, refunds and releases is staff with the money-action sign-in | M (D-7) |
 | Hand-off FIX-COM-006: the confirmer is staff with a recent step-up, never the payer or a payee member | M (D-7, reconcile and resolve rows); R and PW tests cited |
@@ -227,6 +227,81 @@ File keys as in section 4, plus **PCR** `payout-creation.integration`. `new` mar
 | Item | Waits on |
 | --- | --- |
 | ~~`RetryFailedPayout`~~ | Built 2026-12-02 by FIX-COM-002 Part 10 (owner decision). Its cases: a person retries through a command, audited (P "Part 10: the retry asks again ..."); concurrent retries (P "Part 10: two staff retrying at once ..."); the matrix row `retryFailedPayout` |
-| Dispute events and `ResolveDispute` | G-COM-004-7, OD-W6-13 |
+| ~~Dispute events and `ResolveDispute`~~ | Built 2026-12-02 by FIX-COM-002 Part 12 (owner decision). Its cases: Part 2b below |
 | A pending release never reported on | G-COM-002-10 (an ADR-0019 amendment) |
 
+# Part 2b (2026-12-24): disputes
+
+## P2b-1. Scope
+
+FIX-COM-002 Part 12 built disputes. The provider's verified webhook opens a dispute and records its outcome. **No `ResolveDispute` staff command exists.** The owner's record of 2026-12-02 describes one ("a staff command that records the provider's outcome"); recording the outcome from the provider's report instead departs from those words (FIX-COM-002 plan P12-D1). The dated note on [the owner record](../01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md) states the difference. Staff close the `DISPUTE_OPENED` and `DISPUTE_CLOSED` items with `ResolveReconciliationItem` and a reason. The payment stays `DISPUTED`, which has no exit (OD-COM-003-03).
+
+This part adds tests only; no product source changes. It found one gap (G-COM-005-2) and one weakness (G-COM-005-3), both registered. FIX-COM-005 stays IN PROGRESS (P2b-5).
+
+## P2b-2. Coverage: case to test
+
+**D** is `dispute-facts.integration`; **M** is `commerce-matrix.integration` (`apps/api`), its "Part 2b over HTTP" journey unless a row says otherwise. New titles in D start "FIX-COM-005 Part 2b" or "G-COM-005-2".
+
+| Case | Test |
+| --- | --- |
+| Authorization: who may report | M a wrong signature is refused (401) and writes nothing |
+| Authorization: who may close the item | M every other actor kind is refused on a real `DISPUTE_OPENED` item, with nothing written; D a payer, a payee member, the system actor and a blank reason are refused |
+| Duplicate and re-signed webhook | D one delivery redelivered, or its changed body under the same event id, is a duplicate; M the same over HTTP |
+| Two reports at once | D two reports of a new dispute; two closings with the same or another outcome; two different disputes on one payment (one recorded, the other reaches a person). M two closings at once: a loser is answered 503 and accepted on redelivery. A loser's error code is asserted: any other failure fails the test |
+| Racing a staff command | D a refund request; D a payout release (in practice the release is asked first); D a payout already held is refused once the dispute is recorded (`DISPUTE_RECORDED`) |
+| Out of order | D reports after the closing never reopen the dispute; M a late update is kept and changes nothing else |
+| Before the capture is recorded | D "G-COM-005-2": **a known gap**, recorded as it behaves today |
+| On a refunded payment | D partly and fully refunded: nothing moves and a person gets the report |
+| Unknown is never success | D a report whose outcome is not `CONFIRMED` opens and closes nothing and reaches a person. A webhook report has no "unknown" outcome of its own; the unknown provider calls are Part 1's cells |
+| Resolved through commands only | D only a person outside the job closes an item, once, and the provider is never called; M staff closes the opening item over HTTP, audited |
+| No card data or provider secret | M the D-12 scan of audit rows, events and log lines, run inside the journey (with a dispute) and on its own; it refuses a dispute reference (`dp_...`). The journey also checks the staff and payer answers |
+
+## P2b-3. Key rules broken by hand
+
+Each was broken once, caught by a named test, and restored.
+
+| Break | Caught by |
+| --- | --- |
+| The duplicate guard is removed | D duplicate |
+| Another outcome for a resolved dispute is treated as already applied | D two closings at once |
+| A late report reopens the dispute | D after the closing |
+| The payee-member check is removed | D only a person outside the job; M |
+| The provider's reference is written in the dispute's audit row | M the journey's own scan |
+| An unconfirmed report is accepted | D not confirmed |
+| A losing report throws a `TypeError` in place of a database refusal | D two different disputes at once |
+| A payout ignores a recorded dispute | D a payout already held |
+
+## P2b-4. Two simultaneous reports usually deadlock (G-COM-005-3)
+
+This is the usual result of two simultaneous reports about one payment, not a rare one. Recording the provider event takes a shared lock on the payment through its foreign key. Saving the payment then needs a stronger lock, because the statement sets `provider_payment_reference`, which is part of a unique key. Each receipt waits for the other, and PostgreSQL ends one.
+
+That request is answered 503 and its receipt rolls back whole. Nothing is applied twice. The report is lost **unless the provider delivers it again**, so correctness rests on the provider's redelivery. Registered as G-COM-005-3; it blocks live keys. The remedy (lock the payment first) is a pull request of its own.
+
+## P2b-5. Why FIX-COM-005 is not DONE
+
+- Its dependencies FIX-COM-002 and FIX-COM-004 are IN PROGRESS.
+- G-COM-005-2: a dispute reported before its capture is recorded does not stop the payout.
+- G-COM-005-3: two simultaneous reports rely on the provider's redelivery.
+- G-COM-002-10: a release answered `PENDING` and never reported on cannot be settled (an ADR-0019 amendment), so its case cannot be written.
+- G-COM-005-1: a capture records no reason, though OD-W6-08 option A asks one of every money action. Built in the next section.
+- The changes made after the independent review of 2026-12-24 have not been reviewed again.
+
+# G-COM-005-1 (2026-12-24): every capture carries a reason
+
+Tier HIGH. OD-W6-08 option A (founder round 18) already says every money action carries a reason and an audit record; this closes the one action that did not. No new decision.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| R-1 | The rule | `CapturePayment` takes a required `reason`, read by `reasonText` as `RefundPayment` does (1 to 500 characters, not blank, no control characters), checked before anything is read, written or asked. It is recorded in the `payment.capture` audit row only: not in an event, a log line or the provider call |
+| R-2 | The contract | A request property made required is `OAS_BREAKING`, with no exemption; the remedy is a new versioned path (contract README; precedent FIX-TECH-021 D-2, D-3). `capturePaymentV2`, `POST /api/v1/manage/payments/{paymentId}/capture/v2`, body `CapturePaymentRequest` (`expected_version`, `reason`, both required, closed). Same permission, audience, two factors, recent sign-in, idempotency and replay as version 1 |
+| R-3 | Version 1 | Retired in place: path, id and schemas stay and it is marked `deprecated`. Its closed body cannot carry a reason, so it always answers `COMMERCE_REQUEST_INVALID` naming `reason` and captures nothing. No client calls it |
+| R-4 | Not changed | The amount (still the held price, never from the client), who may capture, and the fee policy. No migration, event, permission or policy |
+
+| Rule | Test |
+| --- | --- |
+| No capture without a reason | `commands.integration` "G-COM-005-1: a capture without a usable reason is refused before any write or call" |
+| The reason is audited | `commands.integration` "G-COM-005-1: the reason is on the capture's audit row and nowhere else" |
+| Version 1 captures nothing; version 2 has the full matrix | `commerce-matrix.integration` rows `capturePayment` and `capturePaymentV2`; the "Part 2b over HTTP" journey captures by version 2 |
+| The contract requires it | `routes/commerce.test` "G-COM-005-1: version 2 requires a reason; version 1 is deprecated" |
+
+**Broken by hand, each caught and restored.** The reason is not checked: the first test. The reason is not audited: the second. Version 1 is given a reason by the route: the matrix row `capturePayment`.
