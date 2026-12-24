@@ -1,6 +1,7 @@
 import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
+import type { Dispute, DisputeReport, Payment } from '../aggregates/model.js';
 import {
   JOB,
   NOW,
@@ -43,6 +44,7 @@ const records = (overrides: Partial<NonNullable<PayoutEligibilityFacts['paymentR
   refunds: [],
   disputes: [],
   disputeReported: false,
+  disputeReports: [],
   ...overrides,
 });
 
@@ -207,6 +209,7 @@ describe('AC-4: any eligibility input missing or adverse is not eligible', () =>
       { workCompletion: { completedAt: 'yesterday' } as never },
       { customerSignoff: {} as never },
       { paymentRecords: records({ disputeReported: undefined as never }) },
+      { paymentRecords: records({ disputeReports: undefined as never }) },
       { paymentRecords: records({ payment: payment('CAPTURED', { id: OTHER_PAYMENT_ID }) }) },
     ];
     for (const overrides of cases) {
@@ -263,5 +266,100 @@ describe('D-11, D-12: the payout moves on eligibility', () => {
         now: NOW,
       }),
     ).toThrow('This actor may not perform the operation.');
+  });
+});
+
+/** The ended-dispute amendment of 2026-12-24, for test money (G-COM-005-2). */
+describe('a dispute that ended: only one the homeowner lost, with nothing against it, refuses nothing', () => {
+  const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+  const won: Dispute = { ...dispute('RESOLVED'), outcome: 'WON' };
+  const report = (
+    stage: DisputeReport['stage'],
+    minutes: number,
+    overrides: Partial<DisputeReport> = {},
+  ): DisputeReport => ({
+    stage,
+    providerReference: won.providerReference,
+    occurredAt: at(minutes),
+    recorded: true,
+    itemOpen: false,
+    ...overrides,
+  });
+  const HELD = [report('OPENED', 0), report('CLOSED_WON', 10)];
+  const facts = (
+    overrides: Partial<NonNullable<PayoutEligibilityFacts['paymentRecords']>> = {},
+  ): PayoutEligibilityFacts =>
+    with_({
+      paymentRecords: records({
+        payment: payment('DISPUTED'),
+        disputes: [won],
+        disputeReports: HELD,
+        ...overrides,
+      }),
+    });
+  const BOTH = ['PAYMENT_NOT_CAPTURED', 'DISPUTE_RECORDED'];
+
+  test('eligible: neither reason is given, also when a later report was kept with the dispute', () => {
+    expect(evaluate(facts())).toMatchObject({ eligible: true, reasons: [] });
+    expect(evaluate(facts({ disputeReported: true })).reasons).toEqual([]);
+  });
+
+  test.each([
+    ['money returned after the closing', report('FUNDS_REINSTATED', 20)],
+    ['the same closing again', report('CLOSED_WON', 20)],
+    ['an update just before the closing', report('UPDATED', 9)],
+    ['money taken before the closing', report('FUNDS_WITHDRAWN', 1)],
+  ])('%s agrees with the result', (_name, extra) => {
+    expect(evaluate(facts({ disputeReports: [...HELD, extra] })).reasons).toEqual([]);
+  });
+
+  test.each<readonly [string, Partial<NonNullable<PayoutEligibilityFacts['paymentRecords']>>]>([
+    ['still open', { disputes: [dispute()] }],
+    ['still open, whatever outcome it names', { disputes: [{ ...won, status: 'OPENED' }] }],
+    ['the homeowner won', { disputes: [{ ...won, outcome: 'LOST' }] }],
+    ['closed another way', { disputes: [{ ...won, outcome: 'OTHER' }] }],
+    ['resolved with no outcome', { disputes: [{ ...won, outcome: null }] }],
+    ['a second recorded dispute', { disputes: [won, { ...won, id: OTHER_PAYMENT_ID }] }],
+    ['no report at all', { disputeReports: [] }],
+    ['no closing report', { disputeReports: [report('OPENED', 0)] }],
+    [
+      'one report refused',
+      { disputeReports: [...HELD, report('UPDATED', 1, { recorded: false })] },
+    ],
+    ['an item still open', { disputeReports: [...HELD, report('UPDATED', 1, { itemOpen: true })] }],
+    [
+      'a report of another dispute',
+      { disputeReports: [...HELD, report('UPDATED', 1, { providerReference: 'dp_TEST_2' })] },
+    ],
+    ['another closing', { disputeReports: [...HELD, report('CLOSED_LOST', 5)] }],
+    ['closed another way as well', { disputeReports: [...HELD, report('CLOSED_OTHER', 5)] }],
+    ['opened at the time of the closing', { disputeReports: [...HELD, report('OPENED', 10)] }],
+    [
+      'updated after the first closing',
+      {
+        disputeReports: [...HELD, report('UPDATED', 15), report('CLOSED_WON', 20)],
+      },
+    ],
+    ['money taken after the closing', { disputeReports: [...HELD, report('FUNDS_WITHDRAWN', 11)] }],
+    ['a report whose stage was not kept', { disputeReports: [...HELD, report(null, 1)] }],
+  ])('%s: refused, with both reasons', (_name, overrides) => {
+    expect(evaluate(facts(overrides)).reasons).toEqual(BOTH);
+  });
+
+  test('any other payment state is not captured, whatever its dispute says', () => {
+    const others: readonly Payment['state'][] = ['AUTHORIZED', 'PARTIALLY_REFUNDED', 'REFUNDED'];
+    for (const state of others) {
+      expect(evaluate(facts({ payment: payment(state) })).reasons, state).toEqual(BOTH);
+    }
+  });
+
+  test('every other input still refuses', () => {
+    expect(evaluate(facts({ refunds: [refund(usd(1n))] })).reasons).toEqual(['REFUND_RECORDED']);
+    expect(evaluate({ ...facts(), claimOpen: true }).reasons).toEqual(['CLAIM_OPEN']);
+    expect(evaluate({ ...facts(), riskHold: true }).reasons).toEqual(['RISK_HOLD_ACTIVE']);
+    expect(evaluate({ ...facts(), payeeActive: false }).reasons).toEqual(['PAYEE_NOT_ACTIVE']);
+    expect(evaluate({ ...facts(), workCompletion: 'NOT_COMPLETED' }).reasons).toEqual([
+      'WORK_NOT_COMPLETED',
+    ]);
   });
 });
