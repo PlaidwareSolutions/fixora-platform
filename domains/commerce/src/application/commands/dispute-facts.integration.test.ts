@@ -1041,9 +1041,14 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     );
   };
   /** The payout is refused for the report; a staff member closes its one item, and it is eligible. */
-  async function heldUntilClosed(job: Job, paymentId: string, charge: string) {
+  async function heldUntilClosed(
+    job: Job,
+    paymentId: string,
+    charge: string,
+    kind = 'PROVIDER_FACT_REFUSED',
+  ) {
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('CAPTURED');
-    expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
+    expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual([kind]);
     const { evaluated } = await payable(job, paymentId, charge);
     expect(evaluated.data.eligibility).toMatchObject({
       eligible: false,
@@ -1099,7 +1104,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
   );
 
   /** One run of the sweep whose reads of the kept facts fail `failures` times, then work. */
-  const failingSweep = (failures: number, error: () => Error) => {
+  const failingSweep = (failures: number, error: () => Error, minutes = 0, only?: string) => {
     let left = failures;
     return reconcileProviderFactsSweep(
       {
@@ -1107,7 +1112,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         providerEvents: {
           ...providerEventRepository,
           recordFactSweep: (tx, record) => {
-            if (left > 0 && record.reason === null) {
+            if (
+              left > 0 &&
+              record.reason === null &&
+              (only === undefined || record.providerEventId === only)
+            ) {
               left -= 1;
               return Promise.reject(error());
             }
@@ -1115,7 +1124,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           },
         },
       },
-      { now: world.now },
+      { now: new Date(world.now.getTime() + minutes * 60_000) },
     );
   };
   const lostConnection = () => new Error('connection terminated');
@@ -1146,12 +1155,18 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     const { paymentId, answered } = await captureAsked(job, charge);
     await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
     await answered();
-    for (let attempt = 1; attempt < 5; attempt += 1) {
-      await failingSweep(1, lostConnection);
-      expect(await sweptOf(evt)).toBeUndefined();
+    // a run every five minutes, two of them at once: only a failure half an hour after the last counts
+    const id = (await eventRow(evt))?.id;
+    const failing = (minutes: number) => failingSweep(1, lostConnection, minutes, id);
+    for (let minutes = 0; minutes < 120; minutes += 5) {
+      await failing(minutes);
+      if (minutes === 60) {
+        await Promise.all([failing(minutes), failing(minutes)]);
+      }
+      expect(await sweptOf(evt), String(minutes)).toBeUndefined();
       expect(await itemsOf(paymentId)).toEqual([]);
     }
-    await failingSweep(1, lostConnection);
+    await failing(120);
     expect(await sweptOf(evt)).toEqual({
       outcome: 'AWAITING_PERSON',
       awaiting_code: 'SWEEP_FAILED',
@@ -1159,8 +1174,40 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     const [item] = await itemsOf(paymentId);
     expect(item?.provider_event_id).toBe((await eventRow(evt))?.id);
     // and it is not tried again
-    await sweepAfter(30);
-    await heldUntilClosed(job, paymentId, charge);
+    await sweepAfter(150);
+    // the dispute may be real: no refund until a person closed the item
+    expect((await appRejection(askRefund(paymentId, 500n))).details).toEqual({
+      precondition: 'DISPUTE_REPORTED',
+    });
+    await heldUntilClosed(job, paymentId, charge, 'DISPUTE_NOT_RECORDED');
+  });
+
+  test('G-COM-005-2: a clock that was once a year ahead does not stop a failing sweep from telling a person', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    await answered();
+    const id = (await eventRow(evt))?.id;
+    await failingSweep(1, lostConnection, 365 * 24 * 60, id);
+    for (const minutes of [0, 30, 60]) await failingSweep(1, lostConnection, minutes, id);
+    expect(await sweptOf(evt)).toBeUndefined();
+    await failingSweep(1, lostConnection, 90, id);
+    expect(await sweptOf(evt)).toMatchObject({ awaiting_code: 'SWEEP_FAILED' });
+    expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_NOT_RECORDED']);
+  });
+
+  test('G-COM-005-7: a dispute that names no charge reaches no payment: no item on it, and its payout stays eligible (an open gap)', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    await dispute(evt, { reference, charge: null, stage: 'OPENED', amount: job.price });
+    await sweepAfter(11);
+    const { evaluated } = await payable(job, paymentId, charge);
+    // records the behaviour the register entry describes; the entry's remedy changes this
+    expect(await itemsOf(paymentId)).toEqual([]);
+    expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
   });
 
   test('G-COM-005-2: a dispute whose receipt is gone is never applied: its payment gets an item', async () => {
@@ -1172,7 +1219,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     await answered();
     await sweepAfter(0);
     expect(await sweptOf(evt)).toEqual({ outcome: 'AWAITING_PERSON', awaiting_code: 'NO_RECEIPT' });
-    await heldUntilClosed(job, paymentId, charge);
+    expect((await appRejection(askRefund(paymentId, 500n))).details).toEqual({
+      precondition: 'DISPUTE_REPORTED',
+    });
+    await heldUntilClosed(job, paymentId, charge, 'DISPUTE_NOT_RECORDED');
   });
 
   test('G-COM-005-2: no refund is taken while a dispute of the charge waits to be joined', async () => {
