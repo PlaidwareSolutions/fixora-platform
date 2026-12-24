@@ -6,10 +6,12 @@ import type {
   Payment,
   PaymentAuthorization,
   PaymentCapture,
+  Payout,
   ProviderCallIntent,
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
+import type { ProviderAnswerDto } from './provider-answer.js';
 
 /**
  * The response DTOs of Part 1 (FIX-COM-002 plan D-20; Commerce section 8: purpose-built DTOs, never
@@ -85,6 +87,7 @@ export interface IntentDto {
   readonly resolution: string | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  readonly provider_answer: ProviderAnswerDto;
 }
 
 export interface ReconciliationItemDto {
@@ -109,6 +112,15 @@ export interface DisputeDto {
   readonly resolved_at: string | null;
 }
 
+/** FIX-OPSW-008: a payout of the payment, enough to find it; `getPayoutAsStaff` has the rest. */
+export interface PaymentPayoutDto {
+  readonly id: string;
+  readonly state: string;
+  readonly version: number;
+  readonly amount: MoneyWire;
+  readonly state_changed_at: string;
+}
+
 export interface StaffPaymentDto extends PaymentDto {
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
@@ -116,6 +128,9 @@ export interface StaffPaymentDto extends PaymentDto {
   readonly intents: readonly IntentDto[];
   readonly reconciliation_items: readonly ReconciliationItemDto[];
   readonly disputes: readonly DisputeDto[];
+  readonly payouts: readonly PaymentPayoutDto[];
+  /** True when the payment has more payouts than the answer lists. */
+  readonly payouts_truncated: boolean;
 }
 
 export interface PaymentStatusDto {
@@ -141,6 +156,10 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
   readonly disputes: readonly Dispute[];
+  readonly paymentPayouts: readonly Payout[];
+  readonly payoutsTruncated: boolean;
+  /** What the provider answered to each intent, by its operation id. */
+  readonly answers: ReadonlyMap<string, ProviderAnswerDto>;
 }
 
 const iso = (value: Date): string => value.toISOString();
@@ -202,6 +221,12 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   });
 }
 
+function answerTo(facts: StaffPaymentFacts, operationId: string): ProviderAnswerDto {
+  const found = facts.answers.get(operationId);
+  if (found === undefined) throw new Error('toStaffPaymentDto: an intent has no provider answer');
+  return found;
+}
+
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
   return Object.freeze({
     ...toPaymentDto(facts),
@@ -232,6 +257,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           resolution: i.resolution,
           resolved_at: isoOrNull(i.resolvedAt),
           reconciliation_item_id: i.reconciliationItemId,
+          provider_answer: answerTo(facts, i.operationId),
         }),
       ),
     ),
@@ -261,5 +287,17 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         }),
       ),
     ),
+    payouts: Object.freeze(
+      facts.paymentPayouts.map((p) =>
+        Object.freeze({
+          id: p.id,
+          state: p.state,
+          version: p.version,
+          amount: toWire(p.amount),
+          state_changed_at: iso(p.stateChangedAt),
+        }),
+      ),
+    ),
+    payouts_truncated: facts.payoutsTruncated,
   });
 }

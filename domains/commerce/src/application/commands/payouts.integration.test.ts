@@ -435,8 +435,46 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       const staff = await app.queries.getPayoutAsStaff(s.payout.id);
       expect(staff.state).toBe('RELEASED');
       expect(staff.release_requests).toEqual([
-        expect.objectContaining({ operation_id: followUp.operationId, resolution: 'APPLIED' }),
+        expect.objectContaining({
+          operation_id: followUp.operationId,
+          resolution: 'APPLIED',
+          // FIX-OPSW-008: what the provider answered, on the request
+          provider_answer: {
+            status: 'CONFIRMED',
+            amount: { amount_minor: 8_700, currency: 'USD' },
+            needs_confirmation: false,
+          },
+        }),
       ]);
+    });
+
+    test('FIX-OPSW-008: the payment lists its payout, and each release request says what the provider answered', async () => {
+      const s = await held();
+      const statuses = async () =>
+        (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests.map(
+          (r) => r.provider_answer.status,
+        );
+      const followUp = followUpOf(await release(s.payout.id));
+      expect(await statuses()).toEqual(['NOT_ASKED']);
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'));
+      await app.payoutCalls.advance(followUp);
+      expect(await statuses()).toEqual(['UNKNOWN']);
+      const now = await payoutNow(s.payout.id);
+      const payment = await app.queries.getPaymentAsStaff(s.payout.paymentId);
+      expect(payment.payouts).toEqual([
+        {
+          id: s.payout.id,
+          state: 'RELEASE_PENDING',
+          version: now.version,
+          amount: { amount_minor: 8_700, currency: 'USD' },
+          state_changed_at: now.stateChangedAt.toISOString(),
+        },
+      ]);
+      expect(payment.payouts_truncated).toBe(false);
+      const { items } = await app.queries.listReconciliationItems('OPEN');
+      expect(items).toContainEqual(
+        expect.objectContaining({ payout_id: s.payout.id, payment_id: s.payout.paymentId }),
+      );
     });
 
     test('a declined release fails the payout; nothing retries it', async () => {
@@ -447,6 +485,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
       expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual(['failPayoutRelease']);
       expect(fake.scripts.createPayout.callCount).toBe(1);
+      const [asked] = (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests;
+      expect(asked?.provider_answer).toEqual({
+        status: 'DECLINED',
+        amount: null,
+        needs_confirmation: false,
+      });
     });
 
     test('a call the provider did not take opens one item naming the payout and resolves the intent; a later replay answers that resolution', async () => {

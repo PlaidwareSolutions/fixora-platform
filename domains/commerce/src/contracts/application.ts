@@ -186,6 +186,10 @@ import {
   getPaymentStatus,
   getRefund,
 } from '../application/queries/queries.js';
+import {
+  type ReconciliationItemsDto,
+  listReconciliationItems,
+} from '../application/queries/reconciliation-items.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
@@ -486,6 +490,8 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
+    readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
     readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
     /**
@@ -697,7 +703,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     queries: Object.freeze({
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
-      getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
+      getPaymentAsStaff: (id: string) => getPaymentAsStaff(payoutRuntime, id),
+      listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
         getTechnicianEarnings(

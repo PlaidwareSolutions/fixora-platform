@@ -202,6 +202,23 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return Object.freeze(rows.map(toItem));
     },
 
+    async listOpenReconciliationItems(tx: Transaction, limit) {
+      const operation = 'listOpenReconciliationItems';
+      assertTransaction(tx, operation);
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 51,
+        operation,
+        'limit',
+        'an integer from 1 to 51',
+      );
+      const { rows } = await tx.query<ItemRow>(
+        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE status = 'OPEN'
+           ORDER BY detected_at, id LIMIT $1`,
+        [limit],
+      );
+      return Object.freeze(rows.map(toItem));
+    },
+
     async resolveReconciliationItem(tx: Transaction, input) {
       const operation = 'resolveReconciliationItem';
       assertTransaction(tx, operation);

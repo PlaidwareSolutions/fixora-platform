@@ -1012,6 +1012,91 @@
         ]
       }
     },
+    "/api/v1/manage/reconciliation-items": {
+      "get": {
+        "operationId": "listReconciliationItems",
+        "summary": "List the open reconciliation items (staff)",
+        "description": "GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No provider reference and no person. Permission payment.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "description": "The item status; only OPEN is listed.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReconciliationItemListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/payouts/{payoutId}/evaluate": {
       "post": {
         "operationId": "evaluatePayoutEligibility",
@@ -56320,7 +56405,8 @@
           "resolution",
           "resolved_at",
           "reconciliation_item_id",
-          "provider_read"
+          "provider_read",
+          "provider_answer"
         ],
         "additionalProperties": false,
         "properties": {
@@ -56386,6 +56472,9 @@
                 "format": "date-time"
               }
             }
+          },
+          "provider_answer": {
+            "$ref": "#/components/schemas/ProviderAnswer"
           }
         }
       },
@@ -56696,7 +56785,9 @@
           "fee_splits",
           "intents",
           "reconciliation_items",
-          "disputes"
+          "disputes",
+          "payouts",
+          "payouts_truncated"
         ],
         "additionalProperties": false,
         "properties": {
@@ -56850,7 +56941,8 @@
                 "asked_at",
                 "resolution",
                 "resolved_at",
-                "reconciliation_item_id"
+                "reconciliation_item_id",
+                "provider_answer"
               ],
               "additionalProperties": false,
               "properties": {
@@ -56902,6 +56994,9 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "provider_answer": {
+                  "$ref": "#/components/schemas/ProviderAnswer"
                 }
               }
             }
@@ -57019,6 +57114,180 @@
                 }
               }
             }
+          },
+          "payouts": {
+            "description": "FIX-OPSW-008: the payouts of this payment, oldest first, at most 50; getPayoutAsStaff has the rest of each.",
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "state",
+                "version",
+                "amount",
+                "state_changed_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_ELIGIBLE",
+                    "ELIGIBLE",
+                    "HOLD",
+                    "RELEASE_PENDING",
+                    "RELEASED",
+                    "PAID",
+                    "FAILED"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "state_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "payouts_truncated": {
+            "description": "True when the payment has more payouts than payouts lists.",
+            "type": "boolean"
+          }
+        }
+      },
+      "ProviderAnswer": {
+        "description": "FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline. CONFIRMED and DECLINED: the recorded answer. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text.",
+        "type": "object",
+        "required": [
+          "status",
+          "amount",
+          "needs_confirmation"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_ASKED",
+              "IN_PROGRESS",
+              "PENDING",
+              "NOT_APPLIED",
+              "UNKNOWN",
+              "CONFIRMED",
+              "DECLINED"
+            ]
+          },
+          "amount": {
+            "description": "The amount the provider confirmed; null for every other status.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "amount_minor",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount_minor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          },
+          "needs_confirmation": {
+            "description": "True when the answer came after it had been lost: a person confirms it before it is applied (ADR-0019 PC-5a).",
+            "type": "boolean"
+          }
+        }
+      },
+      "ReconciliationItemListResponse": {
+        "description": "The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match.",
+        "type": "object",
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "status",
+                "difference",
+                "detected_at",
+                "version",
+                "payment_id",
+                "payout_id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "RESOLVED"
+                  ]
+                },
+                "difference": {
+                  "$ref": "#/components/schemas/SignedMoney"
+                },
+                "detected_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "payment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "payout_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },

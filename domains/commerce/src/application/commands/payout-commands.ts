@@ -32,6 +32,7 @@ import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort } from '../ports/ports.js';
+import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -101,6 +102,8 @@ export interface PayoutReleaseRequestDto {
     readonly found: SilentPayoutFinding;
     readonly read_at: string;
   } | null;
+  /** FIX-OPSW-008: what the provider answered to this request. */
+  readonly provider_answer: ProviderAnswerDto;
 }
 
 export interface StaffPayoutDto extends PayoutDto {
@@ -127,6 +130,7 @@ export function toPayoutDto(payout: Payout): PayoutDto {
 export function toReleaseRequestDto(
   intent: PayoutReleaseIntent,
   read: SilentPayoutRead | undefined,
+  answer: ProviderAnswerDto,
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
@@ -138,6 +142,7 @@ export function toReleaseRequestDto(
       read === undefined
         ? null
         : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
+    provider_answer: answer,
   });
 }
 
@@ -154,7 +159,15 @@ export async function getPayoutAsStaff(
     const requests: PayoutReleaseRequestDto[] = [];
     for (const intent of intents) {
       requests.push(
-        toReleaseRequestDto(intent, await latestSilentPayoutRead(tx, intent.operationId)),
+        toReleaseRequestDto(
+          intent,
+          await latestSilentPayoutRead(tx, intent.operationId),
+          await providerAnswerOf(tx, {
+            operationId: intent.operationId,
+            operation: 'createPayout',
+            amount: intent.amount,
+          }),
+        ),
       );
     }
     return Object.freeze({

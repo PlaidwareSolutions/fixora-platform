@@ -387,6 +387,24 @@ export function createPayoutRepository(): PayoutRepository {
       );
     },
 
+    async listPayoutsOfPayment(tx: Transaction, paymentId, limit) {
+      const operation = 'listPayoutsOfPayment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 51,
+        operation,
+        'limit',
+        'an integer from 1 to 51',
+      );
+      const { rows } = await tx.query<PayoutRow>(
+        `SELECT ${PAYOUT_COLUMNS} FROM commerce.payouts WHERE payment_id = $1
+         ORDER BY created_at, id LIMIT $2`,
+        [paymentId, limit],
+      );
+      return Object.freeze(rows.map(toPayout));
+    },
+
     async listAdjustments(tx: Transaction, payoutId) {
       assertTransaction(tx, 'listAdjustments');
       assertThat(isUuid(payoutId), 'listAdjustments', 'payoutId', 'a lowercase uuid');
