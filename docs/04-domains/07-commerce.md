@@ -606,3 +606,8 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - **A paid report before the created one** is applied as released, then paid. It no longer needs a person.
 - **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
 - **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.
+
+# Amendment 2026-12-24: old operation keys expire (FIX-COM-004 Part 4; section 14)
+
+- `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (FD-14 statement 8). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
+- No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated provider call is the call's own record (ADR-0019) and the state of the payment or payout, and neither expires.

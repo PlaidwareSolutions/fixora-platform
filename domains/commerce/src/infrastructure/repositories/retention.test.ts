@@ -6,12 +6,9 @@ import { describe, expect, test } from 'vitest';
 
 /**
  * FIX-COM-001 decision D-14 (OD-W6-14, FD-14 statement 8): every table the commerce migration
- * creates has exactly one retention class, owned by this package and deferred, so nothing in the
- * schema is ever expired by the job until a reviewed registry change activates its class. The
- * financial records wait for OD-W6-14 (counsel with a CPA): nothing is deleted. The idempotency
- * key's 30 days are decided but dark until FIX-COM-004 binds its operation. HONEST LIMIT: this test
- * cannot detect FIX-COM-004 never activating that class; the obligation is the FIX-COM-004 hand-off
- * of the plan (section 7).
+ * creates has exactly one retention class, owned by this package. The financial records are deferred:
+ * they wait for OD-W6-14 (counsel with a CPA) and nothing in them is deleted. The idempotency keys
+ * alone are active, 30 days, since FIX-COM-004 Part 4.
  */
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
@@ -40,7 +37,7 @@ const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).jo
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
-describe('FIX-COM-001 D-14: one deferred retention class per commerce table', () => {
+describe('FIX-COM-001 D-14: one retention class per commerce table', () => {
   test('the nine commerce migrations create the twenty-seven tables', () => {
     expect(files).toHaveLength(9);
     expect(tables).toHaveLength(27);
@@ -56,15 +53,22 @@ describe('FIX-COM-001 D-14: one deferred retention class per commerce table', ()
     expect(commerce.map((entry) => entry.table).sort()).toEqual([...tables].sort());
   });
 
-  test('every commerce class is deferred, owned by this package and blocked by its decision', () => {
+  test('every commerce class is owned by this package; all but the idempotency keys are deferred, blocked by OD-W6-14', () => {
     for (const entry of commerce) {
-      expect(entry.status, entry.id).toBe('deferred');
       expect(entry.owner, entry.id).toBe('@fixora/domain-commerce');
       expect(entry.id, entry.id).toMatch(/^commerce-/);
+      if (entry.table === 'commerce.aggregate_operations') {
+        expect(entry).toMatchObject({
+          status: 'active',
+          window: { days: 30 },
+          source: 'FD-14 statement 8',
+          operation: 'COMMERCE_AGGREGATE_OPERATION_RETENTION',
+        });
+        continue;
+      }
+      expect(entry.status, entry.id).toBe('deferred');
       if (entry.status !== 'deferred') continue;
-      expect(entry.blockedBy, entry.id).toMatch(
-        entry.table === 'commerce.aggregate_operations' ? /FIX-COM-004/ : /OD-W6-14/,
-      );
+      expect(entry.blockedBy, entry.id).toMatch(/OD-W6-14/);
     }
   });
 

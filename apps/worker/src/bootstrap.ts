@@ -28,6 +28,7 @@ import {
   ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   createEngagementWorkflowHealthSampler,
 } from '@fixora/domain-engagement/application';
+import { COMMERCE_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-commerce/application';
 import { GROWTH_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-growth/application';
 import {
   ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
@@ -201,7 +202,8 @@ import {
  * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
  * composition module may reach two domains' application entries, the operation keys of Marketplace
  * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
- * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Engagement (FIX-ENG-004 D-13; the same
+ * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Commerce (FIX-COM-004 Part 4; the same
+ * 30 days), Engagement (FIX-ENG-004 D-13; the same
  * 30 days), Ecosystem (FIX-ECO-002 D-16; the same 30 days), Growth (FIX-GROW-004 D-14; the same 30
  * days) and Customer & Identity's finished
  * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
@@ -212,6 +214,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
   'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   'service-aggregate-operation': SERVICE_AGGREGATE_OPERATION_RETENTION,
+  // FIX-COM-004 Part 4: the Commerce operation keys, 30 days (FD-14 statement 8)
+  'commerce-aggregate-operation': COMMERCE_AGGREGATE_OPERATION_RETENTION,
   // FIX-ENG-004 D-13: the Engagement operation keys, 30 days (FD-14 statement 8)
   'engagement-aggregate-operation': ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   // FIX-ECO-002 D-16: the Ecosystem operation keys, 30 days (FD-14 statement 8)
