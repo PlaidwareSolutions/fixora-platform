@@ -467,6 +467,12 @@ export interface PayoutRepository {
     payeeOrganizationId: string,
     limit: number,
   ): Promise<readonly PayoutOfPayee[]>;
+  /** FIX-OPSW-008: the payouts of one payment, oldest first (ties by id), at most `limit` (1 to 51). */
+  listPayoutsOfPayment(
+    tx: Transaction,
+    paymentId: string,
+    limit: number,
+  ): Promise<readonly Payout[]>;
   /**
    * FIX-COM-002 Part 9 (the `EvaluatePayouts` job): the payouts still `NOT_ELIGIBLE`, by id, after
    * `afterId` when given, at most `limit` (1 to 500). A run that reads fewer than `limit` has reached
@@ -543,6 +549,11 @@ export interface ReconciliationRepository {
   listReconciliationItemsForPayment(
     tx: Transaction,
     paymentId: string,
+  ): Promise<readonly ReconciliationItem[]>;
+  /** FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). */
+  listOpenReconciliationItems(
+    tx: Transaction,
+    limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(

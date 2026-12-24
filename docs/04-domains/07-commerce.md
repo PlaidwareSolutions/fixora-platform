@@ -628,3 +628,12 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
+# Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
+
+Three reads for the payment workbench, all on `payment.staff-read`. No command, event, state, table or key changes. Record: `docs/implementation/FIX-OPSW-008-commerce-reads.md`.
+
+- **`GetReconciliationStatus`** is built: `GET /api/v1/manage/reconciliation-items?status=OPEN`, oldest first, at most 50, and `truncated` when more exist. An item names a payment, a payout, both or neither (G-COM-004-9).
+- **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
+- **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline. `needs_confirmation` says that a person must confirm the answer first (ADR-0019 PC-5a).
+- **Never answered:** a provider reference, event or text, card data, a person's name.

@@ -1,8 +1,10 @@
 import type { Transaction } from '@fixora/platform-database';
 
+import type { PayoutRepository } from '../../domain/aggregates/model.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type { PaymentFacts, StaffPaymentFacts } from './dto.js';
+import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
  * The root, then its children, in one transaction (the FIX-COM-003 D-22 read order), one statement
@@ -22,8 +24,15 @@ export async function readPaymentFacts(
   return Object.freeze({ payment, authorizations, captures, refunds, intents });
 }
 
+/** An engineering bound on the payouts of one payment (it has one per payee share). */
+export const PAYMENT_PAYOUT_LIMIT = 50;
+
+export interface StaffPaymentRuntime extends CommerceRuntime {
+  readonly payoutRecords: PayoutRepository;
+}
+
 export async function readStaffPaymentFacts(
-  runtime: CommerceRuntime,
+  runtime: StaffPaymentRuntime,
   tx: Transaction,
   paymentId: string,
 ): Promise<StaffPaymentFacts> {
@@ -31,5 +40,29 @@ export async function readStaffPaymentFacts(
   const splits = await runtime.payments.listFeeSplits(tx, paymentId);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
-  return Object.freeze({ ...facts, splits, items, disputes });
+  const payouts = await runtime.payoutRecords.listPayoutsOfPayment(
+    tx,
+    paymentId,
+    PAYMENT_PAYOUT_LIMIT + 1,
+  );
+  const answers = new Map<string, ProviderAnswerDto>();
+  for (const intent of facts.intents) {
+    answers.set(
+      intent.operationId,
+      await providerAnswerOf(tx, {
+        operationId: intent.operationId,
+        operation: intent.providerOperation,
+        amount: intent.amount,
+      }),
+    );
+  }
+  return Object.freeze({
+    ...facts,
+    splits,
+    items,
+    disputes,
+    paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
+    payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
+    answers,
+  });
 }

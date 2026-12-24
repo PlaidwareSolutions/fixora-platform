@@ -112,8 +112,9 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
       expect(normalise(defined ?? {}), name).toEqual(normalise(pinned));
     }
     const objects = moneyObjects(document);
-    // the three components and the inline signed price change of the approval status
-    expect(objects.length).toBe(4);
+    // the three components, the inline signed price change of the approval status and the inline
+    // nullable amount of a provider's answer (FIX-OPSW-008)
+    expect(objects.length).toBe(5);
     for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
   });
 
