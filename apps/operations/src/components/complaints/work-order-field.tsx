@@ -1,6 +1,7 @@
 'use client';
 
 import { isUuid } from '../../lib/claims/claim-api';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 
 /**
  * The work order a list is read for (FIX-OPSW-009 Part 2 D-13): the server lists complaints and
@@ -26,16 +27,13 @@ export function WorkOrderField({
         event.preventDefault();
       }}
     >
-      <label htmlFor={id}>{label}</label>
-      <input
+      <CheckedField
         id={id}
+        label={label}
         value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={value !== '' && !isUuid(trimmed)}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
+        invalid={value !== '' && !isUuid(trimmed)}
+        error={NOT_AN_IDENTIFIER}
+        onChange={onChange}
       />
     </form>
   );

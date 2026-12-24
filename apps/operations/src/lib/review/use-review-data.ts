@@ -4,6 +4,7 @@ import type { HeldCasesResponse, HumanReviewQueueEntry } from '@fixora/api-clien
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
+import { useRefreshTriggers } from '../use-read';
 import type { Refusal } from './refusals';
 import { type ReviewDeps, readHeld, readQueue } from './review-api';
 
@@ -36,6 +37,8 @@ export function useReviewLists(options: { readonly withHeld?: boolean } = {}): {
   readonly state: ReviewListsState;
   readonly refresh: () => void;
   readonly busy: boolean;
+  /** The browser has no connection: actions wait until it is back and the lists are read again. */
+  readonly offline: boolean;
 } {
   const deps = useReviewDeps();
   const { reporter } = useServices();
@@ -73,7 +76,7 @@ export function useReviewLists(options: { readonly withHeld?: boolean } = {}): {
       reporter.report({
         kind: 'error',
         name: 'review_load_failed',
-        route: '/ops',
+        route: '/ops/ai-review',
         state: refusal.id,
         correlationId: refusal.reference,
       });
@@ -85,17 +88,7 @@ export function useReviewLists(options: { readonly withHeld?: boolean } = {}): {
     });
   }, [deps, tick, reporter, withHeld]);
 
-  useEffect(() => {
-    const onVisible = (): void => {
-      if (document.visibilityState === 'visible') refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', refresh);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', refresh);
-    };
-  }, [refresh]);
+  const offline = useRefreshTriggers(refresh);
 
-  return { state, refresh, busy: deps !== undefined && answered !== tick };
+  return { state, refresh, busy: deps !== undefined && answered !== tick, offline };
 }

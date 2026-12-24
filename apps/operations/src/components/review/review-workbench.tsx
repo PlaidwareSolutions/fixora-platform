@@ -2,7 +2,7 @@
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type ReviewOffer, reviewOffer } from '../../lib/review/offer';
@@ -11,6 +11,7 @@ import type { ReviewDeps } from '../../lib/review/review-api';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { StateView } from '@fixora/staff-shell';
+import { OfflineNotice } from '../offline-notice';
 import {
   CompleteAction,
   ConcludeAction,
@@ -52,14 +53,18 @@ const WHY_RESULT_NOT_OFFERED = {
 } as const;
 
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
-  const { state, refresh, busy } = useReviewLists({ withHeld: false });
+  const { state, refresh, busy, offline } = useReviewLists({ withHeld: false });
   const deps = useReviewDeps();
-  const { drafts } = useServices();
+  const { drafts, reporter } = useServices();
   const shell = useShell();
   const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
   const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
+
+  useEffect(() => {
+    reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/ai-review' });
+  }, [reporter]);
 
   // the missing second factor shows its own screen, from the first read or from a re-read (AC-13)
   const listRefusal =
@@ -114,6 +119,12 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
           Refresh
         </button>
       </p>
+      {offline ? (
+        <OfflineNotice>
+          Actions are switched off; the review is read again when you are back online. What you
+          typed is kept.
+        </OfflineNotice>
+      ) : null}
       {state.phase === 'loading' ? <p role="status">Reading the review.</p> : null}
       {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
@@ -126,7 +137,11 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
       ) : null}
       {entry !== undefined && deps !== undefined ? (
         <ShellContext.Provider
-          value={{ ...shell, staleLists: state.phase === 'ready' && state.stale !== undefined }}
+          value={{
+            ...shell,
+            staleLists: (state.phase === 'ready' && state.stale !== undefined) || offline,
+            readingAgain: busy,
+          }}
         >
           <WorkbenchBody
             entry={entry}
