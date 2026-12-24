@@ -616,3 +616,34 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - Payout eligibility asks Trust & Risk whether the work order has a claim that is not closed, beside Commerce's own record of the claim events. Either one saying yes blocks the payout (`CLAIM_OPEN`).
 - If Trust & Risk cannot answer, the claim status is unknown (`CLAIM_STATUS_UNKNOWN`) and the payout is not eligible.
 - It is asked at the evaluation, at the release or retry, and again just before the provider is called. There, no answer sends nothing, opens one item for a person and leaves the request open, so repeating the request asks again.
+- **Limit.** Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, no command moves the payout: it stays `RELEASE_PENDING` (G-COM-005-9).
+- **With the two-person rule (G-COM-005-4).** Just before the call, a known reason refuses first, then a dispute item closed by the person who released. Both end the request. Only when neither applies does a missing answer leave it open.
+
+# Amendment 2026-12-24: the payout after a dispute has ended (G-COM-005-2; sections 5 and 7)
+
+**Status: in force for test money only, decided by a part-owner on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). The owners look at it again with counsel before real money; this blocks live keys.** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "The payout after a dispute has ended". The text above is unchanged; this amendment adds to it. The provider names the outcome from the merchant's side: `WON` means the homeowner lost, `LOST` means the homeowner won.
+
+1. **While a dispute is open, its payment's payout is refused.** Unchanged.
+2. **The homeowner lost.** When the provider closes the dispute with the outcome `WON` (the charge stands), that dispute no longer refuses the payout, but only if all of these hold:
+   - a. The payment has exactly one recorded dispute, and its outcome is `WON`.
+   - b. Every dispute report Fixora holds for the payment was applied to that dispute or kept as a report about it. A report belongs to the payment through the payment itself, the disputed charge or the dispute's own reference. One report that was refused, is still waiting, lost its receipt or failed too often keeps the payout refused, even after a person closes its item. **This is deliberately strict:** a refused payout can be looked at again, a wrong one cannot be taken back.
+   - c. No report contradicts the result. None has another closing outcome, and none that shows the dispute open (opened, updated, funds withdrawn) is dated by the provider at or after the closing report. A report whose stage was not kept counts as contradicting.
+   - d. A person has closed every item about the dispute. When 2c refuses a payout after a win, one `PROVIDER_FACT_REFUSED` item tells a person, whichever report came first (G-COM-005-8). Closing an item with a reason does not by itself make a, b or c true.
+3. **The homeowner won (`LOST`).** The payout stays refused until the owner decides who bears the loss (G-COM-005-6).
+4. **Closed any other way (`OTHER`).** The payout stays refused and a person looks at it.
+5. **A second dispute that Fixora can link to the payment, or `LOST` reported after `WON`, keeps the payout refused.** One that names a new reference and a charge no capture holds is not linked, so it is not seen (G-COM-005-7). Fixora records neither: the report is refused and an item is opened, and that refused report is what 2b sees. No command lifts this refusal (G-COM-005-5).
+6. **The payment stays `DISPUTED`.** When 2 holds, and only then, the payout rule treats the payment as captured, so neither `DISPUTE_RECORDED` nor `PAYMENT_NOT_CAPTURED` is given. In every other case a `DISPUTED` payment gives both. Any other payment state still gives `PAYMENT_NOT_CAPTURED`.
+7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
+
+**Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
+# Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
+
+**Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
+
+1. **Who is refused.** Whoever closed an item about a dispute of a payment may not release its payout (`ReleasePayout`) or retry it (`RetryFailedPayout`). The items are `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED`, and `PROVIDER_FACT_REFUSED` when the refused report is about a dispute.
+2. **Several closers.** Each person who closed one is refused. Someone who closed none must act.
+3. **Read from the record.** The server reads who closed the item from the item itself. Every closed item has always named its closer, so items closed before this rule count too.
+4. **The answer.** `COMMERCE_PRECONDITION_NOT_MET` with `details.precondition` `SECOND_PERSON_NEEDED`. It names no person. The other release checks are made first.
+5. **Before the call.** The check is repeated just before the provider is called, for the person who released. If that person closed an item about a dispute in between, nothing is sent and a person gets a `PROVIDER_CALL_NOT_SENT` item.
+6. **Not covered.** Evaluating the payout, and confirming what the provider shows about one already sent, stay open to the same person. One person with two logins cannot be detected.

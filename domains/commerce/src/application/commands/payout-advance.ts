@@ -328,8 +328,18 @@ async function withholdIfNotEligible(
       });
       const facts = await eligibilityFactsOf(runtime, tx, payout);
       const { eligible, reasons } = evaluatePayoutEligibility(payout, facts, rule, runtime.clock());
-      if (eligible) return 'ELIGIBLE';
-      return reasons.every((reason) => UNANSWERED.has(reason)) ? 'UNKNOWN' : 'NOT_ELIGIBLE';
+      // the order matters: what is known refuses for good, before an unanswered read may wait.
+      // 1. a known reason
+      if (reasons.some((reason) => !UNANSWERED.has(reason))) return 'NOT_ELIGIBLE';
+      // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
+      // release; asked again later, the same person is still refused, so an open claim or risk
+      // question does not keep the request waiting
+      const { reconciliation } = runtime;
+      if (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId)) {
+        return 'NOT_ELIGIBLE';
+      }
+      // 3. G-COM-004-3: only reads that gave no answer are left
+      return eligible ? 'ELIGIBLE' : 'UNKNOWN';
     });
   } catch {
     state = 'UNKNOWN';

@@ -29,7 +29,7 @@ import {
   usableReleaseRule,
 } from '../../domain/state-machines/payout-operations.js';
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
-import { moveTarget } from '../../domain/state-machines/common.js';
+import { moveTarget, precondition } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { reasonText } from './reason-text.js';
@@ -270,6 +270,8 @@ export async function eligibilityFactsOf(
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
   const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
+  const disputeReports =
+    disputes.length === 0 ? [] : await runtime.providerEvents.listDisputeReports(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
@@ -280,7 +282,13 @@ export async function eligibilityFactsOf(
     payout.provider,
   );
   return Object.freeze({
-    paymentRecords: Object.freeze({ payment, refunds, disputes, disputeReported }),
+    paymentRecords: Object.freeze({
+      payment,
+      refunds,
+      disputes,
+      disputeReported,
+      disputeReports,
+    }),
     workCompletion: completed === undefined ? null : { completedAt: completed.occurredAt },
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
     claimOpen,
@@ -426,7 +434,8 @@ export interface ReleasePayoutInput extends PayoutCommandInput {
  * `ReleasePayout`, the ask (P3-D6; OD-W6-07 option A: a person releases each eligible payout). No
  * provider composed refuses before any write; a member of the payee company is refused (the
  * OD-COM-002-03 placeholder, as a confirmation's, ADR-0019 PC-5a); the rule and the facts are read
- * again and the rule refuses anything not eligible (`COMMERCE_PAYOUT_NOT_ELIGIBLE`). `HOLD ->
+ * again and the rule refuses anything not eligible (`COMMERCE_PAYOUT_NOT_ELIGIBLE`); a person who
+ * closed an item about a dispute of the payment is refused (G-COM-005-4). `HOLD ->
  * RELEASE_PENDING`, the intent recorded with a fresh operation id BEFORE any call (PC-4), audited.
  */
 export async function releasePayoutCommand(
@@ -507,6 +516,10 @@ async function askRelease(
       throw new Error('RetryFailedPayout: a failed payout with a release request still open');
     }
     const retried = earlier.at(-1);
+    // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
+    if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
+    }
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(

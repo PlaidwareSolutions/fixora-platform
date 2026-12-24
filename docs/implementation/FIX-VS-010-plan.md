@@ -117,3 +117,64 @@ Run on `req/FIX-VS-010` against PostgreSQL 16 and Redis 7 (a Redis of the suite'
 
 - An `UNKNOWN` answer (provider ambiguity) is flagged by an audit row and the `needs_person` gauge only: no event is catalogued for it, so no Operations case opens (FIX-ENG-004 D-5, as designed; OD-W7-19 option A's metric leg covers it). The final failure is the one that opens a case.
 - The person's resolution is recorded on the Operations case, not on the notice: the notice stays `FAILED_FINAL` and the gauges stay cumulative (G-ENG-005-1, open; its follow-up under G-ENG-005-3).
+
+## 10. Part 2a: the local browser run in CI (2026-12-24)
+
+**Scope:** the "Proposed Part 2a" of section 8, on `req/FIX-VS-010-2a-browser-run` from `origin/main` `ec0b8b7cf`, after the FIX-VS-004 and FIX-VS-005 Part 2a precedent: the real homeowner and technician screens on the local stack, **no mocked server**, before the Staging run. Test support, one spec and documentation only: no route, contract, migration, permission, event, policy definition or product behaviour changes. **Status stays `IN PROGRESS`**: Part 2b (section 8 items 1 to 6, Staging) follows. Tier: LIGHT by section 13.3 (tests only); each rule the spec claims is still broken by hand once (10.4).
+
+### 10.1 Decisions
+
+| ID | Decision | Alternatives rejected |
+| --- | --- | --- |
+| P2a-1 | One serial spec `tests/e2e/src/specs/vs-010-notifications.spec.ts` in the `chromium` project (`vs-` sorts last; no config change). One homeowner, three jobs, each with its own technician in the technician app; a second homeowner; an operations agent | One spec per scenario (repeats the set-up) |
+| P2a-2 | The producing action is the technician's own tap: **accept** (`TECHNICIAN_ASSIGNED`) and **set the visit time** (`APPOINTMENT_SCHEDULED`), the pair section 8 item 2 names. The other four notices stay Part 1's proof | Completing a job (a much longer journey, FIX-VS-005's own proof, through the same consumer and send path) |
+| P2a-3 | Stand-in S1, `seedOffers`: the request, the technician and the open offer (FIX-TECH-003's fixture). Booking and matching are FIX-VS-004's proof | |
+| P2a-4 | Stand-in S2, `POST /engagement/consumers {on}` (new, test-only, off by default): the Engagement worker built with the domain's own `createEngagementWorker` and wired as `apps/worker/src/engagement-composition.ts` wires it (contact facts and recipients on the decision pool, in-app only, no email channel), and the Operations case intake, fed by the in-process dispatcher. The wiring is repeated, not imported: an application is never a dependency (`REPO_APP_AS_DEPENDENCY`), so the worker's own composition stays proved by Part 1 | A worker process (needs Redis in the browser job) |
+| P2a-5 | Stand-in S3, `POST /engagement/jobs/run {job: send or retry}` (new, test-only): one run of the real `SendNotification` or `RetryDelivery` job in place of the worker's one-minute schedule. The spec therefore sees the notice queued and absent from the inbox before the run, and never waits on a clock | Delivering through `POST /engagement/notices` (creates its own notice, no producer) |
+| P2a-6 | Stand-in S4, `POST /engagement/channel-answer` (new, test-only): the D-7 channel stand-in, since in-app does not fail: the send through Engagement's own `sendMessage`, then a permanent failure through `recordDeliveryStatus` | Failing the in-app channel itself (a production change) |
+| P2a-7 | `GET /engagement/rows?source_event_id=` (new, test-only, read-only): the notices one event made (ids, type, channel, state, withheld reason, attempts; never an address or words), so each tap's correlation id leads to its event and to its notice | |
+| P2a-8 | The forced failure is included, although section 8's proposed text does not list it: it needs only S4 and proves on the screens that the inbox stays clean and the job stands. The person is a real `ops_agent`: the role is proposed by one platform administrator and approved by another through the real routes, and the case is worked through the real routes. The Operations app's own screen, the gauge and Staging remain Part 2b (section 8 item 4) | Leaving it to Staging only |
+| P2a-9 | The homeowner's choice is made on the preferences screen, never through a route call | |
+
+### 10.2 Test matrix
+
+| Test | What is asserted |
+| --- | --- |
+| 1 | The preferences screen shows service updates off by default; the homeowner switches it on there; the inbox is empty |
+| 2 | The technician accepts and sets the visit time on the screens; each tap's event makes exactly one queued in-app notice; the inbox is still empty before the send run; after it, the homeowner sees both, in the server's order and words, with the count; Open leads to the request; a further send run adds nothing; another homeowner's inbox is empty in the browser and the technician's is empty |
+| 3 | Switched off on the screen, the next accept is withheld (`PREFERENCE_NOT_ENABLED`) and absent from the inbox, while the request page shows the technician assigned; switched on again it is not resent, and the next notice arrives |
+| 4 | A permanent failure ends `FAILED_FINAL`, is absent from the inbox and is not resent; the request, its assignment and both people's screens are as before; one `NOTIFICATION_FAILURE` case is taken, noted, resolved and closed by the agent, the homeowner refused; the same job's next notice arrives |
+
+
+### 10.3 Findings
+
+- No production code, migration, contract, permission or owner decision was needed, and no product gap was found.
+- A withheld notice is kept from being resent by two independent rules (10.4, B4): the send job does not list it, and the send's operation id is derived from the notice, so a second send answers unchanged.
+
+### 10.4 Hand-breaks (once each, then restored)
+
+Each: the rule changed, its package (or the E2E composition) rebuilt, the spec run, the rule restored and rebuilt. The spec is serial, so the tests after a red one do not run.
+
+| Break | Rule changed | Result |
+| --- | --- | --- |
+| B1 | Engagement's delivery rule never refuses on the preference (`delivery-rules.ts`) | test 3 red: the switched-off notice is delivered |
+| B2 | The inbox also lists queued notices (`notification-repository.ts`) | test 2 red: shown before it was sent |
+| B3 | The inbox is not limited to its recipient (the same file) | test 2 red on the screen: the other homeowner's inbox is not empty |
+| B4 | The send job lists withheld notices again (the same file) | **still green**: the second rule holds (10.3) |
+| B4b | B4 and a fresh operation id for each send (`jobs.ts`) | test 3 red: the withheld notice is resent after switching on |
+| B5 | A permanent failure is retried (`delivery-rules.ts`) | test 4 red: not `FAILED_FINAL` |
+| B6 | Operations opens no case for a final failure (`case-signals.ts`) | test 4 red: no case |
+| B7 | The failing delivery also ends the job's assignment (written into the channel stand-in, since no production path does this) | test 4 red: `live_assignments` 0, not 1. A first attempt wrote an invalid value, failed in the stand-in and proved nothing; it was redone |
+
+### 10.5 Completion record (Part 2a)
+
+Files: the spec; `apps/api/src/test-support/e2e-server.ts`; `tests/e2e/src/harness/engagement-fixtures.ts` and `index.ts`; `tests/e2e/README.md`; `scripts/exit-journey-no-mock.test.mjs` (names the spec); this section.
+
+Run on the branch with its own PostgreSQL 16, its own ports and the pinned Chromium:
+
+- The spec alone: green on its first run, then six consecutive runs, each 4 passed in about 10 s.
+- `chromium`, every `vs-*` and `ho-017-*` spec in one run: 55 passed. `technician` with `--no-deps`, `ful-006`, `ful-008`, `tech-003` (accept and decline), `tech-012`, `tech-020` (my jobs) and `ho-014` (completion): 43 passed.
+- Lint and typecheck of `@fixora/api` and `@fixora/e2e-tests`, `@fixora/api` unit tests, root lint, Prettier, workspace validation, workspace tests, architecture tests, the secrets scan and the conflict-marker check: green.
+- Not run: the rest of the `chromium` and `technician` projects, `pwa` and `technician-pwa`, the integration suites, CI, anything on Staging.
+
+**Proved here:** on real screens, a technician's accept and visit time reach the homeowner's inbox through the real outbox, consumer and send job; the preference set on the screen decides the next notice; a final failure leaves the job as it was and is closed by a person. **Not proved here:** the worker process, Redis and the schedule (S2, S3; Part 1 proves them in CI), the other four notices on a screen, a real channel failure (S4), the Operations app's screens, the gauges, real sign-in, a phone-width browser, and everything on Staging. All of that which section 8 lists stays with **Part 2b**.

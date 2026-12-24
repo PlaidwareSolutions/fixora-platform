@@ -514,3 +514,13 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 **Tests.** Commerce `payouts.integration.test.ts` (Trust & Risk alone says open, cannot say, fails, no port; Commerce's own hold alone; a claim found just before the call sends nothing), Trust & Risk `open-claim-state.test.ts` and `claim-repository.integration.test.ts` (every claim state), and the adapter test of `fixora-api`. The wiring is proven with a real open claim in both apps: `bootstrap.integration.test.ts` (`fixora-api`) and `commerce-worker.integration.test.ts` (`fixora-worker`).
 
 **Review round (2026-12-24).** C-5: just before the call, when the only thing against a payout is that Trust & Risk gave no answer about claims or a risk hold, nothing is sent, a person gets one item and the request stays open, as for a read that fails. Repeating the same request asks again and sends if the payout is then eligible. Before this, one missing answer ended the request and left the payout in `RELEASE_PENDING`. Any known reason beside it still ends the request. Open: neither read has a time limit of its own (register, G-COM-004-3).
+
+**Combined with G-COM-005-4 (two people for a disputed payout, 2026-12-24).** Both rules act in the check just before the call, in this order:
+
+1. Any known reason ends the request.
+2. If the person who released closed an item about a dispute of the payment, the request ends, even when a claim or risk answer is also missing. Waiting would not help: that person stays refused.
+3. If only unanswered reads are left, the request stays open. Otherwise the payout is sent.
+
+Test: `dispute-facts.integration.test.ts`, "a dispute reported and closed between the release and the call to the provider".
+
+**Limit of C-5.** "Repeating the same request" works only for the person who released, with the same request key, while that key is kept (30 days). If the key is lost or gone, no command moves the payout: it stays `RELEASE_PENDING` (register, G-COM-005-9, for the owner).

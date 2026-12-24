@@ -38,3 +38,29 @@
 | Whether staff may charge or refund their own company's jobs (recommended: no) | Owner |
 | Who carries a lost dispute, and what then happens to the payment and payout | Owner, with counsel |
 | What evidence Fixora may send, and the wording shown to homeowners about disputes | Owner, with counsel |
+
+## Addition 2026-12-24: a dispute the contractor won (same session, a further question card)
+
+Decided by a part-owner of Fixora. The text above is unchanged. Statement 3's "the final rule is not decided" still holds for real money.
+
+| | |
+| --- | --- |
+| Question | "Payments (Wave 6), test money only. A homeowner disputes a charge with their bank, and the bank decides the contractor was right. May Fixora staff then release the contractor's payout?" |
+| Answer | "Yes, staff may release (Recommended)" |
+| What the option said | Staff release it only when the dispute is closed, every alert is closed, and a last check passes. If the homeowner wins, the payout stays blocked. The owners and a lawyer look at this again before real money |
+| Other option | "No, keep it blocked": any disputed payout stays blocked for now, even when the contractor wins |
+
+**What the answer covers.** Only the rule described there. When the homeowner wins, when the dispute ends any other way, and when a second or changed dispute is reported, the payout stays refused. The rule in full is the Commerce specification's amendment of 2026-12-24, "the payout after a dispute has ended".
+
+## Addition 2026-12-24: two people for a disputed payout (same session, a further question card)
+
+Decided by a part-owner of Fixora. This answers G-COM-005-4.
+
+| | |
+| --- | --- |
+| Question | "Payments (Wave 6): a homeowner disputes a charge, and Fixora shows an alert that holds the contractor's payout. Today one staff member can close that alert and then release the payout alone. Should a second person have to release it?" |
+| Answer | "Yes, need two people (Recommended)" |
+| What the option said | Whoever closes the alert cannot release that payout |
+| Other option | "No, one person is enough" |
+
+**Consequences (engineering reading).** It applies from the start, also to test money, so both sides can be tested with two staff logins. A retry of a failed payout is a release, so the same person is refused it too. When several people each closed an alert about the dispute, each of them is refused.
