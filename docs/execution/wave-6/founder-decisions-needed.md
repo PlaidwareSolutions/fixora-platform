@@ -177,6 +177,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-13 Disputes, chargebacks and the evidence Fixora may send (counsel; privacy)
 
+**While testing, 2026-12-24 (a part-owner):** staff handle each dispute, and both results must be testable. Who carries a lost dispute, the evidence and the homeowner wording stay open, for counsel, before real money. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
+
 **Built 2026-12-02 (FIX-COM-002 Part 12).** The provider's verified report opens and resolves the dispute on its payment and records the outcome (`WON`, `LOST`, `OTHER`); each opening and closing is an item a staff member handles and closes with a reason; nothing is sent to the provider. The outcome is taken from the provider's report, not typed by staff (plan P12-D1; a dated note is on the owner record).
 
 **Decided for now 2026-12-02 (owner, decision card 16:19 UTC): the placeholder is the rule.** Staff handle each dispute and record the provider's outcome; no evidence is sent automatically. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. Counsel's answer on evidence is still open and can widen this.
@@ -469,6 +471,8 @@ Not a founder decision. The release's own answer is applied by its after-commit 
 
 ### G-COM-002-10 A release the provider answered `PENDING` and never reported on cannot be settled by a read (lead item; raised by the FIX-COM-002 Part 8 plan, P8-4)
 
+**Decided 2026-12-24 (a part-owner):** staff may ask the provider, and a staff member confirms its answer, for payouts only. The rule is the ADR-0019 amendment of that date. Not built. The build must also cover two cases its review found: a payout already `RELEASED` that is never reported paid, and a `payout.paid` report that arrives before `payout.created`, which leaves the payout stuck today. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
+
 Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a webhook settles it. If no webhook ever arrives, the sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item after 10 minutes and the release stays open; a late webhook is still applied. A person's `READ` cannot settle it: `resolvePaymentCall` reads only a call whose outcome is unknown or whose lease lapsed (ADR-0019 PC-5), and `ResolveReconciliationItem` refuses an item whose release is open. **Remedy:** an ADR-0019 amendment that lets a bound read by the recorded reference settle a `PENDING` money call, then the same `READ`. **Precondition of live keys, not of the Staging switch-on:** the provider retries a webhook for days, and the kept-fact sweep re-joins a late one.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
@@ -476,6 +480,8 @@ Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a w
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
 
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
+
+**Decided for testing 2026-12-24 (a part-owner): option B, as built, for capture and refund.** To be decided again before real money. Payout release and retry keep refusing a member of the payee company. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
 
 - **Question.** The rules refuse the payer as the person who captures or refunds (FIX-COM-003 review m4), and a confirmation refuses a member of the payee company (ADR-0019 PC-5a option B). Must a capture or a refund also refuse a staff member who belongs to the company being paid?
 - **Why.** OD-W6-08 option A names a Fixora engineer for every money action and leaves open whether a second person confirms; a staff member with a membership in the payee company would charge on that company's behalf.
