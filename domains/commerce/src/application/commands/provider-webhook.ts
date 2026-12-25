@@ -26,6 +26,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import { tookNothing } from './capture-attempts.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
@@ -288,12 +289,13 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined is not kept
-  // silently under the item that says it was declined: it gets an item of its own
+  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined, or as rejected
+  // (G-COM-005-12 c), is not kept silently under the item that says so: it gets an item of its own
   const chargeAfterDecline =
     intent.providerOperation === 'capture' &&
-    linked?.kind === 'PROVIDER_DECLINED' &&
-    fact.outcome !== 'DECLINED';
+    fact.outcome !== 'DECLINED' &&
+    (linked?.kind === 'PROVIDER_DECLINED' ||
+      (linked?.kind === 'PROVIDER_NOT_APPLIED' && (await tookNothing(tx, intent)) === 'REJECTED'));
   if (
     linked?.status === 'OPEN' &&
     !chargeAfterDecline &&

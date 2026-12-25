@@ -270,7 +270,7 @@ const BY_DETAIL: Readonly<
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
-        'It is not certain that the earlier charge was declined',
+        'It is not certain that the earlier charge took no money',
         `It was sent more than once, or its answer does not settle it, so the card may have been charged. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
@@ -384,6 +384,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
+      REQUEST_STUCK: entry(
+        'refetch',
+        'The payment behind this item is stuck',
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. A charge the provider rejected can be tried again, and that closes the item. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',
