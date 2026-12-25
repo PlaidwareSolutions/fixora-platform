@@ -1081,7 +1081,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 - **Every attempt has its own kept answer** from Stripe (G-COM-002-13). An attempt that never answered, or whose answer was not kept, still refuses.
 - **Every report about that request says "failed".** One report that a payout was made or paid still refuses, also when it names another payout.
 
-**Still refused, with no command that pays it:** the payout that failed was first reported as made, or as paid. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
+**Still refused, with no command that pays it:** the payout that failed was first reported as made, or as paid. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing. It may be allowed later, once a report that says "failed" about the same payout counts without our request number too (G-COM-002-20, part 1).
 
 **What remains:** if Stripe answered wrongly "refused" to the repeat and made a second payout, and never reported it, Fixora cannot know. The same request number is the guard against that: Stripe answers a repeated number with the first result (its documentation, not our proof).
 
