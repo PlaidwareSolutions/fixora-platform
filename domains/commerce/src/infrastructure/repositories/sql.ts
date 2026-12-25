@@ -54,7 +54,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'processing_fees_capture_key',
   'refunds_pkey',
   'refunds_completed_fixed',
-  // FIX-COM-005 (migration 0151): a failed refund replaced twice, or completed in one step
+  // FIX-COM-005 (migration 0152): a failed refund replaced twice, or completed in one step
   'refunds_replaces_key',
   'refunds_failed_fixed',
   'refunds_provider_reference_fixed',
@@ -82,6 +82,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'payee_onboarding_intents_open_key',
   // FIX-COM-002 (migration 0071): an intent recorded twice under one operation id
   'provider_call_intents_pkey',
+  // FIX-COM-005 (migration 0151): one open request to charge a payment
+  'provider_call_intents_open_capture_key',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
   'provider_event_facts_pkey',
   'provider_event_fact_amounts_pkey',

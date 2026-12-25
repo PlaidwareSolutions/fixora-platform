@@ -162,7 +162,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (25 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -546,6 +546,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
+      // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
+      operationId: 'retryDeclinedCapture',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/retry`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix retry' }),
+      allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    },
+    {
       operationId: 'refundPayment',
       permission: 'payment.refund',
       staff: true,
@@ -597,6 +609,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       body: () => ({ expected_version: 1, reason: 'matrix' }),
       // never a member of the payee company (FIX-COM-002 Part 2): staffPayeeMember is denied
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
+      // G-COM-004-9: no payment is known, so the payee check of the row above cannot be made
+      operationId: 'resolveUnmatchedReconciliationItem',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/resolve`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
     },
     {
       operationId: 'evaluatePayoutEligibility',
@@ -749,9 +773,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 23 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 25 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(23);
+    expect(ROWS).toHaveLength(25);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

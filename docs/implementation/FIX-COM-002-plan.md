@@ -446,7 +446,7 @@ No requirement status changes.
 ## P4-4. Still open
 
 - **F-6** (who carries the loss when the share does not exceed the fee): such a capture has its fee recorded, no payout and one item.
-- **A `PAYOUT_NOT_CREATED` item has no retry command.** A person resolves it by hand; a capture handed over as unreadable is not read again. A retry is a follow-up with G-COM-002-8.
+- **A `PAYOUT_NOT_CREATED` item has no retry command.** A person resolves it by hand; a capture handed over as unreadable is not read again. A retry is a follow-up with G-COM-002-8. **Changed 2026-12-24 (G-COM-005-9, rule E):** it is read again until its payout is set up (`G-COM-005-9-fee-read-again-plan.md`).
 - **Not reachable in any environment yet:** no provider is composed (`PAYMENT_PROVIDER` unset) and no fee version is active (P2-O5), so no capture exists.
 - **Next:** `RecordPayoutStatus`, the payout half of the sweep and `PAYOUT_PAID` (G-COM-002-8); the `EvaluatePayouts` job (P3-D12). FIX-COM-002 stays IN PROGRESS.
 

@@ -191,10 +191,12 @@ export const PRECONDITIONS = Object.freeze([
   'DISPUTE_REPORTED',
   // G-COM-005-4: this person closed an item about a dispute of the payment; another must act
   'SECOND_PERSON_NEEDED',
-  // FIX-COM-005 (a declined refund may be sent again): why it is refused
+  // FIX-COM-005 (a declined charge may be tried again, a declined refund sent again): why it is refused
+  'CHARGE_REPORTED',
   'REFUND_REPORTED_PAID',
   'DECLINE_NOT_PROVEN',
   'RECONCILIATION_ITEM_OPEN',
+  'HOLD_LAPSED',
   // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
   'EARLIER_ANSWER_IN_CONFLICT',
   // G-COM-002-14: an earlier hold, raise or refund may still have moved money

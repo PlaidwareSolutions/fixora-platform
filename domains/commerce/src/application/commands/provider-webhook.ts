@@ -270,8 +270,9 @@ const contradictsUntaken = (
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
- * (PC-9: nothing is applied; a person compares). A refund reported as anything but declined after the
- * provider declined it does so at once, and one marked failed counts again (FIX-COM-005): staff may
+ * (PC-9: nothing is applied; a person compares). A charge reported for a declined attempt does so at
+ * once, because staff may be about to try that charge again (FIX-COM-005). So does a refund reported as
+ * anything but declined after the provider declined it, and one marked failed counts again: staff may
  * have sent it again, or be about to.
  */
 export async function onIntentWithPerson(
@@ -286,6 +287,12 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
+  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined is not kept
+  // silently under the item that says it was declined: it gets an item of its own
+  const chargeAfterDecline =
+    intent.providerOperation === 'capture' &&
+    linked?.kind === 'PROVIDER_DECLINED' &&
+    fact.outcome !== 'DECLINED';
   const refundAfterDecline =
     intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
   if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);

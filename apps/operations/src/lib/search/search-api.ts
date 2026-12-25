@@ -57,5 +57,7 @@ export function resultLink(result: SearchResult): string | null {
   if (result.kind === 'WORK_ORDER' && result.service_request_id !== null) {
     return `/ops/dispatch/${result.service_request_id}`;
   }
+  // FIX-OPSW-008 D-1: a route, no call; the payment page checks its own key
+  if (result.kind === 'PAYMENT') return `/ops/payments/${result.id}`;
   return null;
 }

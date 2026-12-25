@@ -1,0 +1,532 @@
+import { type ApiFailure, classifyFailure } from '@fixora/api-client';
+
+import { RECENT_SIGN_IN_CODE } from '../access';
+import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+
+/**
+ * What the server's refusal of a payment or payout call means on screen (FIX-OPSW-008 D-8). The stable
+ * `code` and its closed detail are read, never the `message`. Each Commerce code the routes answer, and
+ * each closed detail, has its own id and plain text (`refusals.test.ts` holds them to Commerce's own
+ * lists); an unknown detail falls back to its code's text and an unknown code to the shared mapping,
+ * which denies by default.
+ *
+ * No rule is worked out here (D-9): who may release a payout is the server's answer, shown in words.
+ *
+ * Effects: `keep`, `refetch` (the record is not as shown: read again), `second_factor`, `step_up` (a
+ * sign-in from the last 15 minutes is needed) or `retry`.
+ */
+
+export type PaymentRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
+
+export interface PaymentRefusal {
+  readonly id: string;
+  readonly effect: PaymentRefusalEffect;
+  /** The support reference: the correlation identifier of the call. */
+  readonly reference: string;
+  /** The closed eligibility reasons of a refused payout. */
+  readonly reasons?: readonly string[];
+  /**
+   * The server looked at this very request and answered it for good (D-15). False when the outcome is
+   * not known, and for a refusal given before the request was looked at (the sign-in, the access, the
+   * request rate): that one says nothing of an earlier attempt.
+   */
+  readonly settled: boolean;
+  /**
+   * The refused request had an earlier attempt with no answer (D-15): what it was, so that the notice
+   * says what became of that attempt.
+   */
+  readonly earlier?: KeptKind;
+}
+
+export type KeptKind = 'refund' | 'payout';
+
+interface Entry extends RefusalCopy {
+  readonly effect: PaymentRefusalEffect;
+}
+
+const entry = (effect: PaymentRefusalEffect, title: string, body: string): Entry =>
+  Object.freeze({ effect, title, body });
+
+const NOTHING = 'Nothing was changed.';
+/** A charge that may have been made is settled by people, from the provider's own records. */
+const STAYS_WITH_STAFF =
+  'It stays with staff: look the payment up in the provider’s own records, then tell the commerce lead what they show. Nothing was changed.';
+const READ_AGAIN = 'The record was read again; check what you see before you act.';
+
+/** One text per code. The id is the code in lower case without its prefix. */
+const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
+  [RECENT_SIGN_IN_CODE]: entry(
+    'step_up',
+    'Sign in again to confirm it is you',
+    'This step needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. The server did not start the request.',
+  ),
+  VERSION_CONFLICT: entry(
+    'refetch',
+    'The record changed since you opened it',
+    `${READ_AGAIN} What you typed is kept, and nothing was overwritten.`,
+  ),
+  IDEMPOTENCY_KEY_REUSED: entry(
+    'refetch',
+    'This request could not be sent safely',
+    `The server holds another request under the same code. ${READ_AGAIN}`,
+  ),
+  COMMERCE_REQUEST_INVALID: entry(
+    'keep',
+    'The server did not accept what was sent',
+    `Check the fields. What you typed is kept. ${NOTHING}`,
+  ),
+  COMMERCE_IDEMPOTENCY_MISMATCH: entry(
+    'refetch',
+    'This request could not be sent safely',
+    `The server holds another request under the same code. ${READ_AGAIN}`,
+  ),
+  COMMERCE_PORT_UNAVAILABLE: entry(
+    'retry',
+    'A record this needs could not be read',
+    `The server could not reach something it must check first. Try again in a moment. ${NOTHING}`,
+  ),
+  COMMERCE_PROVIDER_NOT_CONFIGURED: entry(
+    'keep',
+    'No payment provider is set up here',
+    `This environment has no payment provider, so nothing can be asked of one. ${NOTHING}`,
+  ),
+  COMMERCE_POLICY_NOT_CONFIGURED: entry(
+    'keep',
+    'A rule this needs has no version in force',
+    `The owners must approve a version of the rule first. Tell the commerce lead. ${NOTHING}`,
+  ),
+  COMMERCE_APPROVED_PRICE_UNAVAILABLE: entry(
+    'refetch',
+    'The approved price could not be established',
+    `The server found no single approved price for this work order. ${NOTHING}`,
+  ),
+  COMMERCE_PARTIES_UNAVAILABLE: entry(
+    'keep',
+    'The customer or the company could not be established',
+    `The server could not tell who pays or who is paid. ${NOTHING}`,
+  ),
+  COMMERCE_INTENT_NOT_FOUND: entry(
+    'refetch',
+    'That provider request was not found',
+    `This record holds no such request. ${READ_AGAIN}`,
+  ),
+  COMMERCE_INVALID_STATE_TRANSITION: entry(
+    'refetch',
+    'The record is no longer in the state this action needs',
+    `Someone, or an answer from the provider, moved it. ${READ_AGAIN}`,
+  ),
+  COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE: entry(
+    'refetch',
+    'This action is not possible in the current state',
+    READ_AGAIN,
+  ),
+  COMMERCE_PRECONDITION_NOT_MET: entry(
+    'refetch',
+    'A condition this needs is not met',
+    `${NOTHING} ${READ_AGAIN}`,
+  ),
+  COMMERCE_ACTOR_NOT_PERMITTED: entry(
+    'keep',
+    'You may not do this for this payment',
+    `The person who pays, and people of the company being paid, cannot act here. Ask another staff member. ${NOTHING}`,
+  ),
+  COMMERCE_PROVIDER_FACT_REQUIRED: entry(
+    'refetch',
+    'This needs an answer from the provider first',
+    `Ask the provider about the open request. ${NOTHING}`,
+  ),
+  COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED: entry(
+    'refetch',
+    'The provider’s answer does not settle this',
+    `The outcome is still not known. ${NOTHING}`,
+  ),
+  COMMERCE_AMOUNT_NOT_ALLOWED: entry(
+    'refetch',
+    'That amount is not allowed',
+    `${NOTHING} What you typed is kept.`,
+  ),
+  COMMERCE_PAYOUT_NOT_ELIGIBLE: entry(
+    'refetch',
+    'This payout cannot be sent yet',
+    'The server checked every condition again and at least one does not hold. Nothing was sent.',
+  ),
+  COMMERCE_RECONCILIATION_NOT_APPLICABLE: entry(
+    'refetch',
+    'There is nothing to settle here now',
+    READ_AGAIN,
+  ),
+  COMMERCE_PAYMENT_NOT_FOUND: entry(
+    'refetch',
+    'That payment was not found',
+    'Check the identifier.',
+  ),
+  COMMERCE_PAYOUT_NOT_FOUND: entry('refetch', 'That payout was not found', 'Check the identifier.'),
+  COMMERCE_RECONCILIATION_ITEM_NOT_FOUND: entry(
+    'refetch',
+    'That open item was not found',
+    `This payment holds no such item. ${READ_AGAIN}`,
+  ),
+  COMMERCE_WRITE_CONFLICT: entry(
+    'refetch',
+    'Someone else changed this at the same moment',
+    READ_AGAIN,
+  ),
+  COMMERCE_WRITE_REJECTED: entry(
+    'keep',
+    'The server could not save this',
+    'Read the record again before you act. If it keeps happening, tell the commerce lead with the reference below.',
+  ),
+});
+
+/** The details a code may carry: the field that holds it, and one text per closed value. */
+const BY_DETAIL: Readonly<
+  Record<string, { readonly field: string; readonly of: Readonly<Record<string, Entry>> }>
+> = Object.freeze({
+  COMMERCE_REQUEST_INVALID: {
+    field: 'problem',
+    of: Object.freeze({
+      REASON_LOOKS_LIKE_CARD_NUMBER: entry(
+        'keep',
+        'The reason holds what looks like a card number',
+        `Remove it and send again. A long reference number is sometimes refused by chance: write only its last four digits. ${NOTHING}`,
+      ),
+    }),
+  },
+  COMMERCE_PRECONDITION_NOT_MET: {
+    field: 'precondition',
+    of: Object.freeze({
+      NO_AUTHORIZATION: entry(
+        'refetch',
+        'There is no hold on the card',
+        `Nothing can be charged without one. ${NOTHING}`,
+      ),
+      HOLD_NOT_CURRENT: entry(
+        'refetch',
+        'The hold is not for the price that is approved now',
+        `The approved price changed after the card was held. The hold must be updated before the card can be charged. ${NOTHING}`,
+      ),
+      SCOPE_VERSION_ALREADY_HELD: entry(
+        'refetch',
+        'The card is already held for this price',
+        NOTHING,
+      ),
+      CAPTURE_ALREADY_RECORDED: entry(
+        'refetch',
+        'This payment was already charged',
+        `A payment is charged once. ${NOTHING}`,
+      ),
+      NO_CAPTURE: entry('refetch', 'This payment was never charged', NOTHING),
+      REFUND_UNKNOWN: entry(
+        'refetch',
+        'That refund is not on record for this payment',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+      REFUND_NOT_REQUESTED: entry('refetch', 'That refund was never asked for', NOTHING),
+      FULL_REFUND_FROM_CAPTURED: entry(
+        'keep',
+        'The whole charge cannot be refunded in one step',
+        `The server allows a first refund of less than the whole charge. ${NOTHING} What you typed is kept.`,
+      ),
+      DISPUTE_UNKNOWN: entry('refetch', 'That dispute is not recorded', NOTHING),
+      DISPUTE_REPORTED: entry(
+        'refetch',
+        'The provider reported a dispute of this charge',
+        `An open item about it must be handled first. ${NOTHING}`,
+      ),
+      SECOND_PERSON_NEEDED: entry(
+        'keep',
+        'Another staff member must do this',
+        'You closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who closed no such item. Nothing was sent.',
+      ),
+      EARLIER_ANSWER_IN_CONFLICT: entry(
+        'refetch',
+        'The provider gave two different answers about an earlier request',
+        'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
+      ),
+      EARLIER_REQUEST_UNDECIDED: entry(
+        'refetch',
+        'It is not certain what became of an earlier request',
+        `An earlier request of the same kind may still go through, so asking again could hold the card twice or refund twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
+      ),
+      CHARGE_REPORTED: entry(
+        'refetch',
+        'The provider reported that this charge was made',
+        `The card may already have been charged, so the charge cannot be tried again. ${STAYS_WITH_STAFF}`,
+      ),
+      REFUND_REPORTED_PAID: entry(
+        'refetch',
+        'The provider reported that this refund was paid',
+        `The customer may already have the money, so the refund cannot be sent again. ${STAYS_WITH_STAFF}`,
+      ),
+      DECLINE_NOT_PROVEN: entry(
+        'refetch',
+        'It is not certain that the earlier charge or refund was declined',
+        `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+      ),
+      RECONCILIATION_ITEM_OPEN: entry(
+        'refetch',
+        'Another open item about this payment comes first',
+        `Look at that item and close it on the payment’s page. Then the charge or refund can be tried again, if it is still needed. ${NOTHING}`,
+      ),
+      HOLD_LAPSED: entry(
+        'refetch',
+        'The hold on the card is too old to charge',
+        `The provider keeps a hold for a limited time only, and trying again cannot bring it back. Tell the commerce lead that this payment needs another way. ${NOTHING}`,
+      ),
+      EARLIER_HOLDS_NEED_REVIEW: entry(
+        'refetch',
+        'Two earlier card holds for this job must be looked at first',
+        `The provider did not take them. A staff member must close every open item of those payments; then the customer can enter a card again. ${NOTHING}`,
+      ),
+      PROVIDER_REFERENCE_MISMATCH: entry(
+        'refetch',
+        'The provider’s answer is about another payout',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+    }),
+  },
+  COMMERCE_AMOUNT_NOT_ALLOWED: {
+    field: 'rule',
+    of: Object.freeze({
+      CURRENCY_MISMATCH: entry('keep', 'The amount is in another currency', NOTHING),
+      NOT_POSITIVE: entry('keep', 'The amount must be more than zero', NOTHING),
+      HOLD_NOT_RAISED: entry('refetch', 'The new hold is not higher than the last one', NOTHING),
+      CAPTURE_NOT_HELD_PRICE: entry(
+        'refetch',
+        'The amount held is not the approved price',
+        `The server charges only the exact amount held. ${NOTHING}`,
+      ),
+      REFUND_EXCEEDS_REFUNDABLE: entry(
+        'keep',
+        'That is more than can still be refunded',
+        `Refunds together cannot be more than what was charged, and a refund still open counts. ${NOTHING} What you typed is kept.`,
+      ),
+      DISPUTE_EXCEEDS_CAPTURED: entry(
+        'refetch',
+        'The dispute is for more than was charged',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+      PROVIDER_AMOUNT_MISMATCH: entry(
+        'refetch',
+        'The provider’s amount is not the amount asked for',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+      RECORDED_ASK_MISMATCH: entry(
+        'refetch',
+        'The request on record is for another amount',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+    }),
+  },
+  COMMERCE_APPROVED_PRICE_UNAVAILABLE: {
+    field: 'reason',
+    of: Object.freeze({
+      WORK_ORDER_UNKNOWN: entry('refetch', 'The work order was not found', NOTHING),
+      SCOPE_NOT_CONFIRMED: entry('refetch', 'The customer has not approved the work', NOTHING),
+      PRICE_NOT_RECORDED: entry('refetch', 'The approved work has no price', NOTHING),
+      CHANGE_PENDING: entry(
+        'refetch',
+        'A change to the work is waiting for the customer',
+        `Wait until it is answered. ${NOTHING}`,
+      ),
+      CURRENCY_MISMATCH: entry(
+        'refetch',
+        'The approved price is in another currency',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+    }),
+  },
+  COMMERCE_RECONCILIATION_NOT_APPLICABLE: {
+    field: 'reason',
+    of: Object.freeze({
+      RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      NOTHING_TO_CONFIRM: entry(
+        'refetch',
+        'There is no provider answer to confirm',
+        `Ask the provider first. ${NOTHING}`,
+      ),
+      NOT_CONFIRMABLE: entry(
+        'refetch',
+        'That answer cannot be confirmed by a person',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
+      EVENT_NOT_RECORDED: entry(
+        'refetch',
+        'The provider’s report is not on record for this payment',
+        `Ask the provider again. ${NOTHING}`,
+      ),
+      OPEN: entry(
+        'refetch',
+        'The outcome is still not known',
+        `Ask the provider again later. ${NOTHING}`,
+      ),
+      INTENT_OPEN: entry(
+        'refetch',
+        'The request behind this item is still open',
+        `Settle it first: ask the provider about it on the payment or on its payout. ${NOTHING}`,
+      ),
+      PAYOUT_STUCK: entry(
+        'refetch',
+        'The payout behind this item is stuck',
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
+      READ_REPLACED: entry(
+        'refetch',
+        'The provider was asked again after the answer you saw',
+        `Look at the newer answer before you confirm. ${NOTHING}`,
+      ),
+      REPORT_DISAGREES: entry(
+        'refetch',
+        'The provider’s report says something else',
+        `The provider’s report and the answer you saw disagree. Tell the commerce lead. ${NOTHING}`,
+      ),
+    }),
+  },
+});
+
+const idOfCode = (code: string): string =>
+  code === RECENT_SIGN_IN_CODE
+    ? 'recent_sign_in'
+    : code === 'VERSION_CONFLICT'
+      ? 'conflict'
+      : code.replace(/^COMMERCE_/, '').toLowerCase();
+
+const idOfDetail = (code: string, value: string): string =>
+  `${idOfCode(code)}_${value.toLowerCase()}`;
+
+const COPY: Readonly<Record<string, RefusalCopy>> = Object.freeze({
+  ...Object.fromEntries(Object.entries(BY_CODE).map(([code, e]) => [idOfCode(code), e])),
+  ...Object.fromEntries(
+    Object.entries(BY_DETAIL).flatMap(([code, { of }]) =>
+      Object.entries(of).map(([value, e]) => [idOfDetail(code, value), e]),
+    ),
+  ),
+  // the shared texts speak of a list or a case; these screens show one record
+  not_found: { title: 'That record was not found', body: 'Check the identifier.' },
+  refused: {
+    title: 'The server refused this',
+    body: 'What you typed is kept. Read the record again before you act. If it keeps happening, contact your administrator with the reference below.',
+  },
+});
+
+/**
+ * Whether the attempt that failed this way may still have been carried out: there was no answer, the
+ * server failed, or the same request is being worked on. Any other 4xx was refused before anything was
+ * written.
+ */
+export function mayHaveActed(failure: ApiFailure): boolean {
+  if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
+  const state = classifyFailure(failure);
+  return state === 'in_progress' || state === 'timeout' || state === 'unavailable';
+}
+
+/**
+ * The server looks a request code up before Commerce runs: a request that was carried out is answered
+ * with its first answer. So a refusal of Commerce's own proves that no attempt of it was carried out.
+ */
+const isSettled = (failure: ApiFailure): boolean =>
+  failure.kind === 'api' &&
+  !mayHaveActed(failure) &&
+  // the server holds something under this code, and it may be the earlier attempt
+  failure.code !== 'COMMERCE_IDEMPOTENCY_MISMATCH' &&
+  (failure.code === 'VERSION_CONFLICT' || failure.code.startsWith('COMMERCE_'));
+
+export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
+  const reference = failure.correlationId;
+  const settled = isSettled(failure);
+  if (failure.kind === 'api') {
+    const { code, details } = failure;
+    const known = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : undefined;
+    if (known !== undefined) {
+      const detail = Object.hasOwn(BY_DETAIL, code) ? BY_DETAIL[code] : undefined;
+      const value = detail === undefined ? undefined : details[detail.field];
+      if (detail !== undefined && typeof value === 'string' && Object.hasOwn(detail.of, value)) {
+        const effect = detail.of[value]?.effect ?? known.effect;
+        return { id: idOfDetail(code, value), effect, reference, settled };
+      }
+      const { reasons } = details;
+      return {
+        id: idOfCode(code),
+        effect: known.effect,
+        reference,
+        settled,
+        ...(code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE' && Array.isArray(reasons)
+          ? { reasons: reasons.filter((r): r is string => typeof r === 'string') }
+          : {}),
+      };
+    }
+  }
+  return { ...refusalOf(failure), settled };
+}
+
+export const paymentCopy = (id: string): RefusalCopy =>
+  (Object.hasOwn(COPY, id) ? COPY[id] : undefined) ??
+  (Object.hasOwn(REFUSAL_COPY, id) ? REFUSAL_COPY[id as RefusalId] : REFUSAL_COPY.refused);
+
+const NOT_DONE: Readonly<Record<KeptKind, RefusalCopy>> = Object.freeze({
+  refund: {
+    title: 'Your earlier refund was not made',
+    body: 'Check the payment, then ask for the refund again if it is still needed.',
+  },
+  payout: {
+    title: 'Your earlier request to send this payout was not carried out',
+    body: 'Check the payout, then ask to send it again if it is still right.',
+  },
+});
+
+const STILL_OPEN: Readonly<Record<KeptKind, string>> = Object.freeze({
+  refund:
+    'Your earlier refund still has no answer: it may have been made. Do not ask anyone to make it a second time. If asking again keeps giving this answer, tell the commerce lead, with the reference below, that a refund of this payment must be checked at the provider.',
+  payout:
+    'Your earlier request to send this payout still has no answer: it may have been sent. If asking again keeps giving this answer, tell the commerce lead, with the reference below, that this payout must be checked at the provider.',
+});
+
+/** A repeated request has no fields, and the form is empty after a reload: neither is spoken of. */
+const withoutTyped = (body: string): string =>
+  body
+    .split(/(?<=\.) /)
+    .filter((sentence) => !/^(What you typed is kept|Check the fields)/.test(sentence))
+    .join(' ');
+
+/** The words for one refusal; for a repeated request, what became of the earlier attempt as well. */
+export function refusalCopy({ id, effect, settled, earlier }: PaymentRefusal): RefusalCopy {
+  const copy = paymentCopy(id);
+  if (earlier === undefined) return copy;
+  const body = withoutTyped(copy.body);
+  if (settled) {
+    const { title, body: next } = NOT_DONE[earlier];
+    const why = [
+      `The server refused it: ${copy.title}.`,
+      body.replace(READ_AGAIN, '').trim(),
+      next,
+    ];
+    return { title, body: why.filter((part) => part !== '').join(' ') };
+  }
+  // the sign-in, the request rate and a missing answer already say what to do next
+  if (effect !== 'keep' && effect !== 'refetch') return { title: copy.title, body };
+  return { title: copy.title, body: `${body} ${STILL_OPEN[earlier]}` };
+}
+
+/** Why a payout is not eligible, one text per closed reason of Commerce's rule. */
+export const ELIGIBILITY_REASON: Readonly<Record<string, string>> = Object.freeze({
+  RELEASE_RULE_UNCONFIGURED: 'No approved payout rule is in force.',
+  PAYMENT_RECORDS_UNKNOWN: 'The payment’s records could not be read.',
+  PAYMENT_NOT_CAPTURED: 'The customer’s card has not been charged.',
+  REFUND_RECORDED: 'A refund of this payment is recorded.',
+  DISPUTE_RECORDED: 'A dispute of this payment stops its payout.',
+  WORK_COMPLETION_UNKNOWN: 'It is not known whether the work is finished.',
+  WORK_NOT_COMPLETED: 'The work is not finished.',
+  REVIEW_PERIOD_NOT_ELAPSED: 'The review period has not passed.',
+  SIGNOFF_UNKNOWN: 'It is not known whether the customer signed off the work.',
+  SIGNOFF_MISSING: 'The customer has not signed off the work.',
+  CLAIM_STATUS_UNKNOWN: 'It is not known whether a claim is open.',
+  CLAIM_OPEN: 'A claim about this work is open.',
+  RISK_HOLD_UNKNOWN: 'It is not known whether the company is blocked.',
+  RISK_HOLD_ACTIVE: 'The company is blocked.',
+  PAYEE_STATUS_UNKNOWN: 'The company’s payout account status is not known.',
+  PAYEE_NOT_ACTIVE: 'The company’s payout account is not active.',
+});
+
+export const eligibilityReason = (code: string): string =>
+  (Object.hasOwn(ELIGIBILITY_REASON, code) ? ELIGIBILITY_REASON[code] : undefined) ??
+  `Another condition does not hold (${code}).`;

@@ -47,10 +47,12 @@ releaseRetentionHold
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem
+resolveUnmatchedReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedCapture
 retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
