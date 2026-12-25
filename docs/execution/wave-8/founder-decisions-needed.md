@@ -1042,6 +1042,12 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **Placeholder.** No money action is sent until this is answered.
 - **Answered 2026-12-24: A,** by a part-owner (`docs/01-business/founder-decisions/owner-decision-2026-12-24-staff-money-actions.md`). Closed.
 
+### G-OPSW-008-5 No limit on the provider requests of one payment (lead; Commerce; review of #761)
+
+- **Gap.** The staff view reads the recorded answer of each request of a payment one after another, and nothing bounds their number.
+- **What would close it.** A limit, before any screen shows many payments at once.
+- **Placeholder.** None needed now: each screen opens one payment.
+
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
 Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.

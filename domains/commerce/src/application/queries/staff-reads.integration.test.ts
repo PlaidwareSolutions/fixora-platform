@@ -197,7 +197,51 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
         amount: { amount_minor: 12_550, currency: 'USD' },
         needs_confirmation: true,
       });
+
+      // the person confirms it: nobody has to confirm it any more
+      const confirmed = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          operationId: followUp.operationId,
+          action: 'CONFIRM',
+          reason: 'the provider record shows the hold',
+          expectedVersion: view.version,
+        }),
+      );
+      expect(confirmed.data.result).toBe('APPLIED');
+      const after = (await app.queries.getPaymentAsStaff(paymentId)).intents[0];
+      expect(after?.resolution).toBe('APPLIED');
+      expect(after?.provider_answer).toEqual({
+        status: 'CONFIRMED',
+        amount: { amount_minor: 12_550, currency: 'USD' },
+        needs_confirmation: false,
+      });
     });
+
+    test.each([
+      ['lower', 7_550n],
+      ['higher', 17_550n],
+    ])(
+      'a success the provider reports with a %s amount is UNKNOWN, never CONFIRMED',
+      async (_, reported) => {
+        const { paymentId, followUp } = await asked();
+        fake.scripts.authorize.script(
+          succeed({
+            status: 'SUCCEEDED',
+            providerReference: 'pi_needle_other_amount',
+            amount: usd(reported),
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        await app.providerCalls.advance(followUp);
+        const view = await app.queries.getPaymentAsStaff(paymentId);
+        // Commerce refused it, and the view must not say otherwise
+        expect(view.state).toBe('AUTHORIZATION_PENDING');
+        expect(view.reconciliation_items.map((i) => i.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
+        expect(view.intents[0]?.provider_answer).toEqual(plain('UNKNOWN'));
+      },
+    );
 
     test('a recorded call of another request is never shown as this request’s answer', async () => {
       const { followUp } = await asked();
@@ -212,7 +256,9 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
       await app.providerCalls.advance(followUp);
       const ask = { operationId: followUp.operationId, operation: 'authorize' as const };
       const of = (change: object) =>
-        inTx((tx) => providerAnswerOf(tx, { ...ask, amount: usd(PRICE), ...change }));
+        inTx((tx) =>
+          providerAnswerOf(tx, { ...ask, amount: usd(PRICE), resolved: true, ...change }),
+        );
       expect((await of({})).status).toBe('CONFIRMED');
       expect(await of({ amount: usd(PRICE + 1n) })).toEqual(plain('UNKNOWN'));
       expect(await of({ operation: 'capture' })).toEqual(plain('UNKNOWN'));

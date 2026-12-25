@@ -3187,7 +3187,7 @@ export type StaffPaymentResponse = {
   readonly payouts_truncated: boolean;
 };
 
-/** FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline. CONFIRMED and DECLINED: the recorded answer. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text. */
+/** FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline; also when the recorded answer states another amount or operation than was asked. CONFIRMED and DECLINED: the recorded answer. It is the answer to the call itself: a report that comes later about a call the provider already answered (PENDING, then a webhook) does not change it, and shows in the state of the record and the resolution of the request. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text. */
 export type ProviderAnswer = {
   readonly status: "NOT_ASKED" | "IN_PROGRESS" | "PENDING" | "NOT_APPLIED" | "UNKNOWN" | "CONFIRMED" | "DECLINED";
   readonly amount: {
