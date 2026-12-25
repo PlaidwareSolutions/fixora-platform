@@ -40,7 +40,6 @@ import {
   isWithheld,
   isWriteConflict,
 } from './advance.js';
-import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import {
   type PayoutRuntime,
   earlierAnswerInConflict,
@@ -53,6 +52,7 @@ import {
   isRepeatsOwnAttempt,
   repeatRefusal,
 } from './payout-repeat.js';
+import { earlierRequestsRefuse } from './payout-start-again.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { closeRepeatedItem, resolveApplied } from './payout-stuck.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
@@ -544,8 +544,8 @@ async function withholdIfNotEligible(
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
-      // G-COM-002-19: nor may an earlier request still turn out to have paid
-      if ((await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined) {
+      // G-COM-002-19, G-COM-005-9 (C, D): nor may an earlier request still turn out to have paid
+      if ((await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined) {
         return 'NOT_ELIGIBLE';
       }
       // 4. G-COM-004-3: only reads that gave no answer are left
@@ -682,10 +682,10 @@ async function advanceInContext(
             throw new SendWithheld();
           }
         }
-        // G-COM-002-19: the same for a request that may still turn out to have paid
+        // G-COM-002-19, G-COM-005-9 (C, D): the same for a request that may still turn out to have paid
         if (
           intent !== undefined &&
-          (await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined
+          (await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined
         ) {
           throw new SendWithheld();
         }

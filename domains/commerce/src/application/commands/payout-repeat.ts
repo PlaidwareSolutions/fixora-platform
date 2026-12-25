@@ -13,7 +13,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { requireEligiblePayout } from '../../domain/state-machines/payout-operations.js';
-import { earlierPayoutInTheWay, reportsAboutPayout } from './earlier-payouts.js';
+import { reportsAboutPayout } from './earlier-payouts.js';
 import {
   type PayoutCommandResult,
   type PayoutRuntime,
@@ -25,6 +25,7 @@ import {
   releaseRuleOf,
   toPayoutDto,
 } from './payout-commands.js';
+import { earlierRequestsRefuse } from './payout-start-again.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -71,7 +72,7 @@ export async function repeatRefusal(
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
   const { askedByUserId: releasedByUserId } = release;
   // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. `earlierPayoutInTheWay` looks at
+  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` looks at
   // the releaser only, and only when there is an earlier request
   const { reconciliation } = runtime;
   for (const userId of [releasedByUserId, repeatedByUserId]) {
@@ -82,8 +83,9 @@ export async function repeatRefusal(
       return 'SECOND_PERSON_NEEDED';
     }
   }
-  // G-COM-002-19: the rule of a retry, for the requests before this one
-  const inTheWay = await earlierPayoutInTheWay(runtime, tx, {
+  // G-COM-002-19, G-COM-005-9 (C, D): the rules of a retry and of a start again, for the requests
+  // before this one
+  const inTheWay = await earlierRequestsRefuse(runtime, tx, {
     payoutId: payout.id,
     userId: releasedByUserId,
     except: operationId,
