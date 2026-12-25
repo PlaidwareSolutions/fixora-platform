@@ -197,8 +197,14 @@ describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
     );
     // before the signal a lost connection is tried again without end: nothing fails
     expect(await Promise.race([waiting, pause(3_000).then(() => 'waiting')])).toBe('waiting');
+    let planned = 0;
+    copy.on('reconnecting', () => {
+      planned += 1;
+    });
     controller.abort();
     expect(await Promise.race([waiting, pause(NEVER_MS).then(() => 'waiting')])).toBe('failed');
     await until(() => copy.status === 'end');
+    // the attempt under way was the last one: an ended copy does not come back
+    expect(planned).toBe(0);
   }, 30_000);
 });
