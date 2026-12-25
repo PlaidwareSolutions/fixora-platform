@@ -137,6 +137,7 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
     // FIX-COM-002 Part 3: the amounts of PAYOUT_ELIGIBLE, PAYOUT_HELD, PAYOUT_RELEASED and PAYOUT_FAILED;
     // Part 5: the amount of PAYOUT_PAID
     // FIX-COM-002 Part 12: the amounts of DISPUTE_OPENED and DISPUTE_RESOLVED
-    expect(seen).toBe(14);
+    // G-COM-004-9: the difference of RECONCILIATION_EXCEPTION_CREATED version 2 (signed)
+    expect(seen).toBe(15);
   });
 });
