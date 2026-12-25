@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { listOwnAnswers, readPaymentCall } from '@fixora/platform-payments';
 
 import {
   type CustomerPaymentProfileReference,
@@ -721,6 +722,18 @@ function assertSweep(input: ProviderEventFactSweep, operation: string): void {
   assertThat(isDate(input.sweptAt), operation, 'sweptAt', 'a valid Date');
 }
 
+/** Every provider object a call named: in each of its own answers, and in its record (a read can settle it). */
+async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
+  const answers = await listOwnAnswers(tx, operationId);
+  const call = await readPaymentCall(tx, operationId);
+  let recorded: string | null = null;
+  if (call?.status === 'DECLINED') recorded = call.fact.providerReference;
+  if (call?.status === 'SUCCEEDED' || call?.status === 'PENDING') recorded = call.providerReference;
+  return [...answers.map((answer) => answer.providerReference), recorded].filter(
+    (reference) => reference !== null,
+  );
+}
+
 const isLimit = (value: unknown): boolean =>
   Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 1000;
 
@@ -861,11 +874,19 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
-           SELECT 1 FROM commerce.provider_event_facts
-            WHERE subject = 'REFUND' AND outcome <> 'DECLINED'
-              AND (ask_operation_id = $1 OR echoed_operation_id = $1)
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+             LEFT JOIN commerce.provider_event_fact_sweeps s
+               ON s.provider_event_id = f.provider_event_id
+            WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
+              AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
+                OR s.restored_operation_id = $1
+                OR (e.provider_object_reference = ANY($2::text[])
+                  AND e.provider = (SELECT p.provider FROM commerce.provider_call_intents i
+                                      JOIN commerce.payments p ON p.id = i.payment_id
+                                     WHERE i.operation_id = $1)))
          ) AS found`,
-        [operationId],
+        [operationId, await referencesOfCall(tx, operationId)],
       );
       return rows[0]?.found === true;
     },
