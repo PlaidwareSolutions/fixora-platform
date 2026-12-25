@@ -34,6 +34,8 @@ const RUN = randomUUID().slice(0, 8);
 const DEADLINE_MS = 4000;
 const MAX_PHOTO_BYTES = 40_000;
 const AT_ONCE = 2;
+/** How long to wait for something that happens on its own: a call that comes late must not reach the next test. */
+const SLOW = { timeout: 30_000 };
 
 const SERIAL = 'CANARY-SERIAL-77';
 const PLACE = 'GPS=51.5,-0';
@@ -440,7 +442,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       request.on('error', reject);
       request.flushHeaders();
       void (async () => {
-        await expect.poll(() => a().diagnosis.consent.reads).toBe(readsBefore + 1);
+        await expect.poll(() => a().diagnosis.consent.reads, SLOW).toBe(readsBefore + 1);
         a().diagnosis.consent.withdraw(owner.userId);
         request.end(body);
       })().catch((error: unknown) => {
@@ -508,7 +510,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     answer = () => gate.then(() => READING);
     const key = randomUUID();
     const first = readHome(owner.principal, { key });
-    await expect.poll(() => sent.length).toBe(1);
+    await expect.poll(() => sent.length, SLOW).toBe(1);
     expect(outcome(await readHome(owner.principal, { key }))).toEqual([
       409,
       'IDEMPOTENCY_REQUEST_IN_PROGRESS',
@@ -623,7 +625,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
         to.on('error', () => from.destroy());
         from.on('error', () => to.destroy());
         void expect
-          .poll(() => sent.length)
+          .poll(() => sent.length, SLOW)
           .toBe(1)
           .finally(() => {
             from.destroy();
@@ -642,7 +644,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       }
       expect(sent).toHaveLength(1);
       await expect
-        .poll(async () => changed(before, await everyRow(a())))
+        .poll(async () => changed(before, await everyRow(a())), SLOW)
         .toMatchObject({ 'diagnosis.label_read_calls': 1, 'platform.audit_events': 1 });
     });
 
@@ -689,7 +691,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     const release = Promise.withResolvers<undefined>();
     answer = () => release.promise.then(() => READING);
     const running = [readHome(), readJob()];
-    await expect.poll(() => sent.length).toBe(AT_ONCE);
+    await expect.poll(() => sent.length, SLOW).toBe(AT_ONCE);
     expect(outcome(await readHome())).toEqual([503, 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE']);
     expect(sent).toHaveLength(AT_ONCE);
     release.resolve(undefined);
@@ -761,4 +763,79 @@ describe('FIX-DIAG-013: with no reader composed, as every deployable', () => {
       await api.close();
     }
   }, 60_000);
+});
+
+describe('FIX-DIAG-013: the last money of the month', () => {
+  test('two reads at the same moment and money for one: one is recorded, and no more than that is sent', async () => {
+    let photosSent = 0;
+    const api = await startIdentityApi({
+      requestTimeoutMs: 60_000,
+      rateLimiter: {
+        buckets: [LABEL_READ_BUCKET],
+        hit: () => Promise.resolve({ outcome: 'allowed' }),
+      },
+      labelReading: {
+        reader: createScriptedLabelReader((_photo, _signal, used) => {
+          photosSent += 1;
+          used({ inputUnits: 1, outputUnits: 1, costMicroUsd: 600 });
+          return READING;
+        }),
+        maxPhotoBytes: MAX_PHOTO_BYTES,
+        maxPhotoPixels: 2000,
+        timeoutMs: 2000,
+        maxReadsAtOnce: 4,
+        callCostCeilingMicroUsd: 600,
+        monthlySpendLimitMicroUsd: 1000,
+        runsAs: LABEL_RUNS_AS,
+      },
+    });
+    try {
+      api.authorizer.useReal();
+      await activateLabelRollout(api.database);
+      const owner = await homeowner(api);
+      const created = await createPropertyCall(api, owner.principal, owner.householdId);
+      const propertyId = String(created.data.property_id);
+      await grantHousehold(api, propertyId, owner.householdId);
+      api.diagnosis.consent.grant(owner.userId);
+      const read = () =>
+        api.call({
+          operationId: 'readEquipmentLabel',
+          method: 'POST',
+          path: `/api/v1/properties/${propertyId}/equipment-label-reads`,
+          principal: owner.principal,
+          body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
+        });
+      const locks = async (which: string) => {
+        const [row] = await api.admin.rows<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_locks
+            WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND pid <> pg_backend_pid() AND ${which}`,
+        );
+        return row?.n;
+      };
+      let both: Promise<CallResult[]> = Promise.resolve([]);
+      await api.database.transaction(async (tx) => {
+        // no row can be written while this is held: without the month's own lock both reads have
+        // looked at the money by the time it is let go, and both have found room
+        await tx.query('LOCK TABLE diagnosis.label_read_calls IN SHARE MODE');
+        both = Promise.all([read(), read()]);
+        await expect.poll(() => locks('NOT granted'), { timeout: 45_000 }).toBe(2);
+      });
+      const answers = await both;
+      // a read that waited too long has already answered 503 while its transaction still runs, so
+      // the count is taken when nothing holds a lock; it is the same however slow the machine is
+      await expect.poll(() => locks('true'), { timeout: 45_000 }).toBe(0);
+      const [row] = await api.admin.rows<{ n: number }>(
+        'SELECT count(*)::int AS n FROM diagnosis.label_read_calls',
+      );
+      expect(row?.n).toBe(1);
+      expect(photosSent).toBeLessThanOrEqual(1);
+      expect(answers.filter(({ status }) => status === 200)).toHaveLength(photosSent);
+      expect(answers.filter(({ status }) => status !== 200).map((got) => got.status)).toContain(
+        503,
+      );
+    } finally {
+      await api.close();
+    }
+  }, 180_000);
 });

@@ -116,8 +116,9 @@ export const aiProviderCallRepository: AiProviderCallRepository = Object.freeze(
     assertThat(isDate(period.from), operation, 'from', 'a valid Date');
     assertThat(isDate(period.to), operation, 'to', 'a valid Date');
     assertThat(period.from < period.to, operation, 'to', 'later than from');
-    // one aggregate row, always: a period with no call sums to zero. A label read counts in the month
-    // it started until its answer is recorded, then in the month of the answer: once, whatever happens
+    // one aggregate row, always: a period with no call sums to zero. A label read counts once, in the
+    // month its row was written before the photo was sent, also when its answer comes after midnight:
+    // the month's limit was held against that month
     const row = (
       await tx.query<TotalsRow>(
         `SELECT answered.*, waiting.*
@@ -128,8 +129,16 @@ export const aiProviderCallRepository: AiProviderCallRepository = Object.freeze(
                         coalesce(sum(cost_micro_usd), 0) AS cost_micro_usd,
                         coalesce(sum(cost_micro_usd) FILTER (WHERE purpose = 'LABEL_READING'), 0)
                           AS label_cost_micro_usd
-                   FROM diagnosis.ai_provider_calls
-                  WHERE recorded_at >= $1 AND recorded_at < $2) answered
+                   FROM (SELECT c.*
+                           FROM diagnosis.ai_provider_calls c
+                          WHERE c.recorded_at >= $1 AND c.recorded_at < $2
+                            AND NOT EXISTS (SELECT 1 FROM diagnosis.label_read_calls s
+                                            WHERE s.id = c.id)
+                          UNION ALL
+                         SELECT c.*
+                           FROM diagnosis.label_read_calls s
+                           JOIN diagnosis.ai_provider_calls c ON c.id = s.id
+                          WHERE s.started_at >= $1 AND s.started_at < $2) counted) answered
           CROSS JOIN
                 (SELECT count(*) AS unanswered,
                         coalesce(sum(s.cost_ceiling_micro_usd), 0) AS unanswered_cost_micro_usd

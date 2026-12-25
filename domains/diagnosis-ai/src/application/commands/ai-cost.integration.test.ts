@@ -304,19 +304,19 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
       cost_micro_usd: 1840,
       label_reading_cost_micro_usd: 1800,
     });
-    // the answer arrives after midnight: its cost moves with it, and nothing is counted twice
+    // the answer arrives after midnight: it stays in the month whose limit it was held against
     await answer(answered, { costMicroUsd: 77, recordedAt: new Date('2031-10-01T00:00:01.000Z') });
     expect(await month('2031-09')).toMatchObject({
-      calls: 1,
+      calls: 2,
       unanswered_calls: 1,
-      cost_micro_usd: 940,
-      label_reading_cost_micro_usd: 900,
+      cost_micro_usd: 1017,
+      label_reading_cost_micro_usd: 977,
     });
     expect(await month('2031-10')).toMatchObject({
-      calls: 1,
+      calls: 0,
       unanswered_calls: 0,
-      cost_micro_usd: 77,
-      label_reading_cost_micro_usd: 77,
+      cost_micro_usd: 0,
+      label_reading_cost_micro_usd: 0,
     });
     // a label read always has a price, and its row is as fixed as the cost row
     expect(
