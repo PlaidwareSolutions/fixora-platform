@@ -393,6 +393,7 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
               environment: config.runtime.APP_ENV,
             });
             const connection = createQueueConnection({ config: config.redis, logger });
+            connection.endOnStop(options.signal); // G-PROD-004-6: a stop never waits for Redis
             try {
               const worker = createMediaWorker({
                 database,
