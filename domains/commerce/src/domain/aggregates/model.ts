@@ -203,6 +203,10 @@ export interface Refund {
   readonly providerReference: string | null;
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
+  /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
+  readonly failedAt: Date | null;
+  /** The failed refund this one was asked in place of. */
+  readonly replacesRefundId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -212,6 +216,12 @@ export interface NewRefund {
   readonly amount: Money;
   readonly providerReference?: string | null;
   readonly requestedAt: Date;
+  readonly replacesRefundId?: string | null;
+}
+
+export interface RefundFailure {
+  readonly refundId: string;
+  readonly failedAt: Date;
 }
 
 export interface RefundCompletion {
@@ -360,6 +370,20 @@ export interface PaymentRepository {
     paymentId: string,
     expectedVersion: number,
     input: RefundCompletion,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
+  failRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundFailure,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a failed refund that something says was paid is `REQUESTED` again. */
+  reopenRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: { readonly refundId: string },
   ): Promise<UnderVersion<'refund', Refund>>;
   listRefunds(tx: Transaction, paymentId: string): Promise<readonly Refund[]>;
 
@@ -590,6 +614,12 @@ export interface ReconciliationRepository {
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /**
+   * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
+   * does not count, also while its item is open: it refuses that payment's payout alone.
+   */
+  hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
+  /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
    */
@@ -612,6 +642,11 @@ export interface ReconciliationRepository {
    * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /**
+   * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
+   * that names the payout, or names or is linked by any of its release requests.
+   */
+  closedPayoutConflict(tx: Transaction, payoutId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -639,6 +674,8 @@ export interface ReconciliationRepository {
     operationId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
+  hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
 }
 
 // provider event --------------------------------------------------------------------------------
@@ -778,6 +815,16 @@ export interface FactAwaitingPerson {
   readonly since: Date;
 }
 
+/** One provider report about a payout, as `listPayoutRequestReports` answers it. */
+export interface PayoutRequestReport {
+  /** `null`: the report is joined to the payout and names none of its requests. */
+  readonly operationId: string | null;
+  /** The provider payout it names, when it names one. */
+  readonly providerReference: string | null;
+  readonly subject: ProviderEventFact['subject'];
+  readonly outcome: ProviderEventFact['outcome'];
+}
+
 /** A kept fact with its event, for the provider sweep. */
 export interface SweepFact {
   readonly event: ProviderEvent;
@@ -801,6 +848,17 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id, when it was received or later by the provider sweep.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * FIX-COM-005 (a declined refund may be sent again): whether the provider ever reported the refund
+   * asked under this operation id as anything but declined; applied or not, joined or not, and
+   * whatever became of its item. A report that came before the call answered may name only the
+   * provider's reference: it counts once the sweep joined it to this operation, and before that when
+   * it names one of `references`, the provider objects the call itself named.
+   */
+  hasReportedRefund(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<boolean>;
   /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
@@ -860,6 +918,22 @@ export interface ProviderEventRepository {
     },
   ): Promise<readonly ProviderEventFact[]>;
   /**
+   * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
+   * the provider says they happened, then in the order they were received. A report that names none of
+   * its requests is about the request for which `named`, or a report that names it, holds the same
+   * provider payout (G-COM-002-20): the provider's own "paid" and "failed" reports carry no request.
+   */
+  listPayoutRequestReports(
+    tx: Transaction,
+    payoutId: string,
+    named: readonly { readonly operationId: string; readonly providerReference: string }[],
+  ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
+  findPayoutRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
+  /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.
    */
@@ -867,6 +941,18 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly operationId: string },
   ): Promise<readonly (string | null)[]>;
+  /**
+   * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
+   * this release call. The same report again then says nothing new.
+   */
+  hasAppliedPayoutFailure(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string;
+    },
+  ): Promise<boolean>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
@@ -1360,8 +1446,23 @@ export interface PayoutReleaseIntent {
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
   readonly reconciliationItemId: string | null;
+  /**
+   * G-COM-005-9: the last time a second person asked for this request to be sent again. When there is
+   * one, `resolution`, `resolvedAt` and `reconciliationItemId` are the repeat's: an open repeat makes
+   * the request open again for everything that applies an answer. The request's own row never changes.
+   */
+  readonly repeat: PayoutReleaseRepeat | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/** Who asked for a release request to be sent again, and when. */
+export interface PayoutReleaseRepeat {
+  readonly id: string;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  /** The call's attempts when it was asked; once the call has more, this repeat was sent. */
+  readonly afterAttempt: number;
 }
 
 export interface NewPayoutReleaseIntent {
@@ -1382,6 +1483,20 @@ export interface PayoutReleaseIntentRepository {
   /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
   lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
   listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-9: records that a person asked for an ended request to be sent again. The caller holds
+   * the request's lock. The schema refuses the person who released, a second open repeat and a request
+   * that did not end with a person.
+   */
+  recordReleaseRepeat(
+    tx: Transaction,
+    operationId: string,
+    input: {
+      readonly askedByUserId: string;
+      readonly askedAt: Date;
+      readonly afterAttempt: number;
+    },
+  ): Promise<PayoutReleaseIntent>;
   /**
    * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item
    * asked before the margin, oldest first.

@@ -164,7 +164,7 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
   COMMERCE_RECONCILIATION_ITEM_NOT_FOUND: entry(
     'refetch',
     'That open item was not found',
-    `This payment holds no such item. ${READ_AGAIN}`,
+    `Nothing was closed. ${READ_AGAIN}`,
   ),
   COMMERCE_WRITE_CONFLICT: entry(
     'refetch',
@@ -236,32 +236,52 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You asked for a check of this payment’s disputes, or you closed an item of it about a dispute or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who did neither. Nothing was sent.',
+        'You asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
         'The provider gave two different answers about an earlier request',
         'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
       ),
+      REPEAT_NOT_APPLICABLE: entry(
+        'refetch',
+        'This payout cannot be sent again',
+        `That is possible only while the provider was too busy or could not be reached, and nobody is already sending it again. ${READ_AGAIN} Nothing was sent.`,
+      ),
+      REPEAT_WINDOW_OVER: entry(
+        'refetch',
+        'It is too late to send this payout again',
+        'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise the first one, and the company could be paid twice. Tell the commerce lead. Nothing was sent.',
+      ),
+      PROVIDER_REPORTED: entry(
+        'refetch',
+        'The provider reported something about this payout',
+        'The money may already have been sent, so the payout cannot be sent again. A person must look it up in the provider’s own records first. Nothing was sent.',
+      ),
       EARLIER_REQUEST_UNDECIDED: entry(
         'refetch',
         'It is not certain what became of an earlier request',
-        `An earlier request of the same kind may still go through, so asking again could hold the card twice or refund twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
+        `An earlier request of the same kind may still go through, so asking again could hold the card, refund or pay out twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',
         'The provider reported that this charge was made',
         `The card may already have been charged, so the charge cannot be tried again. ${STAYS_WITH_STAFF}`,
       ),
+      REFUND_REPORTED_PAID: entry(
+        'refetch',
+        'The provider reported that this refund was paid',
+        `The customer may already have the money, so the refund cannot be sent again. ${STAYS_WITH_STAFF}`,
+      ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
-        'It is not certain that the earlier charge was declined',
-        `It was sent more than once, or its answer does not settle it, so the card may have been charged. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+        'It is not certain that the earlier charge or refund took no money',
+        `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
         'refetch',
         'Another open item about this payment comes first',
-        `Look at that item and close it on the payment’s page. Then the charge can be tried again, if it is still needed. ${NOTHING}`,
+        `Look at that item and close it on the payment’s page. Then the charge or refund can be tried again, if it is still needed. ${NOTHING}`,
       ),
       HOLD_LAPSED: entry(
         'refetch',
@@ -335,6 +355,11 @@ const BY_DETAIL: Readonly<
     field: 'reason',
     of: Object.freeze({
       RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      NOT_UNMATCHED: entry(
+        'refetch',
+        'This item belongs to a payment or a payout',
+        `It can only be closed on that payment’s page. ${NOTHING}`,
+      ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',
         'There is no provider answer to confirm',
@@ -364,6 +389,21 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
+      REQUEST_STUCK: entry(
+        'refetch',
+        'The payment behind this item is stuck',
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. A charge the provider rejected can be tried again, and that closes the item. In every other case tell the commerce lead. ${NOTHING}`,
+      ),
+      AMOUNT_DIFFERS: entry(
+        'refetch',
+        'The provider shows another amount for this charge',
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Once the provider shows the right amount, use “Read the charge again at the provider”. If it stays wrong, tell the commerce lead. ${NOTHING}`,
+      ),
+      NOTHING_TO_CHECK: entry(
+        'refetch',
+        'The two amounts of this charge do not differ now',
+        `The payout may be set up already. If this page shows none, the card fee may be larger than the company’s share: tell the commerce lead. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',

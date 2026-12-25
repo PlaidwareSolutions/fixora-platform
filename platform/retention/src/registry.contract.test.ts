@@ -428,6 +428,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payout-release-repeat',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_repeats',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-customer-reference-intent',
         'deferred',
         '@fixora/domain-commerce',
@@ -619,6 +626,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/platform-payments',
         'platform.payment_payout_reads',
+        'CONFIDENTIAL',
+      ],
+      // G-COM-002-13: the provider's own answers, with the call record
+      [
+        'payment-call-answer',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_call_answers',
         'CONFIDENTIAL',
       ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
@@ -1403,6 +1418,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-dispute-check',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
@@ -1443,6 +1459,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
       ['payment-payout-read', expect.stringContaining('OD-W6-14')],
+      ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named
@@ -1592,7 +1609,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                     ? /OD-W5-11/
                     : entry.id.startsWith('commerce-') ||
                         entry.id.startsWith('payment-provider-call') ||
-                        entry.id === 'payment-payout-read'
+                        entry.id === 'payment-payout-read' ||
+                        entry.id === 'payment-call-answer'
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/

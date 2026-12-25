@@ -128,9 +128,12 @@ function self(request: ApiRequest): AuthorizationResource | undefined {
   return request.actor?.kind === 'user' ? { type: 'user', id: request.actor.id } : undefined;
 }
 
+/** The partner role that runs a company (Customer & Identity's `ORGANIZATION_ADMIN_ROLE_KEY`). */
+const CONTRACTOR_ADMIN = 'contractor_admin';
+
 function access(
   declared: IdentityPermission,
-  extra: Pick<RouteAccess, 'resource' | 'organization'> = {},
+  extra: Pick<RouteAccess, 'resource' | 'organization' | 'recentAuthenticationWhen'> = {},
 ): RouteAccess {
   return Object.freeze({ permission: declared.permission, ...extra });
 }
@@ -164,6 +167,19 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       : undefined;
   };
 
+  /**
+   * G-OPSW-007-6, G-OPSW-007-8: whoever is `contractor_admin` runs the company, so the person who
+   * invites one, or gives a member that role, signed in within 15 minutes (ADR-0014 decision 2). The key
+   * is compared as the commands read it: exactly; a body they would refuse makes nobody one. A change
+   * that only keeps the role asks as well: it names the complete set, and nothing is looked up first.
+   */
+  const namesAdministrator = (request: ApiRequest): boolean => {
+    const body = request.body;
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
+    const roleKeys = (body as Record<string, unknown>).role_keys;
+    return Array.isArray(roleKeys) && roleKeys.includes(CONTRACTOR_ADMIN);
+  };
+
   return [
     route({
       method: 'POST',
@@ -171,7 +187,10 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       operationId: 'inviteToOrganization',
       body: 'json',
       idempotency: 'required',
-      access: access(ORGANIZATION_INVITATION_CREATE, { organization: confirmedPath }),
+      access: access(ORGANIZATION_INVITATION_CREATE, {
+        organization: confirmedPath,
+        recentAuthenticationWhen: namesAdministrator,
+      }),
       errors: [...COMMAND_ERRORS, INVITATIONS_UNAVAILABLE, ROLE_NOT_FOUND, ROLE_SCOPE_NOT_ALLOWED],
       handle: async (request) => {
         const result = await commands.inviteToOrganization(transactionOf(request), {
@@ -248,7 +267,10 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       operationId: 'changeOrganizationMemberRoles',
       body: 'json',
       idempotency: 'required',
-      access: access(ORGANIZATION_MEMBER_ROLES_CHANGE, { organization: confirmedPath }),
+      access: access(ORGANIZATION_MEMBER_ROLES_CHANGE, {
+        organization: confirmedPath,
+        recentAuthenticationWhen: namesAdministrator,
+      }),
       errors: [
         ...COMMAND_ERRORS,
         REASON_REQUIRED,

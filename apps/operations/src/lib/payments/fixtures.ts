@@ -88,6 +88,7 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
     state_changed_at: AT,
     created_at: AT,
     release_requests: [],
+    unmatched_dispute_open: false,
     ...overrides,
   };
 }

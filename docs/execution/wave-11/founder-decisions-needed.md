@@ -325,9 +325,9 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) The owner confirms that statement 8's 30 days covers queue jobs too, and the setting stays below it. (B) Finished jobs are removed at once.
 - **Engineering recommendation.** A: the outbox keeps the same event for 30 days already.
 - **Decided 2026-12-24 (A).** A part-owner answered directly: a finished job may keep an account id for at most 30 days, the same as sent events; counsel may shorten it later (`docs/01-business/founder-decisions/owner-decision-2026-12-24-finished-jobs-30-days.md`).
-- **Status.** OPEN: decided, **not enforced yet**. The first limit below still lets a job stay longer, and the build that ends it is to come.
-- **Today (nothing changed).** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) already refuse a value above 30 days, and Commerce's own queue keeps one day.
-- **Limits of A.** The queue removes old jobs only when another job on it finishes, so on a queue with no traffic a job can stay longer. A job that is still waiting has no limit. Erasure stays switched off for real people for the other open reasons.
+- **Status.** Decided, and enforced once the G-PROD-005-1 pull request is on `main` and deployed: every hour the worker removes the finished jobs, successful or failed, of every queue that ended more than 29 days ago, with or without traffic (`docs/implementation/G-PROD-005-1-plan.md`).
+- **The settings (unchanged).** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) already refuse a value above 30 days, and Commerce's own queue keeps one day.
+- **Limits of A.** The 30 days count from the end of the job. A job that has not ended (waiting, delayed or running) has no limit. The clean-up needs a running worker and Redis: if either is away for more than a day, an old job can outlast the limit until the first clean-up after they return. Erasure stays switched off for real people for the other open reasons.
 
 ### G-PROD-005-2 The reason typed into an audit record can name a person (lead item; raised by the review of the FIX-PROD-005 drill)
 
@@ -374,6 +374,12 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) Each is built before what it blocks. (B) Accept them and rely on people reading logs.
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** No service notice goes by email, campaigns are switched off, and Production refuses the real AI provider. The runbooks say what is missing.
+
+### G-PROD-004-6 A worker that cannot reach Redis did not stop (lead item; found on `main` on 2026-12-25)
+
+- **What was wrong.** When Redis was unreachable or silent from the start, or was lost while the worker ran, `fixora-worker` did not end on the stop signal. It still ran after 35 seconds, so the platform had to kill it. The AI worker had the same fault with its media jobs switched on. Without them (its state today) it stops. The API does not use Redis.
+- **Fixed (an engineering choice, with this entry's pull request).** From the stop signal on, a worker waits for Redis only while Redis answers. After about 2 seconds without an answer it says so in the log, ends its connections and closes. A connection lost for a moment during the stop is tried again until then. A job whose end could not be reported to Redis is delivered again after the next start, and a consumer that already applied it ignores the repeat.
+- **Open: how long a stop may take.** No document sets a limit for a stopping worker, and `deploy/railway/` sets no waiting time before the platform kills the old one. A job in progress may use its whole time limit (`EVENT_CONSUMER_JOB_TIMEOUT_MS`). Proposal: choose the two together with the Staging drill. Not blocking.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

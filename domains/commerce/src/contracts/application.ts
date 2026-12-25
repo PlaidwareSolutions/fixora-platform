@@ -39,6 +39,10 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type RetryDeclinedRefundInput,
+  retryDeclinedRefundCommand,
+} from '../application/commands/refund-retry.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -64,7 +68,16 @@ import {
   type PayoutCreationSummary,
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
+import {
+  type CaptureCheck,
+  type CaptureCheckOutcome,
+  type CheckCaptureAgainInput,
+  type CheckCaptureAgainResult,
+  checkCaptureAgainCommand,
+  runCaptureCheck,
+} from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import type { DisputeCheckFinding } from '../domain/value-objects/vocabulary.js';
 import {
   type CheckPaymentDisputesInput,
@@ -86,7 +99,9 @@ import {
   getPayoutAsStaff,
   releasePayoutCommand,
   retryFailedPayoutCommand,
+  startPayoutAgainCommand,
 } from '../application/commands/payout-commands.js';
+import { repeatPayoutReleaseCommand } from '../application/commands/payout-repeat.js';
 import {
   type ReconcilePayoutInput,
   reconcilePayoutCommand,
@@ -153,6 +168,7 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -307,7 +323,14 @@ export {
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
+  // G-COM-002-21: the one rule for how the end of a work order's assignment counts
+  assignmentStandingOf,
+  isPayable,
 };
+export type {
+  AssignmentEndFacts,
+  AssignmentStanding,
+} from '../application/commands/assignment-standing.js';
 export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
@@ -448,12 +471,19 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
+    readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-005-9: a staff member asks for one more read of a capture whose amount differs. */
+    readonly checkCaptureAgain: (
+      tx: Transaction,
+      input: CheckCaptureAgainInput,
+    ) => Promise<CheckCaptureAgainResult>;
     /**
      * G-COM-005-5, G-COM-005-8: a staff member asks what the provider shows now for every dispute of
      * a disputed payment. Its read is `disputeChecks.run`, after the commit.
@@ -482,6 +512,20 @@ export interface CommerceApplication {
      * whose release failed; never automatic.
      */
     readonly retryFailedPayout: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+    /** G-COM-005-9 (C, D): a staff member starts a refused or withheld payout again. */
+    readonly startPayoutAgain: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+    /**
+     * G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again,
+     * under the same operation id and inside its window, for a payout the provider was too busy to
+     * take or could not be reached for; never automatic.
+     */
+    readonly repeatPayoutRelease: (
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
@@ -537,6 +581,10 @@ export interface CommerceApplication {
       followUp: FollowUp,
       options?: { readonly resolverUserId?: string; readonly noResend?: boolean },
     ) => Promise<AdvanceOutcome>;
+  };
+  /** G-COM-005-9: the read a `CheckCaptureAgain` asked for, after its commit, under that person. */
+  readonly captureChecks: {
+    readonly run: (check: CaptureCheck, userId: string) => Promise<CaptureCheckOutcome>;
   };
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
@@ -713,9 +761,11 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
       checkPaymentDisputes: (tx, input) => checkPaymentDisputesCommand(runtime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(runtime, tx, input),
@@ -723,6 +773,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
       retryFailedPayout: (tx, input) => retryFailedPayoutCommand(payoutRuntime, tx, input),
+      repeatPayoutRelease: (tx, input) => repeatPayoutReleaseCommand(payoutRuntime, tx, input),
+      startPayoutAgain: (tx, input) => startPayoutAgainCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     disputeChecks: Object.freeze({
@@ -747,6 +799,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
               // P3-D13: what the after-commit step writes is the system actor's
               actor: PROVIDER_ANSWER_ACTOR,
             }),
+    }),
+    captureChecks: Object.freeze({
+      run: (check: CaptureCheck, userId: string) => runCaptureCheck(payoutRuntime, check, userId),
     }),
     providerCalls: Object.freeze({
       advance: (
@@ -802,12 +857,21 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
       reconcilePayments: async (run?: SweepRun) => {
+        // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
+        // before a later step finds the same request undecided
+        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
-        if (payments.interrupted) return payments;
+        const both = Object.freeze({
+          examined: answers.examined + payments.examined,
+          outcomes: Object.freeze({ ...answers.outcomes, ...payments.outcomes }),
+          interrupted: payments.interrupted,
+        });
+        if (both.interrupted) return both;
         const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
         return Object.freeze({
-          examined: payments.examined + releases.examined,
-          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          examined: both.examined + releases.examined,
+          outcomes: Object.freeze({ ...both.outcomes, ...releases.outcomes }),
           interrupted: releases.interrupted,
         });
       },

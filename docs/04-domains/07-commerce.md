@@ -658,7 +658,7 @@ Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implemen
 - **Closing an item never settles a report.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge. A live dispute therefore still refuses the payout after its item is closed.
 - **Closing the last item can free a payout whose dispute has ended.** An `UNMATCHED_DISPUTE` item that is open holds the payout like the payment's own items, because its report belongs to a dispute of the payment. Whoever closed it may not release that payout (the next amendment, item 1).
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
-- **Decided for test money, not built:** while an `UNMATCHED_DISPUTE` item is open, staff see a warning before they release any payout; it does not block (G-COM-005-7). Today nothing warns them, and the gap still blocks live keys.
+- **Decided and built for test money:** from the moment a dispute that matches no payment is recorded, staff see a warning before they release any payout; it does not block (G-COM-005-7). It does not wait for the `UNMATCHED_DISPUTE` item, which can open a day later. It ends when a person closes that item or when a payment gets the dispute. The staff payout view answers `unmatched_dispute_open`, and the payout's page and its confirmation show it. It is decided again before live keys.
 
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
@@ -705,6 +705,22 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
 - **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
+# Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
+
+**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
+
+- **Section 7, Command contract.** `RepeatPayoutRelease` (Mutation), by the rules below.
+
+1. **`RepeatPayoutRelease`** sends the same release request again, under the same operation id, when the provider was too busy or could not be reached. A staff person asks, with the reason, permission and sign-in of a release (`POST /manage/payouts/{payoutId}/repeat`).
+2. **A second person.** Whoever released cannot repeat (`SECOND_PERSON_NEEDED`); the server and the database both refuse. Neither person may have closed an item about a dispute of the payment, or one about two answers that disagree about the payout (OD-COM-002-04). The payer and members of the paid company are refused too.
+3. **The window** ends 23 hours after the first request (`REPEAT_WINDOW_OVER`); a repeat does not restart it. The missing hour is engineering's choice.
+4. **Refused** also after any provider report about the payout, also one that names only a provider payout known for one of its requests (`PROVIDER_REPORTED`, G-COM-002-20), while an earlier request may still turn out to have paid (`EARLIER_REQUEST_UNDECIDED`, G-COM-002-19), while an earlier answer is in conflict (`EARLIER_ANSWER_IN_CONFLICT`), when the payout's last request ended in any other way (`REPEAT_NOT_APPLICABLE`), and when any release check fails.
+5. **Checked again.** Just before the claim: the release checks of point 4 (the amount, disputes, claims, risk and the rule). In the claim itself, the last moment before the call: who released, who repeats and who closed a dispute's or a conflict's item (point 2), the window (point 3), provider reports, an answer in conflict and the item (point 4), and any earlier request of the payout that may still turn out to have paid (G-COM-002-19). If a check fails, or the process stopped, nothing goes out; a person has to ask again. One repeat is sent once at most.
+6. **The result.** Taken: the ordinary release, and the item closes under the person who repeated. Not taken again: the item stays, and it may be repeated once more inside the window. Unclear: one `PROVIDER_OUTCOME_UNKNOWN` item takes over, and nothing repeats it.
+7. **No new id while an earlier attempt's outcome is unknown.** A repeat that the provider refuses, or declines without making a payout, says nothing about the first request. The payout stays `RELEASE_PENDING` with its item, never `FAILED`, so `RetryFailedPayout` stays refused. A later provider report about the payout is applied once, by the ordinary rules; it does not contradict the repeat's answer. When that report says the payout failed, `RetryFailedPayout` is still refused (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is the repeat's and does not settle the first request (G-COM-005-19).
+8. **An older "not taken" ends nothing.** Before "not taken" is applied, the call record is read again under the request's lock. If the call was sent again since, nothing changes: that attempt's answer decides. A repeat not sent yet is ended only by the reconciliation sweep, after its margin, never by a repeated key or a person's `READ`.
+9. **Record.** `commerce.payout_release_repeats`: one row for each repeat, with the number of attempts made before it; what was asked is fixed and the result written once. The request's own row does not change. Audit: `payout.release.repeat`. Kept like every Commerce record (OD-W6-14).
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
@@ -721,6 +737,25 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
 
+# Amendment 2026-12-24: a declined refund may be sent again (OD-COM-003-03; sections 5, 7, 8, 9, 15 and 17)
+
+**Status: in force for test money only. Lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined refund may be sent again". The text above is unchanged; this amendment adds to it.
+
+- **The aim.** The homeowner gets a refund once. When something says that a refund counted as failed was paid, it counts again and a person is told.
+- **Refund status `FAILED`.** The provider declined the refund and another refund replaced it. It no longer counts against what can still be refunded. A declined refund that nobody sent again stays `REQUESTED` and counts. `FAILED` has no event of its own.
+- **Section 7, Command contract.** `RetryDeclinedRefund` (Mutation): a staff member with two factors within 15 minutes and a reason, never the payer and never a member of the company the payment pays, sends a declined refund again. Route `POST /api/v1/manage/payments/{paymentId}/refunds/{refundId}/retry`, permission `payment.refund`. In one transaction the declined refund becomes `FAILED` and a new refund for the same amount, with a new operation id, names it. **No job, consumer or sweep sends one again.** Everything `RefundPayment` checks is checked again. It is refused unless all of these hold; a, b and d are asked of this refund and of every refund it replaced:
+  - a. Nothing ever reported it as anything but declined (`REFUND_REPORTED_PAID`). Closing the alert does not change this. A report that came before the provider answered may name only the provider's reference. It counts too: once the sweep joined it to the refund, and before that when the refund's own answer names the same reference.
+  - b. The provider's own answer was a decline, and the refund was sent exactly once (`DECLINE_NOT_PROVEN`). A report, a status read, a missing answer and a rejection for another reason are not that. When an earlier attempt failed as unavailable, the last answer says nothing about it.
+  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
+  - d. The person did not close an alert about conflicting answers to it (`SECOND_PERSON_NEEDED`).
+- **Just before the call is sent, a and b are checked again.** If one no longer holds, nothing is sent and the new refund's request is closed with an open item.
+- **Section 8.** Staff see the failed refund. Its published status stays `REQUESTED`, because a client built earlier reads a third value as a broken answer, and `failed_at` is set. A payer's payment shows only the refund that replaced it.
+- **Section 9.** The new refund publishes `REFUND_REQUESTED`.
+- **Section 15.** `payment.refund.retry`: the reason, both refund ids, both operation ids, the item closed and the policy version.
+- **Section 17: a late report.** When a refund the provider declined is then reported as paid, or as unclear, a person gets an item of its own, also while the declined one is open. If the refund was `FAILED` it becomes `REQUESTED` and counts again, in the same transaction. Nothing else is applied.
+- **Payouts are unchanged.** Any refund, a failed one too, still blocks the payout.
+- **Not decided.** No command settles a refund that counts again, or a new one that was not sent (G-COM-005-13).
+
 # Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
 
 Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
@@ -733,6 +768,20 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 - **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
 - **Not covered.** A capture and a payout have rules of their own.
 
+# Amendment 2026-12-25: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 18. Test money only. The text above is unchanged; this amendment adds to it.
+
+- **`RetryFailedPayout` waits for the earlier call.** It is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`) while an earlier request of the payout may still turn out to have paid. A request is settled when it was never sent, when its call answered for itself (a refusal only at its only attempt), or when no answer can come any more, it was sent once and the provider reported the failure.
+- **What the reports say.** A payout that a report calls paid after its last reported failure, or made although its own call was declined, is not sent again (`EARLIER_REQUEST_UNDECIDED`), also after a person closed the item about it. Reports count in the order the provider dates them, and each only for the payout it names: when a request turns out to have a second payout, the failure of one says nothing about the other. A payout the call's own answer names counts as made, also when that answer contradicts what a report had recorded.
+- **A second person.** Whoever closed a `PROVIDER_ANSWER_CONFLICT` item about the payout may not retry it (`SECOND_PERSON_NEEDED`).
+- **Checked again before the send,** and in its claim. When it fails there, nothing is sent and the new request is closed with an item (`PROVIDER_CALL_NOT_SENT`).
+- **A known failure reported again is no news.** The report that the payout failed, about the same call and with the same provider reference as one already applied, changes nothing and no longer holds back the retry. Any other report about a replaced request still goes to a person.
+
+# Amendment 2026-12-25: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; sections 7 and 17)
+
+Test money only. A payout report that carries no request id is about a request when it names a provider payout that the request's own answer, its call record or another report named. It counts in the check before a retry, a start again and a repeat, and it never moves a payout. The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, instead of an `UNMATCHED_PAYOUT` item. Closing that item does not free the retry.
+
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
 Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
@@ -741,6 +790,14 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 - **Another amount, or a fee as large as the payee share, still ends it.** An item with the difference is opened and nothing is read again.
 - **The item is closed by a staff member only.** One closed while the fee is still unreadable is opened again by the next read that fails.
 - The payment is locked before the job decides, so two runs at once set up one payout.
+
+# Amendment 2026-12-25: a charge whose amount differs is read again on request (G-COM-005-9; section 7)
+
+Approved by the engineering lead: a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer from them. Test money only. Record: `docs/implementation/G-COM-005-9-check-capture-again-plan.md`. It changes "nothing is read again" in the amendment above, for a staff member's request only.
+
+- **Section 7, Command contract.** `CheckCaptureAgain` (Mutation), staff, `payment.reconcile`: the provider's record of a capture that showed another amount is read once more, after the commit. The payout is set up as `NOT_ELIGIBLE` only when the amounts are equal, and the open `PAYOUT_NOT_CREATED` items are then closed under that person.
+- **`ResolveReconciliationItem`** refuses an item that shows such a difference (`AMOUNT_DIFFERS`) while no fee is recorded for the capture.
+- No state, arrow, event or permission changes.
 
 # Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
 
@@ -773,10 +830,61 @@ Recorded under the delegated authority of the engineering lead. Test money only;
    | `NOT_READ` | The list failed, changed while it was read, or was not read to its end. Also when it showed `ALL_WON` but a report that came in meanwhile does not fit that | Refused |
 
 5. **The latest check decides.** The latest is the one that started last. `ALL_WON` outranks the reports the check saw, whatever their order, and nothing else. A report received later is judged by itself: it must be about a dispute the check covered and agree with the win. Otherwise the payout is refused again, an item tells a person, and only a new check can lift it. A report received before the check but saved after it refuses the payout until a new check, and an item tells a person, also when the report agrees with the win. A check that finds anything else refuses the payout, also when the reports alone would allow it.
-6. **Two people.** Whoever asked for any check of a payment whose finding was recorded may not release or retry its payout: `SECOND_PERSON_NEEDED`, as for whoever closed an item. The payer and members of the paid company may not ask for a check.
+6. **Two people.** Whoever asked for any check of a payment whose finding was recorded may not release, retry, repeat or start again its payout: `SECOND_PERSON_NEEDED`, as for whoever closed an item. The payer and members of the paid company may not ask for a check.
 7. **Everything else still applies.** Every item about the dispute must be closed, and every other release check must pass. The whole rule is read at evaluation, at release, on a retry and again just before the provider is called.
 8. **What staff see.** `GetPayment`, the staff view, answers `dispute_check`: the finding, its time and `allows_payout`, or `null`. `allows_payout` is false as soon as a later report takes an `ALL_WON` away. An ask whose read was lost (the server stopped in between) records nothing: an earlier check then still decides, and staff ask again. It never holds the provider's reference.
 
 - **Section 7, Command contract.** `CheckPaymentDisputes` (Mutation): statement 4. `POST /api/v1/manage/payments/{paymentId}/disputes/check`, answered 202, with the payment's expected version, an idempotency key and a reason. A payment that is not `DISPUTED` is refused (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, `NOT_DISPUTED`). A repeated key reads nothing again.
 
-**Not covered.** A dispute that ended `LOST` or `OTHER` (G-COM-005-6). A dispute whose report never arrives: the check finds it (`UNKNOWN_DISPUTE`), but only a report can record it. A payout withheld at the last check (G-COM-005-9). Refunds after a dispute, wording for customers, evidence sent to the provider, and anything for real money.
+**Not covered.** A dispute that ended `LOST` or `OTHER` (G-COM-005-6). A dispute whose report never arrives: the check finds it (`UNKNOWN_DISPUTE`), but only a report can record it. A payout withheld at the last check: staff start it again (`StartPayoutAgain`, G-COM-005-9). Refunds after a dispute, wording for customers, evidence sent to the provider, and anything for real money.
+
+# Amendment 2026-12-24: starting a refused or withheld payout again (G-COM-005-9, rules C and D; section 7)
+
+**Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 20. It changes "no command moves it" in the amendments above for the cases below only.
+
+- **Section 7, Command contract.** `StartPayoutAgain` (Mutation): as points 1 to 9 say.
+
+1. **What it does.** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
+2. **A new request** is recorded under a new operation id before any call. The provider therefore cannot recognise a repeat, so the conditions below replace that protection.
+3. **Conditions.** The last request is closed without having moved the payout. Every request of the payout is one of these:
+   - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a request's own send never claims it once it is closed;
+   - **refused or declined** at its only attempt;
+   - **a payout that the provider made and that ended as failed**, once that call has answered for itself.
+4. **The two kinds may mix** in one payout, for example withheld first and then refused.
+5. **Refused** (`COMMERCE_PRECONDITION_NOT_MET`): `EARLIER_ANSWER_IN_CONFLICT` while two answers about a request wait for a person; `EARLIER_REQUEST_UNDECIDED` when a request is open, unclear, was sent more than once, or when a provider report speaks against what it proved, even after a person closed the alert about that report: any report about a request that was never sent or was refused; a report about a declined one that says anything but declined; a report that a failed payout was paid, unless a later report about that same payout says that it failed; a report of another payout under the same request, unless that one failed last; `SECOND_PERSON_NEEDED` for whoever closed such a conflict about this payout (OD-COM-002-04) or an item about a dispute of the payment.
+6. **Every release check runs again**, at the press and just before the send. What points 3 and 5 say about the earlier requests is read once more in the claim itself. When it no longer holds, nothing is sent and a person gets an item.
+7. **The old item is closed** under the person who starts the payout again. A later report about the replaced request then opens an item of its own.
+8. **`RetryFailedPayout`** asks the same of the earlier requests when one of them ended this way. The rules of the amendment "a payout is retried only once the earlier one is settled" (G-COM-002-19) apply to `StartPayoutAgain` as well. Point 3 is stricter: a request that the provider was too busy to take, or could not be reached for, is not settled here. That one is sent again with `RepeatPayoutRelease`, inside its window; that command asks these rules of the requests before it as well.
+9. **Who.** As for a release: staff with two factors within 15 minutes, a reason, never a member of the payee company and never the payer. No job starts a payout again.
+
+# Amendment 2026-12-24: a payout evaluation that keeps failing reaches a person (FIX-COM-004; section 14)
+
+Recorded under the delegated authority of the engineering lead. Implementation record: `docs/implementation/FIX-COM-004-evaluation-alert-plan.md`. The text above is unchanged; this amendment adds to it.
+
+- **`EvaluatePayouts` now has an escalation.** When a payout cannot be evaluated five counted times in a row, at least 30 minutes apart, a person gets one open `SWEEP_ADVANCE_FAILED` item that names the payment and the payout.
+- **A look fails** when the evaluation throws, or when the only thing missing is an answer from Trust & Risk about a claim or a risk hold. A payout that waits for a known reason opens nothing.
+- **The item changes no payout.** It never releases, holds or sends money. The job keeps trying, and a later good evaluation leaves the item open for a person to close.
+- **Limit: the count is kept in the memory of one worker.** A restart counts again from none, and each worker counts for itself. A worker that restarts more often than every two hours never opens the item; a run in which an evaluation throws is then only reported as `partial`. Accepted by the engineering lead on 2026-12-24.
+
+# Amendment 2026-12-24: an answer nobody compared is found again (G-COM-002-13; sections 7 and 16)
+
+Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementation/G-COM-002-13-plan.md`. No state, arrow, event or permission changes.
+
+- **`ReconcilePayments`** first compares every own answer of the provider that was saved and never compared, for a hold, a raise, a charge, a refund and a payout. A contradiction opens one `PROVIDER_ANSWER_CONFLICT` item. An answer is compared once, so an item a person closed is not opened again for it. An answer that cannot be compared is counted, and the run is reported as `partial`; the others are still compared. One that still cannot be compared an hour after it was saved is handed to a person with the same item, once.
+- **A report that contradicts a saved answer** of a request still open opens the item and settles the answer with it, so there is one item for one cause.
+- **`AuthorizePayment`, `AdjustAuthorization` and `RefundPayment`** are refused with `EARLIER_ANSWER_IN_CONFLICT` also when the contradiction about the earlier request is saved and the item is not open yet. A person's check of that request counts from the moment its call answered.
+- **`RetryFailedPayout`** is refused (`EARLIER_ANSWER_IN_CONFLICT`) also when the contradicting answer is saved and the item is not open yet. Staff then see no item until the sweep has run. An answer that agrees delays nothing.
+
+# Amendment 2026-12-25: a rejected charge may be tried again, and a stuck request stays in sight (FIX-COM-005 box 4, G-COM-005-12 c; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.** Record: `docs/implementation/FIX-COM-005-plan.md`, section "Box 4". No state, arrow, event or permission changes. It replaces "a rejection for another reason" in condition a of the amendment on a declined charge.
+
+- **`RetryDeclinedCapture`** also accepts an earlier attempt that the provider itself rejected for another reason than the card, when that request was sent exactly once. It took no money. A request the provider was too busy to take, one that was sent more than once, an unclear answer and a report are still not enough (`DECLINE_NOT_PROVEN`). Conditions b to e stay as they are. The person who tries again closes the item about the rejection.
+- **A charge reported for a rejected attempt** opens its own item, as for a declined one, and stops every further try.
+- **`ResolveReconciliationItem`** refuses the last open item about a request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `REQUEST_STUCK`) while its payment has not moved, for: a hold or charge that the provider made for another amount than asked; a charge the provider rejected; a charge that was sent more than once and whose last answer is a decline or a rejection. When a charge of any attempt was reported and is not recorded, the last open item about all attempts to charge the payment is refused too. So the item stays among the open items. **Refunds are not held back:** while an item about a refund is open, nothing more of that payment can be refunded (G-COM-002-14), so its item must stay closable.
+- **A doubt is still closed first.** An item about a rejected charge that was opened for an unclear answer can be closed. Another staff member then tries the charge again (OD-COM-002-05).
+- **Not solved, only kept in sight.** A hold of another amount: the homeowner cannot pay again until the next step is built, in which Fixora reads at the provider that the wrong hold is gone and a staff member confirms it. A charge or refund of another amount, and a charge sent more than once, have no ending of their own (G-COM-005-12, G-COM-005-16). A refund of another amount stays `REQUESTED` and counts in full; once staff have looked at it and closed its item, the rest can be refunded.
+
+# Amendment 2026-12-25: who is paid after the work is completed (section 11; G-COM-002-21)
+
+This supersedes the words "the contractor company of the live assignment" in the amendment of 2026-11-27, section 11. The payee is the contractor company of the technician of the work order's **own** assignment, while it is live or once the completion of the work ended it. An assignment ended by a takeover, a cancellation, or an unrecorded or unknown reason names no payee, and `CreatePayment` is refused with `COMMERCE_PARTIES_UNAVAILABLE`. No other assignment of the request is read.

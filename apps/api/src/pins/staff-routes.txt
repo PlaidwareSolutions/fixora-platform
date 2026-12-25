@@ -13,6 +13,7 @@ assignTechnician
 authorizeOpsManualAction
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 checkPaymentDisputes
 closeClaim
 closeComplaint
@@ -69,6 +70,7 @@ getClaim
 getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
+getDispatchRequest
 getEligibilityBlocks
 getEventRedelivery
 getFraudSignals
@@ -174,6 +176,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveComplaint
@@ -186,6 +189,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -205,6 +209,7 @@ startCredentialVerification
 startHumanReview
 startMatching
 startPayeeOnboarding
+startPayoutAgain
 streamOpsCaseEvents
 streamOpsQueueEvents
 submitClaimForReview

@@ -11,8 +11,10 @@ import {
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
+  markAnswerCompared,
   readPaymentCall,
   readPaymentCallStanding,
+  readUncomparedAnswer,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -36,8 +38,9 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
-import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
+import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
+import { replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -220,6 +223,18 @@ async function otherCaptureAttempts(
   return intents.filter((i) => isCaptureAttempt(i) && i.operationId !== intent.operationId);
 }
 
+/** Whether another ask to charge the payment was handed to a person as declined. */
+async function anotherChargeWasDeclined(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  for (const other of await otherCaptureAttempts(runtime, tx, intent)) {
+    if ((await tookNothing(tx, other)) !== 'REJECTED') return true;
+  }
+  return false;
+}
+
 /**
  * Opens the intent's reconciliation item once (plan D-5): an intent already holding one keeps it.
  * `resolve` closes the intent as handed to a person; otherwise it stays open (an unclear call a read
@@ -274,12 +289,12 @@ export async function openReconciliation(
   // published once. The item keeps the kind it was opened with (D-5: an item's kind is fixed).
   // FIX-COM-005 (plan R-11): once per payment, not once per attempt. A staff member's second try that
   // is declined again is seen as its own open item; published again, each press would add a fraud
-  // signal about the homeowner in Trust & Risk
+  // signal about the homeowner in Trust & Risk. An earlier attempt that was rejected published none
   if (
     kind === 'PROVIDER_DECLINED' &&
     intent.providerOperation === 'capture' &&
     resolvedNow &&
-    (await otherCaptureAttempts(runtime, tx, intent)).length === 0
+    !(await anotherChargeWasDeclined(runtime, tx, intent))
   ) {
     facts.push({
       kind: 'CAPTURE_DECLINED',
@@ -598,6 +613,25 @@ export async function answerOnResolvedIntent(
   outcome: CallOutcome,
   run: AdvanceRun,
 ): Promise<void> {
+  // G-COM-002-13: marked with what is done about it; an answer another advance or the sweep compared
+  // is not compared again, so an item a person closed meanwhile stays closed
+  if (
+    outcome.kind === 'RESULT' &&
+    (await markAnswerCompared(tx, intent.operationId, outcome)) === 'SEEN'
+  ) {
+    return;
+  }
+  await compareOnResolvedIntent(runtime, tx, intent, outcome, run);
+}
+
+/** The comparison itself; the caller holds the intent's lock and has marked the answer. True when an item tells a person. */
+export async function compareOnResolvedIntent(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  outcome: CallOutcome,
+  run: AdvanceRun,
+): Promise<boolean> {
   if (outcome.kind === 'RESULT' && outcome.conflict) {
     // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
     // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
@@ -607,6 +641,7 @@ export async function answerOnResolvedIntent(
       actor: run.actor,
       fact: 'fact' in outcome.result ? outcome.result.fact : null,
     });
+    return true;
   } else if (
     outcome.kind === 'RESULT' &&
     (await contradictsReportedDecline(runtime, tx, intent, outcome.result))
@@ -615,6 +650,7 @@ export async function answerOnResolvedIntent(
       actor: run.actor,
       fact: 'fact' in outcome.result ? outcome.result.fact : null,
     });
+    return true;
   } else if (
     intent.resolution === 'APPLIED' &&
     outcome.kind === 'RESULT' &&
@@ -625,6 +661,7 @@ export async function answerOnResolvedIntent(
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: run.actor,
     });
+    return true;
   } else if (
     intent.resolution === 'APPLIED' &&
     outcome.kind === 'RESULT' &&
@@ -638,7 +675,7 @@ export async function answerOnResolvedIntent(
     // lost: the call's own answer is compared with what was applied. A replay of a record a person
     // confirmed (it needs a person) is that confirmation's own record and is not compared again
     const origin = outcome.result.fact.origin;
-    await compareWithApplied(
+    const compared = await compareWithApplied(
       runtime,
       tx,
       intent,
@@ -646,7 +683,9 @@ export async function answerOnResolvedIntent(
       { kind: 'PROVIDER_RESPONSE', operationId: origin.operationId },
       { actor: run.actor },
     );
+    return compared !== 'ALREADY_APPLIED';
   }
+  return false;
 }
 
 /**
@@ -678,7 +717,7 @@ async function contradictsReportedDecline(
  * Applies what the call answered (plan D-4), in the caller's transaction. A write conflict
  * propagates, so the caller re-reads and runs this again (once), then opens an item.
  */
-async function applyOutcome(
+export async function applyOutcome(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
@@ -691,6 +730,8 @@ async function applyOutcome(
     await answerOnResolvedIntent(runtime, tx, intent, outcome, run);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
+  // G-COM-002-13: marked in the transaction that applies the answer or hands it to a person
+  if (outcome.kind === 'RESULT') await markAnswerCompared(tx, operationId, outcome);
   const actor = run.actor;
   if (outcome.kind === 'MISMATCH') {
     return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_MISMATCH', {
@@ -1044,12 +1085,15 @@ export async function recordedOutcome(
     ) {
       return 'IN_LEASE' as const;
     }
-    return recorded;
+    if (recorded === undefined) return undefined;
+    // G-COM-002-13: the record does not show an answer that contradicts it
+    return { recorded, conflict: (await readUncomparedAnswer(tx, operationId))?.conflict === true };
   });
   if (result === undefined) return undefined;
   if (result === 'IN_LEASE') return Object.freeze({ kind: 'IN_PROGRESS' });
-  if (result.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result });
-  return Object.freeze({ kind: 'RESULT', result, replayed: true, conflict: false });
+  const { recorded, conflict } = result;
+  if (recorded.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result: recorded });
+  return Object.freeze({ kind: 'RESULT', result: recorded, replayed: true, conflict });
 }
 
 /**
@@ -1141,6 +1185,17 @@ export function intentStillOpen(
     const intent = await lock(tx);
     if (intent?.resolution !== null) throw new SendWithheld();
   };
+}
+
+/**
+ * A refund sent in place of a failed one that must not be sent (FIX-COM-005, plan F-8): since the
+ * staff member asked, something said that an earlier one was paid.
+ */
+export class RefundRetryBlocked extends Error {
+  constructor() {
+    super('advance: the declined refund may no longer be sent again');
+    this.name = 'RefundRetryBlocked';
+  }
 }
 
 /**
@@ -1310,10 +1365,15 @@ async function advanceInContext(
       beforeSend: async (tx) => {
         await stillOpen(tx);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
+        if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked();
+        }
         await withholdBehindEarlierRequest(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
-      error instanceof CaptureRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
+      error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
+        ? ('RETRY_BLOCKED' as const)
+        : answerWithheld(error),
     );
     if (sent === 'RETRY_BLOCKED') {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
@@ -1395,11 +1455,12 @@ async function advanceInContext(
       resolved = Object.freeze({ kind: 'UNRESOLVED' as const });
     }
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
+      const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
       outcome = Object.freeze({
         kind: 'RESULT',
         result: resolved.result,
         replayed: true,
-        conflict: false,
+        conflict: saved?.conflict === true,
       });
     }
   }
