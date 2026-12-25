@@ -27,7 +27,7 @@ And the card must be free of a charge: no charge was asked for, or each one took
 ## 3. Asked, sent, answered
 
 1. **Asked.** Under the payment's lock: the payment moves to `VOID_PENDING` and the request is written down. From here every charge and raise is refused. The database allows one release for each payment, for all time.
-2. **Sent.** Section 2 is asked again. The job is asked just before the claim, outside the transaction, because it is another domain's data. Charges, holds and raises are asked in the claim itself, under the payment's lock. When anything is in doubt, nothing is sent and a person gets `HOLD_NOT_RELEASED`.
+2. **Sent.** Section 2 is asked again. The job is asked just before the claim, outside the transaction, because it is another domain's data. Charges, holds and raises are asked in the claim itself, under the payment's lock. When anything is in doubt, nothing is sent and a person gets `HOLD_NOT_RELEASED`. When the work was completed meanwhile, or the card may have been charged, the ask is taken back too: the payment returns to `AUTHORIZED` or `CAPTURE_PENDING`. That needs proof, under the lock of every send, that nothing was ever sent.
 3. **Answered.** The full amount of the same hold: `VOIDED`, and `PAYMENT_AUTHORIZATION_VOIDED` is published once. A hold that had lapsed counts as freed, and the audit row says so. No fee is recorded.
 
 | The provider | What happens |
@@ -35,6 +35,7 @@ And the card must be free of a charge: no charge was asked for, or each one took
 | Gave no clear answer | Never sent again. A person reads the hold and confirms |
 | Was not reached | A person has it sent again, under the same operation |
 | Refused, or says the hold was charged | A person decides. The item cannot be closed while the payment waits |
+| Refused, and later reports that this hold is gone | `VOIDED`. The item can then be closed |
 
 ## 4. What starts it (part 3b)
 
@@ -52,7 +53,9 @@ And the card must be free of a charge: no charge was asked for, or each one took
 ## 6. Limits
 
 - **A few milliseconds.** Work completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
-- **A refused release has no way out in Fixora.** The payment stays `VOID_PENDING`, its item stays open, and the bank lets the hold lapse. Staff look at the provider.
+- **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.
+- **An attempt that did not reach the provider, and then the work is completed:** the ask is not taken back, because an attempt was made. The hold can no longer be charged in Fixora. Registered with it.
+- **A charge that was held back before it was sent** cannot be asked again once the ask is taken back. That is so without a release too.
 - **To check in the sandbox:** whether Stripe sends `refund.*` events with the release's key when a hold is cancelled. The verifier refuses them today, so Stripe would keep sending them.
 
 ## 7. Before it is live

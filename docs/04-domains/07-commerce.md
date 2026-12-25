@@ -76,6 +76,8 @@ CAPTURED -> PARTIALLY_REFUNDED -> REFUNDED
          -> DISPUTED
 AUTHORIZED -> VOID_PENDING -> VOIDED
 CAPTURE_PENDING -> VOID_PENDING
+VOID_PENDING -> AUTHORIZED
+VOID_PENDING -> CAPTURE_PENDING
 
 Payout:
 NOT_ELIGIBLE -> ELIGIBLE -> HOLD -> RELEASE_PENDING -> RELEASED -> PAID
@@ -923,13 +925,15 @@ No state, arrow, event, permission or table changes.
 
 # Amendment 2026-12-25: the hold of an ended job is freed (sections 5, 7 to 10 and 16; G-COM-004-1 step 3)
 
-Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`) and ADR-0023. **In force for test money only.** Section 5 above shows the three new arrows.
+Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`) and ADR-0023. **In force for test money only.** Section 5 above shows the five new arrows.
 
-- **Section 5: two states.** `VOID_PENDING`: Fixora asked the provider to free the whole hold. `VOIDED`: the hold is gone; final. Nothing is charged, and no fee is taken or recorded. No charge, raise or new payment of that work order is possible in either state. A payment never returns to `AUTHORIZED`.
+- **Section 5: two states.** `VOID_PENDING`: Fixora asked the provider to free the whole hold. `VOIDED`: the hold is gone; final. Nothing is charged, and no fee is taken or recorded. No charge, raise or new payment of that work order is possible in either state. A payment returns from `VOID_PENDING` only by the way back below.
 - **`CAPTURE_PENDING -> VOID_PENDING`** is only for a charge that took nothing for certain: it was held back before it was sent, or its only attempt was answered as not taken, and no report says otherwise.
 - **Section 7, Command contract.** `ReleaseAuthorization` (Internal): frees the whole hold of a job that ended before a charge. It has no route and no permission. Fixora runs it by itself, once for each payment: the database refuses a second one.
 - **When a job has ended:** its work order was cancelled, or the job was taken back from the company, before the work was completed. Work that was completed first may be owed to the company, so its hold stays and a person decides.
 - **Before the send** Fixora asks both again: did the job end, and did a charge, a hold or a raise turn out to be open after all? When in doubt nothing is sent and a person gets a `HOLD_NOT_RELEASED` item. The payment stays `VOID_PENDING`, so nothing can be charged meanwhile.
+- **The way back, only when nothing was ever sent.** The work was completed after the ask, or a report says that the card may have been charged: the request is closed and the payment stands again where it stood before, `AUTHORIZED` or `CAPTURE_PENDING`. The company's work is then charged as usual. The call's record must show no attempt at all, and no report may be about the request; both are read under the lock that every send takes. Fixora never asks for the release of that payment again.
+- **A refused release, and later the provider reports that this very hold is gone:** the payment becomes `VOIDED`, unless a charge is not ruled out. The item stays open for a person to close.
 - **Section 9, Events published.** `PAYMENT_AUTHORIZATION_VOIDED`, version 1: the payment, its work order, the amount that was held and the state. No fee, no reason and no provider reference.
 - **Section 8: what the API says.** A published list of states may not grow, so `state` keeps its known values and a new field `hold_release` tells the rest. While the hold is being freed, `state` is `AUTHORIZED` and `hold_release` is `PENDING`. Once it is gone, `state` is `CREATED` and `hold_release` is `RELEASED`. Otherwise `hold_release` is null. The commands refuse in both cases, whatever a reader makes of `state`.
 - **Section 10:** Commerce also consumes `WORK_ORDER_CANCELLED`, version 1. The ask for the release is recorded with the event. Nothing is sent there.

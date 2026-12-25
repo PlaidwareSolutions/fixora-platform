@@ -123,6 +123,8 @@ export type ReleaseAsk =
   | { readonly kind: 'ASKED'; readonly operationId: string }
   /** Nothing to free any more: charged, ended, or a release was asked for already. */
   | { readonly kind: 'NOT_HELD' }
+  /** An earlier ask was taken back; the database allows one for each payment, so a person decides. */
+  | { readonly kind: 'ASKED_BEFORE' }
   /** A charge was sent, or nobody knows whether one took money. */
   | { readonly kind: 'CHARGE_NOT_RULED_OUT' }
   /** A hold or a raise has no clear answer yet. */
@@ -146,6 +148,10 @@ export async function askForRelease(
   const standing = await readReleaseStanding(runtime, tx, payment);
   if (!standing.chargeRuledOut) return Object.freeze({ kind: 'CHARGE_NOT_RULED_OUT' });
   if (standing.earlierRequestUndecided) return Object.freeze({ kind: 'REQUEST_UNDECIDED' });
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  if (intents.some((intent) => intent.command === RELEASE_COMMAND)) {
+    return Object.freeze({ kind: 'ASKED_BEFORE' });
+  }
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   const release = requestAuthorizationRelease(payment, { authorizations, standing });
   const operationId = runtime.newId();
@@ -170,9 +176,12 @@ export async function askForRelease(
   return Object.freeze({ kind: 'ASKED', operationId });
 }
 
-/** A release that must not be sent: since it was asked, something said that the card was charged. */
+/**
+ * A release that must not be sent: since it was asked, something said that the card was charged, or
+ * that a hold or raise is open after all.
+ */
 export class ReleaseBlocked extends Error {
-  constructor() {
+  constructor(readonly mayBeCharged: boolean) {
     super('advance: the hold may have been charged, so its release may not be sent');
     this.name = 'ReleaseBlocked';
   }
@@ -190,7 +199,9 @@ export async function requireReleaseStillSafe(
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent?.providerOperation !== 'releaseAuthorization') return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (payment?.state !== 'VOID_PENDING') throw new ReleaseBlocked();
+  if (payment?.state !== 'VOID_PENDING') throw new ReleaseBlocked(false);
   const standing = await readReleaseStanding(runtime, tx, payment);
-  if (!standing.chargeRuledOut || standing.earlierRequestUndecided) throw new ReleaseBlocked();
+  if (!standing.chargeRuledOut || standing.earlierRequestUndecided) {
+    throw new ReleaseBlocked(!standing.chargeRuledOut);
+  }
 }

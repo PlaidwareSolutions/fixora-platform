@@ -696,6 +696,13 @@ Not a founder decision. Example: staff refund Maria $120. Before it is sent, her
 - **Proven:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, is refused. That is not asked again just before the send. The refund goes out once. Fixora then cannot record it, because no refund leaves a `DISPUTED` payment: it stays `REQUESTED`, and a person gets the item `PROVIDER_FACT_REFUSED`.
 - **Likely remedy (owed before any live provider key is composed), not built:** ask it again in the claim, under the payment's lock, for a payment that is `DISPUTED` or has a reported dispute that is not joined yet. Nothing is then sent and a person gets an item. A dispute that is reported after the send cannot be stopped.
 
+### G-COM-002-24 A false item holds a retry back when the sweep applied the report (lead item; found while following up pull request #762)
+
+Not a founder decision. It never sends money twice; it only stops a retry until a person closes the item.
+
+- **What happened.** Stripe reports that a payout failed, without our request number, before its answer to our request arrives, so the report waits. The answer then says "pending" about the same payout. The sweep applies the report, and staff retry at once. Fixora compared the answer only with reports applied on arrival, found none, and opened an item saying that the answers disagree.
+- **Built 2026-12-25** (FIX-COM-002 plan, Part 14, P14-D6). Reports that the sweep applied are compared too. No money rule changes: another payout, or a report that names none, still opens the item.
+
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
@@ -953,7 +960,7 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 **Left open by step 3:**
 
 - **For the owner, with OD-W6-12: the homeowner's sentences.** None is approved for "your card hold is being freed" and "your card hold was freed, nothing was charged". Until then the page shows what it shows for a held card, and afterwards no hold at all.
-- **A release that the provider refuses** has no way out in Fixora. Its item stays open and the bank lets the hold lapse.
+- **Blocks live keys (engineering): a release that was sent and did not free the hold.** The provider refused it, or says that the hold was charged, or could not be reached and the work was completed meanwhile. The payment stays `VOID_PENDING` with an open item: it cannot be charged and no command settles it. Only a later report that the hold is gone ends it, and only after a refusal. Not built in step 3, because the provider's answers must be seen in the sandbox first (ADR-0023 RH-10). When nothing was ever sent there is a way back.
 - **Sandbox check:** whether Stripe sends `refund.*` events with the release's key.
 
 ### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 review fix round, MAJOR-1; DECIDED 2026-11-28)

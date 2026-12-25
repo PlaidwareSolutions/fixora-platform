@@ -45,6 +45,7 @@ import {
   prepareRefund,
   requestAuthorization,
   requestAuthorizationRelease,
+  withdrawUnsentRelease,
   requestCapture,
   retryDeclinedCapture,
   resolveDispute,
@@ -101,7 +102,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 11 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 13 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect([...PAYMENT_EDGES].sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -116,6 +117,8 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'AUTHORIZED>VOID_PENDING',
         'CAPTURE_PENDING>VOID_PENDING',
         'VOID_PENDING>VOIDED',
+        'VOID_PENDING>AUTHORIZED',
+        'VOID_PENDING>CAPTURE_PENDING',
       ].sort(),
     );
     expect(PAYMENT_EDGES).not.toContain('REFUNDED>DISPUTED');
@@ -298,6 +301,8 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
         providerReference: authorization(1).providerReference,
       }),
     }),
+  withdrawReleaseToHold: (p) => withdrawUnsentRelease(p, { chargeAsked: false }),
+  withdrawReleaseToCharge: (p) => withdrawUnsentRelease(p, { chargeAsked: true }),
   completeRefund: (p) =>
     p.state === 'PARTIALLY_REFUNDED'
       ? // the refund that brings the completed total to the captured amount

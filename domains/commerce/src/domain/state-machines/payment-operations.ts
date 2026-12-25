@@ -499,6 +499,20 @@ export function confirmAuthorizationRelease(
   });
 }
 
+/**
+ * Takes the ask for the release back (the hold was never touched): the payment stands again where it
+ * stood before, `CAPTURE_PENDING` once a charge was asked for. Only for a request that was never sent;
+ * the caller proves that from the call's record, under the request's lock.
+ */
+export function withdrawUnsentRelease(
+  payment: Payment,
+  input: { readonly chargeAsked: boolean },
+): PaymentResult {
+  const operation = input.chargeAsked ? 'withdrawReleaseToCharge' : 'withdrawReleaseToHold';
+  assertPayment(payment, operation);
+  return move(payment, operation);
+}
+
 // CapturePayment --------------------------------------------------------------------------------
 
 /** The hold a capture takes: the fee is computed from its scope version and price (ADR-0018 M-12). */

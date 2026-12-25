@@ -45,7 +45,7 @@ missing, the runbook names the gap (G-PROD-006-1 to 4, `docs/execution/wave-11/f
 | Worker queue backlog | [worker-queue-backlog.md](worker-queue-backlog.md) | platform (platform on-call) |
 | R2 upload failure | [r2-upload-failure.md](r2-upload-failure.md) | recovery (platform on-call) |
 | AI provider outage | [ai-provider-outage.md](ai-provider-outage.md) | diagnosis-ai with platform (diagnosis on-call) |
-| Payment provider outage | **not written**: waits for FIX-COM-006 (IN PROGRESS), whose adapter it describes | commerce (not yet) |
+| Payment provider outage | [payment-provider-outage.md](payment-provider-outage.md); no environment has a payment provider yet | commerce with platform (commerce on-call) |
 | Messaging provider outage | [messaging-provider-outage.md](messaging-provider-outage.md) | engagement with platform (engagement on-call) |
 | Authentication provider outage | [authentication-provider-outage.md](authentication-provider-outage.md) | customer-identity with platform (platform on-call) |
 | Cloudflare issue | [cloudflare-issue.md](cloudflare-issue.md) | platform (platform on-call) |
