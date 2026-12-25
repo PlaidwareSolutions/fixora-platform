@@ -139,7 +139,7 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
   }),
   NOT_TAKEN: (_, subject) => ({
     title: 'The provider did not take the request',
-    body: `So this request made nothing. Send the same request again first. ${AGAIN_WINDOW} If it is too late, or if the provider refused the request, close the item: that ends the request, and ${
+    body: `So this request made nothing. Send the same request again first. ${AGAIN_WINDOW} If it is too late, if the provider refused the request, or if the page says that it is already settled while the item is still open, close the item: that ends the request, and ${
       subject === 'customer'
         ? 'the customer can then try again'
         : 'the company can then be set up again'
