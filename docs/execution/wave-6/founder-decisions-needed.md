@@ -614,6 +614,7 @@ Not a founder decision. Example: Ali is owed $400 and staff press Pay. Before St
 Not a founder decision. Example: staff send Ali $400. Stripe's report says that payout failed. Another report, about the same request, says that a different payout of $400 was paid. The two do not fit: Ali may have the money.
 
 - **Now:** no second payout is sent (G-COM-002-19). But the report about the second payout can be kept without an item, so staff see a refused retry and not why.
+- **Not counted at all:** a "paid" report that carries no request id and names a payout only another report named. Fixora cannot join it to the request, so it does not hold the retry back either. Read in the code, not tested.
 - **Remedy (owed before any live provider key is composed).** Open one `PROVIDER_ANSWER_CONFLICT` item for such a report, at the receipt or in the sweep. **Not built.**
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
