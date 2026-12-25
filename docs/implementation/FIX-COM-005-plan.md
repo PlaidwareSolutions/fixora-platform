@@ -485,11 +485,13 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | F-4 | The whole chain | A second and a third refund may follow. F-2 and F-3 are asked of every refund in the chain, or a late report about the first would not stop the third |
 | F-5 | `FAILED` | Written in the transaction that writes the new refund. The database allows one replacement for each failed refund (`refunds_replaces_key`), within its payment, and lets a failed refund only go back to `REQUESTED` |
 | F-6 | Locks | The declined request, then the payment: the order of a report and of a claim |
-| F-7 | A late report | `countFailedRefundAgain` puts the refund back to `REQUESTED`; no second flag is needed, because F-3 already stops every further try |
+| F-7 | A late report | `countFailedRefundAgain` puts the refund back to `REQUESTED`; no second flag is needed, because F-3 already stops every further try. Several such reports share one open item |
 | F-8 | Before the call | The claim checks the chain again under the payment's lock |
 | F-9 | The published contract | A third value of `status` is a breaking change, and the homeowner app refuses the whole payment on it. So `failed_at`, and only the replacing refund for the payer |
 | F-10 | The payee company | Refused, as when a person confirms a provider's answer. Stricter than `RefundPayment`, which allows it while testing (OD-COM-002-03) |
 
 **Limits.** A report that names no request Fixora knows stays `HELD` and does not stop a retry. Whether a *different* refund may be asked while an earlier one is unclear is G-COM-002-14, built separately. The rule that another staff member must send a refund after a conflict covers this command only.
 
-**Tests:** `refund-retry.integration`.
+**Tests:** `refund-retry.integration` (24): the new refund; what still counts; each refusal; two staff members, a second refund, and a report at the same moment; what the database refuses.
+
+**Broken by hand, each caught and restored (19).** Sent more than once; any answer as proof; reports not read, or read only when joined; the chain; open items; the same person after a conflict; no check before the call; the payment not locked there; a paid report that does not count again, is kept under the declined item, or opens an item each time; a failed refund that still counts; the company; the declined item left open; the version not read again; the payer sees both; the new status published; the old refund not named. **Not caught, on their own (3).** In the chain, reading the reports and reading the status each cover for the other; without both, two tests fail. The refusal while a reported dispute waits has no test here: the first refund is already refused then, so the case cannot be set up in order.
