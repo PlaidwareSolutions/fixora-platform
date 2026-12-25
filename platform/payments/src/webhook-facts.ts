@@ -312,6 +312,8 @@ export async function settleFromRecordedEvent(
       origin.source,
       origin.eventId,
       early,
+      // ADR-0023 RH-9: a release joins by its own echoed operation id only, so this call ended the hold
+      row.operation === 'releaseAuthorization' && fact.outcome === 'CONFIRMED' ? false : null,
     ]);
     if (settled.rowCount !== 1) return 'NOT_OPEN';
     if (fact.amount !== null) await recordAmount(tx, operationId, 'ANSWERED', fact.amount);
