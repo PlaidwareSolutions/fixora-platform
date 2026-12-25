@@ -28,7 +28,7 @@ import {
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { tookNothing } from './capture-attempts.js';
-import { isStepRecorded } from './closed-refund.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';

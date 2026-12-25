@@ -1236,6 +1236,8 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 **Changed 2026-12-25 (FIX-COM-005 box 4).** Case (c) is solved for test money: a charge that the provider rejected at its only send may be tried again by staff. Cases (a) and (d) stay, and the last item about them can no longer be closed (`REQUEST_STUCK`).
 
+**Built 2026-12-24 (its own pull request; test money only):** the remedy above, for a charge the hold shows as made. A staff member asks for the provider's record of the hold, and one staff member confirms it by name (ADR-0019 PC-5, third amendment; ADR-0021 SC-7). It covers all four cases when the money was taken. **Still open before live keys:** the sandbox proof (G-COM-005-11), and a hold shown as cancelled (G-COM-005-14).
+
 ### G-COM-005-13 What a declined refund does at the provider is not proven, and two outcomes have no command (lead item; raised by the declined-refund plan of 2026-12-24). **Blocks live keys.**
 
 1. **Not proven.** Whether the provider can still pay a refund whose request it declined. Try it in the sandbox: a refused refund, its status later, and every event about it. If it can, sending it again risks paying twice. The provider also lists a refund as pending first and may report its failure later. Such a report is no proof under the rule, so that refund cannot be sent again; whether it should be is part of this check. **The check must also establish which reference Stripe returns with a refusal** (point 5).
@@ -1249,9 +1251,21 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 **Case 2 built 2026-12-24 (its own pull request; test money only):** staff ask for the provider's record of the refund, and one staff member confirms it by name (ADR-0019 PC-5, second amendment). A refund that was replaced meanwhile counts again as soon as the record shows it as paid, and the new one is not sent.
 
+### G-COM-005-14 A payment whose hold was cancelled at the provider waits for its charge for good (lead item; split from G-COM-005-12, 2026-12-24). **Blocks live keys.**
+
+When staff ask about a charge and the provider shows the hold as cancelled, nothing was charged and nothing can be charged on it any more. Fixora keeps that finding and shows it, but no state or command records it. **Placeholder (fails closed):** the payment stays `CAPTURE_PENDING`, its item stays open, another try is refused by the provider and goes to a person, and no payout exists. **Remedy to decide:** a state for a payment whose hold ended before the charge, and what follows (a new hold with the homeowner present, or a person). It belongs with G-COM-006-1, a hold that lapses. **Deadline:** before live keys. Owner: the lead.
+
+### G-COM-005-17 A refund the provider refused to take, for another reason than a decline, had no way out (lead item; raised by the review of FIX-COM-005 box 4, 2026-12-24). **Its rest blocks live keys.**
+
+Such a refund moved nothing, but it stayed `REQUESTED`, kept counting, and could not be sent again. **Built 2026-12-24 (test money only):** staff may send it again when it was sent exactly once (`RetryDeclinedRefund`). **Still open before live keys:** a refund that was sent more than once and is then refused or declined, and a refund the provider made for another amount. No command records, repeats or withdraws one. It stays `REQUESTED` and counts in full. While its alert is open, no other refund of the payment is possible; once staff have looked at it and closed the alert, the rest of a refund made for another amount can be refunded. The same holds for a declined refund of a payment whose charged amount Stripe shows differently (G-COM-005-9, `AMOUNT_DIFFERS`). It fails closed: less can be refunded, never more. Owner: the lead.
+
 ### G-COM-005-20 A request whose own answer and the provider's record name different amounts has no way on (lead item; raised by the review of G-COM-005-12, 2026-12-24). **Blocks live keys.**
 
-The provider answered that it paid or charged one amount, and its record later shows another. Nothing can say which is right, so the confirmation is refused (`REPORT_DISAGREES`) for everybody. **Placeholder (fails closed):** the refund stays `REQUESTED` and nothing more of that payment is refunded; a person has the item, which shows the difference. **Remedy to design:** a second person establishes the amount at the provider, or the amount is corrected. Owner: the lead.
+The provider answered that it paid or charged one amount, and its record later shows another. Nothing can say which is right, so the confirmation is refused (`REPORT_DISAGREES`) for everybody. **Placeholder (fails closed):** the refund stays `REQUESTED` and nothing more of that payment is refunded, or the payment stays `CAPTURE_PENDING` and no payout exists; a person has the item, which shows the difference. **Remedy to design:** a second person establishes the amount at the provider, or the amount is corrected. Owner: the lead.
+
+### G-COM-005-21 Which fee the provider took is not known when a charge was tried twice with different fees (lead item; raised by the review of #888, 2026-12-25). **Blocks live keys.**
+
+Example: a job costs $125.50. The first try carries a fee of $12.55 and is answered "declined", but the card was charged. The fee rule then changes to 20%, and a second try with $25.10 is refused. The hold shows that $125.50 was charged, not by which try. Recording the second fee would pay the contractor $12.55 too little. **Placeholder (fails closed):** nobody can record that charge (`FEES_DIFFER`). The payment stays `CAPTURE_PENDING`, a person keeps the item, the card is not asked again, and no payout exists. **Remedy to build, owed before live keys:** the read also returns the fee the provider really took (Stripe keeps it on the charge as `application_fee_amount`; Fixora reads only the card fee today), and the split is recorded from the request that carried exactly that fee. The sandbox run of G-COM-005-11 shows it first. Owner: the lead.
 
 ### G-COM-005-22 The staff timeline does not show that a refund was withdrawn (lead item; raised by the review of #836, 2026-12-25)
 

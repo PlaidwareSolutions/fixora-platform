@@ -13,7 +13,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
-import { isShownPaidOnly } from './closed-refund.js';
+import { isShownDoneOnly } from './provider-record.js';
 import { wasRefundReported } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -130,7 +130,7 @@ export async function earlierRequestInTheWay(
       if (failed && (await wasRefundReported(runtime, tx, intent.operationId))) {
         return 'EARLIER_REQUEST_UNDECIDED';
       }
-      if (await isShownPaidOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }
   return undefined;
