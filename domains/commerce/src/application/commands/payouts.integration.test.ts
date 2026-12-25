@@ -3539,9 +3539,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
           await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
           expect(await compared(operationId)).toEqual([true]);
-          expect((await retry(s.payout.id, STAFF)).data.payout.state).toBe('RELEASE_PENDING');
           await sweepAt(PAST_MARGIN);
           expect(await statuses(s)).not.toContain('OPEN');
+          expect((await retry(s.payout.id, STAFF)).data.payout.state).toBe('RELEASE_PENDING');
         });
 
         const NOT_FOUND = succeed({ found: false }) as unknown as Answer;
