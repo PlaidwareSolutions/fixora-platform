@@ -2,7 +2,7 @@
 
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type PaymentDeps, isUuid } from '../../lib/payments/payment-api';
@@ -53,7 +53,19 @@ export function RecordPage<T>({
   const [blocked, setBlocked] = useState<PaymentRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<PaymentRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  /** Counts the server's answers, also two with the same words. */
+  const [answers, setAnswers] = useState(0);
+  const answer = useRef<HTMLDivElement>(null);
   const valid = isUuid(recordId);
+
+  // An answer can take the panel that was used away (a charge that was made, a request to ask again).
+  // The focus then goes to the answer, unless it went back to a button or the person moved on.
+  useEffect(() => {
+    if (answers === 0) return;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      answer.current?.focus();
+    }
+  }, [answers]);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/payments' });
@@ -92,9 +104,11 @@ export function RecordPage<T>({
         </p>
       ) : null}
       {done === undefined ? null : (
-        <p role="status" data-testid="done">
-          {done}
-        </p>
+        <div ref={answer} tabIndex={-1}>
+          <p role="status" data-testid="done">
+            {done}
+          </p>
+        </div>
       )}
       {valid ? null : (
         <p role="status" data-testid="not-found">
@@ -114,16 +128,23 @@ export function RecordPage<T>({
               deps,
               onDone: (message) => {
                 setDone(message);
+                setAnswers((count) => count + 1);
                 refresh();
               },
               onRefetch: refresh,
               onBlock: setBlocked,
               onNotice: (refusal) => {
-                if (refusal !== undefined) setDone(undefined);
                 setNotice(refusal);
+                if (refusal === undefined) return;
+                setDone(undefined);
+                setAnswers((count) => count + 1);
               },
             },
-            notice === undefined ? null : <PaymentNotice refusal={notice} />,
+            notice === undefined ? null : (
+              <div ref={answer} tabIndex={-1}>
+                <PaymentNotice refusal={notice} />
+              </div>
+            ),
           )}
         </ShellContext.Provider>
       ) : null}

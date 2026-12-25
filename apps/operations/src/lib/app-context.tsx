@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { SessionNotice } from '../components/session-notice';
 import { ShellFrame } from '../components/shell-frame';
 import { loadAccess } from './load-access';
+import { otherTabs } from './other-tabs';
 import { releaseKeys } from './payments/release-keys';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
@@ -75,10 +76,16 @@ export function build(settings: ClientSettings): AppServices {
       services.notices.dismiss('recent_sign_in_required');
     }
   });
-  // FIX-OPSW-008 D-15: a kept payout request ends with the person: at sign-out, when someone else signs
-  // in, and when the page finds nobody signed in
+  // FIX-OPSW-008 D-15: a kept refund or payout request ends with the person: at sign-out, here or in
+  // another tab, when someone else signs in, and when the page finds nobody signed in
+  const tabs = otherTabs(() => {
+    releaseKeys.clear();
+    services.drafts.clear();
+    services.session.markExpired();
+  });
   services.session.onSignOut(() => {
     releaseKeys.clear();
+    tabs.tell();
   });
   services.session.subscribe((state) => {
     if (state.status === 'signed_out') releaseKeys.clear();

@@ -1,6 +1,6 @@
 import { type ApiFailure, classifyFailure } from '@fixora/api-client';
 
-import { MULTI_FACTOR_CODE, RECENT_SIGN_IN_CODE } from '../access';
+import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
 
 /**
@@ -26,8 +26,9 @@ export interface PaymentRefusal {
   /** The closed eligibility reasons of a refused payout. */
   readonly reasons?: readonly string[];
   /**
-   * The server answered this request for good: sending the same request again would change nothing.
-   * False when the outcome is not known, or when only the sign-in was refused (D-15).
+   * The server looked at this very request and answered it for good (D-15). False when the outcome is
+   * not known, and for a refusal given before the request was looked at (the sign-in, the access, the
+   * request rate): that one says nothing of an earlier attempt.
    */
   readonly settled: boolean;
 }
@@ -358,27 +359,25 @@ const COPY: Readonly<Record<string, RefusalCopy>> = Object.freeze({
   },
 });
 
-/** Client states in which the server may or may not have acted: the same request is sent again. */
-const UNKNOWN_OUTCOME: ReadonlySet<string> = new Set([
-  'timeout',
-  'offline',
-  'in_progress',
-  'rate_limited',
-  'unavailable',
-  'aborted',
-  'unexpected',
-  'session_expired',
-]);
-
-function isSettled(failure: ApiFailure): boolean {
-  if (failure.kind !== 'api') return false;
-  // a sign-in refusal comes before the request is looked at; the same request follows it
-  if (failure.code === RECENT_SIGN_IN_CODE || failure.code === MULTI_FACTOR_CODE) return false;
-  if (failure.status < 400 || failure.status >= 500 || failure.status === 401) return false;
+/**
+ * Whether the attempt that failed this way may still have been carried out: there was no answer, the
+ * server failed, or the same request is being worked on. Any other 4xx was refused before anything was
+ * written.
+ */
+export function mayHaveActed(failure: ApiFailure): boolean {
+  if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
   const state = classifyFailure(failure);
-  // a refusal this client does not know (`unexpected`) is still the server's answer when it is a 4xx
-  return state === 'unexpected' || !UNKNOWN_OUTCOME.has(state);
+  return state === 'in_progress' || state === 'timeout' || state === 'unavailable';
 }
+
+/**
+ * The server looks a request code up before Commerce runs: a request that was carried out is answered
+ * with its first answer. So a refusal of Commerce's own proves that no attempt of it was carried out.
+ */
+const isSettled = (failure: ApiFailure): boolean =>
+  failure.kind === 'api' &&
+  !mayHaveActed(failure) &&
+  (failure.code === 'VERSION_CONFLICT' || failure.code.startsWith('COMMERCE_'));
 
 export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
   const reference = failure.correlationId;

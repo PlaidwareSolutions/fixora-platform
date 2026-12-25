@@ -46,6 +46,9 @@ export const MOVES_NO_MONEY = 'This moves no money.';
 export const ASKED =
   'Asked. The outcome is not known yet: this page shows it once the provider answers.';
 
+export const ANSWER_UNREADABLE =
+  'The provider’s answer cannot be read, so it cannot be confirmed here.';
+
 /** What a confirmation did, from the server's own closed result. */
 export function confirmed(
   result: PaymentCommandResponse['result'] | PayoutCommandResponse['result'],

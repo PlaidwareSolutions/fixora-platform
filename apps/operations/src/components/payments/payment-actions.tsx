@@ -6,16 +6,20 @@ import { COMMAND_LABEL, DISPUTE_CLOSE_EFFECT, itemKind } from '../../lib/payment
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
 import type { CallAction, PaymentIntent, PaymentItem } from '../../lib/payments/offer';
 import {
+  type Asker,
+  askRefundAgain,
   capturePayment,
   closeItem,
   paymentScope,
   reconcilePayment,
   refundPayment,
 } from '../../lib/payments/payment-api';
+import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
 import { when } from '../review/labels';
 import {
+  ANSWER_UNREADABLE,
   ASKED,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
@@ -74,10 +78,65 @@ export function CaptureForm({ context, payment }: FormProps) {
   );
 }
 
-export function RefundForm({ context, payment }: FormProps) {
-  const scope = `${paymentScope(payment.id)}:refund`;
+/** What was typed for a refund, shared by the form and the request that is asked again. */
+function useRefundDraft(paymentId: string) {
+  const scope = `${paymentScope(paymentId)}:refund`;
   const reason = useReason(scope);
   const [typed, setTyped] = useDraft(`${scope}:amount`);
+  const forget = (): void => {
+    setTyped('');
+    reason.set('');
+  };
+  return { reason, typed, setTyped, forget };
+}
+
+/** The refunds already on the payment, so that the same one is not written twice by mistake. */
+const listed = ({ refunds }: StaffPaymentResponse): string =>
+  refunds.length === 0
+    ? ''
+    : ` This payment already lists a refund of ${refunds.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
+
+/**
+ * The same refund again (D-15). No read settles a request whose answer was lost: a refund on the
+ * record names no request code, so two refunds of one amount cannot be told apart. Only the server's
+ * answer to the same request does.
+ */
+export function RefundAgainForm({
+  context,
+  payment,
+  asker,
+  held,
+}: FormProps & { readonly asker: Asker; readonly held: HeldRefund }) {
+  const { forget } = useRefundDraft(payment.id);
+  const shown = amountText(held.amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id="payment-refund-again"
+      reportAs="ask_refund_again"
+      title={`Ask again to refund ${shown}`}
+      statement={`This sends your same request again: ${shown} back to the customer’s card. The server knows it is the same request, so the refund is never made twice. ${NEEDS_SIGN_IN}`}
+      valid={readAmount(held.amount) !== undefined}
+      send={() => askRefundAgain(context.deps, asker, payment.id, held)}
+      onOk={() => {
+        forget();
+        return ASKED;
+      }}
+    >
+      <p data-testid="kept-refund">
+        Your request to refund {shown} has no answer yet. This page cannot tell whether a refund
+        listed on it is yours, so no new refund can be written here until the server answers this
+        one.
+      </p>
+      <p>
+        Your reason: <span data-testid="kept-reason">{held.reason}</span>
+      </p>
+    </PaymentCommand>
+  );
+}
+
+export function RefundForm({ context, payment, asker }: FormProps & { readonly asker: Asker }) {
+  const { reason, typed, setTyped, forget } = useRefundDraft(payment.id);
   const amount = readTypedAmount(typed, payment.currency);
   const shown = amount === undefined ? undefined : formatAmount(amount);
   return (
@@ -86,7 +145,7 @@ export function RefundForm({ context, payment }: FormProps) {
       id="payment-refund"
       reportAs="refund"
       title="Refund the customer"
-      statement={`This asks the provider to send ${shown ?? 'nothing'} back to the customer’s card. The server refuses more than can still be refunded. A refund cannot be taken back, and a payment with a refund stops its payout. ${NEEDS_SIGN_IN}`}
+      statement={`This asks the provider to send ${shown ?? 'nothing'} back to the customer’s card. The server refuses more than can still be refunded. A refund cannot be taken back, and a payment with a refund stops its payout.${listed(payment)} ${NEEDS_SIGN_IN}`}
       valid={amount !== undefined && reason.valid}
       send={() =>
         amount === undefined
@@ -99,11 +158,10 @@ export function RefundForm({ context, payment }: FormProps) {
                 settled: true,
               },
             })
-          : refundPayment(context.deps, payment.id, payment.version, amount, reason.toSend)
+          : refundPayment(context.deps, asker, payment.id, payment.version, amount, reason.toSend)
       }
       onOk={() => {
-        setTyped('');
-        reason.set('');
+        forget();
         return ASKED;
       }}
     >
@@ -158,7 +216,7 @@ export function CallForm({
       }
       statement={
         confirm
-          ? `${found ?? 'The provider’s answer cannot be read, so it cannot be confirmed here.'} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
+          ? `${found ?? ANSWER_UNREADABLE} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
           : `This asks the provider what happened to the request of ${when(intent.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
       }
       valid={reason.valid && (!confirm || found !== undefined)}
@@ -178,7 +236,7 @@ export function CallForm({
         return confirm ? confirmed(data.result) : ASKED;
       }}
     >
-      {confirm ? <p data-testid="provider-found">{found}</p> : null}
+      {confirm ? <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p> : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

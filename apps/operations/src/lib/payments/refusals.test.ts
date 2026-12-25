@@ -162,7 +162,6 @@ describe('when a request is answered for good (D-15)', () => {
     ['COMMERCE_REQUEST_INVALID', 400],
     ['COMMERCE_PAYOUT_NOT_FOUND', 404],
     ['COMMERCE_ACTOR_NOT_PERMITTED', 403],
-    ['SOMETHING_NEW', 409],
   ])('%s (%i) is', (code, status) => {
     expect(paymentRefusalOf(api(code, {}, status)).settled).toBe(true);
   });
@@ -175,6 +174,10 @@ describe('when a request is answered for good (D-15)', () => {
     ['COMMERCE_PORT_UNAVAILABLE', 503],
     ['COMMERCE_WRITE_REJECTED', 500],
     ['SOMETHING_NEW', 502],
+    // refused before the request was looked at, or not known to be about it
+    ['SOMETHING_NEW', 409],
+    ['AUTH_FORBIDDEN', 403],
+    ['IDEMPOTENCY_KEY_REUSED', 409],
     ['RATE_LIMITED', 429],
   ])('%s (%i) is not', (code, status) => {
     expect(paymentRefusalOf(api(code, {}, status)).settled).toBe(false);

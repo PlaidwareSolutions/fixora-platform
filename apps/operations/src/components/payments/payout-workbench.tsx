@@ -38,6 +38,7 @@ import { type PaymentRead, usePayment, usePayout } from '../../lib/payments/use-
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import {
+  ANSWER_UNREADABLE,
   ASKED,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
@@ -205,7 +206,7 @@ function SettleForm({
       statement={
         confirm === undefined
           ? `This asks the provider what happened to the request of ${when(request.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
-          : `${found ?? 'The provider’s answer cannot be read, so it cannot be confirmed here.'} Confirming records it on this payout under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
+          : `${found ?? ANSWER_UNREADABLE} Confirming records it on this payout under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
       }
       valid={reason.valid && (confirm === undefined || found !== undefined)}
       send={() =>
@@ -226,7 +227,9 @@ function SettleForm({
         return confirmed(data.result);
       }}
     >
-      {found === undefined ? null : <p data-testid="provider-found">{found}</p>}
+      {confirm === undefined ? null : (
+        <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p>
+      )}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

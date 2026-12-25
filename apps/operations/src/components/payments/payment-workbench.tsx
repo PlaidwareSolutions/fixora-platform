@@ -14,12 +14,19 @@ import {
 } from '../../lib/payments/labels';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import { ACTION_KEY, callOffer, canClose, paymentOffer } from '../../lib/payments/offer';
-import { isUuid } from '../../lib/payments/payment-api';
+import { type Asker, isUuid } from '../../lib/payments/payment-api';
+import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
-import { CallForm, CaptureForm, CloseItemForm, RefundForm } from './payment-actions';
+import {
+  CallForm,
+  CaptureForm,
+  CloseItemForm,
+  RefundAgainForm,
+  RefundForm,
+} from './payment-actions';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 
@@ -180,15 +187,20 @@ export function PaymentBody({
   payment,
   context,
   notice,
+  keys = releaseKeys,
 }: {
   readonly payment: StaffPaymentResponse;
   readonly context: PaymentContext;
   readonly notice: ReactNode;
+  readonly keys?: Asker['keys'];
 }) {
-  const { permissions = [] } = useShell();
+  const { permissions = [], userId } = useShell();
   const holds = (action: keyof typeof ACTION_KEY): boolean =>
     permissions.includes(ACTION_KEY[action]);
-  const moneyAction = paymentOffer(payment.state);
+  const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
+  // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
+  const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
+  const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
   const calls = payment.intents.flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
@@ -242,8 +254,20 @@ export function PaymentBody({
         {moneyAction === 'capture' && holds('capture') ? (
           <CaptureForm key={payment.version} context={context} payment={payment} />
         ) : null}
-        {moneyAction === 'refund' && holds('refund') ? (
-          <RefundForm key={payment.version} context={context} payment={payment} />
+        {held !== undefined && asker !== undefined && holds('refund') ? (
+          <RefundAgainForm
+            key={`again:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            asker={asker}
+            held={held}
+          />
+        ) : null}
+        {held === undefined &&
+        asker !== undefined &&
+        moneyAction === 'refund' &&
+        holds('refund') ? (
+          <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}
       </section>
       <section aria-labelledby="timeline-title" data-section="timeline">

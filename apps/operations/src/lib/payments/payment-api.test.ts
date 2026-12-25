@@ -17,6 +17,7 @@ import {
 import { readTypedAmount } from './money';
 import {
   type PaymentDeps,
+  askRefundAgain,
   askReleaseAgain,
   capturePayment,
   closeItem,
@@ -124,7 +125,7 @@ describe('the commands: one route, a closed body and a request code each; none n
     if (amount === undefined) throw new Error('fixture');
     const { deps, seen, asker } = await setup(Array.from({ length: 9 }, () => ok({}, 202)));
     await capturePayment(deps, PAYMENT_ID, 3, 'why');
-    await refundPayment(deps, PAYMENT_ID, 3, amount, 'why');
+    await refundPayment(deps, asker, PAYMENT_ID, 3, amount, 'why');
     await reconcilePayment(deps, PAYMENT_ID, 3, OPERATION_ID, 'READ', 'why');
     await closeItem(deps, PAYMENT_ID, ITEM_ID, 1, 'why');
     await evaluatePayout(deps, PAYOUT_ID, 3);
@@ -225,16 +226,87 @@ describe('asking for a payout again (D-15)', () => {
     }
   });
 
-  it('is kept while the outcome is not known, or only the sign-in was refused', async () => {
+  it('is removed when the only attempt was refused before anything started', async () => {
+    for (const refusal of [
+      problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED'),
+      problem(403, 'AUTH_MULTI_FACTOR_REQUIRED'),
+      problem(403, 'AUTH_FORBIDDEN'),
+    ]) {
+      const { deps, items, asker } = await setup([refusal]);
+      const result = await releasePayout(deps, asker, PAYOUT_ID, 'release', 3, 'why');
+      expect(result.ok).toBe(false);
+      expect(items.size).toBe(0);
+    }
+  });
+
+  it('asked again, a refusal of the sign-in or the access keeps it', async () => {
+    for (const refusal of [
+      problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED'),
+      problem(403, 'AUTH_FORBIDDEN'),
+    ]) {
+      const { deps, keys, asker } = await setup(['lost', 'lost', 'lost', refusal]);
+      await releasePayout(deps, asker, PAYOUT_ID, 'release', 3, 'why');
+      const held = keys.read(PERSON_ID, PAYOUT_ID);
+      if (held === undefined) throw new Error('nothing kept');
+      await askReleaseAgain(deps, asker, PAYOUT_ID, held);
+      expect(keys.read(PERSON_ID, PAYOUT_ID)).toEqual(held);
+    }
+  });
+
+  it('is kept while an attempt has no answer', async () => {
     for (const responses of [
       ['lost', 'lost', 'lost'] as const,
       [problem(500, 'INTERNAL_ERROR')],
-      [problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED')],
+      // the first attempt got no answer; the refusal of the second says nothing of it
+      ['lost', problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED')] as const,
+      ['lost', problem(403, 'AUTH_FORBIDDEN')] as const,
     ]) {
       const { deps, keys, asker } = await setup([...responses]);
       const result = await releasePayout(deps, asker, PAYOUT_ID, 'release', 3, 'why');
       expect(result.ok).toBe(false);
       expect(keys.read(PERSON_ID, PAYOUT_ID)).toBeDefined();
     }
+  });
+});
+
+describe('asking for a refund again (D-15)', () => {
+  const fifty = () => {
+    const amount = readTypedAmount('50.00', 'USD');
+    if (amount === undefined) throw new Error('fixture');
+    return amount;
+  };
+
+  it('a lost refund is asked again with the same code and body, also at a newer version and after a reload', async () => {
+    const first = await setup(['lost', 'lost', 'lost', ok({ payment: payment() }, 202)]);
+    const { deps, asker, keys, seen, heldAtSend, items } = first;
+    expect((await refundPayment(deps, asker, PAYMENT_ID, 3, fifty(), 'why')).ok).toBe(false);
+    expect(heldAtSend).toEqual([1, 1, 1]);
+    const held = createReleaseKeys(() => ({
+      getItem: (name) => items.get(name) ?? null,
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    })).readRefund(PERSON_ID, PAYMENT_ID);
+    if (held === undefined) throw new Error('nothing kept');
+    expect(keys.read(PERSON_ID, PAYMENT_ID)).toBeUndefined();
+    const reloaded = { ...deps, drafts: createDraftStore(() => 1) };
+    expect((await askRefundAgain(reloaded, asker, PAYMENT_ID, held)).ok).toBe(true);
+    expect(new Set(seen.map(keyOf)).size).toBe(1);
+    expect(new Set(seen.map((s) => JSON.stringify(s.body))).size).toBe(1);
+    // answered: nothing is left to ask about
+    expect(items.size).toBe(0);
+  });
+
+  it('the server’s refusal of the request itself settles it', async () => {
+    const { deps, asker, keys, items } = await setup([
+      'lost',
+      'lost',
+      'lost',
+      problem(409, 'VERSION_CONFLICT', { current_version: 4 }),
+    ]);
+    await refundPayment(deps, asker, PAYMENT_ID, 3, fifty(), 'why');
+    const held = keys.readRefund(PERSON_ID, PAYMENT_ID);
+    if (held === undefined) throw new Error('nothing kept');
+    expect((await askRefundAgain(deps, asker, PAYMENT_ID, held)).ok).toBe(false);
+    expect(items.size).toBe(0);
   });
 });

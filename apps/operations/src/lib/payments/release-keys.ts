@@ -1,18 +1,21 @@
 import type { StaffPayoutResponse } from '@fixora/api-client';
 
+import { type amountToSend, readAmount } from './money';
+
 /**
  * The one thing these screens keep in the browser (FIX-OPSW-008 D-15): the request code of a payout
- * release that has no final answer, with exactly what must be sent beside it for the server to
- * recognise it (the version and the reason). A release can stay pending when the server's safety reads
- * gave no answer; only the same person asking again with the same code moves it on, and a page reload
- * would otherwise lose the code.
+ * release or a refund that has no final answer, with exactly what must be sent beside it for the
+ * server to recognise it (the version, the reason and a refund's amount). A release can stay pending
+ * when the server's safety reads gave no answer, and an answer can be lost on its way; only asking
+ * again with the same code is sure not to be a second one, and a page reload would lose the code.
  *
- * Session storage only, so it lives in this tab and nowhere else. It is removed as soon as the request
- * is answered for good, and at sign-out or when the person changes (`app-context.tsx`). It never goes in
- * a URL, a log or a report, and no screen shows it.
+ * Session storage only, so it lives in this tab (a tab opened from it starts with a copy). It is
+ * removed as soon as the request is answered for good, and at sign-out, in the other tabs too, or when
+ * the person changes (`app-context.tsx`). It never goes in a URL, a log or a report, and no screen
+ * shows the code. A storage that refuses is replaced by this page's memory, which a reload empties.
  */
 
-export const RELEASE_KEYS_ITEM = 'fixora.ops.pending-releases';
+export const RELEASE_KEYS_ITEM = 'fixora.ops.pending-requests';
 
 export type ReleaseKind = 'release' | 'retry';
 
@@ -24,10 +27,23 @@ export interface HeldRelease {
   readonly reason: string;
 }
 
+export interface HeldRefund {
+  readonly kind: 'refund';
+  readonly key: string;
+  /** The payment's version the request was made at. */
+  readonly version: number;
+  readonly amount: ReturnType<typeof amountToSend>;
+  readonly reason: string;
+}
+
+export type HeldRequest = HeldRelease | HeldRefund;
+type Requests = Readonly<Record<string, HeldRequest>>;
+
 interface Stored {
   /** The person who asked; another person never reads the entries. */
   readonly person: string;
-  readonly payouts: Readonly<Record<string, HeldRelease>>;
+  /** By the identifier of the payout or the payment. */
+  readonly requests: Requests;
 }
 
 type TabStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -43,9 +59,11 @@ function tabStorage(): TabStorage | undefined {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isHeld = (value: unknown): value is HeldRelease =>
+const isHeld = (value: unknown): value is HeldRequest =>
   isRecord(value) &&
-  (value.kind === 'release' || value.kind === 'retry') &&
+  (value.kind === 'release' ||
+    value.kind === 'retry' ||
+    (value.kind === 'refund' && readAmount(value.amount) !== undefined)) &&
   typeof value.key === 'string' &&
   value.key !== '' &&
   typeof value.version === 'number' &&
@@ -53,16 +71,20 @@ const isHeld = (value: unknown): value is HeldRelease =>
 
 export interface ReleaseKeys {
   read(person: string, payoutId: string): HeldRelease | undefined;
-  keep(person: string, payoutId: string, held: HeldRelease): void;
-  remove(payoutId: string): void;
-  /** Drops an entry the payout, as just read, no longer needs. */
+  readRefund(person: string, paymentId: string): HeldRefund | undefined;
+  keep(person: string, recordId: string, held: HeldRequest): void;
+  remove(recordId: string): void;
+  /** Drops an entry the payout, as just read, no longer needs. A refund's has no such rule. */
   reconcile(person: string, payout: StaffPayoutResponse): void;
   clear(): void;
 }
 
-/** Every failure of the storage means "nothing is kept": it never stops a screen or a request. */
+/** A failure of the storage never stops a screen or a request. */
 export function createReleaseKeys(storage: () => TabStorage | undefined = tabStorage): ReleaseKeys {
+  /** What the storage refused to hold. */
+  let memory: Stored | undefined;
   const clear = (): void => {
+    memory = undefined;
     try {
       storage()?.removeItem(RELEASE_KEYS_ITEM);
     } catch {
@@ -70,17 +92,18 @@ export function createReleaseKeys(storage: () => TabStorage | undefined = tabSto
     }
   };
   const load = (): Stored | undefined => {
+    if (memory !== undefined) return memory;
     try {
       const text = storage()?.getItem(RELEASE_KEYS_ITEM) ?? null;
       if (text === null) return undefined;
       const value: unknown = JSON.parse(text);
-      if (!isRecord(value) || typeof value.person !== 'string' || !isRecord(value.payouts)) {
+      if (!isRecord(value) || typeof value.person !== 'string' || !isRecord(value.requests)) {
         return undefined;
       }
       return {
         person: value.person,
-        payouts: Object.fromEntries(
-          Object.entries(value.payouts).filter((e): e is [string, HeldRelease] => isHeld(e[1])),
+        requests: Object.fromEntries(
+          Object.entries(value.requests).filter((e): e is [string, HeldRequest] => isHeld(e[1])),
         ),
       };
     } catch {
@@ -88,40 +111,56 @@ export function createReleaseKeys(storage: () => TabStorage | undefined = tabSto
     }
   };
   const save = (stored: Stored): void => {
-    if (Object.keys(stored.payouts).length === 0) {
+    if (Object.keys(stored.requests).length === 0) {
       clear();
       return;
     }
     try {
-      storage()?.setItem(RELEASE_KEYS_ITEM, JSON.stringify(stored));
+      const tab = storage();
+      if (tab === undefined) {
+        memory = stored;
+        return;
+      }
+      tab.setItem(RELEASE_KEYS_ITEM, JSON.stringify(stored));
+      memory = undefined;
     } catch {
-      // full or refused: the request is still sent; only a reload cannot ask again
+      // full or refused: this page still asks again; only a reload cannot
+      memory = stored;
     }
   };
-  const payoutsOf = (person: string): Readonly<Record<string, HeldRelease>> => {
+  const requestsOf = (person: string): Requests => {
     const stored = load();
     if (stored === undefined) return {};
-    if (stored.person === person) return stored.payouts;
+    if (stored.person === person) return stored.requests;
     // another person's entries never outlive them
     clear();
     return {};
   };
-  const without = (payouts: Readonly<Record<string, HeldRelease>>, payoutId: string) =>
-    Object.fromEntries(Object.entries(payouts).filter(([id]) => id !== payoutId));
+  const requestOf = (person: string, id: string): HeldRequest | undefined => {
+    const requests = requestsOf(person);
+    return Object.hasOwn(requests, id) ? requests[id] : undefined;
+  };
 
   const keys: ReleaseKeys = {
     read(person, payoutId) {
-      const payouts = payoutsOf(person);
-      return Object.hasOwn(payouts, payoutId) ? payouts[payoutId] : undefined;
+      const held = requestOf(person, payoutId);
+      return held === undefined || held.kind === 'refund' ? undefined : held;
     },
-    keep(person, payoutId, held) {
-      save({ person, payouts: { ...payoutsOf(person), [payoutId]: held } });
+    readRefund(person, paymentId) {
+      const held = requestOf(person, paymentId);
+      return held?.kind === 'refund' ? held : undefined;
     },
-    remove(payoutId) {
+    keep(person, recordId, held) {
+      save({ person, requests: { ...requestsOf(person), [recordId]: held } });
+    },
+    remove(recordId) {
       const stored = load();
-      if (stored !== undefined) {
-        save({ person: stored.person, payouts: without(stored.payouts, payoutId) });
-      }
+      if (stored === undefined) return;
+      const { person, requests } = stored;
+      save({
+        person,
+        requests: Object.fromEntries(Object.entries(requests).filter(([id]) => id !== recordId)),
+      });
     },
     reconcile(person, payout) {
       const held = keys.read(person, payout.id);

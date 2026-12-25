@@ -1048,6 +1048,12 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **What would close it.** A limit, before any screen shows many payments at once.
 - **Placeholder.** None needed now: each screen opens one payment.
 
+### G-OPSW-008-6 A refund on the record does not name the request that made it (lead; Commerce; review of #757)
+
+- **Gap.** `getPaymentAsStaff` answers each refund and provider request with identifiers the server made. The browser knows only its own `Idempotency-Key`. So after a lost answer no read can tell a person's refund from another one of the same amount.
+- **What would close it.** The staff read names, for the person who asked, which refund their request made, for example by a client reference recorded with the refund.
+- **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
+
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
 Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.

@@ -14,8 +14,14 @@ import type { Money } from '@fixora/money';
 import { type DispatchDeps, keyed, readCall, submitCommand } from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
-import { type PaymentRefusal, paymentRefusalOf } from './refusals';
-import type { HeldRelease, ReleaseKeys, ReleaseKind } from './release-keys';
+import { type PaymentRefusal, mayHaveActed, paymentRefusalOf } from './refusals';
+import type {
+  HeldRefund,
+  HeldRelease,
+  HeldRequest,
+  ReleaseKeys,
+  ReleaseKind,
+} from './release-keys';
 
 /**
  * Every call the payment screens make (FIX-OPSW-008 D-2, D-3): Commerce's own staff reads and commands,
@@ -100,19 +106,6 @@ export function capturePayment(
   );
 }
 
-export function refundPayment(
-  deps: PaymentDeps,
-  paymentId: string,
-  version: number,
-  amount: Money,
-  reason: string,
-): Promise<PaymentResult<PaymentCommandResponse>> {
-  const body = { expected_version: version, amount: amountToSend(amount), reason };
-  return submit(deps, `${paymentScope(paymentId)}:refund`, body, (intent) =>
-    deps.api.call('refundPayment', { params: { paymentId }, body, ...keyed(intent) }),
-  );
-}
-
 /** Asks the provider what happened to one request (`READ`), or confirms its shown answer. */
 export function reconcilePayment(
   deps: PaymentDeps,
@@ -186,7 +179,88 @@ export interface Asker {
   readonly keys: ReleaseKeys;
 }
 
-async function sendRelease(
+/**
+ * Sends a request that must never be made twice, and keeps it until it is answered for good (D-15).
+ * `key` is the code of the kept request being asked again; undefined for a new one.
+ */
+async function sendKept<T>(
+  deps: PaymentDeps,
+  asker: Asker,
+  record: { readonly id: string; readonly scope: string },
+  body: unknown,
+  keep: (key: string) => HeldRequest,
+  key: string | undefined,
+  send: (intent: Intent) => Promise<ApiResult<T>>,
+): Promise<PaymentResult<T>> {
+  const { id, scope } = record;
+  // a kept request is sent again under its own code, whatever this page still remembers
+  if (key !== undefined) deps.drafts.forgetIntent(scope);
+  const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () =>
+    key === undefined ? createIntent() : { ...createIntent(), idempotencyKey: key },
+  );
+  // kept before it is sent: a page that goes away mid-request can still ask again
+  asker.keys.keep(asker.person, id, keep(intent.idempotencyKey));
+  let unanswered = key !== undefined;
+  const result = await submit(deps, scope, body, async (sent) => {
+    const answer = await send(sent);
+    if (!answer.ok && mayHaveActed(answer.failure)) unanswered = true;
+    return answer;
+  });
+  // refused before anything started, with no earlier attempt in doubt: nothing is left to ask about
+  if (!result.ok && (result.refusal.settled || !unanswered)) asker.keys.remove(id);
+  return result;
+}
+
+function sendRefund(
+  deps: PaymentDeps,
+  asker: Asker,
+  paymentId: string,
+  held: Omit<HeldRefund, 'key'>,
+  key: string | undefined,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: held.version, amount: held.amount, reason: held.reason };
+  return sendKept(
+    deps,
+    asker,
+    { id: paymentId, scope: `${paymentScope(paymentId)}:refund` },
+    body,
+    (code) => ({ ...held, key: code }),
+    key,
+    (sent) => deps.api.call('refundPayment', { params: { paymentId }, body, ...keyed(sent) }),
+  ).then((result) => {
+    // the server has recorded it: the page shows it and asks the provider about it from here on
+    if (result.ok) asker.keys.remove(paymentId);
+    return result;
+  });
+}
+
+/** A new refund. Never called while an earlier one of the payment may be unanswered. */
+export const refundPayment = (
+  deps: PaymentDeps,
+  asker: Asker,
+  paymentId: string,
+  version: number,
+  amount: Money,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> =>
+  sendRefund(
+    deps,
+    asker,
+    paymentId,
+    { kind: 'refund', version, amount: amountToSend(amount), reason },
+    undefined,
+  );
+
+/** The same refund again: the same code and the same body, so it is never a second refund (D-15). */
+export const askRefundAgain = (
+  deps: PaymentDeps,
+  asker: Asker,
+  paymentId: string,
+  held: HeldRefund,
+): Promise<PaymentResult<PaymentCommandResponse>> =>
+  sendRefund(deps, asker, paymentId, held, held.key);
+
+function sendRelease(
   deps: PaymentDeps,
   asker: Asker,
   payoutId: string,
@@ -195,22 +269,19 @@ async function sendRelease(
 ): Promise<PaymentResult<PayoutCommandResponse>> {
   const { kind, version, reason } = held;
   const body = { expected_version: version, reason };
-  const scope = `${payoutScope(payoutId)}:${kind}`;
-  // a kept request is sent again under its own code, whatever this page still remembers
-  if (key !== undefined) deps.drafts.forgetIntent(scope);
-  const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () =>
-    key === undefined ? createIntent() : { ...createIntent(), idempotencyKey: key },
-  );
-  // kept before it is sent: a page that goes away mid-request can still ask again (D-15)
-  asker.keys.keep(asker.person, payoutId, { ...held, key: intent.idempotencyKey });
   const params = { payoutId };
-  const result = await submit(deps, scope, body, (sent) =>
-    kind === 'release'
-      ? deps.api.call('releasePayout', { params, body, ...keyed(sent) })
-      : deps.api.call('retryFailedPayout', { params, body, ...keyed(sent) }),
+  return sendKept(
+    deps,
+    asker,
+    { id: payoutId, scope: `${payoutScope(payoutId)}:${kind}` },
+    body,
+    (code) => ({ ...held, key: code }),
+    key,
+    (sent) =>
+      kind === 'release'
+        ? deps.api.call('releasePayout', { params, body, ...keyed(sent) })
+        : deps.api.call('retryFailedPayout', { params, body, ...keyed(sent) }),
   );
-  if (!result.ok && result.refusal.settled) asker.keys.remove(payoutId);
-  return result;
 }
 
 /** A new release or retry. Never called while an earlier request of the payout may be unanswered. */

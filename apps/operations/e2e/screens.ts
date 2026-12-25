@@ -91,6 +91,8 @@ export interface ScreenRow {
    * addresses carry (the page's own identifier), so a record logged or sent as it came is found too.
    */
   readonly recordText: readonly string[];
+  /** The one address that may carry one of these texts: the link to that record, and only its path. */
+  readonly recordLink?: { readonly text: string; readonly path: string };
 }
 
 /** A field and what to type in it, or to choose when it is a list. */
@@ -267,8 +269,9 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: () => new SearchStub().handler,
     type: { field: '#ops-search-text', text: WO_ID, press: 'Search' },
     ready: '[data-kind="WORK_ORDER"]',
-    // not the identifier: a payment's link names it, and the browser fetches that page ahead
-    recordText: ['IN_PROGRESS', 'AUTHORIZED'],
+    recordText: [WO_ID, 'AUTHORIZED'],
+    // the found payment's own link, which the browser fetches ahead
+    recordLink: { text: WO_ID, path: `/ops/payments/${WO_ID}` },
   },
   {
     page: '/ops/ai-review',

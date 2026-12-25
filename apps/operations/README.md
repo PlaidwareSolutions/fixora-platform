@@ -277,11 +277,14 @@ same request is sent with the same key.
   closed a dispute item of a payout sees the button and the server's `SECOND_PERSON_NEEDED` refusal in
   words: the screen does not work out that rule.
 - **The one thing kept in the browser** (`src/lib/payments/release-keys.ts`): the request key of a payout
-  release with no final answer, with its version and reason, in this tab's `sessionStorage`
-  (`fixora.ops.pending-releases`), bound to the person. The server recognises the request only by that key,
-  so "Ask again" works after a reload and never makes a second release. It is removed when the request is
-  answered for good, and at sign-out or a person change; it is never in a URL, a log or a report. Without
-  it a pending release waits for a person and has no button.
+  release or a refund with no final answer, with its version and reason (and a refund's amount), in this
+  tab's `sessionStorage` (`fixora.ops.pending-requests`), bound to the person. The server recognises the
+  request only by that key, so "Ask again" works after a reload and never makes a second release or refund;
+  until it is answered no new one can be written beside it. It is removed when the request is answered for
+  good, and at sign-out (here or in another tab) or a person change; it is never in a URL, a log or a
+  report. Without it a pending release waits for a person and has no button.
+- **A lost refund is settled only by the server's answer to the same request,** never by a read: a refund on
+  the record names no request, so two of one amount cannot be told apart (G-OPSW-008-6).
 
 Rule R-1 applies: on stubs only, test money only.
 
@@ -374,7 +377,7 @@ no data and no text about a person; protected data is read through the API, whic
 The application's server keeps the provider session (ADR-0013 option C, FIX-SEC-005; see "The
 backend-for-frontend" above); the browser holds only the HttpOnly cookie. Fixora code writes nothing to
 `localStorage`, a script-readable cookie, a URL, a log or a report, and nothing to `sessionStorage` but the
-request key of a payout release with no final answer (FIX-OPSW-008, above; the development fixture also
+request key of a payout release or a refund with no final answer (FIX-OPSW-008, above; the development fixture also
 keeps its test token there) (`src/lib/source-scan.test.ts`, `@fixora/staff-shell` `reporting.ts`). Staff sessions
 are started at 8 hours (OD-HO-001-04 item 7) and the server refuses an older one (FIX-SEC-004 Part 1,
 OD-OPSW-001-04 option (a)). Only the email-code method is offered, with the authenticator app as the
@@ -457,7 +460,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `generate_candidates`, `offer`, `take_over`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
-`ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`.
+`ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
+`ask_refund_again`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

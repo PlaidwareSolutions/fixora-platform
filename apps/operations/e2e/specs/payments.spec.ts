@@ -36,8 +36,12 @@ import {
  */
 
 const REFUSED_STATUS = /Failed to load resource/;
-const KEPT = 'fixora.ops.pending-releases';
+const KEPT = 'fixora.ops.pending-requests';
 const REASON = 'Checked the finished work';
+const UNAVAILABLE = {
+  status: 503,
+  body: { error: { code: 'SERVICE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+};
 
 async function enter(page: Page, ps: PaymentStub, path: string, me: MeAnswer = PAYMENTS_ME) {
   const stubs = await stub(page, me);
@@ -188,6 +192,8 @@ test('charge: the amount and effect first, a reason, one server command; an unkn
   await expect(page.getByTestId('payment-state')).toHaveText(
     'Asked to charge, the outcome is not known yet',
   );
+  // the panel is gone: the focus is on the answer, not lost
+  await expect(page.locator('div:focus > [data-testid="done"]')).toBeVisible();
   await expect(page.getByTestId('charged')).toHaveText('Nothing');
   await expect(page.locator('main')).not.toContainText(/was charged|success/i);
   expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
@@ -409,6 +415,297 @@ test('a reader sees the record and no action; an unknown payment says so', async
   noViolations(ps);
 });
 
+// a refund with no answer --------------------------------------------------------------------------
+
+/** What makes the page read the payment again, each with the version the lost refund moved on. */
+const READ_AGAIN: readonly (readonly [string, (page: Page) => Promise<unknown>])[] = [
+  [
+    'the tab is left and shown again',
+    (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+  ],
+  ['Refresh', (page) => page.getByRole('button', { name: 'Refresh' }).click()],
+  [
+    'offline and back online',
+    async (page) => {
+      await page.context().setOffline(true);
+      await expect(page.getByTestId('offline')).toBeVisible();
+      await page.context().setOffline(false);
+      await expect(page.getByTestId('offline')).toHaveCount(0);
+    },
+  ],
+  ['a page reload', (page) => page.reload()],
+];
+
+async function askRefund(page: Page, typed = '50.00'): Promise<void> {
+  await panel(page, 'payment-refund')
+    .getByLabel(/Amount to refund/)
+    .fill(typed);
+  await giveReason(page, 'payment-refund');
+  await confirm(page, 'payment-refund');
+}
+
+for (const [name, readAgain] of READ_AGAIN) {
+  test(`a refund whose answer is lost is made once: ${name}, then confirmed again`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = new PaymentStub();
+    ps.payments = [captured(1)];
+    ps.loseAnswers = 3;
+    await enter(page, ps, paymentPath(1));
+    await askRefund(page);
+    await expect(refusal(page)).toContainText('its result is not known');
+    const reads = ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length;
+    await readAgain(page);
+    await expect
+      .poll(() => ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length)
+      .toBeGreaterThan(reads);
+    // the page shows the refund the server made, and still offers no second one beside it
+    await expect(page.getByTestId('refunds')).toContainText('$50.00: asked for');
+    if ((await panel(page, 'payment-refund').count()) > 0) {
+      if (name === 'a page reload') await askRefund(page);
+      else await confirm(page, 'payment-refund');
+    } else {
+      await expect(page.getByTestId('kept-refund')).toContainText('$50.00');
+      await expect(page.getByTestId('kept-reason')).toHaveText(REASON);
+      await axe(page);
+      await confirm(page, 'payment-refund-again');
+    }
+    await expect(done(page)).toContainText('The outcome is not known yet');
+    const sent = ps.requestsTo(/\/refunds$/);
+    expect(ps.payment(1).refunds, 'refunds the server made').toHaveLength(1);
+    expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+    expect(new Set(sent.map((r) => JSON.stringify(r.body))).size).toBe(1);
+    // answered: a new refund can be written again, from an empty form
+    await expect(panel(page, 'payment-refund-again')).toHaveCount(0);
+    await expect(panel(page, 'payment-refund').getByLabel(/Amount to refund/)).toHaveValue('');
+    expect(await kept(page)).toBeNull();
+    noViolations(ps);
+  });
+}
+
+test('a refund of the same amount by somebody else does not settle a lost one', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.failAll = { match: /^POST .*\/refunds$/, answer: UNAVAILABLE };
+  await enter(page, ps, paymentPath(1));
+  await askRefund(page);
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'unavailable');
+  // the request never arrived; a colleague refunds $50.00 meanwhile
+  ps.failAll = undefined;
+  const now = ps.payment(1);
+  now.version += 1;
+  now.refunds = [
+    {
+      id: operationId(91),
+      payment_id: now.id,
+      amount: usd(5000),
+      status: 'REQUESTED',
+      requested_at: '2026-12-21T09:30:00.000Z',
+      completed_at: null,
+    },
+  ];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('refunds')).toContainText('$50.00: asked for');
+  await expect(panel(page, 'payment-refund')).toHaveCount(0);
+  await expect(panel(page, 'payment-refund-again')).toContainText(
+    'cannot tell whether a refund listed on it is yours',
+  );
+  // the server's answer to the same request settles it: refused, so nothing of it was done
+  await confirm(page, 'payment-refund-again');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
+  await expect(panel(page, 'payment-refund-again')).toHaveCount(0);
+  await expect(panel(page, 'payment-refund').getByLabel(/Amount to refund/)).toHaveValue('50.00');
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  // a new one says that a refund is already there
+  await review(page, 'payment-refund').click();
+  await expect(page.getByTestId('payment-refund-statement')).toContainText(
+    'already lists a refund of $50.00',
+  );
+  noViolations(ps);
+});
+
+test('a refund refused only for the sign-in started nothing: the form is back with what was typed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.recentSignIn = false;
+  ps.payments = [captured(1)];
+  await enter(page, ps, paymentPath(1));
+  await askRefund(page);
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  expect(await kept(page)).toBeNull();
+  ps.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(panel(page, 'payment-refund-again')).toHaveCount(0);
+  await expect(panel(page, 'payment-refund').getByLabel(/Amount to refund/)).toHaveValue('50.00');
+  await confirm(page, 'payment-refund');
+  await expect(done(page)).toBeVisible();
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('a sign-in refusal while an earlier attempt is unanswered keeps the request', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.loseAnswers = 3;
+  await enter(page, ps, paymentPath(1));
+  await askRefund(page);
+  await expect(panel(page, 'payment-refund-again')).toBeVisible();
+  ps.recentSignIn = false;
+  await confirm(page, 'payment-refund-again');
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  ps.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(panel(page, 'payment-refund')).toHaveCount(0);
+  await confirm(page, 'payment-refund-again');
+  await expect(done(page)).toBeVisible();
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  noViolations(ps);
+});
+
+// a release refused, two tabs, and what switches an action off --------------------------------------
+
+test('a release refused only for the sign-in can be written again, with another reason', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.recentSignIn = false;
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  ps.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(panel(page, 'payout-ask-again')).toHaveCount(0);
+  await expect(panel(page, 'payout-release').getByLabel('Reason (required)')).toHaveValue(REASON);
+  await giveReason(page, 'payout-release', 'A better reason');
+  await confirm(page, 'payout-release');
+  await expect(done(page)).toBeVisible();
+  expect(ps.requestsTo(/\/release$/).at(-1)?.body).toMatchObject({ reason: 'A better reason' });
+  expect(ps.payout(1).release_requests).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('sign-out in one tab removes the copy of the kept request a tab opened from it holds', async ({
+  page,
+  context,
+}) => {
+  const ps = new PaymentStub();
+  ps.safetyReadsFail = true;
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  // both tabs talk to the same stand-in server
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(panel(page, 'payout-ask-again')).toBeVisible();
+  const opening = context.waitForEvent('page');
+  await page.evaluate(() => {
+    window.open(window.location.href);
+  });
+  const other = await opening;
+  await expect(other.getByTestId('kept-reason')).toHaveText(REASON);
+  expect(await kept(other)).not.toBeNull();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Work email')).toBeVisible();
+  await expect(other.getByTestId('kept-reason')).toHaveCount(0);
+  await expect(other.getByLabel('Work email')).toBeVisible();
+  expect(await kept(other)).toBeNull();
+});
+
+test('a failed re-read switches the actions of both pages off until the record can be read', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  await enter(page, ps, paymentPath(1));
+  for (const [path, id] of [
+    [paymentPath(1), 'payment-refund'],
+    [payoutPath(1), 'payout-release'],
+  ] as const) {
+    if (id === 'payout-release') await page.goto(path);
+    else
+      await panel(page, id)
+        .getByLabel(/Amount to refund/)
+        .fill('50.00');
+    await giveReason(page, id);
+    await review(page, id).click();
+    const button = panel(page, id).getByRole('button', { name: /^Confirm: / });
+    await expect(button).toBeEnabled();
+    ps.failAll = { match: /^GET .*\/(payments|payouts)\/[^/]+$/, answer: UNAVAILABLE };
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.locator('main [data-refusal="unavailable"]').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    await expect(button).toBeDisabled();
+    ps.failAll = undefined;
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(button).toBeEnabled();
+  }
+  expect(posts(ps)).toHaveLength(0);
+});
+
+test('an answer of the provider that cannot be read is not confirmed', async ({ page }) => {
+  const ps = new PaymentStub();
+  ps.payments = [
+    stubPayment(1, {
+      state: 'CAPTURE_PENDING',
+      intents: [
+        stubIntent(1, {
+          provider_answer: {
+            status: 'CONFIRMED',
+            amount: { amount_minor: 1.5, currency: 'USD' },
+            needs_confirmation: true,
+          },
+        }),
+      ],
+    }),
+  ];
+  await enter(page, ps, paymentPath(1));
+  const id = `confirm-${operationId(1)}`;
+  await expect(panel(page, id)).toBeVisible();
+  await giveReason(page, id);
+  await expect(review(page, id)).toBeDisabled();
+  await expect(page.getByTestId('provider-found')).toContainText('cannot be read');
+  // the same page with an answer that can be read
+  const [intent] = ps.payment(1).intents;
+  if (intent === undefined) throw new Error('no request');
+  ps.payment(1).intents = [
+    { ...intent, provider_answer: { ...intent.provider_answer, amount: usd(30000) } },
+  ];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('provider-found')).toContainText('with the amount $300.00');
+  await expect(review(page, id)).toBeEnabled();
+  // a payout's request, the same
+  const answered = stubRelease(1, {
+    provider_answer: {
+      status: 'CONFIRMED',
+      amount: { amount_minor: 1.5, currency: 'USD' },
+      needs_confirmation: true,
+    },
+  });
+  ps.payouts = [
+    stubPayout(1, { state: 'RELEASE_PENDING', version: 4, release_requests: [answered] }),
+  ];
+  await page.goto(payoutPath(1));
+  await expect(page.getByTestId('provider-found')).toContainText('cannot be read');
+  await giveReason(page, 'payout-confirm');
+  await expect(review(page, 'payout-confirm')).toBeDisabled();
+  expect(posts(ps)).toHaveLength(0);
+});
+
 // a payout ----------------------------------------------------------------------------------------
 
 test('a payout is checked: what does not hold is said in words, and nothing is sent', async ({
@@ -563,6 +860,8 @@ test('a release that was made while its answer was lost is found again, and made
   await giveReason(page, 'payout-release');
   await confirm(page, 'payout-release');
   await expect(refusal(page)).toContainText('its result is not known');
+  // the panel was replaced: the focus is on the notice, not lost
+  await expect(page.locator('div:focus > [data-refusal]')).toBeVisible();
   await confirm(page, 'payout-ask-again');
   await expect(done(page)).toContainText('The outcome is not known yet');
   await expect(page.getByTestId('payout-state')).toHaveText(

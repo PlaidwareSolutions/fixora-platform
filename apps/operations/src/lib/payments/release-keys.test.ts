@@ -99,16 +99,23 @@ describe('the kept request', () => {
     };
     for (const storage of [() => undefined, () => refuses]) {
       const keys = createReleaseKeys(storage);
+      // this page still knows it, so no second request is offered beside it
+      keys.keep(PERSON_ID, PAYOUT_ID, HELD);
+      expect(keys.read(PERSON_ID, PAYOUT_ID)).toEqual(HELD);
+      expect(keys.read(OTHER, PAYOUT_ID)).toBeUndefined();
       keys.keep(PERSON_ID, PAYOUT_ID, HELD);
       keys.remove(PAYOUT_ID);
+      expect(keys.read(PERSON_ID, PAYOUT_ID)).toBeUndefined();
+      keys.keep(PERSON_ID, PAYOUT_ID, HELD);
       keys.clear();
       expect(keys.read(PERSON_ID, PAYOUT_ID)).toBeUndefined();
     }
     for (const text of [
       'not json',
       '[]',
-      '{"person":7,"payouts":{}}',
-      JSON.stringify({ person: PERSON_ID, payouts: { [PAYOUT_ID]: { ...HELD, key: '' } } }),
+      '{"person":7,"requests":{}}',
+      JSON.stringify({ person: PERSON_ID, requests: { [PAYOUT_ID]: { ...HELD, key: '' } } }),
+      JSON.stringify({ person: PERSON_ID, requests: { [PAYOUT_ID]: { ...HELD, kind: 'refund' } } }),
     ]) {
       const { items, storage } = memory();
       items.set(RELEASE_KEYS_ITEM, text);
