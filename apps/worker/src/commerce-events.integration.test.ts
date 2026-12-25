@@ -73,6 +73,9 @@ const REGISTERED = contracts.registry.events
   .filter((entry) => entry.owner === 'commerce' && entry.status === 'registered')
   .map((entry) => `${entry.eventType}@${String(entry.version)}`);
 
+/** Registered and readable everywhere first; nothing starts it before the second part of G-COM-004-1 step 3. */
+const NOT_STARTED_YET = ['fixora.commerce.payment_authorization_voided@1'];
+
 const usd = (minor: bigint): Money => money(minor, 'USD');
 const PRICE = usd(10_000n);
 const CARD_FEE = usd(320n);
@@ -550,7 +553,9 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       events.map((event) => `${event.eventType}@${String(event.version)}`);
     const published = keys(COMMERCE_PUBLISHED_EVENTS);
     expect(Object.keys(CASES).sort()).toEqual([...published].sort());
-    expect([...published, ...keys(RETIRED_COMMERCE_EVENTS)].sort()).toEqual([...REGISTERED].sort());
+    expect([...published, ...keys(RETIRED_COMMERCE_EVENTS), ...NOT_STARTED_YET].sort()).toEqual(
+      [...REGISTERED].sort(),
+    );
   });
 
   test.each(Object.keys(CASES))(
