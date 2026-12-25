@@ -261,4 +261,4 @@ Tier STANDARD: Operations client only, no server change, no migration. The runbo
 
 **Broken by hand, each found by a named unit test:** the typed time read in another time zone; an end before its start; the person's removals applied without looking at the list; a time already in the list added twice; only the added times sent; the section offered for a rejected technician; no version in the request; the operation not forwarded.
 
-**Found by the keyboard test of `baseline.spec.ts`:** the calendar button inside a date and time field is a Tab stop, and it showed no focus. `globals.css` now marks the field while any part of it has the focus, on every screen.
+**Found by the keyboard test of `baseline.spec.ts`:** the calendar button inside a date and time field is a Tab stop, and it showed no focus. **Not fixed yet:** a rule in `globals.css` was tried, and the test still fails.
