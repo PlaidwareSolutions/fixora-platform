@@ -593,7 +593,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 - `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
 - `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
 
-**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference: each caught and restored. Not caught on their own: the call's record as a second source, which only matters for an answer saved before amounts were kept, and skipping an answer that it was not made, which names nothing to compare.
+**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference, and both rules for an answer saved before amounts were kept: each caught and restored. Not caught: skipping an answer that it was not made, which names nothing to compare.
 
 **Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
 
