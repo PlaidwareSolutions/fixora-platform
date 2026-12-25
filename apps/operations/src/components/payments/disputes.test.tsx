@@ -5,6 +5,7 @@ import { PERSON_ID, payment } from '../../lib/payments/fixtures';
 import type { PaymentDeps } from '../../lib/payments/payment-api';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import { ASKER_CANNOT_SEND } from './dispute-check';
 import { PaymentBody } from './payment-workbench';
 
 /** The check of the disputes on a payment's page (FIX-OPSW-008; G-COM-005-5). */
@@ -43,6 +44,11 @@ it('is offered with payment.reconcile only, and says so to others', () => {
   expect(others).not.toContain(BUTTON);
   expect(others).toContain('not-your-action');
   expect(others).not.toContain('no-action');
+});
+
+it('says that a payout it stops can be started again, by somebody else (G-COM-005-9)', () => {
+  expect(ASKER_CANNOT_SEND).toContain('only another staff member can start it again');
+  expect(ASKER_CANNOT_SEND).not.toContain('for good');
 });
 
 it('shows what the latest check found with the disputes, also without the permission', () => {

@@ -19,8 +19,8 @@ export const DISPUTES_ASKED =
   'Asked. The result is not known yet: press Refresh in a moment. If the time of the last check does not change, the provider was not read; you can ask again.';
 
 /** Whoever asks counts as having judged the dispute (the runbook, "Two people"). */
-const ASKER_CANNOT_SEND =
-  'Whoever asks cannot send this payment’s payout afterwards: another staff member must. If you already asked to send it, do not ask for this check: a payout that has not gone out yet would stop for good. Let someone else do it.';
+export const ASKER_CANNOT_SEND =
+  'Whoever asks cannot send this payment’s payout afterwards: another staff member must. If you already asked to send it, do not ask for this check: a payout that has not gone out yet then stops, and only another staff member can start it again. Let someone else do it.';
 
 /** The latest check, whatever the payment reads now. */
 export function DisputeCheckResult({ check }: { readonly check: DisputeCheck }) {
