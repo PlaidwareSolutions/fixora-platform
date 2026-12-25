@@ -34,6 +34,7 @@ import {
   adjustAuthorizationCommand,
   authorizePaymentCommand,
   capturePaymentCommand,
+  retryDeclinedCaptureCommand,
   createPaymentCommand,
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
@@ -61,7 +62,7 @@ import {
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   type PayoutCreationRun,
   type PayoutCreationSummary,
-  createCapturePayoutsSweep,
+  createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
@@ -434,6 +435,8 @@ export interface CommerceApplication {
     readonly authorizePayment: Command<AuthorizePaymentInput>;
     readonly adjustAuthorization: Command<PaymentCommandInput>;
     readonly capturePayment: Command<CapturePaymentInput>;
+    /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
+    readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
@@ -683,6 +686,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       authorizePayment: (tx, input) => authorizePaymentCommand(runtime, tx, input),
       adjustAuthorization: (tx, input) => adjustAuthorizationCommand(runtime, tx, input),
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
+      retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
@@ -781,8 +785,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
-      createCapturePayouts: (run?: PayoutCreationRun) =>
-        createCapturePayoutsSweep(payoutRuntime, run),
+      createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
