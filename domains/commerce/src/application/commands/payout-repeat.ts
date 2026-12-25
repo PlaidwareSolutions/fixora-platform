@@ -49,14 +49,15 @@ import {
 /**
  * Why the request may not be sent again, from Fixora's own payment records only, or `null`. Asked by
  * the command and once more inside the claim, the last moment before the send; it runs plain reads.
- * `repeatedByUserId` is who asks for the repeat: the person at the button, then the one it records.
+ * `repeatedByUserId` is who asks for the repeat: the person at the button, then the one it records; or
+ * nobody yet, when the staff view asks (`mayRepeat`).
  */
 export async function repeatRefusal(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
   payout: Payout,
-  repeatedByUserId: string,
+  repeatedByUserId: string | undefined,
 ): Promise<Precondition | null> {
   const { operationId } = release;
   // the item says so until a person or a report says otherwise
@@ -72,25 +73,29 @@ export async function repeatRefusal(
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
   const { askedByUserId: releasedByUserId } = release;
   // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` looks at
-  // the releaser only, and only when there is an earlier request
+  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` asks about
+  // a conflict only when there is an earlier request
   const { reconciliation } = runtime;
   for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
-      (await reconciliation.closedDisputeItem(tx, payout.paymentId, userId)) ||
-      (await reconciliation.closedPayoutConflict(tx, payout.id, userId))
+      userId !== undefined &&
+      ((await reconciliation.closedDisputeItem(tx, payout.paymentId, userId)) ||
+        (await reconciliation.closedPayoutConflict(tx, payout.id, userId)))
     ) {
       return 'SECOND_PERSON_NEEDED';
     }
   }
   // G-COM-002-19, G-COM-005-9 (C, D): the rules of a retry and of a start again, for the requests
-  // before this one
-  const inTheWay = await earlierRequestsRefuse(runtime, tx, {
-    payoutId: payout.id,
-    userId: releasedByUserId,
-    except: operationId,
-  });
-  if (inTheWay !== undefined) return inTheWay;
+  // before this one, for both people: neither confirmed that one of them failed
+  for (const userId of [releasedByUserId, repeatedByUserId]) {
+    if (userId === undefined) continue;
+    const inTheWay = await earlierRequestsRefuse(runtime, tx, {
+      payoutId: payout.id,
+      userId,
+      except: operationId,
+    });
+    if (inTheWay !== undefined) return inTheWay;
+  }
   return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
 }
 
@@ -139,6 +144,35 @@ export async function isRepeatsOwnAttempt(
   return standing?.attempts === repeat.afterAttempt + 1;
 }
 
+/**
+ * Whether the last release request of this payout may be sent again. The command asks with the person
+ * who presses, under the request's lock; the staff view asks without a person (`way_out`), so what a
+ * page offers and what the command accepts are one rule. The release conditions are not part of it:
+ * they can change at any time, and the command names each one that does not hold.
+ */
+export async function mayRepeat(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  release: PayoutReleaseIntent | undefined,
+  userId?: string,
+): Promise<{ readonly refusal: Precondition } | { readonly attempts: number }> {
+  const refused = (refusal: Precondition) => Object.freeze({ refusal });
+  if (release === undefined || !(await isStuck(runtime, tx, payout, release))) {
+    return refused('REPEAT_NOT_APPLICABLE');
+  }
+  // only "too busy" and "could not be reached": the one result a call may be sent again after
+  const call = await readPaymentCall(tx, release.operationId);
+  const standing = await readPaymentCallStanding(tx, release.operationId);
+  if (call?.status !== 'NOT_APPLIED' || !call.retryable || standing === undefined) {
+    return refused('REPEAT_NOT_APPLICABLE');
+  }
+  // the owner's rule: whoever released does not also repeat (the schema refuses it too)
+  if (release.askedByUserId === userId) return refused('SECOND_PERSON_NEEDED');
+  const refusal = await repeatRefusal(runtime, tx, release, payout, userId);
+  return refusal === null ? Object.freeze({ attempts: standing.attempts }) : refused(refusal);
+}
+
 export async function repeatPayoutReleaseCommand(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -174,25 +208,16 @@ export async function repeatPayoutReleaseCommand(
         : await runtime.releaseIntents.lockReleaseIntent(tx, last.operationId);
     const payout = await loadPayoutForStaff(runtime, tx, payoutId);
     requireExpectedVersion(payout.version, input.expectedVersion);
-    if (release === undefined || !(await isStuck(runtime, tx, payout, release))) {
-      throw precondition('REPEAT_NOT_APPLICABLE');
+    const verdict = await mayRepeat(runtime, tx, payout, release, actor.userId);
+    if ('refusal' in verdict || release === undefined) {
+      throw precondition('refusal' in verdict ? verdict.refusal : 'REPEAT_NOT_APPLICABLE');
     }
-    // only "too busy" and "could not be reached": the one result a call may be sent again after
-    const call = await readPaymentCall(tx, release.operationId);
-    const standing = await readPaymentCallStanding(tx, release.operationId);
-    if (call?.status !== 'NOT_APPLIED' || !call.retryable || standing === undefined) {
-      throw precondition('REPEAT_NOT_APPLICABLE');
-    }
-    // the owner's rule: whoever released does not also repeat (the schema refuses it too)
-    if (release.askedByUserId === actor.userId) throw precondition('SECOND_PERSON_NEEDED');
-    const refusal = await repeatRefusal(runtime, tx, release, payout, actor.userId);
-    if (refusal !== null) throw precondition(refusal);
     requireEligiblePayout(payout, facts, rule, runtime.clock());
 
     const repeated = await runtime.releaseIntents.recordReleaseRepeat(tx, release.operationId, {
       askedByUserId: actor.userId,
       askedAt: runtime.clock(),
-      afterAttempt: standing.attempts,
+      afterAttempt: verdict.attempts,
     });
     await auditPayout(runtime, tx, {
       actor,

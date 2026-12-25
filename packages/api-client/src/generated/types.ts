@@ -2955,7 +2955,7 @@ export type ReconcilePaymentRequest = {
   readonly reason: string;
 };
 
-/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
+/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on, or of a stuck one, requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
 export type ReconcilePayoutRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
@@ -3110,9 +3110,10 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id). */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id). */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
+  readonly asked_by_user_id: string;
   readonly asked_at: string;
   readonly resolution: "APPLIED" | "RECONCILIATION" | null;
   readonly resolved_at: string | null;
@@ -3125,7 +3126,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3139,6 +3140,7 @@ export type StaffPayoutResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
+  readonly way_out: "SEND_SAME_AGAIN" | null;
   readonly unmatched_dispute_open: boolean;
 };
 

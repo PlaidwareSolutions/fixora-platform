@@ -6,6 +6,7 @@ import type { Precondition } from '../../domain/state-machines/common.js';
 import { RECONCILIATION_KINDS } from './advance.js';
 import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { payoutFailureConfirmed } from './payout-stuck.js';
 
 /**
  * G-COM-005-9, rules C and D (test money only): when a payout that is still `RELEASE_PENDING` may be
@@ -46,7 +47,8 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
  * `earlierPayoutInTheWay` has the rules of every new request: what was reported, the calls' own
  * answers, and who closed a conflict. It also lets a request pass that the provider was too busy to
  * take, which is enough only when the payout was reported failed. So once an earlier request ended
- * without moving the payout, every one of them must meet the stricter `isSettled` too.
+ * without moving the payout, every one of them must meet the stricter `isSettled` too, or be one whose
+ * failure a person confirmed (`payoutFailureConfirmed`).
  *
  * An open item about two answers that disagree is refused before this, by `earlierAnswerInConflict`.
  */
@@ -60,7 +62,9 @@ export async function earlierRequestsRefuse(
   );
   if (requests.some((request) => request.resolution === 'RECONCILIATION')) {
     for (const request of requests) {
-      if (!(await isSettled(tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
+      if (await isSettled(tx, request)) continue;
+      // way 1: a person read every payout named for it at the provider, all had failed, nothing since
+      if (!(await payoutFailureConfirmed(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }
   return earlierPayoutInTheWay(runtime, tx, input);
