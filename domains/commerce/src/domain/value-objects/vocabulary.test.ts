@@ -62,10 +62,11 @@ describe('the closed vocabularies (FIX-COM-001 D-4, D-10, D-16)', () => {
     }
   });
 
-  test('refund and dispute statuses are the suffixes of the section 9 events; no failure status is invented', () => {
-    for (const status of REFUND_STATUSES) expect(section9).toContain(`\`REFUND_${status}\``);
+  test('refund and dispute statuses are the suffixes of the section 9 events; `FAILED` alone has none (amendment 2026-12-24)', () => {
+    const published = REFUND_STATUSES.filter((status) => status !== 'FAILED');
+    for (const status of published) expect(section9).toContain(`\`REFUND_${status}\``);
     for (const status of DISPUTE_STATUSES) expect(section9).toContain(`\`DISPUTE_${status}\``);
-    expect(section9.match(/`REFUND_[A-Z_]+`/g)).toHaveLength(REFUND_STATUSES.length);
+    expect(section9.match(/`REFUND_[A-Z_]+`/g)).toHaveLength(published.length);
     expect(section9.match(/`DISPUTE_[A-Z_]+`/g)).toHaveLength(DISPUTE_STATUSES.length);
   });
 
