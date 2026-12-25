@@ -15,8 +15,14 @@ import {
  * - `IN_PROGRESS`: the call is running now;
  * - `PENDING`: the provider took the request and has not finished it;
  * - `NOT_APPLIED`: the request was not sent, or the provider refused to take it;
- * - `UNKNOWN`: it was asked and nobody knows the outcome. **Never read as success or as a decline**;
+ * - `UNKNOWN`: it was asked and nobody knows the outcome, or the recorded answer does not fit the
+ *   request (another operation, or another amount than was asked). **Never read as success or as a
+ *   decline**;
  * - `CONFIRMED`, `DECLINED`: the recorded answer.
+ *
+ * It is the answer to the call itself. A report that comes later about a call the provider already
+ * answered (`PENDING`, then a webhook) does not change it: the record's state and the request's
+ * resolution say that. A report that settles a call whose answer was lost is recorded as its answer.
  *
  * `CONFIRMED` on a payout release means the provider took the payout, not that the money arrived.
  */
@@ -32,9 +38,12 @@ export const PROVIDER_ANSWER_STATUSES = Object.freeze([
 
 export interface ProviderAnswerDto {
   readonly status: (typeof PROVIDER_ANSWER_STATUSES)[number];
-  /** The amount the provider confirmed; `null` for every other status. */
+  /** The amount the provider confirmed, always the amount asked; `null` for every other status. */
   readonly amount: MoneyWire | null;
-  /** True when the answer came after it had been lost: a person confirms it (ADR-0019 PC-5a). */
+  /**
+   * True while a person must still confirm an answer that came after it had been lost (ADR-0019
+   * PC-5a). False once the request is resolved.
+   */
   readonly needs_confirmation: boolean;
 }
 
@@ -54,7 +63,12 @@ export interface AskedCall {
   readonly operationId: string;
   readonly operation: MutatingOperation;
   readonly amount: Money;
+  /** The request is resolved: nobody has to confirm its answer any more. */
+  readonly resolved: boolean;
 }
+
+const same = (a: Money, b: Money): boolean =>
+  a.amountMinor === b.amountMinor && a.currency === b.currency;
 
 export async function providerAnswerOf(
   tx: Transaction,
@@ -73,16 +87,15 @@ export async function providerAnswerOf(
     case 'SUCCEEDED':
     case 'DECLINED': {
       const { fact } = result;
-      if (
-        fact?.ask.kind !== 'RECORDED' ||
-        fact.ask.amount.amountMinor !== asked.amount.amountMinor ||
-        fact.ask.amount.currency !== asked.amount.currency
-      ) {
+      if (fact?.ask.kind !== 'RECORDED' || !same(fact.ask.amount, asked.amount)) {
         return answer('UNKNOWN');
       }
-      return result.status === 'SUCCEEDED'
-        ? answer('CONFIRMED', fact.amount, fact.needsConfirmation)
-        : answer('DECLINED', null, fact.needsConfirmation);
+      const needsConfirmation = fact.needsConfirmation && !asked.resolved;
+      if (result.status === 'DECLINED') return answer('DECLINED', null, needsConfirmation);
+      // the amount the provider REPORTED, not only the recorded ask: Commerce refuses any other
+      // amount, so a success with one is not an answer to this request
+      if (fact.amount === null || !same(fact.amount, asked.amount)) return answer('UNKNOWN');
+      return answer('CONFIRMED', fact.amount, needsConfirmation);
     }
   }
 }

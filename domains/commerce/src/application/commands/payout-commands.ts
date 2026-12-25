@@ -166,6 +166,7 @@ export async function getPayoutAsStaff(
             operationId: intent.operationId,
             operation: 'createPayout',
             amount: intent.amount,
+            resolved: intent.resolution !== null,
           }),
         ),
       );
