@@ -16,6 +16,7 @@ import {
   axe,
   expectConsoleErrors,
   signInWithEmailCode,
+  signOut,
   stub,
   test,
 } from '../fixtures';
@@ -46,7 +47,7 @@ async function enter(page: Page, fs: FlagsStub, me: MeAnswer = FLAGS_ME): Promis
 async function switchPerson(page: Page, fs: FlagsStub, stubs: Stubs, userId: string) {
   fs.actor = userId;
   stubs.me = flagsMe(userId);
-  await page.context().clearCookies();
+  await signOut(page);
   await page.goto('/manage/flags');
   await signInWithEmailCode(page);
   await ready(page);
@@ -378,7 +379,7 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     const rolloutId = openRollout(fs, NEW_FLOW)?.id ?? '';
     // the screen believes another person is signed in; the server knows it is the proposer
     stubs.me = flagsMe(ADMIN_B);
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto('/manage/flags');
     await signInWithEmailCode(page);
     await ready(page);

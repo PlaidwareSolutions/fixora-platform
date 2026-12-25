@@ -121,7 +121,12 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
+export {
+  listOwnAnswers,
+  listUncomparedAnswers,
+  markAnswerCompared,
+  readUncomparedAnswer,
+} from './call-answers.js';
 export type { UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
 export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 export type {
