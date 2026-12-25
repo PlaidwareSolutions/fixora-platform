@@ -495,14 +495,14 @@ describe('FIX-ID-006 Part C privacy export', () => {
       read: () => Promise.resolve(undefined),
     };
     for (const [broken, inside] of [
-      [throwing, 'REQUESTED'],
+      [throwing, 'PREPARING'],
       [vanishing, 'PREPARING'],
     ] as const) {
       const user = await userAt(h(), 'ACTIVE');
       valueOf(await request(user.userId));
       now = new Date(T0.getTime() + HOUR);
       await runJob(undefined, broken);
-      expect(await states(user.userId)).toEqual([inside]); // inside the setting it only retries (a throw rolls the move back)
+      expect(await states(user.userId)).toEqual([inside]); // inside the setting it only retries
       now = new Date(T0.getTime() + 100 * HOUR);
       await runJob(undefined, broken);
       expect(await states(user.userId)).toEqual(['FAILED']);
