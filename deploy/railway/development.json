@@ -372,6 +372,7 @@
         "AUTH_PROVIDER": "stytch",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
+        "LABEL_READING_PROVIDER": "none",
         "PORT": "8080",
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
         "DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES": "image/jpeg,image/png,image/heic,video/mp4,video/quicktime",
@@ -399,7 +400,8 @@
         "EMAIL_PROVIDER_WEBHOOK_SECRET",
         "PAYMENT_PROVIDER_SECRET",
         "PAYMENT_WEBHOOK_SECRET",
-        "PAYMENT_PUBLISHABLE_KEY"
+        "PAYMENT_PUBLISHABLE_KEY",
+        "LABEL_READING_PROVIDER_API_KEY"
       ]
     },
     {

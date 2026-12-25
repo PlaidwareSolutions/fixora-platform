@@ -61,6 +61,7 @@ import {
 } from './apply.mjs';
 import {
   DEPLOYMENT_YAML_PATH,
+  LABEL_READING_REQUIRED_KEYS,
   LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
@@ -2780,6 +2781,64 @@ describe('verify', () => {
       );
     });
 
+    test('label reading ships merged and off: none everywhere, its own sealed key slot, and on only with its limits and Redis (FIX-DIAG-013 step 3)', () => {
+      const KEY = 'LABEL_READING_PROVIDER_API_KEY';
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        const api = byName(shipped, 'fixora-api');
+        assert.equal(api.variables.LABEL_READING_PROVIDER, 'none', file);
+        // while it is off nobody decided a limit, and the API holds no Redis address
+        for (const name of [KEY, ...LABEL_READING_REQUIRED_KEYS]) {
+          assert.equal(Object.hasOwn(api.variables, name), false, `${file} ${name}`);
+        }
+        assert.equal(api.sealedVariables.includes(KEY), file !== 'production.json', file);
+        // two keys, one per service: neither can spend the other's limit
+        const worker = byName(shipped, 'fixora-ai-worker');
+        assert.equal((worker.sealedVariables ?? []).includes(KEY), false, file);
+        assert.equal(api.sealedVariables.includes('DIAGNOSIS_ANTHROPIC_API_KEY'), false, file);
+      }
+      const manifest = copy(IDS);
+      const api = byName(manifest, 'fixora-api');
+      api.variables.LABEL_READING_PROVIDER = 'none';
+      if (!api.sealedVariables.includes(KEY)) api.sealedVariables.push(KEY);
+      const offState = appliedState(manifest);
+      unseal(offState, 'fixora-api', [KEY]);
+      const off = run('verify', manifest, fakeRailway(offState));
+      assert.equal(off.code, 0, off.output);
+
+      api.variables.LABEL_READING_PROVIDER = 'anthropic';
+      const values = {
+        REDIS_URL: reference('redis.REDIS_URL'),
+        LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: '20000000',
+        LABEL_READING_RATE_LIMIT: '7',
+        LABEL_READING_RATE_WINDOW_MS: '60000',
+      };
+      assert.deepEqual([...LABEL_READING_REQUIRED_KEYS].sort(), Object.keys(values).sort());
+      for (const missing of LABEL_READING_REQUIRED_KEYS) {
+        Object.assign(api.variables, values);
+        Reflect.deleteProperty(api.variables, missing);
+        const half = run('verify', manifest, fakeRailway(appliedState(manifest)));
+        assert.notEqual(half.code, 0);
+        assert.ok(
+          half.output.includes(`LABEL_READING_PROVIDER is on without ${missing} (`),
+          half.output,
+        );
+      }
+      Object.assign(api.variables, values);
+      const onState = appliedState(manifest);
+      const on = run('verify', manifest, fakeRailway(onState));
+      assert.equal(on.code, 0, on.output);
+      unseal(onState, 'fixora-api', [KEY]);
+      const unsealed = run('verify', manifest, fakeRailway(onState));
+      assert.equal(unsealed.code, 1);
+      assert.ok(
+        unsealed.output.includes(
+          `RAILWAY_DRIFT fixora-api: sealed variable ${KEY} is not set while LABEL_READING_PROVIDER is anthropic`,
+        ),
+        unsealed.output,
+      );
+    });
+
     const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
 
     test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
@@ -3800,6 +3859,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'RAILWAY_PRODUCTION fixora-api',
     ],
     [
+      'label reading on (FIX-DIAG-013)',
+      (m) => (byName(m, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
       'diagnosis processing on',
       (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'on'),
       'RAILWAY_PRODUCTION fixora-ai-worker',
@@ -3831,6 +3895,8 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-worker', 'EMAIL_PROVIDER'],
       ['fixora-api', 'PAYMENT_PROVIDER'],
       ['fixora-api', 'PAYMENT_PROVIDER_SECRET'],
+      ['fixora-api', 'LABEL_READING_PROVIDER'],
+      ['fixora-api', 'LABEL_READING_PROVIDER_API_KEY'],
       ['fixora-worker', 'PAYMENT_PROVIDER_SECRET'],
       ['fixora-worker', 'FULFILLMENT_MATCHING_ENABLED'],
       ['fixora-ai-worker', 'DIAGNOSIS_PROCESSING'],

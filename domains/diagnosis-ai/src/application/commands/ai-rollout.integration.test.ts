@@ -24,7 +24,11 @@ import {
   createStaticMediaConsent,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
-import { AI_ROLLOUT_KINDS, AI_ROLLOUT_STATUSES } from '../../domain/value-objects/ai-rollout.js';
+import {
+  AI_PURPOSES,
+  AI_ROLLOUT_KINDS,
+  AI_ROLLOUT_STATUSES,
+} from '../../domain/value-objects/ai-rollout.js';
 import {
   OTHER_SHA,
   SHA,
@@ -202,15 +206,17 @@ describe('FIX-DIAG-011: AI versions and the rollout record', () => {
   async function seedActive(
     set: VersionSet,
     environment: AiRolloutEnvironment = 'development',
+    purpose: 'DIAGNOSIS' | 'LABEL_READING' = 'DIAGNOSIS',
   ): Promise<string> {
     return inTx(async (tx) => {
       await tx.query('SET LOCAL session_replication_role = replica');
       const result = await tx.query<{ id: string }>(
         `INSERT INTO diagnosis.ai_rollouts
            (environment, kind, model_version_id, prompt_version_id, rule_version_id,
-            evidence_reference, status, proposed_by, proposed_at, decided_by, decided_at, version)
+            evidence_reference, status, proposed_by, proposed_at, decided_by, decided_at, version,
+            purpose)
          VALUES ($1, 'ROLLOUT', $2, $3, $4, 'EVAL-SEED', 'ACTIVE', $5, now() - interval '2 hours',
-                 $6, now() - interval '1 hour', 2)
+                 $6, now() - interval '1 hour', 2, $7)
          RETURNING id`,
         [
           environment,
@@ -219,6 +225,7 @@ describe('FIX-DIAG-011: AI versions and the rollout record', () => {
           set.rule_version_id,
           newId(),
           newId(),
+          purpose,
         ],
       );
       const id = result.rows[0]?.id;
@@ -264,12 +271,140 @@ describe('FIX-DIAG-011: AI versions and the rollout record', () => {
       return new Map(result.rows.map((row) => [row.name, row.definition]));
     });
     const literals = (name: string): string[] =>
-      [...(checks.get(name) ?? '').matchAll(/'([A-Za-z]+)'::text/g)].map((m) => m[1] ?? '');
+      [...(checks.get(name) ?? '').matchAll(/'([A-Za-z_]+)'::text/g)].map((m) => m[1] ?? '');
     expect(literals('ai_rollouts_environment_check').sort()).toEqual(
       [...AI_ROLLOUT_ENVIRONMENTS].sort(),
     );
+    expect(literals('ai_rollouts_purpose_check').sort()).toEqual([...AI_PURPOSES].sort());
     expect(literals('ai_rollouts_kind_check').sort()).toEqual([...AI_ROLLOUT_KINDS].sort());
     expect(literals('ai_rollouts_status_check').sort()).toEqual([...AI_ROLLOUT_STATUSES].sort());
+  });
+
+  // ---- FIX-DIAG-013: a record of its own for label reading ----------------------------------
+
+  describe('the purpose of a rollout (FIX-DIAG-013)', () => {
+    const sameModel = async (admin: string, set: VersionSet): Promise<VersionSet> => ({
+      ...set,
+      prompt_version_id: await registerPrompt(admin),
+    });
+
+    test('diagnosis and label reading each have their own active set, proposal and history', async () => {
+      const admin = newId();
+      const [forCases, forLabels] = [await registerSet(admin), await registerSet(admin)];
+      const cases = await seedActive(forCases);
+      const labels = await seedActive(forLabels, 'development', 'LABEL_READING');
+      const caseProposal = await propose(
+        admin,
+        rolloutBody(await sameModel(admin, forCases), cases),
+      );
+      const nextLabels = await sameModel(admin, forLabels);
+      const labelProposal = await propose(admin, {
+        ...rolloutBody(nextLabels, labels),
+        purpose: 'label_reading',
+      });
+      expect([caseProposal.data.purpose, labelProposal.data.purpose]).toEqual([
+        'DIAGNOSIS',
+        'LABEL_READING',
+      ]);
+
+      const second = newId();
+      const approved = await approve(second, labelProposal.data.ai_rollout_id);
+      expect(approved.data).toMatchObject({ status: 'ACTIVE', purpose: 'LABEL_READING' });
+      expect(await statusOf(labels)).toBe('SUPERSEDED');
+      // the diagnosis side did not move, and its worker reads its own set only
+      expect(await statusOf(cases)).toBe('ACTIVE');
+      expect(await statusOf(caseProposal.data.ai_rollout_id)).toBe('PROPOSED');
+      expect((await app.queries.getActiveAiRollout({ actor: worker }))?.ai_rollout_id).toBe(cases);
+      const list = async (purpose?: string) => {
+        const answer = await app.queries.listAiRollouts(purpose === undefined ? {} : { purpose });
+        return [
+          answer.purpose,
+          answer.active?.ai_rollout_id,
+          answer.rollouts.map((row) => row.ai_rollout_id).sort(),
+        ];
+      };
+      const ofCases = ['DIAGNOSIS', cases, [cases, caseProposal.data.ai_rollout_id].sort()];
+      expect(await list()).toEqual(ofCases);
+      expect(await list('diagnosis')).toEqual(ofCases);
+      const labelNow = labelProposal.data.ai_rollout_id;
+      expect(await list('label_reading')).toEqual([
+        'LABEL_READING',
+        labelNow,
+        [labels, labelNow].sort(),
+      ]);
+
+      // a rollback stays within its purpose
+      const back = (purpose?: string) =>
+        propose(admin, {
+          kind: 'rollback',
+          rollback_to_rollout_id: labels,
+          expected_active_rollout_id: purpose === undefined ? cases : labelNow,
+          reason: REASON,
+          ...(purpose === undefined ? {} : { purpose }),
+        });
+      expect((await appRejection(back())).code).toBe('DIAGNOSIS_AI_ROLLOUT_NOT_FOUND');
+      expect((await back('label_reading')).data).toMatchObject({
+        kind: 'ROLLBACK',
+        purpose: 'LABEL_READING',
+      });
+    });
+
+    test('a purpose outside the list is refused; with no active label set none can be activated yet', async () => {
+      const admin = newId();
+      const set = await registerSet(admin);
+      await seedActive(set);
+      const invalid = await appRejection(
+        propose(admin, { ...rolloutBody(set, null), purpose: 'marketing' }),
+      );
+      expect([invalid.code, invalid.details]).toEqual([
+        'DIAGNOSIS_REQUEST_INVALID',
+        expect.objectContaining({ fields: ['purpose'] }),
+      ]);
+      expect(
+        (await appRejection(app.queries.listAiRollouts({ purpose: 'LABEL_READING' }))).code,
+      ).toBe('DIAGNOSIS_REQUEST_INVALID');
+      // the active diagnosis set is no base for label reading: this is a first rollout, a model switch
+      const first = await appRejection(
+        propose(admin, { ...rolloutBody(set, null), purpose: 'label_reading' }),
+      );
+      expect(first.code).toBe('DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED');
+    });
+
+    test('the table refuses a purpose that changes, and a base of the other purpose', async () => {
+      const admin = newId();
+      const set = await registerSet(admin);
+      const cases = await seedActive(set);
+      const id = newId();
+      await inTx((tx) =>
+        tx.query(
+          `INSERT INTO diagnosis.ai_rollouts (id, environment, purpose, kind, model_version_id,
+             prompt_version_id, rule_version_id, base_rollout_id, evidence_reference, proposed_by)
+           VALUES ($1, 'development', 'LABEL_READING', 'ROLLOUT', $2, $3, $4, $5, 'EVAL-1', $6)`,
+          [id, set.model_version_id, set.prompt_version_id, set.rule_version_id, cases, admin],
+        ),
+      );
+      const moved = await rejection(
+        inTx((tx) =>
+          tx.query("UPDATE diagnosis.ai_rollouts SET purpose = 'DIAGNOSIS' WHERE id = $1", [id]),
+        ),
+      );
+      expect(constraintOf(moved)).toBe('ai_rollouts_identity_fixed');
+      await inTx((tx) =>
+        tx.query(
+          "UPDATE diagnosis.ai_rollouts SET status = 'SUPERSEDED', superseded_at = now(), version = 3 WHERE id = $1",
+          [cases],
+        ),
+      );
+      const activated = await rejection(
+        inTx((tx) =>
+          tx.query(
+            "UPDATE diagnosis.ai_rollouts SET status = 'ACTIVE', decided_by = $2, decided_at = now(), version = 2 WHERE id = $1",
+            [id, newId()],
+          ),
+        ),
+      );
+      expect(constraintOf(activated)).toBe('ai_rollouts_stale_base');
+    });
   });
 
   // ---- version registration ----------------------------------------------------------------

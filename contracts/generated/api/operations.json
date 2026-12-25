@@ -12088,6 +12088,7 @@
       "idempotent": true,
       "versioned": false,
       "stream": false,
+      "singleAttempt": true,
       "errorCodes": [
         "API_ACTOR_NOT_REGISTERED",
         "API_BODY_INVALID_JSON",
@@ -13951,6 +13952,7 @@
       "idempotent": true,
       "versioned": false,
       "stream": false,
+      "singleAttempt": true,
       "errorCodes": [
         "API_ACTOR_NOT_REGISTERED",
         "API_BODY_INVALID_JSON",

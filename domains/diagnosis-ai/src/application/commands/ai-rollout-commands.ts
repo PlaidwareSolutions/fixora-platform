@@ -20,6 +20,7 @@ import {
   DIAGNOSIS_REASON_REQUIRED,
 } from '../../domain/errors/diagnosis-errors.js';
 import {
+  type AiPurpose,
   type AiRolloutEnvironment,
   type RolloutVersionSet,
   classifyRolloutChange,
@@ -82,6 +83,7 @@ export interface ProposeAiRolloutInput {
    * `{ kind: 'rollout', model_version_id, prompt_version_id, rule_version_id, evidence_reference,
    * expected_active_rollout_id, reason }` or `{ kind: 'rollback', rollback_to_rollout_id,
    * expected_active_rollout_id, reason }`; `expected_active_rollout_id` is `null` when none is active.
+   * Either may name a `purpose`, `diagnosis` when absent (FIX-DIAG-013).
    */
   readonly body: unknown;
 }
@@ -118,6 +120,13 @@ function requireStaffGrants(runtime: DiagnosisRuntime, operation: string): AiRol
   return runtime.rolloutStaffGrants;
 }
 
+/** The purpose a request names: `diagnosis` when it names none, so no existing caller changes. */
+export function readPurpose(value: unknown): AiPurpose {
+  if (value === undefined || value === 'diagnosis') return 'DIAGNOSIS';
+  if (value === 'label_reading') return 'LABEL_READING';
+  throw requestInvalid(['purpose']);
+}
+
 function readReasonOf(body: Readonly<Record<string, unknown>>): string {
   if (!isRolloutReason(body.reason)) throw new AppError(DIAGNOSIS_REASON_REQUIRED);
   return body.reason;
@@ -152,7 +161,7 @@ export function registerModelVersion(
     // (Constitution section 11 rule 6); with no active set, the first rollout is refused anyway
     // (a model switch, OD-DIAG-011-01) and the adapter checks its own provider before each send
     const environment = requireEnvironment(runtime, operation);
-    const active = await runtime.rollouts.getActive(tx, environment);
+    const active = await runtime.rollouts.getActive(tx, environment, 'DIAGNOSIS');
     if (active !== undefined) {
       const activeModel = await runtime.versions.getModelVersion(tx, active.modelVersionId);
       if (activeModel?.providerKey !== body.provider_key) {
@@ -321,6 +330,7 @@ function readExpectedActive(body: Readonly<Record<string, unknown>>): string | n
 function rolloutAudit(rollout: AiRollout): Record<string, string | number | null> {
   return {
     environment: rollout.environment,
+    purpose: rollout.purpose,
     kind: rollout.kind,
     status: rollout.status,
     model_version_id: rollout.modelVersionId,
@@ -348,6 +358,7 @@ export function proposeAiRollout(
     if (kind !== 'rollout' && kind !== 'rollback') {
       readBody(raw, [
         'kind',
+        'purpose',
         'model_version_id',
         'prompt_version_id',
         'rule_version_id',
@@ -362,6 +373,7 @@ export function proposeAiRollout(
       kind === 'rollout'
         ? readBody(raw, [
             'kind',
+            'purpose',
             'model_version_id',
             'prompt_version_id',
             'rule_version_id',
@@ -369,7 +381,13 @@ export function proposeAiRollout(
             'expected_active_rollout_id',
             'reason',
           ])
-        : readBody(raw, ['kind', 'rollback_to_rollout_id', 'expected_active_rollout_id', 'reason']);
+        : readBody(raw, [
+            'kind',
+            'purpose',
+            'rollback_to_rollout_id',
+            'expected_active_rollout_id',
+            'reason',
+          ]);
     const invalid: string[] = [];
     if (kind === 'rollout') {
       for (const field of ['model_version_id', 'prompt_version_id', 'rule_version_id'] as const) {
@@ -380,11 +398,12 @@ export function proposeAiRollout(
       invalid.push('rollback_to_rollout_id');
     }
     if (invalid.length > 0) throw requestInvalid(invalid);
+    const purpose = readPurpose(body.purpose);
     const expectedActive = readExpectedActive(body);
     const reason = readReasonOf(body);
 
     // the active set, locked: an approval cannot move it while this proposal is checked against it
-    const active = await runtime.rollouts.getActive(tx, environment, true);
+    const active = await runtime.rollouts.getActive(tx, environment, purpose, true);
     if ((active?.id ?? null) !== expectedActive) throw new AppError(DIAGNOSIS_AI_ROLLOUT_STALE);
 
     let ids: Pick<RolloutVersionSet, 'modelVersionId' | 'promptVersionId' | 'ruleVersionId'>;
@@ -400,7 +419,9 @@ export function proposeAiRollout(
     } else {
       // D-12: a rollback restores a set this environment once ran (superseded), as a new row
       const target = await runtime.rollouts.get(tx, body.rollback_to_rollout_id as string);
-      if (target?.environment !== environment) throw new AppError(DIAGNOSIS_AI_ROLLOUT_NOT_FOUND);
+      if (target?.environment !== environment || target.purpose !== purpose) {
+        throw new AppError(DIAGNOSIS_AI_ROLLOUT_NOT_FOUND);
+      }
       if (target.status !== 'SUPERSEDED') throw new AppError(DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID);
       ids = {
         modelVersionId: target.modelVersionId,
@@ -417,6 +438,7 @@ export function proposeAiRollout(
     const proposed = await runtime.rollouts.propose(tx, {
       id: runtime.newId(),
       environment,
+      purpose,
       kind: kind === 'rollout' ? 'ROLLOUT' : 'ROLLBACK',
       modelVersionId: ids.modelVersionId,
       promptVersionId: ids.promptVersionId,
@@ -507,7 +529,7 @@ export function approveAiRollout(
     if (!(await grants.proposerStillEligible(tx, proposal.proposedBy))) {
       throw new AppError(DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE);
     }
-    const active = await runtime.rollouts.getActive(tx, environment, true);
+    const active = await runtime.rollouts.getActive(tx, environment, proposal.purpose, true);
     if ((active?.id ?? null) !== proposal.baseRolloutId) {
       throw new AppError(DIAGNOSIS_AI_ROLLOUT_STALE);
     }

@@ -621,6 +621,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'diagnosis-ai-rollout',
         // FIX-DIAG-012: the AI provider cost record, deferred (G-DIAG-RET-1)
         'diagnosis-ai-provider-call',
+        'diagnosis-label-read-call',
         // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
         'ecosystem-partner',
         'ecosystem-partner-organization',

@@ -34,6 +34,8 @@ owns:
     # diagnosis.ai_rollouts); it is not a section 3 entity, so it is not listed here
     # Amendment A-54 (2026-12-02, FIX-DIAG-012) adds the AI provider cost record (table
     # diagnosis.ai_provider_calls); it is not a section 3 entity either
+    # Amendment A-56 (2026-12-25, FIX-DIAG-013) adds the label reads about to be sent (table
+    # diagnosis.label_read_calls); it is not a section 3 entity either
 operations:
   # Section 7
   commands:

@@ -1,26 +1,34 @@
 import { cleanLabelPhoto } from '../../domain/value-objects/label-photo.js';
 import { type LabelProposal, judgeReading } from '../../domain/value-objects/label-read.js';
-import type { LabelAccessPort, LabelReaderPort, LabelSubject } from '../ports/label-reader.js';
+import type {
+  LabelAccessPort,
+  LabelCallAccount,
+  LabelReaderPort,
+  LabelSubject,
+} from '../ports/label-reader.js';
 
 /**
  * `ExtractEquipmentIdentity` (FIX-DIAG-013): read make, model and serial number from one photo and
  * answer a proposal. It writes nothing: it is given no transaction, repository, store or event sink,
  * so no home fact, part, diagnosis record or photo can remain after it, whatever the answer. The
- * caller records that a read happened (`read-equipment-label.ts`), never the photo or a value.
+ * caller records that a read happened and what it cost (`read-equipment-label.ts`), never the photo or
+ * a value.
  */
 export interface LabelReading {
   readonly reader: LabelReaderPort;
   readonly maxPhotoBytes: number;
   /** Width times height, as the file declares it: a small file can declare a huge picture. */
   readonly maxPhotoPixels: number;
+  /** The longer of width and height, declared the same way: a provider can refuse a long, thin picture. */
+  readonly maxPhotoSidePixels: number;
   /** For the provider call. */
   readonly timeoutMs: number;
 }
 
 export interface LabelReadingDependencies {
   readonly access: LabelAccessPort;
-  /** `undefined` where no provider is composed or no rollout is active: fails closed. */
-  readonly reading: LabelReading | undefined;
+  /** `undefined` where no provider is composed: fails closed. */
+  readonly reading: (LabelReading & { readonly account: LabelCallAccount }) | undefined;
   /**
    * OD-W12-04 is with counsel: a technician's photo is read as synthetic test data only, and refused
    * otherwise.
@@ -94,11 +102,12 @@ export async function labelReadRefusal(
   { access, reading, workOrderReads, checkTimeoutMs }: LabelReadingDependencies,
   subject: LabelSubject,
 ): Promise<LabelRefusal | undefined> {
-  const { maxPhotoBytes, maxPhotoPixels, timeoutMs } = reading ?? {};
+  const { maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs } = reading ?? {};
   // a missing limit compares false and would let any size through: a composition fault, refused
   if (
     !isLimit(checkTimeoutMs) ||
-    (reading !== undefined && ![maxPhotoBytes, maxPhotoPixels, timeoutMs].every(isLimit))
+    (reading !== undefined &&
+      ![maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs].every(isLimit))
   ) {
     throw new RangeError('label reading needs its size, pixel and time limits, each above zero');
   }
@@ -116,7 +125,22 @@ export async function labelReadRefusal(
   } catch {
     return 'CHECK_UNAVAILABLE';
   }
-  return reading === undefined ? 'NOT_AVAILABLE' : undefined;
+  if (reading === undefined) return 'NOT_AVAILABLE';
+  return mayCall(checkTimeoutMs, () => reading.account.available());
+}
+
+/** No active rollout, or no money left, is "not available"; an answer that cannot be had refuses too. */
+async function mayCall(
+  checkTimeoutMs: number,
+  ask: () => Promise<boolean>,
+): Promise<'NOT_AVAILABLE' | 'CHECK_UNAVAILABLE' | undefined> {
+  try {
+    const allowed: unknown = await within(checkTimeoutMs, ask);
+    if (allowed === TIMED_OUT) return 'CHECK_UNAVAILABLE';
+    return allowed === true ? undefined : 'NOT_AVAILABLE';
+  } catch {
+    return 'CHECK_UNAVAILABLE';
+  }
 }
 
 export async function extractEquipmentIdentity(
@@ -127,22 +151,35 @@ export async function extractEquipmentIdentity(
   if (refusal !== undefined) return { kind: refusal };
   const { reading } = dependencies;
   if (reading === undefined) return { kind: 'NOT_AVAILABLE' };
-  const { reader, maxPhotoBytes, maxPhotoPixels, timeoutMs } = reading;
+  const { reader, account, maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs } = reading;
   if (photo.byteLength === 0) return { kind: 'PHOTO_REFUSED', reason: 'EMPTY' };
   if (photo.byteLength > maxPhotoBytes) return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   // the phone's position and device are in the file, not in the picture: they go no further
   const cleaned = cleanLabelPhoto(photo);
   if (cleaned === undefined) return { kind: 'PHOTO_REFUSED', reason: 'NOT_A_PHOTO' };
-  if (cleaned.width * cleaned.height > maxPhotoPixels) {
+  const { width, height } = cleaned;
+  if (width * height > maxPhotoPixels || Math.max(width, height) > maxPhotoSidePixels) {
     return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   }
   // nobody is waiting any more: nothing is sent, so this is not a read
-  if (signal?.aborted === true) return { kind: 'CHECK_UNAVAILABLE' };
+  const gone = (): boolean => signal?.aborted === true;
+  if (gone()) return { kind: 'CHECK_UNAVAILABLE' };
+  // recorded before it is sent; what stops between the two leaves a call counted that was not made
+  const refused = await mayCall(dependencies.checkTimeoutMs, () => account.begin());
+  if (refused !== undefined) return { kind: refused };
+  if (gone()) return { kind: 'CHECK_UNAVAILABLE' };
 
   onReaderCall?.();
   let raw: unknown;
   try {
-    raw = await within(timeoutMs, (limit) => reader.readLabel(cleaned, limit), signal);
+    raw = await within(
+      timeoutMs,
+      (limit) =>
+        reader.readLabel(cleaned, limit, (usage) => {
+          account.used(usage);
+        }),
+      signal,
+    );
   } catch {
     return { kind: 'FAILED', reason: 'PROVIDER' };
   }
