@@ -1,6 +1,6 @@
 # FIX-DIAG-013 - Diagnosis & AI: read make, model and serial number from an equipment label photo
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 12 - Low-Typing Input (label reading and voice)
 **Sequence:** 01 of 09 (`docs/execution/wave-12/execution-sequence.md`)
 **Priority:** P1

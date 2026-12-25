@@ -39,6 +39,7 @@ import { type RegisteredPaymentProviders, assertRegistered } from './providers.j
 import { readBoundStatus } from './reads.js';
 import {
   type CallRow,
+  type CallStandingRow,
   type PaymentCallResult,
   type PaymentCallState,
   amountsOf,
@@ -49,9 +50,11 @@ import {
 } from './record.js';
 import {
   COMPLETE_CALL_SQL,
+  CONFIRM_OWN_ANSWER_SQL,
   INSERT_CLAIM_SQL,
   LOCK_CALL_SQL,
   READ_CALL_SQL,
+  READ_CALL_STANDING_SQL,
   RECLAIM_SQL,
   SETTLE_OPEN_CALL_SQL,
 } from './sql.js';
@@ -531,9 +534,13 @@ function answerConflicts(
   const settled = settledState(dispatched);
   // third review minor 2: an answer that itself is unknown cannot disagree with anything
   if (settled.state === 'UNKNOWN') return false;
-  if (settled.state !== row.state) return true;
+  // FIX-COM-002 Part 14 (P14-D4; ADR-0019 PC-9, clarification 2026-12-24): "pending" is no result yet,
+  // so it does not disagree with one unless it names another reference or another amount
+  const pending = settled.state === 'PENDING';
+  if (!pending && settled.state !== row.state) return true;
   if (settled.reference !== null && settled.reference !== row.provider_reference) return true;
-  return settled.answered !== null && !sameMoney(answered, settled.answered);
+  if (settled.answered === null || (pending && answered === null)) return false;
+  return !sameMoney(answered, settled.answered);
 }
 
 /** Internal step (exported for this package's tests): the completion with its conflict check. */
@@ -568,6 +575,11 @@ export async function completeWithConflict(
   const conflict =
     updated.rowCount !== 1 &&
     answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
+  if (updated.rowCount !== 1 && !conflict) {
+    // G-COM-002-14: the answer says what the early webhook said, so the call has answered for itself.
+    // The statement compares the state: an unknown or a pending answer says no such thing
+    await tx.query(CONFIRM_OWN_ANSWER_SQL, [claim.operationId, claim.attempt, settled.state]);
+  }
   return { result: await resultOf(tx, row, answer), conflict, applied: updated.rowCount === 1 };
 }
 
@@ -786,6 +798,56 @@ export async function readPaymentCall(
   }
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   return row === undefined ? undefined : resultOf(tx, row, null);
+}
+
+/** What a recorded call has said for itself (G-COM-002-14). */
+export interface PaymentCallStanding {
+  /**
+   * The call's own answer, or `null` while there is none: in flight, unknown, or settled only by a
+   * webhook or a read. A webhook's news becomes the call's own answer once the call answers the same.
+   * `PENDING` is an answer, but not a result.
+   */
+  readonly ownAnswer: 'SUCCEEDED' | 'DECLINED' | 'PENDING' | 'NOT_APPLIED' | null;
+  /** The caller of a call with no answer yet is still within its lease, so an answer is expected. */
+  readonly answerExpected: boolean;
+  /** When the lease of the latest attempt ends (database clock). */
+  readonly leaseEndsAt: Date;
+  /**
+   * How many times the call was claimed: 1, and one more each time it was tried again after
+   * `PROVIDER_UNAVAILABLE`. `ownAnswer` is the answer to the latest attempt only.
+   */
+  readonly attempts: number;
+}
+
+/**
+ * G-COM-002-14: whether a call answered for itself. `readPaymentCall` cannot say it: a webhook that
+ * beat the answer reads there as the call's own result, although the call may still answer something
+ * else. The owning domain asks this before it sends another request of the same kind. `undefined` when
+ * the operation id was never claimed. A read; it changes nothing.
+ */
+export async function readPaymentCallStanding(
+  tx: Transaction,
+  operationId: string,
+): Promise<PaymentCallStanding | undefined> {
+  assertTransaction(tx, 'readPaymentCallStanding');
+  if (typeof operationId !== 'string' || !UUID.test(operationId)) {
+    throw new TypeError('readPaymentCallStanding: operationId must be a lower-case uuid');
+  }
+  const row = (await tx.query<CallStandingRow>(READ_CALL_STANDING_SQL, [operationId])).rows[0];
+  if (row === undefined) return undefined;
+  const { state } = row;
+  let ownAnswer: PaymentCallStanding['ownAnswer'] = null;
+  if (state === 'NOT_APPLIED') ownAnswer = state;
+  else if (state !== 'IN_FLIGHT' && state !== 'UNKNOWN' && row.settled_by === 'ANSWER') {
+    ownAnswer = state;
+  }
+  return Object.freeze({
+    ownAnswer,
+    // an unknown outcome is what the caller recorded when it gave up: no answer follows it
+    answerExpected: ownAnswer === null && state !== 'UNKNOWN' && row.in_lease,
+    leaseEndsAt: row.lease_expires_at,
+    attempts: row.attempt,
+  });
 }
 
 /**

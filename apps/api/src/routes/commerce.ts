@@ -764,6 +764,22 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         ok(await queries.getPayoutAsStaff(pathId(request, 'payoutId', 'payout_id'))),
     }),
     route({
+      // FIX-OPSW-008: the open reconciliation items, oldest first; the filter is closed
+      method: 'GET',
+      path: '/manage/reconciliation-items',
+      operationId: 'listReconciliationItems',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: READ_ERRORS,
+      handle: async (request) => {
+        if ([...request.query.keys()].some((name) => name !== 'status')) {
+          throw requestInvalid(['query']);
+        }
+        const values = request.query.getAll('status');
+        return ok(await queries.listReconciliationItems(values.length === 1 ? values[0] : null));
+      },
+    }),
+    route({
       method: 'GET',
       path: '/manage/payments/:paymentId',
       operationId: 'getPaymentAsStaff',
