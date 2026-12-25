@@ -48,6 +48,9 @@ const entry = (effect: PaymentRefusalEffect, title: string, body: string): Entry
   Object.freeze({ effect, title, body });
 
 const NOTHING = 'Nothing was changed.';
+/** A charge that may have been made is settled by people, from the provider's own records. */
+const STAYS_WITH_STAFF =
+  'It stays with staff: look the payment up in the provider’s own records, then tell the commerce lead what they show. Nothing was changed.';
 const READ_AGAIN = 'The record was read again; check what you see before you act.';
 
 /** One text per code. The id is the code in lower case without its prefix. */
@@ -240,10 +243,30 @@ const BY_DETAIL: Readonly<
         'The provider gave two different answers about an earlier request',
         'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
       ),
+      CHARGE_REPORTED: entry(
+        'refetch',
+        'The provider reported that this charge was made',
+        `The card may already have been charged, so the charge cannot be tried again. ${STAYS_WITH_STAFF}`,
+      ),
+      DECLINE_NOT_PROVEN: entry(
+        'refetch',
+        'It is not certain that the earlier charge was declined',
+        `It was sent more than once, or its answer does not settle it, so the card may have been charged. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+      ),
+      RECONCILIATION_ITEM_OPEN: entry(
+        'refetch',
+        'Another open item about this payment comes first',
+        `Look at that item and close it on the payment’s page. Then the charge can be tried again, if it is still needed. ${NOTHING}`,
+      ),
+      HOLD_LAPSED: entry(
+        'refetch',
+        'The hold on the card is too old to charge',
+        `The provider keeps a hold for a limited time only, and trying again cannot bring it back. Tell the commerce lead that this payment needs another way. ${NOTHING}`,
+      ),
       EARLIER_HOLDS_NEED_REVIEW: entry(
         'refetch',
         'Two earlier card holds for this job must be looked at first',
-        `The provider did not take them. A staff member must close every open item of those payments; then the homeowner can enter a card again. ${NOTHING}`,
+        `The provider did not take them. A staff member must close every open item of those payments; then the customer can enter a card again. ${NOTHING}`,
       ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
