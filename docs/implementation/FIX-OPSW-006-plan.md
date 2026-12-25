@@ -4,7 +4,7 @@
 **Branch / worktree:** `req/FIX-OPSW-006-dispatch-workbench`, `/Users/nawaz/projects/fixora-wt-opsw006`, from `origin/train/3-base` at `e7d97821` (FIX-OPSW-007 Part 1 included).
 **Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option (sequencing, evidence, process and product mechanics auto-adopted, 2026-11-03). No founder, legal or commercial value is set: no reason-code list, no age threshold, no wording of a legal kind.
 **Binding:** rule R-1 (`apps/operations/README.md`: built and proven on stubs; no staff member uses real data before FIX-SEC-005 and its live proof); OD-W8-16 A (this row is in the minimal surface before invited users, after FIX-SEC-005); OD-W8-24 A (`takeOverServiceRequest` is already a power action, FIX-FUL-008); OD-W8-26 A (section 15 event names, identifiers and categories only; axe plus a recorded keyboard pass; Chromium only until G-MGMT-001-3); OD-W8-27 A (the staff script stays the current path for every dispatch leg until this screen is live on Staging and has passed its part of FIX-VS-009); OD-W8-03 B (until FIX-ID-009 seeds `ops_agent`, `platform_admin` holds every key used here); OD-W8-17 A (manual actions through FIX-OPS-002: the case link of Part 2).
-**Server, contract, migration, event:** none. Client only: no route, operation, permission, table, event or configuration key is added. No count pin moves (section 6).
+**Server, contract, migration, event (Parts 1 and 2):** none (Part 3a adds one staff read, section 12). Client only: no route, operation, permission, table, event or configuration key is added. No count pin moves (section 6).
 
 ## 1. Split
 
@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | **1 (this branch)** | `/ops/dispatch` (the open exceptions) and `/ops/dispatch/{requestId}` (one request's workbench): candidates, start matching, generate candidates, offer, escalate, assign, the takeover with its fresh sign-in, the request's work orders, on stubs | nothing |
 | 2 (built 2026-12-02, section 11) | Open or link the `OpsCase` of an exception and record the action as a `ManualAction` (primary flow step 5) | Was FIX-OPS-002 (DONE, #547). Part 1 leaves a fail-closed seam (`src/lib/dispatch/case-link.ts`, D-11): the screen says no case can be linked yet and calls nothing |
+| 3a (built 2026-12-24, section 12) | One request by its identifier: the staff read `getDispatchRequest` and the workbench on it, so every dispatch leg of the staff script can be done from the screen | Closes G-OPSW-006-2 |
 | 3 | Live use: the live proof on Staging, the move of the staff-script dispatch legs to the screen (OD-W8-27 A), the "not for real data" notice removed | FIX-SEC-005 Part 3 (edge binding, AC-14 live proof), OD-W8-13 owner actions |
 
 ## 2. Facts verified in the code (base `e7d97821`)
@@ -35,12 +36,12 @@
 | --- | --- | --- | --- |
 | D-1 | Routes and navigation | `/ops/dispatch` and `/ops/dispatch/{requestId}` (specification section 5, `/ops/dispatch/:id`). A navigation entry "Dispatch exceptions" shown when the server's list holds `dispatch.exception.read` (presentation only, ADR-0012 R19); the home page links it | A queue under `/ops/queues` (FIX-OPSW-002's, not built) |
 | D-2 | Calls | Every call through `src/lib/dispatch/dispatch-api.ts`, with the credential screens' mechanics: the generated client, renewal once (not on `AUTH_RECENT_SIGN_IN_REQUIRED`), one `Idempotency-Key` per submission from the in-memory draft store (reused on a retry of the same body, renewed when the body changes), the person-bound retry. Nine operations forwarded by the BFF | Sharing `credential-api.ts`'s private `submit` (an edit of merged code for a few lines) |
-| D-3 | Workbench data | On open, refresh, tab visible and back online: the exception list, the candidates and the work orders of the request, all or nothing. The request's entry is the list's; when the request is not in the list the screen says so and offers no command (F2). A failed re-read keeps what is shown, says so and switches actions off; actions are off while a read is in flight or offline (specification section 11, A-43). No timer | A single-request read (none exists; a server change); polling (OD-W8-20 A: no interval invented) |
+| D-3 | Workbench data | **Superseded in part 2026-12-24 (P3-4, P3-5): the request comes from `getDispatchRequest`, in any state.** On open, refresh, tab visible and back online: the exception list, the candidates and the work orders of the request, all or nothing. The request's entry is the list's; when the request is not in the list the screen says so and offers no command (F2). A failed re-read keeps what is shown, says so and switches actions off; actions are off while a read is in flight or offline (specification section 11, A-43). No timer | A single-request read (none exists; a server change); polling (OD-W8-20 A: no interval invented) |
 | D-4 | What is offered | `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of F4: `CREATED` start matching; `MATCHING` generate candidates, escalate; `OFFERING` offer, escalate; `MANUAL_DISPATCH` assign; `ASSIGNED`/`SCHEDULED` take over. `offer.test.ts` reads `transitions.ts` and the command sources and fails if they drift. The server decides every command | Offering every command always; importing domain code into the client |
 | D-5 | Confirmation and versions | Every command through the existing `ActionPanel`: the effect stated first, nothing sent until "Confirm", fields locked while confirming, the panel keyed by the entry's version so a re-read that changes it closes the confirmation. The takeover sends the version the list returned; `VERSION_CONFLICT` and every state refusal re-read and nothing is resent automatically (AC-3) | A modal dialog |
 | D-6 | Reason codes | Escalation and takeover reason codes are typed and checked locally against the server's pattern; no list is approved (G-OPSW-006-1). An invalid code is never sent | A pick list of invented codes; the runbook's example code as a default |
 | D-7 | Refusals | `src/lib/dispatch/refusals.ts`: a closed id, an effect and plain text per Fulfillment code the routes answer (state, precondition with `VISIT_UNDER_WAY` named, open offer, not eligible with `details.reason_codes`, stale or undetermined eligibility, self-assignment, policy or port unavailable, not found, idempotency mismatch, write conflict or rejected, the fresh sign-in). Generic codes and client states fall back to the review screens' mapping, unmapped is `refused` with the reference (deny by default) | Server prose |
-| D-8 | The takeover (power action) | Offered only for `ASSIGNED`/`SCHEDULED`, and only from the request's entry in the exception list, never from the server's answer to an earlier command (review I-2: the takeover needs the listed state and version; after an assignment the screen shows the result and no takeover). The statement says what it changes (open offers withdrawn, the assignment ended, every visit not yet under way cancelled, the request back to manual dispatch), that it needs a sign-in within 15 minutes, that it is refused while a visit is under way, and that it cannot be undone (the runbook's wording). On `AUTH_RECENT_SIGN_IN_REQUIRED`: FIX-OPSW-007 D-10 (notice, sign-in form in place, the typed code kept, the same key and body sent once after). The answer names the ended assignment and how many visits were cancelled, then assign is offered | A pre-check through `confirmRecentSignIn` |
+| D-8 | The takeover (power action) | **Superseded in part 2026-12-24 (P3-4): offered from the latest read of the request, listed or not.** Offered only for `ASSIGNED`/`SCHEDULED`, and only from the request's entry in the exception list, never from the server's answer to an earlier command (review I-2: the takeover needs the listed state and version; after an assignment the screen shows the result and no takeover). The statement says what it changes (open offers withdrawn, the assignment ended, every visit not yet under way cancelled, the request back to manual dispatch), that it needs a sign-in within 15 minutes, that it is refused while a visit is under way, and that it cannot be undone (the runbook's wording). On `AUTH_RECENT_SIGN_IN_REQUIRED`: FIX-OPSW-007 D-10 (notice, sign-in form in place, the typed code kept, the same key and body sent once after). The answer names the ended assignment and how many visits were cancelled, then assign is offered | A pre-check through `confirmRecentSignIn` |
 | D-9 | Assign | A select of the non-withdrawn candidates (with rank and eligibility result, as the server listed them) or "Another technician" with a typed identifier (uuid checked locally); the statement says eligibility is checked again and never waived and that the server refuses assigning yourself | Filtering candidates by the client; assigning without a confirmation |
 | D-10 | Analytics (OD-W8-26 A) | One success name for every action on purpose (review N-6): section 15 of the specification names one dispatch event, `dispatch_override_completed`, and defines no per-action name; the action is the closed state `<action>:ok`, so no event name is invented. Through the reporter only: `queue_opened` and `case_opened` (route `/ops/dispatch`), `dispatch_override_completed` (`<action>:ok`) and `dispatch_action` errors (`<action>:refused|failed` with the correlation id). No id, code, reason or ZIP | A vendor |
 | D-11 | Case link seam (Part 2) | `src/lib/dispatch/case-link.ts`, `{ available: false, waitsFor: 'FIX-OPS-002' }`; the workbench says linking is not available and calls nothing; `case-link.test.ts` pins it | A disabled button |
@@ -56,13 +57,13 @@ None of D-1 to D-13 is a Constitution section 31 trigger (no ADR): a client of e
 | AC-1 Every dispatch leg of the staff script from the screen against the stubbed API (start matching, generate candidates, read candidates, offer, read the exceptions, escalate, assign; take over then assign another technician) | `dispatch.spec.ts` "the dispatch legs (AC-1) ..." and "the takeover (AC-1) ..." (paths, bodies, keys asserted); `offer.test.ts` |
 | AC-2 A takeover without a recent sign-in shows `AUTH_RECENT_SIGN_IN_REQUIRED` and a path to sign in again | `dispatch.spec.ts` "a takeover without a fresh sign-in (AC-2) ..."; `dispatch-api.test.ts` "a refusal for a fresh sign-in keeps the key ..." |
 | AC-3 `VERSION_CONFLICT` refetches and shows the current state; nothing is resent automatically | `dispatch.spec.ts` "a version conflict (AC-3) ..." (request counts); `refusals.test.ts` |
-| AC-4 No page holds data outside the access gate | `source-scan.test.ts` (the two new pages are client components with no data import); `dispatch-workbench.test.tsx` (no command offered without the server's read; an absent entry offers none) |
+| AC-4 No page holds data outside the access gate | `source-scan.test.ts` (the two new pages are client components with no data import); `dispatch-workbench.test.tsx` (no command offered without the server's read of the request) |
 | Seed | `seed.contract.test.ts` (the five keys declared with no resource type, granted to `platform_admin` only, in no household cell); `access.test.ts` (the navigation entry follows the server's list only) |
 
 ## 5. Open decisions and gaps (registered in `docs/execution/wave-8/founder-decisions-needed.md`, section 11)
 
 - **G-OPSW-006-1** (owner list; lead mechanics): no list of escalation and takeover reason codes. Placeholder (as built): typed, pattern-checked.
-- **G-OPSW-006-2** (lead; amended after the HIGH review): no staff read of one service request; the exception list (first 50, no paging) is the only source of a request's state and version. A request not in the list (an `ASSIGNED` request whose technician is still active that a person decides to take over, or one past the first 50) cannot be acted on from the screen. Placeholder: the screen says so; the staff script stays its path.
+- **G-OPSW-006-2** (closed 2026-12-24, section 12; lead; amended after the HIGH review): no staff read of one service request; the exception list (first 50, no paging) is the only source of a request's state and version. A request not in the list (an `ASSIGNED` request whose technician is still active that a person decides to take over, or one past the first 50) cannot be acted on from the screen. Placeholder: the screen says so; the staff script stays its path.
 - **G-OPSW-006-3** (lead): no staff read of a request's assignment, offers or visits, so the screen cannot say before a takeover who is assigned or whether a visit is under way; the server's `VISIT_UNDER_WAY` refusal is shown. Placeholder: the refusal.
 - Carried, unchanged: OD-FUL-008-01 (a visit under way during a suspension), OD-W8-03 (`ops_agent` grants, FIX-ID-009), G-MGMT-001-3 (one browser).
 
@@ -245,3 +246,51 @@ FIX-OPSW-006 stays IN PROGRESS: Part 3 (the live proof on Staging, the staff-scr
 - Tests: unit, for `ASSIGNED` and `SCHEDULED` the takeover is offered without a link and absent with one, the pointer is shown, no confirm is enabled, and a linked case withdraws nothing else; browser, the panel disappears once the case is linked, no takeover is sent, the request is unchanged, and Refresh brings the direct path back until the case is found again. Operations unit 606; `dispatch.spec.ts` 21.
 - Hand break: the filter removed; the two unit tests and the browser test fail.
 
+## 12. Part 3a: one request by its identifier (plan and record, 2026-12-24)
+
+Base: pull request #757 at `3a155f0b0`. Review tier HIGH (staff authority). Rule R-1 still applies (stubs only).
+
+### 12.1 Why
+
+Acceptance box 1 says every dispatch leg of the staff script can be done from the screen. The runbook's takeover also covers a request "a person decides" to take over. The exceptions never list such a request while its technician is active, so the screen offered nothing for it (G-OPSW-006-2).
+
+### 12.2 Facts checked before coding
+
+- P3-F1: ADR-0011 asks for an audited staff read only for its refusal record (amendment of 2026-11-28). ADR-0012 and ADR-0014 set no audit rule for reads. The exceptions and the candidates, with the same permission, record no audit row.
+- P3-F2: the Operations specification, sections 3, 5 and 11: every manual action states its change first; `/ops/dispatch/:id` is the matching and assignment screen; authoritative actions are off until a refetch after a lost connection. Nothing in them conflicts with this part.
+- P3-F3: no Claude prompt exists for this row (`docs/prompts` ends at Wave 2); the requirement governs.
+
+### 12.3 Decisions
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P3-1 | The read | `getDispatchRequest`, `GET /api/v1/manage/service-requests/{requestId}`, `dispatch.exception.read`, the staff session rules. Exactly the seven fields of an exceptions entry | Paging on the list (never shows an active assignment); the homeowner's `getServiceRequest` (scoped to a property, and it returns household data) |
+| P3-2 | One mapping | `dispatchView` in Fulfillment's queries builds the list entry and the single answer; one contract schema, `DispatchRequestResponse` | A second copy of the reason rule |
+| P3-3 | Audit | No audit row, as for the two reads of the same permission (P3-F1). Every command is audited | An audit row for this read alone |
+| P3-4 | The workbench | State and version come from this read only. Supersedes D-3's list lookup and D-8's "only from the list" | Keeping the list lookup beside it |
+| P3-5 | The kept answer | Removed (`answerOffer`, `answerAfterRead`, `ALWAYS_LISTED`): it stood in for a missing read. Its protections stay: after a command everything is read again, a superseded read is discarded, actions are off while a read is in flight, stale or offline, and nothing is resent | Keeping code no state needs |
+| P3-6 | Opening a request | `/ops/dispatch` takes a full identifier, as the credential queue does. An invalid one gives no link | A search (FIX-OPSW-004 has it) |
+
+### 12.4 What stays open
+
+G-OPSW-006-3 (no read of a request's assignment, offers or visits), G-OPSW-006-4 (no case lookup by subject), OD-FUL-008-01 (a visit under way), the recorded accessibility pass (FIX-OPSW-015 Part 2) and Part 3. None is an acceptance box of this row.
+
+The reason shown for an assigned request is the last one recorded for sending it to a person, so it can be older than the assignment. The list has the same rule.
+
+### 12.5 Proof
+
+| Claim | Test |
+| --- | --- |
+| Seven fields only; a request whose technician is active is in no list, the single read gives its state and version, and the takeover accepts that version | Fulfillment `takeover.integration.test.ts` |
+| Every state, the shared mapping with the list, unknown and malformed identifiers | Fulfillment `queries-matrix.integration.test.ts` |
+| Staff route: permission, two factors, session age, each role | API `staff-routes.test.ts`, `fulfillment.test.ts`, `fulfillment-matrix.integration.test.ts` |
+| The workbench reads the request and never the list; one failed read fails it whole | Operations `dispatch-api.test.ts`, `source-scan.test.ts` |
+| The takeover a person decides on, from the identifier to the assignment; a closed and an unknown request; a bad identifier | Operations `e2e/specs/dispatch.spec.ts` |
+| After a command only the newest read counts; a failed re-read switches actions off; a refusal re-reads and nothing is resent | the same |
+| Reason tied to the identifier field, loading and refused states, accessibility scan | `e2e/specs/baseline.spec.ts` |
+
+**Broken by hand, each caught by a named test and restored:** an eighth field in the answer; another reason rule; the route without its staff rule; the state and version from the list; actions left on after a failed re-read; no re-read after a refusal that says the state changed.
+
+### 12.6 Status and the question for the part-owner
+
+FIX-OPSW-006 stays IN PROGRESS. OD-OPSW-006-01 in the Wave 8 register asks whether it may be DONE before the live proof, with both readings and the engineering recommendation. Nothing in this part decides it.
