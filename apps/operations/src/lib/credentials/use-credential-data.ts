@@ -12,8 +12,10 @@ import type {
 } from '@fixora/api-client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { holdsAny } from '../access';
 import { useServices } from '../app-context';
 import { useReviewDeps } from '../review/use-review-data';
+import { useShell } from '../shell-context';
 import {
   type CredentialDeps,
   type CredentialResult,
@@ -30,6 +32,7 @@ import {
   readTechnicianSkills,
   readTrades,
 } from './credential-api';
+import { COMPANY_READ_PERMISSION } from './permissions';
 import type { CredentialRefusal } from './refusals';
 
 /**
@@ -299,19 +302,30 @@ export function useWorkbench(technicianId: string | undefined): ReadState<Workbe
 // the company (Part 2) -------------------------------------------------------------------------------
 
 export interface CompanyData {
-  readonly company: ContractorResponse;
+  /** The identifier the page was opened with; every section is read by it. */
+  readonly contractorId: string;
+  /** `not_permitted`: this account may not read the company, so its name is not known (G-OPSW-007-7). */
+  readonly company: ContractorResponse | 'not_permitted';
   readonly credentials: readonly SupplyCredentialResponse[];
   readonly blocks: readonly EligibilityBlockResponse[];
   readonly history: readonly OverrideHistoryEntry[];
 }
 
-/** Every read of one company's page but its technicians, all or nothing (P2-5). */
+/**
+ * Every read of one company's page but its technicians, all or nothing (P2-5), with one exception: an
+ * account that may review credentials but not read the company sees the rest (G-OPSW-007-7). Without
+ * the key the company is not asked for: a request known to be refused would count among the server's
+ * denials. The server still decides: its refusal for exactly the missing permission is taken the same
+ * way, for a key withdrawn meanwhile.
+ */
 export async function readCompanyPage(
   deps: CredentialDeps,
   contractorId: string,
+  /** Whether the server's list for this session holds `contractor.read`. */
+  mayReadCompany: boolean,
 ): Promise<CredentialResult<CompanyData>> {
-  const company = await readCompany(deps, contractorId);
-  if (!company.ok) return company;
+  const company = mayReadCompany ? await readCompany(deps, contractorId) : undefined;
+  if (company?.ok === false && company.refusal.permissionMissing !== true) return company;
   const [credentials, blocks, history] = await Promise.all([
     readContractorCredentials(deps, contractorId),
     readBlocks(deps, 'contractor', contractorId),
@@ -324,7 +338,8 @@ export async function readCompanyPage(
     ok: true,
     replayed: false,
     data: {
-      company: company.data,
+      contractorId,
+      company: company?.ok === true ? company.data : 'not_permitted',
       credentials: credentials.data.credentials,
       blocks: blocks.data.blocks,
       history: history.data.overrides,
@@ -334,6 +349,8 @@ export async function readCompanyPage(
 
 export function useCompany(contractorId: string | undefined): ReadState<CompanyData> {
   const deps = useCredentialDeps();
+  const { permissions = [] } = useShell();
+  const mayReadCompany = holdsAny(permissions, COMPANY_READ_PERMISSION);
   const read = useCallback(
     (d: CredentialDeps) =>
       contractorId === undefined
@@ -341,8 +358,8 @@ export function useCompany(contractorId: string | undefined): ReadState<CompanyD
             ok: false,
             refusal: { id: 'contractor_not_found', effect: 'keep', reference: '' },
           })
-        : readCompanyPage(d, contractorId),
-    [contractorId],
+        : readCompanyPage(d, contractorId, mayReadCompany),
+    [contractorId, mayReadCompany],
   );
   return useRead(deps, read, '/ops/credentials');
 }

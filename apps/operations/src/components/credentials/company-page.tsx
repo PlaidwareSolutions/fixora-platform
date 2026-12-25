@@ -24,7 +24,7 @@ import { type RecordBody, RecordScreen } from './record-screen';
  */
 
 function Technicians({ company }: { readonly company: CompanyData }) {
-  const { state, busy, offline, showMore } = useCompanyTechnicians(company.company.id, company);
+  const { state, busy, offline, showMore } = useCompanyTechnicians(company.contractorId, company);
   return (
     <section aria-labelledby="company-technicians-title" data-section="company-technicians">
       <h2 id="company-technicians-title">Technicians</h2>
@@ -77,22 +77,32 @@ function Technicians({ company }: { readonly company: CompanyData }) {
 }
 
 export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBody<CompanyData>) {
-  const { company } = data;
+  const { company, contractorId } = data;
   return (
     <>
       {notice === undefined ? null : <CredentialNotice refusal={notice} />}
       <section aria-labelledby="company-title" data-section="company">
         <h2 id="company-title">The company</h2>
+        {company === 'not_permitted' ? (
+          <p data-testid="company-not-permitted">
+            Your account may not see the company’s own record, so its name is not shown. The
+            sections below are about the identifier shown here. Check it before you act.
+          </p>
+        ) : null}
         <dl>
-          <dt>Legal name</dt>
-          <dd data-testid="company-name">{company.legal_name}</dd>
+          {company === 'not_permitted' ? null : (
+            <>
+              <dt>Legal name</dt>
+              <dd data-testid="company-name">{company.legal_name}</dd>
+            </>
+          )}
           <dt>Identifier</dt>
           <dd>
-            <code>{company.id}</code>
+            <code>{contractorId}</code>
           </dd>
         </dl>
       </section>
-      <InvitationPanel context={context} contractorId={company.id} />
+      <InvitationPanel context={context} contractorId={contractorId} />
       <Technicians company={data} />
       <section aria-labelledby="credentials-title" data-section="credentials">
         <h2 id="credentials-title">Credentials</h2>
@@ -108,11 +118,11 @@ export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBo
         <h2 id="blocks-title">Eligibility blocks</h2>
         <h3>On the company</h3>
         <BlockList subject="company" blocks={data.blocks} context={context} />
-        <PlaceBlock context={context} subject="company" subjectId={company.id} />
+        <PlaceBlock context={context} subject="company" subjectId={contractorId} />
         <h3>Override history of the company</h3>
         <OverrideHistory subject="company" entries={data.history} userId={userId} />
       </section>
-      <CaseLinkSection context={context} subject="CONTRACTOR" subjectId={company.id} />
+      <CaseLinkSection context={context} subject="CONTRACTOR" subjectId={contractorId} />
     </>
   );
 }
