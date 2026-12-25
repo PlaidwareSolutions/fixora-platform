@@ -1454,6 +1454,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "RECONCILIATION_EXCEPTION_CREATED",
+      "event_type": "fixora.commerce.reconciliation_exception_created",
+      "owner": "commerce",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "commerce/reconciliation_exception_created.v2.schema.json",
+      "examples": "commerce/reconciliation_exception_created.v2.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "MEMBERSHIP_ACTIVATED",
       "event_type": "fixora.commerce.membership_activated",
       "owner": "commerce",

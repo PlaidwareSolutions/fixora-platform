@@ -338,7 +338,28 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 
 **Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once. The lock of a joined report removed: "two refund reports" (a deadlock) and "a refund report and the creation of the payout" (a write conflict).
 
-**Not raced:** a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. G-COM-005-3 stays open for these two.
+**The last two pairs (2026-12-24, its own pull request, tests only).** First left unraced here: a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. Five tests in `report-races.integration`, 12 rounds each, found no defect, so no product source changes. The kept order above holds for both.
+
+| Raced | Always true |
+| --- | --- |
+| A raise reported twice, the first hold reported again, and the raise's own answer | One report applied, the others already applied; two holds, no item |
+| A raise reported while the sweep applies the report it held | Applied once; the sweep fails nothing |
+| A raise reported while staff ask for the capture and read the raise | The report is applied. In every round seen the capture was refused; if it is ever accepted, it must be for the raised amount |
+| A staff retry of a failed payout and the failed attempt's report again | The report is accepted; the retry stays open; one payout asked per attempt |
+| A retried payout: both attempts' reports, its own answer, the evaluation job, a refund report and a dispute | The second attempt is released, then paid, once; the replaced attempt's reports move nothing and reach a person |
+
+**Broken by hand, caught and restored.**
+
+| Broken | Caught by |
+| --- | --- |
+| The lock of the release's record | "a retried payout" |
+| The locks of the call's record and of the payment, both. With only one removed, the other still protects the raise | "a raise reported twice" |
+| The same two locks and the sweep's second try, with a pause before each save so that the two overlap | "a raise reported while the sweep applies the report it held". The pause alone fails nothing |
+| The comparison of the hold with the approved price | "a raise reported while staff ask for the capture" |
+
+No break makes the fourth row fail. The staff retry and the failed attempt's report share no row lock, so that test proves only that neither side is refused.
+
+**After the review.** The staff read in the third row may also be refused with `COMMERCE_RECONCILIATION_NOT_APPLICABLE`: it waited for the raise's lock and found the raise settled. That refusal is right, and the first version of the test did not allow it. Both payout tests now also check that the provider is asked for exactly one payout per attempt.
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 
@@ -356,10 +377,10 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 | E-6 | ADR-0019 PC-7 | The fact is still rebuilt only by `restoreRecordedWebhookFact`, from its one caller, and only with the platform receipt. It now also gives back the stage and the charge the webhook stated |
 | E-7 | Lock order | The sweep takes the kept fact, then the payment. No path takes them the other way round |
 | E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. **Usually** the next run joins it and the payment is `DISPUTED`, from which no refund is allowed. **No receipt, or five failures:** the payment stays `CAPTURED`, and refunds wait until a staff member closes the item. **A report the rules refuse:** the sweep concludes it, so refunds are allowed again from then on, while the payout stays refused until the item is closed. Corrected after the third review |
-| E-9 | A sweep that fails | A failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. **A failure counts only when no counted one is within 30 minutes of it**, before or after, so five take at least two hours, also when two workers' clocks disagree, and one failure recorded by a clock that was ahead cannot stop the count, and neither a short outage nor two runs at once can use them up; the dispute is still tried on every run. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
+| E-9 | A sweep that fails | A failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. **A failure counts only when no counted one is within 30 minutes of it**, before or after, so five take at least two hours when the workers' clocks agree, and at least one hour when two clocks disagree (corrected 2026-12-24, review of #744), and one failure recorded by a clock that was ahead cannot stop the count, and neither a short outage nor two runs at once can use them up; the dispute is still tried on every run. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
 | E-10 | No receipt | The dispute is never applied. The payment gets an item, and E-5 holds the payout until it is closed |
 | E-11 | An item of its own kind (third review) | A dispute Fixora could not record (E-9 at the limit, E-10) opens `DISPUTE_NOT_RECORDED`, not `PROVIDER_FACT_REFUSED`: the dispute may be real. Staff close it only after seeing at the provider that no dispute of the charge is open (`docs/runbooks/payment-dispute-item.md`). The kind is added to `RECONCILIATION_EXCEPTION_CREATED` version 1, as earlier kinds were. **Closing the item can still free the payout of a real dispute:** nothing checks the closer's word; since G-COM-005-4 another person must release |
-| E-11a | The card number rule (reviews of #739) | A reason is refused when it holds a card number of a known range and length whose check digit (Luhn) is valid: whole, or in groups of four or more digits split by one to three characters that are no letter and no digit (any run of spaces counts as one). Digits typed against the first group, an expiry typed against the last, and digits of any script count. The short groups of a **hyphenated** date or telephone number never take part; one typed as a single run of digits can, so it is sometimes refused by chance. The refusal carries `details.problem: REASON_LOOKS_LIKE_CARD_NUMBER`; `details` is an open object, so no published body changes. **Refused by chance** (random digits, measured): 5.0% at 16 digits, 13.9% at 20, 23.4% at 24, 35.1% at 30; four groups of four 3.5%; 5-4-4-4 digits 6.1%; two compact ten-digit telephone numbers 0.9%; two hyphenated or bracketed ones 0%. **Not detected:** cards in groups of three or fewer digits, cards split by letters or by more than three marks, some rare networks, and everything that is not a card number (bank account, social security, security code, key) |
+| E-11a | The card number rule (reviews of #739) | A reason is refused when it holds a card number of a known range and length whose check digit (Luhn) is valid: whole, or in groups of four or more digits split by one to three characters that are no letter and no digit (any run of spaces counts as one). Digits typed against the first group, an expiry typed against the last, and digits of any script count. The short groups of a **hyphenated** date or telephone number never take part; one typed as a single run of digits can, so it is sometimes refused by chance. The refusal carries `details.problem: REASON_LOOKS_LIKE_CARD_NUMBER`; `details` is an open object, so no published body changes. **Refused by chance** (random digits, measured): 5.0% at 16 digits, 13.9% at 20, 23.4% at 24, 35.1% at 30; four groups of four 3.5%; 5-4-4-4 digits 6.1%; six four-digit job numbers 10%, and three five-digit ones with a date 5.9% (added 2026-12-24, review of #744); two compact ten-digit telephone numbers 0.9%; two hyphenated or bracketed ones 0%. **Not detected:** cards in groups of three or fewer digits, cards split by letters or by more than three marks, some rare networks, and everything that is not a card number (bank account, social security, security code, key) |
 
 **Side effect.** A later report about a dispute already recorded (an update, for example) used to be concluded by the sweep as awaiting a person. It is now concluded as already applied, because the payment shows the dispute.
 

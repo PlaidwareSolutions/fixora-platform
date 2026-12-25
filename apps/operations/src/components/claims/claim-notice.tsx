@@ -5,7 +5,7 @@ export function ClaimNotice({ refusal }: { readonly refusal: ClaimRefusal }) {
   const copy = claimCopy(refusal.id);
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
-      <h3>{copy.title}</h3>
+      <p className="notice-title">{copy.title}</p>
       <p>{copy.body}</p>
       {refusal.reference === '' ? null : (
         <p>

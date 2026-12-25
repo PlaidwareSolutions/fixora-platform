@@ -10,18 +10,33 @@ import { RECONCILIATION_KINDS } from './advance.js';
  * enum of the registered `RECONCILIATION_EXCEPTION_CREATED` v1 payload, so a kind added in code
  * without the contract (or removed from the contract) fails here, not at the outbox in production.
  */
-const schemaPath = fileURLToPath(
-  new URL(
-    '../../../../../contracts/events/commerce/reconciliation_exception_created.v1.schema.json',
-    import.meta.url,
-  ),
-);
-const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as {
-  readonly properties: { readonly kind: { readonly enum: readonly string[] } };
-};
+const NAME = '../../../../../contracts/events/commerce/reconciliation_exception_created';
+const read = (path: string): unknown =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8'));
+const kindsOf = (version: 1 | 2): readonly string[] =>
+  (
+    read(`${NAME}.v${String(version)}.schema.json`) as {
+      readonly properties: { readonly kind: { readonly enum: readonly string[] } };
+    }
+  ).properties.kind.enum;
 
 describe('re-review N-2: RECONCILIATION_KINDS and the event contract', () => {
   test('the code list equals the kind enum of reconciliation_exception_created.v1', () => {
-    expect([...schema.properties.kind.enum].sort()).toEqual([...RECONCILIATION_KINDS].sort());
+    expect([...kindsOf(1)].sort()).toEqual([...RECONCILIATION_KINDS].sort());
+  });
+});
+
+/** G-COM-004-9: the kinds of a provider report that matches no payment, in version 2 only. */
+const UNMATCHED = [
+  'UNMATCHED_AUTHORIZATION',
+  'UNMATCHED_CAPTURE',
+  'UNMATCHED_DISPUTE',
+  'UNMATCHED_PAYOUT',
+  'UNMATCHED_REFUND',
+];
+
+describe('G-COM-004-9: reconciliation_exception_created.v2', () => {
+  test('its kinds are those of version 1 and the five unmatched ones', () => {
+    expect([...kindsOf(2)].sort()).toEqual([...kindsOf(1), ...UNMATCHED].sort());
   });
 });

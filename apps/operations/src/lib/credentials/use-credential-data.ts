@@ -152,6 +152,7 @@ export function useQueue(status: QueueStatus | undefined): ReadState<QueuePage> 
       ),
     [status],
   );
+  const { reporter } = useServices();
   const base = useRead(deps, read, '/ops/credentials');
   // the pages appended to one first page; a new first page (a refresh) drops them
   const first = base.state.phase === 'ready' ? base.state.data : undefined;
@@ -187,6 +188,13 @@ export function useQueue(status: QueueStatus | undefined): ReadState<QueuePage> 
     void readQueue(deps, { after, status }).then((result) => {
       setMoreBusy(false);
       if (!result.ok) {
+        reporter.report({
+          kind: 'error',
+          name: 'credential_load_failed',
+          route: '/ops/credentials',
+          state: result.refusal.id,
+          correlationId: result.refusal.reference,
+        });
         setMoreRefusal({ of: first, refusal: result.refusal });
         return;
       }
@@ -198,7 +206,7 @@ export function useQueue(status: QueueStatus | undefined): ReadState<QueuePage> 
         },
       }));
     });
-  }, [deps, first, shown, status]);
+  }, [deps, first, shown, status, reporter]);
 
   return {
     ...base,

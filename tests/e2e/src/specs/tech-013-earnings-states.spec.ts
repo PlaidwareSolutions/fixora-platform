@@ -5,6 +5,7 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  servesMalformedOnPurpose,
   takeContractViolations,
   test,
 } from '../harness/index.js';
@@ -163,8 +164,6 @@ test.describe('Earnings (mocked states)', () => {
     await expect(
       panel.locator(`[data-work-order-id="${workOrder(20)}"] [data-testid="payout-none"]`),
     ).toHaveText('No payout recorded yet');
-    // a status outside the contract's enum cannot be served here (the contract check refuses it);
-    // its fallback words and code are held by the component tests
     await expect(page.getByTestId('earnings-payee-note')).toContainText('not amounts');
     await expect(page.locator('main')).not.toContainText(/\$|USD/);
     // the only control in the panel re-reads; nothing is ever sent
@@ -173,6 +172,29 @@ test.describe('Earnings (mocked states)', () => {
     await expect(panel.locator('form, input, textarea, a')).toHaveCount(0);
     await checkAccessibility();
     expect(seen.methods.every((m) => m === 'GET')).toBe(true);
+  });
+
+  test('a status newer than this app reads as words with its code, never blank or an error', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    // a payout state the published contract does not have yet
+    servesMalformedOnPurpose();
+    await signInAs('homeowner');
+    await mock(page, (route) =>
+      answer(route, 200, earnings([job(1, ['ON_REVIEW']), job(2, ['PAID'])])),
+    );
+    await page.goto('/earnings');
+    const panel = page.getByTestId('earnings-panel');
+    await expect(panel).toHaveAttribute('data-display', 'current');
+    await expect(
+      panel.locator('[data-testid="payout-status"][data-status="ON_REVIEW"]'),
+    ).toContainText('Status not known ON_REVIEW');
+    await expect(panel.locator('[data-testid="payout-status"][data-status="PAID"]')).toContainText(
+      'Paid to your company',
+    );
+    await checkAccessibility();
   });
 
   test('a failed re-read after a good one keeps the list marked "Not current" with the time Fixora answered; a good one clears it', async ({
