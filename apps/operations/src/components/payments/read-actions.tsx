@@ -34,7 +34,7 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
           reportAs="confirm_charge_made"
           title={`Confirm that the card was charged: ${shown}`}
           found={`Asked ${when(confirm.read_at)}, the provider showed the card as charged, with exactly ${shown}.`}
-          effect={`Confirming records the charge of ${shown} as made, under your name, and closes the open items about it. The payout to the company can follow from it.`}
+          effect={`Confirming records the charge of ${shown} as made, under your name, and closes the open items about it. The payout to the company can follow from it. If the charge was sent more than once with different Fixora fees, nobody can record it here yet, and the server refuses it.`}
           // it is recorded with its amount, so an unreadable one is not confirmed here
           valid={readAmount(request.amount) !== undefined}
         />

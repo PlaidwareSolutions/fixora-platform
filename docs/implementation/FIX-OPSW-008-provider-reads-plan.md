@@ -36,6 +36,8 @@ A request that is still open keeps the one question it had ("Ask the provider wh
 | P-8 | "Already settled" now reads "or it cannot be settled here", and tells who to ask | The server gives the same code (`RESOLVED`) when a request got two holds |
 | P-9 | After "Check with the provider" the page says that the result is not known yet and to press Refresh. Until another read is there, the older one is named as older and cannot be confirmed. Shared, so a refund has it too | The server reads the provider after it answers (review of #863, F1). No repeated reading: OD-W8-20 A allows no polling interval on these screens |
 | P-10 | "Charge the card again" is hidden while a read shows the charge as made | The server refuses it then (`CONFIRMATION_WAITING`) |
+| P-11 | Every question to the provider about a payment, and every confirmation, says before the click that the payer and people of the paid company cannot do it | The server refuses them both steps since the review of #888 |
+| P-12 | Before a charge is confirmed, the page says that nobody can record one that was sent with different Fixora fees; the refusal (`FEES_DIFFER`) says why and whom to tell | The page cannot see the fee of each try, so it cannot hide the button (G-COM-005-21) |
 
 ## 4. Tests
 
@@ -53,7 +55,7 @@ On the join with the corrected #858: 1,100 unit tests of the Operations app and 
 
 After the first review (#863) and the join with `main` (#859): 1,129 unit tests of the app and 74 browser tests (the three above, `charge-again` and `charge-check`) passed. The browser stub now answers first and shows the read later, as the server does. 9 more rules were broken by hand and a named unit test failed each time: the older read stays confirmable, the waiting is not said, the page waits for ever, "charge the card again" beside a charge that was made, a missing permission ignored, and four counts of the actions an account may lack. With the note that a read was asked for taken away, 9 browser tests failed.
 
-**Joined with the newer server parts (2026-12-25, later):** #858 with #888, #877, #883, #862 and `main`, and the last version of the refund buttons, whose own copy of P-9 is replaced by the shared forms and whose two tests of an older read are kept. One rule is new: "send again" is also offered for a refund the provider did not take (B-9 of the refund buttons' plan). 85 browser tests passed (the five files above). Three rules broken by hand, each caught by a named unit test: that offer, its words, and an older read that stays confirmable.
+**Joined with the newer server parts (2026-12-25, later):** #858 with the corrected #888 (`c2e482e06`), #877, #883, #862 and `main`, and the last version of the refund buttons, whose own copy of P-9 is replaced by the shared forms and whose two tests of an older read are kept. One rule is new: "send again" is also offered for a refund the provider did not take (B-9 of the refund buttons' plan). Three rules broken by hand, each caught by a named unit test: that offer, its words, and an older read that stays confirmable. The words of P-11 and P-12 are held by browser tests that failed before they were written. 88 browser tests passed (the five files above).
 
 ## 5. Not here
 
