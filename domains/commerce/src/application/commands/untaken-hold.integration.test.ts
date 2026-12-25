@@ -236,6 +236,113 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     expect(fake.scripts.capture.callCount).toBe(1);
   });
 
+  describe('at most two holds that may sit on the card, then staff look', () => {
+    /** One more try of this booking, ended by `failure`. */
+    const tryAgain = async (job: Job, failure = PROVIDER_UNAVAILABLE) => {
+      const attempt = await asked(job);
+      fake.scripts.authorize.script(scriptedFailure(failure, 'authorize'));
+      await app.providerCalls.advance(attempt.followUp);
+      return attempt.paymentId;
+    };
+    const close = async (paymentId: string) => {
+      const [item] = await itemsOf(paymentId);
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: item?.id,
+          reason: 'nothing found at the provider',
+          expectedVersion: 1,
+        }),
+      );
+    };
+    const enterCard = (job: Job, paymentId: string) =>
+      app.paymentEntry.prepare({ actor: person(job.payerUserId), paymentId });
+    const authorize = (job: Job, payment: { readonly id: string; readonly version: number }) =>
+      inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_3',
+        }),
+      );
+    const waits = async (job: Job, payment: { readonly id: string; readonly version: number }) => {
+      const sent = fake.scripts.authorize.callCount;
+      expect((await appRejection(enterCard(job, payment.id))).code).toBe(
+        'COMMERCE_PAYMENT_ENTRY_HELD',
+      );
+      expect(await appRejection(authorize(job, payment))).toMatchObject({
+        code: 'COMMERCE_PRECONDITION_NOT_MET',
+        details: { precondition: 'EARLIER_HOLDS_NEED_REVIEW' },
+      });
+      expect((await view(payment.id)).state).toBe('CREATED');
+      expect(fake.scripts.createPaymentEntry.callCount).toBe(0);
+      expect(fake.scripts.authorize.callCount).toBe(sent);
+    };
+
+    test('after two, a third card entry and a third hold wait until staff closed both items; so does a fourth after a third', async () => {
+      const { job, paymentId: first } = await untaken();
+      const second = await tryAgain(job);
+      const third = await newPayment(job);
+      await waits(job, third);
+      await close(first);
+      await waits(job, third);
+      await close(second);
+      const { followUp } = { followUp: followUpOf(await authorize(job, third)) };
+      fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
+      await app.providerCalls.advance(followUp);
+      const fourth = await newPayment(job);
+      await waits(job, fourth);
+      await close(third.id);
+      expect((await authorize(job, fourth)).outcome).toBe('changed');
+    });
+
+    test('a refused request does not count, and neither does another booking', async () => {
+      const { job } = await untaken();
+      await tryAgain(job, PROVIDER_REJECTED);
+      await tryAgain(job, PROVIDER_REJECTED);
+      expect((await authorize(job, await newPayment(job))).outcome).toBe('changed');
+
+      const full = await untaken();
+      await tryAgain(full.job);
+      await waits(full.job, await newPayment(full.job));
+      const other = await firstJob();
+      expect((await authorize(other, await newPayment(other))).outcome).toBe('changed');
+    });
+
+    test('a declined card and a request that was never sent do not count', async () => {
+      const { job } = await untaken();
+      const declined = await asked(job);
+      fake.scripts.authorize.script(
+        succeed({
+          status: 'DECLINED' as const,
+          providerReference: 'pi_declined',
+          amount: null,
+          occurredAt: ANSWER_TIME,
+        }),
+      );
+      await app.providerCalls.advance(declined.followUp);
+      expect((await view(declined.paymentId)).state).toBe('AUTH_FAILED');
+      const unsent = await asked(job);
+      await app.jobs.reconcilePayments({
+        now: new Date(world.now.getTime() + 11 * 60_000),
+        batch: 1000,
+      });
+      expect((await view(unsent.paymentId)).state).toBe('AUTH_FAILED');
+      expect((await authorize(job, await newPayment(job))).outcome).toBe('changed');
+    });
+
+    test('two tries at the same moment cannot both be the second one', async () => {
+      const { job } = await untaken();
+      const both = await Promise.allSettled([asked(job), asked(job)]);
+      expect(both.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
+      expect(both.find((one) => one.status === 'rejected')?.reason).toMatchObject({
+        code: 'COMMERCE_LIVE_PAYMENT_EXISTS',
+      });
+    });
+  });
+
   test('a report after a person closed the item still reaches a person', async () => {
     const { job, paymentId, followUp } = await untaken();
     const [item] = await itemsOf(paymentId);

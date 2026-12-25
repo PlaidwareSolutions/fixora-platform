@@ -442,6 +442,8 @@ Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 op
 
 **Limits of that proof.** The test ends the first payment with a declined card, from before the rule was built; `untaken-hold.integration.test.ts` repeats it with the rule's own step. Someone with access to Stripe's own dashboard could still charge the first hold there. Nothing was run against Stripe.
 
+**How many tries (2026-12-24, review of #787).** Each further try that Fixora wrongly records as not taken can leave one more hold on the card, and the part-owner was told of two. **Built:** after two such holds for one booking, a new card entry waits until staff closed the items. This is the recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only. OD-RISK-011-01 (how many failed tries count as a fraud signal) stays open.
+
 ### G-COM-002-3 Applying a provider answer writes no audit row, and no transition is published (lead item; raised by the FIX-COM-002 review, MINOR-3)
 
 Not a founder decision. A person's money command is audited when it asks; the application of the provider's answer after the commit is not a person's action and no Commerce system actor is registered, so it writes no audit row (it is recorded on the intent and in the transition records), and the transition records go to the pending sink. **Now:** `composeCommerceApplication` refuses to compose a payment provider with the pending sink (a start-up refusal), and no deployable composes a provider. **Remedy:** FIX-COM-004 registers the Commerce system actor, audits each applied answer under it, and composes the outbox writer.
