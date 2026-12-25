@@ -16,6 +16,7 @@ import {
   TECHNICIAN_FINDING_RECORDED,
   WORK_COMPLETED,
   WORK_ORDER_ACCEPTED,
+  WORK_ORDER_CANCELLED,
   WORK_ORDER_CLOSED,
   WORK_ORDER_CREATED,
   WORK_STARTED,
@@ -34,10 +35,14 @@ import type {
   WorkOrder,
   WorkTask,
 } from '../../domain/aggregates/model.js';
+import {
+  CANCELLATION_CAUSES,
+  type CancellationCause,
+} from '../../domain/value-objects/vocabulary.js';
 import type { TransitionContext } from '../ports/transition-sink.js';
 
 /**
- * The outbox inputs of the fifteen Service Execution events (FIX-SVC-004 plan sections 3 and 4, D-1
+ * The outbox inputs of the sixteen Service Execution events (FIX-SVC-004 plan sections 3 and 4, D-1
  * to D-3), built from the rows as the repositories saved them, inside the transaction of the state
  * change. Pure: no clock, no I/O. The outbox mints `event_id` and `recorded_at`, takes the
  * correlation (and, inside a consumer, the causation) from the unit of work and validates the whole
@@ -408,6 +413,35 @@ export function workOrderClosedEvent(context: EventContext, saved: WorkOrder): O
       service_request_id: saved.serviceRequestId,
       state: 'CLOSED',
       closed_at: iso(saved.stateChangedAt),
+    },
+  );
+}
+
+/**
+ * G-COM-004-1 step 1 (owner decision 2026-12-24, item 3): the work order was cancelled, with the
+ * cause its rule stated on the transition record. Never the staff reason, which stays in the audit
+ * row. A record without a cause is refused, so the cancellation rolls back (D-3).
+ */
+export function workOrderCancelledEvent(
+  context: EventContext,
+  saved: WorkOrder,
+  cause: CancellationCause | undefined,
+): OutboxEventInput {
+  if (saved.state !== 'CANCELLED') refuse(WORK_ORDER_CANCELLED, `the work order is ${saved.state}`);
+  if (cause === undefined || !CANCELLATION_CAUSES.includes(cause)) {
+    refuse(WORK_ORDER_CANCELLED, 'the transition record states no known cause');
+  }
+  return envelope(
+    context,
+    WORK_ORDER_CANCELLED,
+    { type: WORK_ORDER, id: saved.id },
+    saved.stateChangedAt,
+    {
+      work_order_id: saved.id,
+      service_request_id: saved.serviceRequestId,
+      state: 'CANCELLED',
+      cause,
+      cancelled_at: iso(saved.stateChangedAt),
     },
   );
 }

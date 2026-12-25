@@ -38,7 +38,8 @@ check on every technician and homeowner action, and the declared policy
 Events are FIX-SVC-004's (below). `manifest.yaml` is unchanged.
 
 **FIX-SVC-004: canonical events and consumers** (implementation record
-`docs/implementation/FIX-SVC-004-plan.md`). The fifteen events of specification section 9 are
+`docs/implementation/FIX-SVC-004-plan.md`; `WORK_ORDER_CANCELLED`, on every path into `CANCELLED`:
+`docs/implementation/G-COM-004-1-step-1-plan.md`). The sixteen events of specification section 9 are
 registered at version 1 (`contracts/events/service-execution/`, payload types in
 `@fixora/event-types` re-exported by `./events`). The outbox sink (`outbox-sink.ts`, required by
 the composition) reads the saved rows inside the command's transaction and appends the event each
@@ -109,7 +110,7 @@ entity classes are **deferred** (OD-W5-11); the idempotency-key class is active 
   `src/contracts/public.ts` (the closed vocabularies and, since FIX-SVC-002, the DTO types),
   `@fixora/domain-service-execution/application` to `src/contracts/application.ts` (the commands,
   queries, ports, permissions and errors, for `apps/` only) and
-  `@fixora/domain-service-execution/events` to `src/contracts/events.ts` (the fifteen event
+  `@fixora/domain-service-execution/events` to `src/contracts/events.ts` (the sixteen event
   identities and payload types, FIX-SVC-004).
   The `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
   another package; the contract test holds the runtime export list.
@@ -138,7 +139,7 @@ entity classes are **deferred** (OD-W5-11); the idempotency-key class is active 
   variable.
 - `pnpm test:contract`: the public and application entries (commands equal to section 7 as amended,
   queries to section 8 plus A-3, unique error codes, the ten permissions, the required outbox sink,
-  the completion evidence policy) and the fifteen event contracts (`service-events.contract.test.ts`).
+  the completion evidence policy) and the sixteen event contracts (`service-events.contract.test.ts`).
   FIX-SVC-004's integration suites are `service-events.integration.test.ts` (every event in the
   transaction of its command, through the real outbox), `consumers.integration.test.ts` and
   `retention.integration.test.ts`.

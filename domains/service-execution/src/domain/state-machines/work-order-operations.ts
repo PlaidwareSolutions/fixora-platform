@@ -21,7 +21,11 @@ import {
 } from '../errors/service-rule-errors.js';
 import { SERVICE_SCOPE_CHANGE_PENDING } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
-import type { ScopeChangeDecision, WorkOrderState } from '../value-objects/vocabulary.js';
+import type {
+  CancellationCause,
+  ScopeChangeDecision,
+  WorkOrderState,
+} from '../value-objects/vocabulary.js';
 import {
   type ServiceActor,
   type TransitionRecord,
@@ -79,6 +83,14 @@ function move(workOrder: WorkOrder, operation: WorkOrderOperation): WorkOrderRes
   return Object.freeze({
     change: Object.freeze({ id: workOrder.id, state: to, version: workOrder.version }),
     transition: record(WORK_ORDER_MACHINE, operation, workOrder, workOrder.state, to),
+  });
+}
+
+/** A move into `CANCELLED`, with its cause stated on the record (G-COM-004-1 step 1, D-1). */
+function cancelling(result: WorkOrderResult, cause: CancellationCause): WorkOrderResult {
+  return Object.freeze({
+    change: result.change,
+    transition: Object.freeze({ ...result.transition, cancellationCause: cause }),
   });
 }
 
@@ -596,7 +608,9 @@ function afterRejection(
   assertThat(isRecord(input), operation, 'input', 'an object');
   const chosenByTechnicianId = requireOwnTechnician(workOrder, input.chosenBy, operation);
   const confirmedByUserId = requirePerson(input.confirmedBy, operation, 'confirmedBy');
-  const result = move(workOrder, operation);
+  const moved = move(workOrder, operation);
+  const result =
+    operation === 'cancelAfterRejection' ? cancelling(moved, 'REJECTED_SCOPE_CHANGE') : moved;
   assertScopeHistory(input.scope, workOrder.id, operation);
   if (pendingScopeChange(input.scope) !== undefined)
     throw precondition('SCOPE_CHANGE_STILL_PENDING');
@@ -670,7 +684,7 @@ export function cancelAfterAssignmentEnded(
 ): CloseAfterAssignmentEndedResult {
   const operation = 'cancelAfterAssignmentEnded';
   assertWorkOrder(workOrder, operation);
-  const result = move(workOrder, operation);
+  const result = cancelling(move(workOrder, operation), 'ASSIGNMENT_ENDED');
   const assignmentEndedAt = requireEndedAndNotAwaitingCancel(workOrder, input, operation);
   return Object.freeze({ ...result, assignmentEndedAt });
 }
@@ -705,7 +719,8 @@ export function closeAfterAssignmentEnded(
 ): CloseAfterAssignmentEndedResult {
   assertWorkOrder(workOrder, 'closeAfterAssignmentEnded');
   const operation = staffCloseOperationOf(workOrder.state);
-  const result = move(workOrder, operation);
+  // the staff close's own cause, whichever arrow it takes (G-COM-004-1 step 1, D-1)
+  const result = cancelling(move(workOrder, operation), 'ASSIGNMENT_ENDED');
   const assignmentEndedAt = requireEndedAndNotAwaitingCancel(workOrder, input, operation);
   return Object.freeze({ ...result, assignmentEndedAt });
 }
@@ -754,7 +769,7 @@ export function supersedeWorkOrder(
 ): SupersedeWorkOrderResult {
   const operation = 'supersedeWorkOrder';
   assertWorkOrder(workOrder, operation);
-  const result = move(workOrder, operation);
+  const result = cancelling(move(workOrder, operation), 'SUPERSEDED');
   const fact = inputField(input, 'assignment');
   assertThat(isRecord(fact), operation, 'assignment', 'an assignment fact');
   const a = fact as Record<string, unknown>;
