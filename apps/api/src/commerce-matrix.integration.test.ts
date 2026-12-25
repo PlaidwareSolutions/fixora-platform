@@ -546,6 +546,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
+      // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
+      operationId: 'retryDeclinedCapture',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/retry`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix retry' }),
+      allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    },
+    {
       operationId: 'refundPayment',
       permission: 'payment.refund',
       staff: true,
