@@ -11,6 +11,7 @@ import {
   eligibilityReason,
   paymentCopy,
   paymentRefusalOf,
+  refusalCopy,
 } from './refusals';
 
 /**
@@ -178,6 +179,8 @@ describe('when a request is answered for good (D-15)', () => {
     ['SOMETHING_NEW', 409],
     ['AUTH_FORBIDDEN', 403],
     ['IDEMPOTENCY_KEY_REUSED', 409],
+    // what the server holds under the code may be the earlier attempt itself
+    ['COMMERCE_IDEMPOTENCY_MISMATCH', 409],
     ['RATE_LIMITED', 429],
   ])('%s (%i) is not', (code, status) => {
     expect(paymentRefusalOf(api(code, {}, status)).settled).toBe(false);
@@ -187,5 +190,53 @@ describe('when a request is answered for good (D-15)', () => {
     expect(
       paymentRefusalOf({ kind, correlationId: 'corr-1' } as unknown as ApiFailure).settled,
     ).toBe(false);
+  });
+});
+
+describe('the words for a request that had an attempt without an answer (D-15)', () => {
+  const copyOf = (code: string, status: number, earlier?: 'refund' | 'payout') =>
+    refusalCopy({
+      ...paymentRefusalOf(api(code, {}, status)),
+      ...(earlier === undefined ? {} : { earlier }),
+    });
+
+  it('refused for good: the earlier one was not made, and the person can check and ask again', () => {
+    const refund = copyOf('VERSION_CONFLICT', 409, 'refund');
+    expect(refund.title).toBe('Your earlier refund was not made');
+    expect(refund.body).toBe(
+      'The server refused it: The record changed since you opened it. Check the payment, then ask for the refund again if it is still needed.',
+    );
+    expect(copyOf('COMMERCE_PAYOUT_NOT_ELIGIBLE', 409, 'payout').title).toBe(
+      'Your earlier request to send this payout was not carried out',
+    );
+  });
+
+  it.each([
+    ['IDEMPOTENCY_KEY_REUSED', 409],
+    ['COMMERCE_IDEMPOTENCY_MISMATCH', 409],
+    ['AUTH_FORBIDDEN', 403],
+    ['SOMETHING_NEW', 400],
+  ])('%s (%i) leaves it open: says so, what not to do and whom to tell', (code, status) => {
+    for (const kind of ['refund', 'payout'] as const) {
+      const { title, body } = copyOf(code, status, kind);
+      expect(title).not.toContain('was not');
+      expect(body).toContain('still has no answer');
+      expect(body).toContain('tell the commerce lead, with the reference below');
+    }
+    expect(copyOf(code, status).body).not.toContain('still has no answer');
+  });
+
+  it('never says that what was typed is kept: after a reload the form is empty', () => {
+    for (const [code, status] of [
+      ['VERSION_CONFLICT', 409],
+      ['COMMERCE_REQUEST_INVALID', 400],
+      ['COMMERCE_AMOUNT_NOT_ALLOWED', 409],
+      ['SOMETHING_NEW', 400],
+      ['SERVICE_UNAVAILABLE', 503],
+      ['RATE_LIMITED', 429],
+    ] as const) {
+      expect(copyOf(code, status).body, code).toContain('What you typed is kept');
+      expect(copyOf(code, status, 'refund').body, code).not.toMatch(/What you typed|the fields/);
+    }
   });
 });

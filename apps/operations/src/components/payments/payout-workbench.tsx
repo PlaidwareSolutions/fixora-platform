@@ -40,6 +40,7 @@ import { shortRef, when } from '../review/labels';
 import {
   ANSWER_UNREADABLE,
   ASKED,
+  KEPT_UNTIL_SIGN_OUT,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
   PaymentCommand,
@@ -152,6 +153,7 @@ function AskAgainForm({
         Your request to send this payout has no final answer. This tab kept it, so you can ask
         again.
       </p>
+      <p data-testid="kept-warning">{KEPT_UNTIL_SIGN_OUT}</p>
       <p>
         Your reason: <span data-testid="kept-reason">{held.reason}</span>
       </p>

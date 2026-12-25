@@ -1,8 +1,8 @@
-import { type PaymentRefusal, eligibilityReason, paymentCopy } from '../../lib/payments/refusals';
+import { type PaymentRefusal, eligibilityReason, refusalCopy } from '../../lib/payments/refusals';
 
 /** One refusal of the server, in its own words and with the support reference (FIX-OPSW-008 D-8). */
 export function PaymentNotice({ refusal }: { readonly refusal: PaymentRefusal }) {
-  const copy = paymentCopy(refusal.id);
+  const copy = refusalCopy(refusal);
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
       <p className="notice-title">{copy.title}</p>

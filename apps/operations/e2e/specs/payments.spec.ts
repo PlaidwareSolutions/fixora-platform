@@ -530,6 +530,65 @@ test('a refund of the same amount by somebody else does not settle a lost one', 
   noViolations(ps);
 });
 
+test('a lost refund refused after a reload: it was not made, and nothing typed is said to be kept', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.failAll = { match: /^POST .*\/refunds$/, answer: UNAVAILABLE };
+  await enter(page, ps, paymentPath(1));
+  await askRefund(page);
+  await expect(panel(page, 'payment-refund-again')).toBeVisible();
+  // the request never arrived, and somebody changes the payment
+  ps.failAll = undefined;
+  ps.payment(1).version += 1;
+  await page.reload();
+  await confirm(page, 'payment-refund-again');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
+  await expect(refusal(page)).toContainText('Your earlier refund was not made');
+  await expect(refusal(page)).toContainText('ask for the refund again if it is still needed');
+  await expect(refusal(page)).not.toContainText('What you typed');
+  await expect(panel(page, 'payment-refund').getByLabel(/Amount to refund/)).toHaveValue('');
+  await askRefund(page);
+  await expect(done(page)).toBeVisible();
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  noViolations(ps);
+});
+
+for (const [status, code] of [
+  [409, 'IDEMPOTENCY_KEY_REUSED'],
+  [403, 'AUTH_FORBIDDEN'],
+  [400, 'SOMETHING_NEW'],
+] as const) {
+  test(`a lost refund answered ${String(status)} ${code} stays open, and the page says whom to tell`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = new PaymentStub();
+    ps.payments = [captured(1)];
+    ps.loseAnswers = 3;
+    await enter(page, ps, paymentPath(1));
+    await askRefund(page);
+    await expect(page.getByTestId('kept-warning')).toContainText('Do not sign out');
+    ps.failAll = {
+      match: /^POST .*\/refunds$/,
+      answer: {
+        status,
+        body: { error: { code, message: 'x', retryable: false, details: {} } },
+      },
+    };
+    await confirm(page, 'payment-refund-again');
+    await expect(refusal(page)).toContainText('still has no answer: it may have been made');
+    await expect(refusal(page)).toContainText('tell the commerce lead');
+    await expect(refusal(page)).not.toContainText('What you typed');
+    await expect(panel(page, 'payment-refund-again')).toBeVisible();
+    await expect(panel(page, 'payment-refund')).toHaveCount(0);
+    await axe(page);
+    noViolations(ps);
+  });
+}
+
 test('a refund refused only for the sign-in started nothing: the form is back with what was typed', async ({
   page,
 }) => {

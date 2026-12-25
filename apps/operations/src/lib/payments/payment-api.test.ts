@@ -306,7 +306,14 @@ describe('asking for a refund again (D-15)', () => {
     await refundPayment(deps, asker, PAYMENT_ID, 3, fifty(), 'why');
     const held = keys.readRefund(PERSON_ID, PAYMENT_ID);
     if (held === undefined) throw new Error('nothing kept');
-    expect((await askRefundAgain(deps, asker, PAYMENT_ID, held)).ok).toBe(false);
+    const again = await askRefundAgain(deps, asker, PAYMENT_ID, held);
+    expect(again).toMatchObject({ ok: false, refusal: { settled: true, earlier: 'refund' } });
     expect(items.size).toBe(0);
+  });
+
+  it('a refusal of a request with no earlier attempt speaks of none', async () => {
+    const { deps, asker } = await setup([problem(409, 'VERSION_CONFLICT', { current_version: 4 })]);
+    const result = await refundPayment(deps, asker, PAYMENT_ID, 3, fifty(), 'why');
+    expect(result.ok ? undefined : result.refusal).not.toHaveProperty('earlier');
   });
 });

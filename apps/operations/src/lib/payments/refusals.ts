@@ -31,7 +31,14 @@ export interface PaymentRefusal {
    * request rate): that one says nothing of an earlier attempt.
    */
   readonly settled: boolean;
+  /**
+   * The refused request had an earlier attempt with no answer (D-15): what it was, so that the notice
+   * says what became of that attempt.
+   */
+  readonly earlier?: KeptKind;
 }
+
+export type KeptKind = 'refund' | 'payout';
 
 interface Entry extends RefusalCopy {
   readonly effect: PaymentRefusalEffect;
@@ -382,6 +389,8 @@ export function mayHaveActed(failure: ApiFailure): boolean {
 const isSettled = (failure: ApiFailure): boolean =>
   failure.kind === 'api' &&
   !mayHaveActed(failure) &&
+  // the server holds something under this code, and it may be the earlier attempt
+  failure.code !== 'COMMERCE_IDEMPOTENCY_MISMATCH' &&
   (failure.code === 'VERSION_CONFLICT' || failure.code.startsWith('COMMERCE_'));
 
 export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
@@ -415,6 +424,50 @@ export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
 export const paymentCopy = (id: string): RefusalCopy =>
   (Object.hasOwn(COPY, id) ? COPY[id] : undefined) ??
   (Object.hasOwn(REFUSAL_COPY, id) ? REFUSAL_COPY[id as RefusalId] : REFUSAL_COPY.refused);
+
+const NOT_DONE: Readonly<Record<KeptKind, RefusalCopy>> = Object.freeze({
+  refund: {
+    title: 'Your earlier refund was not made',
+    body: 'Check the payment, then ask for the refund again if it is still needed.',
+  },
+  payout: {
+    title: 'Your earlier request to send this payout was not carried out',
+    body: 'Check the payout, then ask to send it again if it is still right.',
+  },
+});
+
+const STILL_OPEN: Readonly<Record<KeptKind, string>> = Object.freeze({
+  refund:
+    'Your earlier refund still has no answer: it may have been made. Do not ask anyone to make it a second time. If asking again keeps giving this answer, tell the commerce lead, with the reference below, that a refund of this payment must be checked at the provider.',
+  payout:
+    'Your earlier request to send this payout still has no answer: it may have been sent. If asking again keeps giving this answer, tell the commerce lead, with the reference below, that this payout must be checked at the provider.',
+});
+
+/** A repeated request has no fields, and the form is empty after a reload: neither is spoken of. */
+const withoutTyped = (body: string): string =>
+  body
+    .split(/(?<=\.) /)
+    .filter((sentence) => !/^(What you typed is kept|Check the fields)/.test(sentence))
+    .join(' ');
+
+/** The words for one refusal; for a repeated request, what became of the earlier attempt as well. */
+export function refusalCopy({ id, effect, settled, earlier }: PaymentRefusal): RefusalCopy {
+  const copy = paymentCopy(id);
+  if (earlier === undefined) return copy;
+  const body = withoutTyped(copy.body);
+  if (settled) {
+    const { title, body: next } = NOT_DONE[earlier];
+    const why = [
+      `The server refused it: ${copy.title}.`,
+      body.replace(READ_AGAIN, '').trim(),
+      next,
+    ];
+    return { title, body: why.filter((part) => part !== '').join(' ') };
+  }
+  // the sign-in, the request rate and a missing answer already say what to do next
+  if (effect !== 'keep' && effect !== 'refetch') return { title: copy.title, body };
+  return { title: copy.title, body: `${body} ${STILL_OPEN[earlier]}` };
+}
 
 /** Why a payout is not eligible, one text per closed reason of Commerce's rule. */
 export const ELIGIBILITY_REASON: Readonly<Record<string, string>> = Object.freeze({

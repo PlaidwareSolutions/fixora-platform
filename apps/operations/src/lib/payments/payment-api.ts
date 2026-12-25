@@ -199,7 +199,8 @@ async function sendKept<T>(
     key === undefined ? createIntent() : { ...createIntent(), idempotencyKey: key },
   );
   // kept before it is sent: a page that goes away mid-request can still ask again
-  asker.keys.keep(asker.person, id, keep(intent.idempotencyKey));
+  const held = keep(intent.idempotencyKey);
+  asker.keys.keep(asker.person, id, held);
   let unanswered = key !== undefined;
   const result = await submit(deps, scope, body, async (sent) => {
     const answer = await send(sent);
@@ -208,7 +209,9 @@ async function sendKept<T>(
   });
   // refused before anything started, with no earlier attempt in doubt: nothing is left to ask about
   if (!result.ok && (result.refusal.settled || !unanswered)) asker.keys.remove(id);
-  return result;
+  if (result.ok || !unanswered) return result;
+  const earlier = held.kind === 'refund' ? 'refund' : 'payout';
+  return { ok: false, refusal: { ...result.refusal, earlier } };
 }
 
 function sendRefund(

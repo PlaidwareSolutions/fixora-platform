@@ -21,6 +21,7 @@ import { when } from '../review/labels';
 import {
   ANSWER_UNREADABLE,
   ASKED,
+  KEPT_UNTIL_SIGN_OUT,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
   PaymentCommand,
@@ -128,6 +129,7 @@ export function RefundAgainForm({
         listed on it is yours, so no new refund can be written here until the server answers this
         one.
       </p>
+      <p data-testid="kept-warning">{KEPT_UNTIL_SIGN_OUT}</p>
       <p>
         Your reason: <span data-testid="kept-reason">{held.reason}</span>
       </p>

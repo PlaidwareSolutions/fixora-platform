@@ -46,6 +46,10 @@ export const MOVES_NO_MONEY = 'This moves no money.';
 export const ASKED =
   'Asked. The outcome is not known yet: this page shows it once the provider answers.';
 
+/** Beside every request that waits for its answer: what signing out does to it. */
+export const KEPT_UNTIL_SIGN_OUT =
+  'Do not sign out before it is answered. Signing out drops this request, and nobody can ask it again. If you must stop, tell the commerce lead first.';
+
 export const ANSWER_UNREADABLE =
   'The provider’s answer cannot be read, so it cannot be confirmed here.';
 
