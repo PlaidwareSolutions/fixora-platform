@@ -33,7 +33,7 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-payee-onboarding.sql') ||
     // G-COM-005-2: the provider sweep's failed attempts on a kept dispute (migration 0149)
     name.endsWith('_commerce-early-dispute.sql') ||
-    // G-COM-005-5: the staff checks of a payment's disputes (migration 0151)
+    // G-COM-005-5: the staff checks of a payment's disputes (migration 0152)
     name.endsWith('_commerce-dispute-checks.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');

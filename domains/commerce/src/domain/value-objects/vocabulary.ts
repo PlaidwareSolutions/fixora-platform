@@ -47,7 +47,7 @@ export const DISPUTE_OUTCOMES = Object.freeze(['WON', 'LOST', 'OTHER'] as const)
 export type DisputeOutcome = (typeof DISPUTE_OUTCOMES)[number];
 
 /**
- * FIX-COM-005 (G-COM-005-5; migration 0151): what a staff check of every dispute of a payment found.
+ * FIX-COM-005 (G-COM-005-5; migration 0152): what a staff check of every dispute of a payment found.
  * Only `ALL_WON` lets a payout go; the others say why it stays refused.
  */
 export const DISPUTE_CHECK_FINDINGS = Object.freeze([
