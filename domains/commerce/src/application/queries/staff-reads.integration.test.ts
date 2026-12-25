@@ -8,12 +8,18 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  readPaymentWebhook,
+  registerPaymentProviders,
+  settleCallFromWebhook,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
   scriptedFailure,
   succeed,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -108,6 +114,67 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
       expect(during).toEqual([plain('IN_PROGRESS')]);
       expect(await answerOf(paymentId)).toEqual([plain('UNKNOWN')]);
     });
+
+    test.each([
+      ['DECLINED', 'DECLINED', null],
+      ['SUCCEEDED', 'CONFIRMED', { amount_minor: 12_550, currency: 'USD' }],
+    ] as const)(
+      'an early report (%s) is no answer while the call itself still runs; it is one when the call says so, or when its time is over',
+      async (status, outcome, amount) => {
+        const { paymentId, followUp } = await asked();
+        const reference = `pi_needle_${randomUUID().slice(0, 8)}`;
+        const during: unknown[] = [];
+        const watched = registerPaymentProviders({
+          payouts: fake.payouts,
+          gateway: {
+            ...fake.gateway,
+            authorize: async (input, context) => {
+              const verified = await verifiedPaymentWebhook(
+                `evt_${randomUUID()}`,
+                paymentWebhookData({
+                  subject: 'AUTHORIZATION',
+                  outcome,
+                  providerReference: reference,
+                  amount: usd(PRICE),
+                  operationId: followUp.operationId,
+                  occurredAt: PROVIDER_TIME,
+                }),
+              );
+              const delivery = await inTx(async (tx) => {
+                const read = await readPaymentWebhook(tx, verified, fake.providers.provider);
+                await app.providerWebhooks.record(tx, read);
+                return read;
+              });
+              expect(await settleCallFromWebhook(handle.db(), delivery)).toBe('SETTLED');
+              during.push(...(await answerOf(paymentId)));
+              const lease = (sql: string) =>
+                inTx((tx) =>
+                  tx.query(
+                    `UPDATE platform.payment_provider_calls SET lease_expires_at = lease_expires_at ${sql} WHERE operation_id = $1`,
+                    [followUp.operationId],
+                  ),
+                );
+              await lease("- interval '1 hour'");
+              during.push(...(await answerOf(paymentId)));
+              await lease("+ interval '1 hour'");
+              return fake.gateway.authorize(input, context);
+            },
+          },
+        });
+        fake.scripts.authorize.script(
+          succeed({
+            status,
+            providerReference: reference,
+            amount: usd(PRICE),
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        await composeFor(handle.db(), world, watched).providerCalls.advance(followUp);
+        const said = { status: outcome, amount, needs_confirmation: false };
+        expect(during).toEqual([plain('IN_PROGRESS'), said]);
+        expect(await answerOf(paymentId)).toEqual([said]);
+      },
+    );
 
     test.each([
       ['UNKNOWN', scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize')],
