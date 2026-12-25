@@ -181,7 +181,11 @@ describe('FIX-HOME-004 events through the API', () => {
     expect(
       rows.map((row) => (row.payload_json as { property_version: number }).property_version),
     ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    const text = JSON.stringify(rows.map((row) => row.payload_json));
+    // a random identifier can hold the same five digits by chance, so identifiers are taken out first
+    const text = JSON.stringify(rows.map((row) => row.payload_json)).replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+      '<id>',
+    );
     for (const needle of [
       ADDRESS.line1,
       ADDRESS.city,
