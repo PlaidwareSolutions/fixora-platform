@@ -220,7 +220,8 @@ transaction under `consumeOnce`. A consumer that writes a file may declare `arou
 that transaction and must return what `apply()` answered; without it nothing changes. `fileAround` is the
 step the privacy-export section writers share: read in a short transaction, write the file with none open,
 `apply` (whose handler checks again that the file is still wanted), and remove the file when it is not. It
-suits only a write that is safe to repeat, such as a file that is never overwritten.
+suits only a write that is safe to repeat, such as a file that is never overwritten. A step that fails after
+the event was applied throws `EVENT_CONSUMER_FOLLOW_UP_FAILED`: the marker does not cover that work.
 
 ## Bounds
 

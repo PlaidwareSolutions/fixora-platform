@@ -5,6 +5,7 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { type EventContracts, validateEvent } from '@fixora/platform-events';
 import {
+  EVENT_CONSUMER_FOLLOW_UP_FAILED,
   type EventConsumer,
   consumerOperation,
   deliverEvent,
@@ -209,7 +210,8 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
   /**
    * Records the exhausted failure, then re-checks the marker: an abandoned (timed-out) attempt may
    * commit late, before or after this record. Its own resolve covers the later commit; this re-check
-   * covers the earlier one, so a consumer that did apply never keeps an open row.
+   * covers the earlier one, so a consumer that did apply never keeps an open row. A failure after the
+   * apply (`EVENT_CONSUMER_FOLLOW_UP_FAILED`) keeps it: the marker says nothing about that work.
    */
   const recordExhausted = async (
     consumer: string,
@@ -218,6 +220,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     attempt: number,
   ): Promise<void> => {
     await recordConsumer(consumer, event, code, attempt);
+    if (code === EVENT_CONSUMER_FOLLOW_UP_FAILED.code) return;
     const applied = await database.transaction((tx) => isEventProcessed(tx, { consumer, event }));
     if (applied) await resolveFailure(consumer, event);
   };

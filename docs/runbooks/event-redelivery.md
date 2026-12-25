@@ -74,6 +74,8 @@ Use it after the cause is fixed (the database is back, the worker that reads the
 | `REFUSED` `EVENT_REDELIVERY_EXPIRED` | The event aged past the window before the worker ran it | See "Past the window" |
 | `REFUSED` `EVENT_REDELIVERY_EVENT_NOT_FOUND` | The outbox row was gone when the worker ran it | See "Past the window" |
 
+**`EVENT_CONSUMER_FOLLOW_UP_FAILED`.** The consumer applied the event, but the work after it failed: today only the removal of a privacy-export file that is no longer wanted (`*.privacy-export`). Check that file storage answers, then ask for the redelivery: it repeats the removal, reads `ALREADY_APPLIED` and closes the record. The export cleanup job removes the same file on its own; the record stays open until the redelivery.
+
 When every consumer that reads the event's version has applied it, the worker also resolves an open `event-redispatch` expiry record of that event. "Every consumer" means the consumers **this worker deployment registers**: some readers are composed only when configured (for example the privacy-export consumers), so on a deployment without them the record can resolve although such a reader never applied the event, and on one with them it stays open until each has. Check the worker's start-up line (`routes`) before relying on the resolution.
 
 **How often the job runs.** The run bound is the larger of 10 s and twice `EVENT_CONSUMER_JOB_TIMEOUT_MS`, and the interval the larger of 15 s and the bound plus 5 s, so the wait for an outcome grows with that timeout: 65 s at a 30 s timeout, about 20 minutes (1 205 s) at the 600 s maximum.

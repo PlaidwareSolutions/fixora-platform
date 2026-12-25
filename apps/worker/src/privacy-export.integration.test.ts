@@ -14,7 +14,7 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
-import { defineEventConsumer } from '@fixora/platform-idempotency';
+import { EVENT_CONSUMER_FOLLOW_UP_FAILED, defineEventConsumer } from '@fixora/platform-idempotency';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -514,11 +514,59 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
           },
           remove: () => Promise.reject(new Error('fixture: not removed')),
         }),
-      ).rejects.toThrow('not removed');
+      ).rejects.toThrow(EVENT_CONSUMER_FOLLOW_UP_FAILED.message);
       expect(await filesOf(id)).toEqual(['home-intelligence.json']);
       await process(id);
       expect(await filesOf(id)).toEqual([]);
       expect(await written(id)).toBe(0);
+    });
+
+    test('a removal that fails on the last attempt too stays an open failure record, and an operator’s redelivery removes the file and closes it', async () => {
+      const { id, user } = await requested();
+      const [first] = await jobOf(id);
+      if (first === undefined) throw new Error('no job');
+      const last = { ...first, final: true };
+      const failing = router({
+        ...storage,
+        async write(exportId, name, object, context) {
+          await storage.write(exportId, name, object, context);
+          await erase(user);
+        },
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      const error: unknown = await failing.process(last).catch((e: unknown) => e);
+      await failing.onExhausted(last, error);
+      const records = () =>
+        ta().rows<{ job_type: string; status: string; last_error_code: string }>(
+          'SELECT job_type, status, last_error_code FROM platform.job_failures WHERE job_id = $1 ORDER BY job_type',
+          [last.id],
+        );
+      // every writer has to remove its file, written or not, so each has a record
+      const consumers = ['diagnosis-ai', 'engagement', 'home-intelligence'].map(
+        (domain) => `${domain}.privacy-export`,
+      );
+      const all = (status: string) =>
+        consumers.map((name) => ({
+          job_type: `event-consumer:${name}`,
+          status,
+          last_error_code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+        }));
+      expect(await records()).toEqual(all('open'));
+      expect(await filesOf(id)).toEqual(['home-intelligence.json']);
+      const event = last.data as Parameters<ReturnType<typeof router>['redeliver']>[0];
+      for (const consumer of consumers) {
+        // the store is still down: the record stays open
+        expect(await failing.redeliver(event, consumer)).toEqual({
+          status: 'FAILED',
+          code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+        });
+      }
+      expect(await records()).toEqual(all('open'));
+      for (const consumer of consumers) {
+        expect(await router().redeliver(event, consumer)).toEqual({ status: 'ALREADY_APPLIED' });
+      }
+      expect(await records()).toEqual(all('resolved'));
+      expect(await filesOf(id)).toEqual([]);
     });
   });
 });
