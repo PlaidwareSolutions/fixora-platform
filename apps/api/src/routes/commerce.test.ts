@@ -46,6 +46,10 @@ const OPERATIONS = [
   'reconcilePayment',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
+  // G-COM-002-9: a staff member settles a homeowner's unclear customer record
+  'recoverCustomerRecord',
+  // G-COM-002-11 (b): the same for a contractor company's account
+  'recoverPayeeAccount',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
@@ -216,6 +220,16 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // G-COM-005-9: so is a repeat
     expect(access.repeatPayoutRelease).toMatchObject({
       permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    // G-COM-002-11 (b): a repeat may create the account, so the key of the onboarding start
+    expect(access.recoverPayeeAccount).toMatchObject({
+      permission: { key: 'payee.onboard' },
+      recentAuthentication: true,
+    });
+    // G-COM-002-9: moves no money, so the reconciler's key
+    expect(access.recoverCustomerRecord).toMatchObject({
+      permission: { key: 'payment.reconcile' },
       recentAuthentication: true,
     });
     expect(access.startPayoutAgain).toMatchObject({
@@ -841,6 +855,154 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
       ['onboarding', 'payee_organization_id', 'provider', 'url', 'valid_until'].sort(),
     );
     expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+  });
+});
+
+describe('G-COM-002-9: recoverCustomerRecord (ADR-0019, amendment 2026-12-24, part B)', () => {
+  const PAYMENT = '00000000-0000-4000-8000-0000000000e1';
+  const ITEM = '00000000-0000-4000-8000-0000000000e2';
+  const USER = '00000000-0000-4000-8000-0000000000e3';
+  const asked: unknown[] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      customerRecords: {
+        recover: (input: unknown) => {
+          asked.push(input);
+          return Promise.resolve({ result: 'NONE' });
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'recoverCustomerRecord');
+  if (route === undefined) throw new Error('recoverCustomerRecord is not mounted');
+  const signal = new AbortController().signal;
+  const request = (body: unknown, reconciliationItemId = ITEM) =>
+    ({
+      params: { paymentId: PAYMENT, reconciliationItemId },
+      body,
+      expectedVersion: 1,
+      actor: { kind: 'user', id: USER },
+      signal,
+    }) as never;
+
+  test('no request transaction and no idempotency record, on payment.reconcile with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      idempotency: 'none',
+      concurrency: 'expected-version',
+    });
+    expect(route.access?.permission.key).toBe('payment.reconcile');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the command takes the signed-in person, the ids of the path, the body and the deadline; the body is closed', async () => {
+    const body = {
+      expected_version: 1,
+      action: 'CONFIRM',
+      reason: 'seen',
+      provider_created_at: '2026-12-24T10:00:00.000Z',
+    };
+    expect(await route.handle(request(body))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        paymentId: PAYMENT,
+        reconciliationItemId: ITEM,
+        expectedVersion: 1,
+        action: 'CONFIRM',
+        reason: 'seen',
+        providerCreatedAt: '2026-12-24T10:00:00.000Z',
+        cancellation: signal,
+      },
+    ]);
+    await expect(
+      route.handle(request({ ...body, customer_reference: 'cus_1' })),
+    ).rejects.toMatchObject({ details: { fields: ['customer_reference'] } });
+    await expect(route.handle(request(body, 'not-a-uuid'))).rejects.toMatchObject({
+      details: { fields: ['reconciliation_item_id'] },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer carries no provider reference', () => {
+    const names = responseSchemas(operation('recoverCustomerRecord')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'payment_id',
+      'provider_created_at',
+      'reconciliation_item_id',
+      'result',
+    ]);
+  });
+});
+
+describe('G-COM-002-11: recoverPayeeAccount (ADR-0019, amendment 2026-12-24, part B)', () => {
+  const ITEM = '00000000-0000-4000-8000-0000000000e2';
+  const USER = '00000000-0000-4000-8000-0000000000e3';
+  const asked: unknown[] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeAccounts: {
+        recover: (input: unknown) => {
+          asked.push(input);
+          return Promise.resolve({ result: 'NONE' });
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'recoverPayeeAccount');
+  if (route === undefined) throw new Error('recoverPayeeAccount is not mounted');
+  const signal = new AbortController().signal;
+
+  test('no request transaction and no idempotency record, on the key of the onboarding start with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      idempotency: 'none',
+      concurrency: 'expected-version',
+    });
+    expect(route.access?.permission.key).toBe('payee.onboard');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the command takes the signed-in person, the item, the body and the deadline; the body is closed', async () => {
+    const request = (body: unknown) =>
+      ({
+        params: { reconciliationItemId: ITEM },
+        body,
+        expectedVersion: 1,
+        actor: { kind: 'user', id: USER },
+        signal,
+      }) as never;
+    const body = { expected_version: 1, action: 'LOOK', reason: 'seen' };
+    expect(await route.handle(request(body))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        reconciliationItemId: ITEM,
+        expectedVersion: 1,
+        action: 'LOOK',
+        reason: 'seen',
+        providerCreatedAt: undefined,
+        cancellation: signal,
+      },
+    ]);
+    await expect(
+      route.handle(request({ ...body, payee_reference: 'acct_1' })),
+    ).rejects.toMatchObject({ details: { fields: ['payee_reference'] } });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer carries no provider reference', () => {
+    const names = responseSchemas(operation('recoverPayeeAccount')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+    expect(names).toContain('payee_organization_id');
   });
 });
 

@@ -3,7 +3,12 @@ import { type Database, type Transaction, isInsideTransaction } from '@fixora/pl
 import { isRecord } from '@fixora/shared-types';
 
 import { isProviderReference } from './answers.js';
-import { type PaymentCallRequest, assertDatabase, paymentCallFingerprint } from './calls.js';
+import {
+  type PaymentCallRequest,
+  assertDatabase,
+  paymentCallFingerprint,
+  readOnlyHandle,
+} from './calls.js';
 import { type CreatedRecord, type RecordOperation, isRecordOperation } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { type CallRow, type PaymentCallResult, isOpen, resultOf } from './record.js';
@@ -34,8 +39,9 @@ export type CreatedRecordSearch =
   /** None does. Never proof that none was made. */
   | { readonly kind: 'NONE' }
   /**
-   * One does, but its reference is already recorded for another call. The mark on the provider's record
-   * can be edited by whoever holds the account, so it does not outweigh Fixora's own record.
+   * One does, but its reference is already recorded for another call, or the caller holds a record that
+   * excludes it (`isHeld`). The mark on the provider's record can be edited by whoever holds the
+   * account, so it does not outweigh Fixora's own record.
    */
   | { readonly kind: 'TAKEN' }
   /** More than one does: it stays with a person, and nothing changes. */
@@ -44,13 +50,40 @@ export type CreatedRecordSearch =
   | { readonly kind: 'UNREADABLE' }
   /** Another request is recorded under this id. */
   | { readonly kind: 'MISMATCH' }
-  /** The call is settled, or still in flight within its lease: its result. */
-  | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult };
+  /**
+   * The call is settled, or still in flight within its lease: its result. `conflict`: another call
+   * holds the reference it answered with, or the provider lists another record under this id, so a
+   * person decides.
+   */
+  | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult; readonly conflict: boolean };
 
 export type ConfirmRecordOutcome =
   | { readonly kind: 'RECORDED'; readonly result: PaymentCallResult }
   /** The record looked for is not the one the provider lists now: nothing changed. */
   | { readonly kind: 'NOT_CONFIRMED'; readonly search: CreatedRecordSearch };
+
+export interface CreatedRecordOptions {
+  /**
+   * Whether the caller's own tables hold this reference for someone else, or another one for the same
+   * customer or payee: a record may be stored there without a provider call, which this package cannot
+   * see. Asked on a read-only handle, and again just before the call is settled.
+   */
+  readonly isHeld?: (tx: Transaction, reference: string) => Promise<boolean>;
+}
+
+async function askHeld(
+  tx: Transaction,
+  { isHeld }: CreatedRecordOptions,
+  reference: string,
+): Promise<boolean> {
+  if (isHeld === undefined) return false;
+  const narrowed = readOnlyHandle(tx);
+  try {
+    return await isHeld(narrowed.handle, reference);
+  } finally {
+    narrowed.seal();
+  }
+}
 
 /** The listed records, or `undefined` when the provider listed something that is not a record. */
 function readRecords(value: unknown): readonly CreatedRecord[] | undefined {
@@ -77,12 +110,22 @@ const isTaken = async (
 ): Promise<boolean> =>
   (await tx.query(REFERENCE_HELD_SQL, [provider, reference, operationId])).rows.length > 0;
 
+async function notOpen(tx: Transaction, row: CallRow, listed?: string) {
+  const result = await resultOf(tx, row, null);
+  const conflict =
+    result.status === 'SUCCEEDED' &&
+    ((listed !== undefined && listed !== result.providerReference) ||
+      (await isTaken(tx, row.provider, result.providerReference, row.operation_id)));
+  return Object.freeze({ kind: 'NOT_OPEN' as const, result, conflict });
+}
+
 /** Looks for the record a lost customer or payee call may have made. Changes nothing. */
 export async function findCreatedRecord(
   database: Database,
   providers: RegisteredPaymentProviders,
   call: RecordCallRequest,
   context: ProviderCallContext,
+  options: CreatedRecordOptions = {},
 ): Promise<CreatedRecordSearch> {
   assertDatabase(database, 'findCreatedRecord');
   assertRegistered(providers, 'findCreatedRecord');
@@ -103,10 +146,7 @@ export async function findCreatedRecord(
     return Object.freeze({ kind: 'MISMATCH' });
   }
   if (!isOpen(row)) {
-    return Object.freeze({
-      kind: 'NOT_OPEN',
-      result: await database.transaction((tx) => resultOf(tx, row, null)),
-    });
+    return database.transaction((tx) => notOpen(tx, row));
   }
   const query = { operationId, notBefore: row.claimed_at };
   let records: readonly CreatedRecord[] | undefined;
@@ -129,7 +169,12 @@ export async function findCreatedRecord(
   if (only === undefined) return Object.freeze({ kind: 'NONE' });
   if (records.length > 1) return Object.freeze({ kind: 'SEVERAL' });
   const { reference } = only;
-  if (await database.transaction((tx) => isTaken(tx, row.provider, reference, operationId))) {
+  const taken = await database.transaction(
+    async (tx) =>
+      (await isTaken(tx, row.provider, reference, operationId)) ||
+      (await askHeld(tx, options, reference)),
+  );
+  if (taken) {
     return Object.freeze({ kind: 'TAKEN' });
   }
   return Object.freeze({
@@ -151,8 +196,9 @@ export async function confirmCreatedRecord(
   call: RecordCallRequest,
   seenAt: Date,
   context: ProviderCallContext,
+  options: CreatedRecordOptions = {},
 ): Promise<ConfirmRecordOutcome> {
-  const search = await findCreatedRecord(database, providers, call, context);
+  const search = await findCreatedRecord(database, providers, call, context, options);
   if (search.kind !== 'FOUND' || search.occurredAt.getTime() !== seenAt.getTime()) {
     return Object.freeze({ kind: 'NOT_CONFIRMED', search });
   }
@@ -160,27 +206,27 @@ export async function confirmCreatedRecord(
   return database.transaction(async (tx) => {
     // a statement of its own: the settlement then sees what the holder of the lock before it wrote
     await tx.query(LOCK_REFERENCE_SQL, [providers.provider, search.reference]);
-    const settled = await tx.query(SETTLE_CREATED_RECORD_SQL, [
-      operationId,
-      search.reference,
-      search.occurredAt,
-    ]);
+    const settled =
+      !(await askHeld(tx, options, search.reference)) &&
+      (
+        await tx.query(SETTLE_CREATED_RECORD_SQL, [
+          operationId,
+          search.reference,
+          search.occurredAt,
+        ])
+      ).rowCount === 1;
     const now = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
     if (now === undefined) throw new Error('confirmCreatedRecord: the row is missing');
-    if (settled.rowCount !== 1 && isOpen(now)) {
+    if (!settled && isOpen(now)) {
       return Object.freeze({
         kind: 'NOT_CONFIRMED' as const,
         search: Object.freeze({ kind: 'TAKEN' as const }),
       });
     }
-    const result = await resultOf(tx, now, null);
     return Object.freeze(
-      settled.rowCount === 1
-        ? { kind: 'RECORDED' as const, result }
-        : {
-            kind: 'NOT_CONFIRMED' as const,
-            search: Object.freeze({ kind: 'NOT_OPEN' as const, result }),
-          },
+      settled
+        ? { kind: 'RECORDED' as const, result: await resultOf(tx, now, null) }
+        : { kind: 'NOT_CONFIRMED' as const, search: await notOpen(tx, now, search.reference) },
     );
   });
 }
