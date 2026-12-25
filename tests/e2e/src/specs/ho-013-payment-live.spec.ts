@@ -226,7 +226,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     await retireSchedulingFixture();
   });
 
-  test('the homeowner sees the price, enters a card on the form, and the page shows the hold only when the server has it; two taps ask once', async ({
+  test('the homeowner sees the price, enters a card on the form, and the page ends on the hold the server has; two taps ask once', async ({
     page,
     checkAccessibility,
   }) => {
@@ -294,7 +294,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     expect(await holdsAsked(other)).toEqual([String(PRICE)]);
   });
 
-  test('when the provider never says what happened, the page never says the card is authorized, also after a reload', async ({
+  test('when the provider never says what happened, the page settles on waiting, not on authorized, also after a reload', async ({
     page,
   }) => {
     const job = await pricedJob();

@@ -98,10 +98,10 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 
 **H-3, first half, built 2026-12-25 (tests only): the payment page against Fixora's real server.** `tests/e2e/src/specs/ho-013-payment-live.spec.ts` stubs no answer of Fixora's API. The page, the routes, Commerce, the provider-call record and PostgreSQL are real, and every outcome is compared with the server's own read. It shows:
 
-- the price of the confirmed scope is the amount held; the page says "Your card is authorized" only once the server has the hold; two taps ask the provider once;
+- the price of the confirmed scope is the amount held; the page ends on "Your card is authorized", and the server has the hold; two taps ask the provider once;
 - a declined card holds nothing, and another card can be tried on a new payment;
-- when the provider's answer is lost, the page never says the card is authorized, also after a reload, and offers no second try by itself;
-- **a raised hold (H-5, added after #868):** the homeowner approves $185.50 on the change page while the card holds $125.50. Approving asks the provider for nothing. A decline keeps the first hold and offers "Try again"; two taps then ask once, and the page shows the new hold only once the server has it. When the answer is lost, the page shows the first hold only and no button, also after a reload.
+- when the provider's answer is lost, the page settles on waiting and not on authorized, also after a reload, and offers no second try by itself (a title shown only for a moment between two reads is not recorded here; the source scan guards that);
+- **a raised hold (H-5, added after #868):** the homeowner approves $185.50 on the change page while the card holds $125.50. Approving asks the provider for nothing. A decline keeps the first hold and offers "Try again"; two taps then ask once, and the page ends on the new hold, and the server has it. When the answer is lost, the page shows the first hold only and no button, also after a reload.
 
 **Two parts are stand-ins:** the card provider behind the server is the scripted fake (`apps/api/src/test-support/e2e-payments.ts`), and the provider's card form in the browser is a stand-in served at the provider's address. No card, no Stripe and no money are involved. **So AC-1 stays open:** it asks for the round trip in the provider's test mode, which is the Staging smoke of H-2 (G-HO-013-P2-1).
 
