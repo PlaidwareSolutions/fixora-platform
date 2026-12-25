@@ -3202,7 +3202,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           failing.arm();
           await expect(call.answer(finalAnswer('DECLINED', call.reference))).rejects.toThrow();
           const broken = composeFor(
-            failingReads(db(), 'FROM commerce.payout_release_intents WHERE payout_id'),
+            failingReads(db(), 'WHERE r.payout_id = $1'),
             world,
             fake.providers,
           );
