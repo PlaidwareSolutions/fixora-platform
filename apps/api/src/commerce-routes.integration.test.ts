@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
-import { money } from '@fixora/money';
+import { type Money, money } from '@fixora/money';
+import { REQUEST_POOL_SETTINGS } from '@fixora/platform-database';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -10,6 +11,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
+import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type IdentityApi,
@@ -26,7 +28,9 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * scripted payment provider (plan section 6): the payer creates and authorizes a payment of the job's
  * approved price, the provider is called after the commit and at most once per `Idempotency-Key`;
  * every non-participant answers exactly like the Authorizer's deny; no amount is accepted from a
- * client; capture is refused with no active fee policy (OD-W6-05). The work order and its priced
+ * client; capture is refused with no active fee policy (OD-W6-05). The last two tests activate test
+ * policy versions: every money command replayed with its key answers the same and calls the provider
+ * once, and the approved price is read on the decision pool. The work order and its priced
  * scope are made through the Service Execution routes; the Fulfillment rows are seeded.
  */
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
@@ -560,5 +564,265 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(fake.scripts.authorize.callCount).toBe(before + 1);
+  }, 60_000);
+
+  // ---- with test policy versions (so after every test that proves the refusal without one) --------
+  const staffPayment = async (id: string) =>
+    (await call('getPaymentAsStaff', 'GET', `/manage/payments/${id}`, staff.principal)).data as {
+      state: string;
+      version: number;
+      refunds: { state: string }[];
+    };
+  const staffPayout = async (id: string) =>
+    (await call('getPayoutAsStaff', 'GET', `/manage/payouts/${id}`, staff.principal)).data as {
+      state: string;
+      version: number;
+    };
+  /** The provider call runs after the response: poll until the staff read shows its outcome. */
+  const inState = (read: () => Promise<{ state: string }>, state: string) =>
+    expect.poll(async () => (await read()).state, { timeout: 10_000 }).toBe(state);
+  interface ProviderAnswer {
+    readonly status: 'SUCCEEDED' | 'DECLINED';
+    readonly providerReference: string;
+    readonly amount: Money | null;
+    readonly occurredAt: Date;
+  }
+  const confirmed = (reference: string, amount = 12_550n): ProviderAnswer => ({
+    status: 'SUCCEEDED',
+    providerReference: reference,
+    amount: money(amount, 'USD'),
+    occurredAt: new Date(),
+  });
+  let policiesActive = false;
+  async function activateTestPolicies(): Promise<void> {
+    if (policiesActive) return;
+    policiesActive = true;
+    await activatePolicyVersion(a(), 'commerce.platform-fee', { feeRateBps: 1_000 });
+    await activatePolicyVersion(a(), 'commerce.refund', { staffRefundsAllowed: true });
+    await activatePolicyVersion(a(), 'commerce.payout-release', {
+      requireCustomerSignoff: false,
+      reviewPeriodSeconds: 0,
+    });
+  }
+  /** A payment of a new work order; the payer's customer reference is recorded if it is not yet. */
+  async function newPayment(day: number): Promise<{ workOrderId: string; id: string }> {
+    const order = await pricedWorkOrder(day);
+    await sql(
+      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, payee_organization_id, provider_customer_reference)
+       SELECT $1, $2, $3, 'acct_fixture/cus_fixture'
+        WHERE NOT EXISTS (SELECT 1 FROM commerce.customer_payment_profile_references
+                           WHERE payer_user_id = $1 AND provider = $2 AND payee_organization_id = $3)`,
+      [owner.userId, fake.providers.provider, company.id],
+    );
+    const made = await call(
+      'createPayment',
+      'POST',
+      `/work-orders/${order}/payments`,
+      owner.principal,
+    );
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return { workOrderId: order, id: payment(made).id };
+  }
+  async function hold(id: string, reference: string) {
+    fake.scripts.authorize.script(succeed(confirmed(reference)));
+    const { version } = await staffPayment(id);
+    return call('authorizePayment', 'POST', `/payments/${id}/authorize`, owner.principal, {
+      expected_version: version,
+      payment_method_reference: 'pm_test_1',
+    });
+  }
+
+  /**
+   * One ask and its replays with one key. The ask answers 202 and the provider is called once; the
+   * same key and body then answer the same data, marked as replayed, and call nothing, both while
+   * the provider's answer is still out and after it was applied.
+   */
+  async function askedOnce(input: {
+    readonly method: 'capture' | 'refund' | 'createPayout';
+    readonly operationId: string;
+    readonly path: string;
+    readonly body: Readonly<Record<string, unknown>>;
+    readonly answer: ProviderAnswer;
+    readonly applied: () => Promise<void>;
+  }): Promise<void> {
+    const script = fake.scripts[input.method];
+    const before = script.callCount;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // the provider's answer is a promise, so the call stays open until the test releases it
+    script.script(succeed(held.then(() => input.answer)));
+    const key = randomUUID();
+    const ask = () => call(input.operationId, 'POST', input.path, staff.principal, input.body, key);
+    try {
+      const first = await ask();
+      expect(first.status, JSON.stringify(first.body)).toBe(202);
+      expect(first.headers.get('idempotency-replayed')).not.toBe('true');
+      await expect.poll(() => script.callCount).toBe(before + 1);
+      const replayed = async () => {
+        const again = await ask();
+        expect(again.status, JSON.stringify(again.body)).toBe(202);
+        expect(again.headers.get('idempotency-replayed')).toBe('true');
+        expect(again.data).toEqual(first.data);
+        // the replay's own step runs after its answer
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(script.callCount, input.operationId).toBe(before + 1);
+      };
+      await replayed();
+      release();
+      await input.applied();
+      await replayed();
+      await input.applied();
+    } finally {
+      release();
+    }
+  }
+
+  test('capture, refund, release and retry: the same key replayed over HTTP answers the same and calls the provider once', async () => {
+    await activateTestPolicies();
+    const reason = 'the work is done';
+
+    // capture, then a refund of part of it
+    const refunded = await newPayment(3);
+    expect((await hold(refunded.id, 'pi_3')).status).toBe(202);
+    await inState(() => staffPayment(refunded.id), 'AUTHORIZED');
+    await askedOnce({
+      method: 'capture',
+      operationId: 'capturePaymentV2',
+      path: `/manage/payments/${refunded.id}/capture/v2`,
+      body: { expected_version: (await staffPayment(refunded.id)).version, reason },
+      answer: confirmed('pi_3'),
+      applied: () => inState(() => staffPayment(refunded.id), 'CAPTURED'),
+    });
+    await askedOnce({
+      method: 'refund',
+      operationId: 'refundPayment',
+      path: `/manage/payments/${refunded.id}/refunds`,
+      body: {
+        expected_version: (await staffPayment(refunded.id)).version,
+        amount: usd(500),
+        reason,
+      },
+      answer: confirmed('re_3', 500n),
+      applied: () => inState(() => staffPayment(refunded.id), 'PARTIALLY_REFUNDED'),
+    });
+    expect((await staffPayment(refunded.id)).refunds).toHaveLength(1);
+
+    // a payout: released, declined by the provider, then sent again by a person
+    const paid = await newPayment(4);
+    expect((await hold(paid.id, 'pi_4')).status).toBe(202);
+    await inState(() => staffPayment(paid.id), 'AUTHORIZED');
+    fake.scripts.capture.script(succeed(confirmed('pi_4')));
+    const captured = await call(
+      'capturePaymentV2',
+      'POST',
+      `/manage/payments/${paid.id}/capture/v2`,
+      staff.principal,
+      { expected_version: (await staffPayment(paid.id)).version, reason },
+    );
+    expect(captured.status, JSON.stringify(captured.body)).toBe(202);
+    await inState(() => staffPayment(paid.id), 'CAPTURED');
+    // the job reads the fee of both captures
+    for (const reference of ['pi_3', 'pi_4']) {
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'CAPTURE',
+          status: 'SUCCEEDED',
+          providerReference: reference,
+          amount: money(12_550n, 'USD'),
+          occurredAt: new Date(),
+          processingFee: money(300n, 'USD'),
+        }),
+      );
+    }
+    const payoutId = await createPayoutOf(a(), {
+      paymentId: paid.id,
+      workOrderId: paid.workOrderId,
+    });
+    const evaluated = await call(
+      'evaluatePayoutEligibility',
+      'POST',
+      `/manage/payouts/${payoutId}/evaluate`,
+      staff.principal,
+      { expected_version: (await staffPayout(payoutId)).version },
+    );
+    expect(evaluated.status, JSON.stringify(evaluated.body)).toBe(200);
+    expect(await staffPayout(payoutId)).toMatchObject({ state: 'HOLD' });
+    await askedOnce({
+      method: 'createPayout',
+      operationId: 'releasePayout',
+      path: `/manage/payouts/${payoutId}/release`,
+      body: { expected_version: (await staffPayout(payoutId)).version, reason },
+      answer: {
+        status: 'DECLINED',
+        providerReference: 'po_4',
+        amount: null,
+        occurredAt: new Date(),
+      },
+      applied: () => inState(() => staffPayout(payoutId), 'FAILED'),
+    });
+    await askedOnce({
+      method: 'createPayout',
+      operationId: 'retryFailedPayout',
+      path: `/manage/payouts/${payoutId}/retry`,
+      body: { expected_version: (await staffPayout(payoutId)).version, reason },
+      answer: confirmed('po_4_again', 10_995n),
+      applied: () => inState(() => staffPayout(payoutId), 'RELEASED'),
+    });
+    // two requests for this payout, the release's and the retry's, however often each was asked
+    expect(
+      await sql('SELECT operation_id FROM commerce.payout_release_intents WHERE payout_id = $1', [
+        payoutId,
+      ]),
+    ).toHaveLength(2);
+  }, 120_000);
+
+  test('the approved price is read on the decision pool, never on a connection of the request pool: a hold and a capture finish with one request connection left', async () => {
+    await activateTestPolicies();
+    const { id } = await newPayment(5);
+    const statements: string[] = [];
+    a().faults.onStatement((text) => {
+      statements.push(text);
+      return Promise.resolve();
+    });
+    // every connection of the request pool but the one the request's own transaction needs
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let taken = 0;
+    const holders = Array.from({ length: REQUEST_POOL_SETTINGS.max - 1 }, () =>
+      a().database.transaction(async () => {
+        taken += 1;
+        await held;
+      }),
+    );
+    try {
+      await expect.poll(() => taken).toBe(REQUEST_POOL_SETTINGS.max - 1);
+      const asked = await hold(id, 'pi_5');
+      expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+      await inState(() => staffPayment(id), 'AUTHORIZED');
+      fake.scripts.capture.script(succeed(confirmed('pi_5')));
+      const captured = await call(
+        'capturePaymentV2',
+        'POST',
+        `/manage/payments/${id}/capture/v2`,
+        staff.principal,
+        { expected_version: (await staffPayment(id)).version, reason: 'the work is done' },
+      );
+      expect(captured.status, JSON.stringify(captured.body)).toBe(202);
+      await inState(() => staffPayment(id), 'CAPTURED');
+    } finally {
+      release();
+      await Promise.all(holders);
+      a().faults.onStatement(undefined);
+    }
+    // the price was used, and no statement of the request pool read Service Execution's tables
+    expect(fake.sentInputs('authorize').at(-1)).toMatchObject({ amount: money(12_550n, 'USD') });
+    expect(fake.sentInputs('capture').at(-1)).toMatchObject({ amount: money(12_550n, 'USD') });
+    expect(statements.some((text) => text.includes('commerce.payments'))).toBe(true);
+    expect(statements.filter((text) => /\bservice\./.test(text))).toEqual([]);
   }, 60_000);
 });

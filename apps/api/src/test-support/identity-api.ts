@@ -35,6 +35,7 @@ import {
   createComplianceRequirementsReader,
   createDeclaredPolicies,
   createEligibilityBlockStateReader,
+  createOpenClaimStateReader,
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 import {
@@ -186,7 +187,9 @@ import {
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
   createPayeeCompanyAdapter,
+  createPayoutRiskAdapter,
   createTechnicianWorkAdapter,
+  createWorkOrderClaimsAdapter,
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
@@ -440,6 +443,12 @@ export interface IdentityApi {
   readonly serviceExecution: {
     readonly application: ReturnType<typeof composeServiceApplication>;
   };
+  /**
+   * FIX-COM-002: the Commerce application the routes run, when the suite composes one, so a suite can
+   * run the consumer and the job that create a payout (no route does). Test-only.
+   */
+  readonly commerce:
+    { readonly application: ReturnType<typeof composeCommerceApplication> } | undefined;
   /**
    * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
    * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
@@ -1279,6 +1288,14 @@ export async function startIdentityApi(
                 decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
               }),
             ),
+            // FIX-COM-002 Part 3, G-COM-004-3: the payee's risk hold and the work order's open
+            // claims, Trust & Risk's own reads, as the bootstrap composes them
+            riskHolds: createPayoutRiskAdapter(
+              createEligibilityBlockStateReader({ database: decision, logger }),
+            ),
+            workOrderClaims: createWorkOrderClaimsAdapter(
+              createOpenClaimStateReader({ database: decision, logger }),
+            ),
             // FIX-COM-002 Part 11: the payee company exists, as the bootstrap composes it
             payeeCompanies: createPayeeCompanyAdapter(
               createMarketplaceSupplyFacade({ database: decision }),
@@ -1551,6 +1568,7 @@ export async function startIdentityApi(
     engagement,
     ecosystem: { application: ecosystemApplication },
     serviceExecution: { application: serviceExecution.application },
+    commerce,
     jobReport: {
       fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
         jobReportFailure[source] = error;
