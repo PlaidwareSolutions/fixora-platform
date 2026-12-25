@@ -15,9 +15,10 @@ import type { PayoutRuntime } from './payout-commands.js';
  * call itself answers, and the call may then answer that it paid. It is settled when
  *
  * - it was never sent; or
- * - it answered for itself. A refusal counts only at its only attempt: a second attempt says nothing
- *   about the first. "Pending" and "succeeded" name the payout that was reported failed afterwards;
- *   when they name another one, a `PROVIDER_ANSWER_CONFLICT` item is opened; or
+ * - it answered for itself. "Pending" and "succeeded" name the payout that was reported failed
+ *   afterwards; when they name another one, a `PROVIDER_ANSWER_CONFLICT` item is opened. A refusal says
+ *   nothing about another attempt, so a call sent more than once needs an own answer to EVERY attempt
+ *   (G-COM-005-19). An attempt that never answered, or whose answer was not kept, leaves it open; or
  * - no answer can come any more and it was sent once: the reported failure is then the provider's
  *   confirmation. Fixora's own lookup that finds nothing reports no failure, so it never gets here.
  */
@@ -25,7 +26,9 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return true;
   if (call.ownAnswer === 'PENDING' || call.ownAnswer === 'SUCCEEDED') return true;
-  return call.attempts === 1 && !call.answerExpected;
+  if (call.attempts === 1) return !call.answerExpected;
+  // one answer is kept for each attempt, never two
+  return (await listOwnAnswers(tx, operationId)).length === call.attempts;
 }
 
 /**
@@ -33,8 +36,9 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
  * it dates them, and the call's own answers. A person who closed the alert about a statement does not
  * make the statement go away:
  *
- * - a request that was never sent or was not taken: any report speaks against that;
- * - one its own call declined: only statements that also say declined;
+ * - a request that was never sent: any report speaks against that;
+ * - one its own call declined or did not take: only statements that also say it failed. One that was
+ *   made or paid, by a report or by the answer to another attempt, speaks against that;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -46,12 +50,12 @@ async function statementsAllow(
   reports: readonly PayoutRequestReport[],
 ): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, operationId);
-  if (call === undefined || call.ownAnswer === 'NOT_APPLIED') return reports.length === 0;
+  if (call === undefined) return reports.length === 0;
   const made = new Set<string | null>();
   for (const { state, providerReference } of await listOwnAnswers(tx, operationId)) {
     if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);
   }
-  if (call.ownAnswer === 'DECLINED') {
+  if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED') {
     return made.size === 0 && reports.every((report) => report.outcome === 'DECLINED');
   }
   const failed = new Set<string>();

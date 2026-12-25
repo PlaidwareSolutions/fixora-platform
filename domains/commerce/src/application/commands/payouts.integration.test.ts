@@ -2103,24 +2103,89 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      const reported = (
+        operationId: string,
+        outcome: 'CONFIRMED' | 'DECLINED',
+        subject: 'PAYOUT_PAID' | 'PAYOUT_RELEASE' = 'PAYOUT_PAID',
+      ) =>
+        deliver({
+          subject,
+          outcome,
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          operationId,
+        });
+      const closeItems = async (s: Seeded) => {
+        for (const item of await itemsOf(s.payout.id)) {
+          if (item.status !== 'OPEN') continue;
+          await inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: s.payout.paymentId,
+              reconciliationItemId: item.id,
+              reason: 'looked at',
+              expectedVersion: 1,
+            }),
+          );
+        }
+      };
+
       test.each(noes)(
-        'the repeat is %s, then the first request is reported failed: the payout fails, and no new id goes out (G-COM-005-19)',
+        'G-COM-005-19: too busy, the repeat is %s, then the payout is reported failed: every attempt answered, so staff may retry, once',
         async (_name, answer) => {
           const { s, operationId } = await turnedDown(answer());
-          const failed = await deliver({
-            subject: 'PAYOUT_PAID',
-            outcome: 'DECLINED',
-            providerReference: `po_${randomUUID().slice(0, 8)}`,
-            operationId,
-          });
-          expect(failed.disposition).toBe('APPLIED');
+          expect((await reported(operationId, 'DECLINED')).disposition).toBe('APPLIED');
           expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+          const before = calls();
+          const again = followUpOf(await retry(s.payout.id, STAFF));
+          expect(again.operationId).not.toBe(operationId);
+          fake.scripts.createPayout.script(taken());
+          expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+          expect(calls()).toBe(before + 1);
+        },
+      );
+
+      test.each(noes)(
+        'G-COM-005-19: the same (%s), but the answer to the first attempt was never kept: no new id goes out',
+        async (_name, answer) => {
+          const { s, operationId } = await notTaken();
+          // as one saved before answers were kept
+          await inTx((tx) => rewriteCallAnswer(tx, operationId, null));
+          fake.scripts.createPayout.script(answer());
+          await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
+          expect((await reported(operationId, 'DECLINED')).disposition).toBe('APPLIED');
           const before = calls();
           expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
-          expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
           expect(calls()).toBe(before);
         },
       );
+
+      for (const [what, subject] of [
+        ['made', 'PAYOUT_RELEASE'],
+        ['paid', 'PAYOUT_PAID'],
+      ] as const) {
+        test.each(noes)(
+          `G-COM-005-19: the same (%s), and a report says that another payout of the request was ${what}: no new id goes out, before or after the retry was asked for`,
+          async (_name, answer) => {
+            for (const asked of [false, true]) {
+              const { s, operationId } = await turnedDown(answer());
+              await reported(operationId, 'DECLINED');
+              const again = asked ? followUpOf(await retry(s.payout.id, STAFF)) : undefined;
+              await reported(operationId, 'CONFIRMED', subject);
+              await closeItems(s);
+              const before = calls();
+              if (again === undefined) {
+                expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+              } else {
+                expect(await app.payoutCalls.advance(again)).toMatchObject({
+                  reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+                });
+              }
+              expect(calls()).toBe(before);
+            }
+          },
+        );
+      }
 
       test('the repeat was taken and that payout later fails: staff may retry under a new id', async () => {
         const { s, operationId } = await notTaken();
@@ -3268,6 +3333,23 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await retry(s.payout.id)).outcome).toBe('changed');
         });
       }
+
+      test('G-COM-002-19: the failure names no payout, and the answer and a "made" report name two: no retry', async () => {
+        const call = await inFlight();
+        const { s } = call;
+        await call.answer(finalAnswer('PENDING', call.reference));
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'DECLINED',
+          providerReference: null,
+          amountMinor: null,
+          operationId: call.operationId,
+        });
+        expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+        await createdReport({ ...call, reference: `${call.reference}_other` });
+        await closeAll(s);
+        await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
+      });
 
       test('G-COM-002-19: a person confirmed that a lost payout failed; its late answer names ANOTHER one: no retry, also once the item is closed', async () => {
         const call = await inFlight();

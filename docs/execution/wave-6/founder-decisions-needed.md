@@ -1072,9 +1072,20 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **LOW (same review): many new captures at once.** Each run reads at most 100 captures that have no item yet, oldest first. If more than 100 of them have a fee that cannot be read in their first 24 hours, newer captures wait until the older ones get an item. Nothing is lost; those payouts are set up later. Owner: the lead.
 
-### G-COM-005-19 A payout reported failed after a refused repeat cannot be paid (lead item; raised by the join of G-COM-005-9 and G-COM-002-19). **Blocks live keys.**
+### G-COM-005-19 A payout reported failed after a refused repeat cannot be paid (lead item; raised by the join of G-COM-005-9 and G-COM-002-19)
 
-Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed. The payout is `FAILED`, but staff cannot retry it (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is about Ben's request and says nothing about Ana's. **Now:** no money can go out twice; the payout waits, and no command pays it. **What would settle it:** Stripe's own record of every payout named for that request, read by Fixora, showing that each one failed. **Likely remedy:** the read and confirm of G-COM-005-9 (pull request #823). It covers only a payout that is still `RELEASE_PENDING`, so it must also take a `FAILED` one in this state. Not a looser guard. **Deadline:** before live keys. Owner: the lead.
+Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed.
+
+**Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; the engineering lead decided otherwise on the proposal of an independent review, under a part-owner's standing instruction of 2026-12-24 (not a separate answer). The retry is allowed only when both hold:
+
+- **Every attempt has its own kept answer** from Stripe (G-COM-002-13). An attempt that never answered, or whose answer was not kept, still refuses.
+- **Every report about that request says "failed".** One report that a payout was made or paid still refuses, also when it names another payout.
+
+**What remains:** if Stripe answered wrongly "refused" to the repeat and made a second payout, and never reported it, Fixora cannot know. The same request number is the guard against that: Stripe answers a repeated number with the first result (its documentation, not our proof).
+
+### G-COM-002-21 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
+
+Fixora keeps every own answer of Stripe since migration 0152 (G-COM-002-13). Before it, an answer that contradicted what a report had already settled was not saved. **Now:** for a payout request from before that migration, the check before a retry cannot see such an answer, for example one that named a second payout. Only calls made with test money, or with no real provider at all, are that old: no payment provider is selected in any environment. **Remedy:** before live keys, confirm that no real payout request predates the migration. If one does, a person reads it at Stripe before a retry. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
