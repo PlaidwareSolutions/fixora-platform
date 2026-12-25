@@ -1082,8 +1082,14 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 **Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; the engineering lead decided otherwise on the proposal of an independent review, under a part-owner's standing instruction of 2026-12-24 (not a separate answer). The retry is allowed only when both hold:
 
-- **Every attempt has its own kept answer** from Stripe (G-COM-002-13). An attempt that never answered, or whose answer was not kept, still refuses.
+- **It was sent more than once, and every attempt has its own kept answer** from Stripe (G-COM-002-13). An attempt that never answered, or whose answer was not kept, still refuses.
 - **Every report about that request says "failed".** One report that a payout was made or paid still refuses, also when it names another payout.
+
+**One more case is allowed with it:** Stripe was too busy, and declined the repeat with an answer that names a payout. The payout is then `FAILED` from that answer, without a report. The same request number gives the same payout, so nothing else can have been made.
+
+**A request sent once and refused is judged as before:** any report about it refuses a new one, also one that says "failed", because the two statements contradict each other.
+
+**A limit:** when the new request is refused too, starting the payout again stays refused, because that rule (G-COM-005-9, rule C) wants a request that was sent once.
 
 **Still refused, with no command that pays it:** the payout that failed was first reported as made, or as paid. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing. It may be allowed later, once a report that says "failed" about the same payout counts without our request number too (G-COM-002-20, part 1).
 

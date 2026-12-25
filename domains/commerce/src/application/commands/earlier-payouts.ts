@@ -36,9 +36,10 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
  * it dates them, and the call's own answers. A person who closed the alert about a statement does not
  * make the statement go away:
  *
- * - a request that was never sent: any report speaks against that;
- * - one its own call declined or did not take: only statements that also say it failed. One that was
- *   made or paid, by a report or by the answer to another attempt, speaks against that;
+ * - a request that was never sent, or was sent once and not taken: any report speaks against that;
+ * - one its own call declined, or did not take at the last of several attempts: only statements that
+ *   also say it failed. A payout that was made or paid, by a report or by the answer to another
+ *   attempt, speaks against that;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -50,7 +51,9 @@ async function statementsAllow(
   reports: readonly PayoutRequestReport[],
 ): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, operationId);
-  if (call === undefined) return reports.length === 0;
+  if (call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1)) {
+    return reports.length === 0;
+  }
   const made = new Set<string | null>();
   for (const { state, providerReference } of await listOwnAnswers(tx, operationId)) {
     if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);

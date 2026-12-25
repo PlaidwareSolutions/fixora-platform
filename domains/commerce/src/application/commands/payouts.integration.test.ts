@@ -2145,6 +2145,26 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      test('G-COM-005-19: too busy, and the repeat is declined with an answer that names a payout: no report is needed, staff may retry, once', async () => {
+        const { s } = await notTaken();
+        const asked = followUpOf(await repeat(s.payout.id));
+        fake.scripts.createPayout.script(
+          succeed({
+            status: 'DECLINED',
+            providerReference: `po_${randomUUID().slice(0, 8)}`,
+            amount: null,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        expect((await app.payoutCalls.advance(asked)).kind).toBe('APPLIED');
+        expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+        const before = calls();
+        const again = followUpOf(await retry(s.payout.id, STAFF));
+        fake.scripts.createPayout.script(taken());
+        expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+        expect(calls()).toBe(before + 1);
+      });
+
       test.each(noes)(
         'G-COM-005-19: the same (%s), but the answer to the first attempt was never kept: no new id goes out',
         async (_name, answer) => {
@@ -3185,6 +3205,25 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
         expect((await payoutNow(call.s.payout.id)).state).toBe('RELEASED');
       });
+
+      test.each([
+        ['refused', PROVIDER_REJECTED],
+        ['too busy', PROVIDER_UNAVAILABLE],
+      ] as const)(
+        'G-COM-005-19: sent once, reported failed, then the answer is "%s": the two contradict each other, so no retry, also once the item is closed',
+        async (_name, failure) => {
+          const call = await inFlight();
+          const { s } = call;
+          await failedReport(call);
+          await call.answer(() => {
+            throw providerFailure(failure, { provider: 'scripted', operation: 'createPayout' });
+          });
+          expect(await itemsOf(s.payout.id)).toEqual([conflictItem]);
+          await closeAll(s);
+          await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
+          expect(fake.scripts.createPayout.callCount).toBe(0);
+        },
+      );
 
       test('the answer lands after the retry committed: the first request is compared with its own failure, and the retry sends nothing', async () => {
         const call = await inFlight();
