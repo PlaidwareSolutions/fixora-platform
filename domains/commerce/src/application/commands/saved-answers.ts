@@ -100,7 +100,8 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
           examined += 1;
           count('answer_failed');
           codes.add(isAppError(error) ? error.code : 'INTERNAL');
-          if (now.getTime() - answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs) continue;
+          if (now.getTime() - answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs)
+            continue;
           try {
             const told = await database.transaction((tx) =>
               handToPerson(runtime, tx, answer.operationId),

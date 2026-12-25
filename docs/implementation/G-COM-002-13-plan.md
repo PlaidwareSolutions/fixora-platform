@@ -20,9 +20,9 @@ A report says a contractor's $400 payout failed. Stripe's own answer to the same
 
 ## 3. The four points of the approval
 
-**1. Answers from before the migration.** The migration copies the recorded own answers of money calls and flags them `carried_over`. The sweep only marks such an answer, and tells nobody, when its request was closed at or after the answer was saved, or when a conflict item about it was ever opened, closed ones included. Any other is compared as a new one would be. An old answer that contradicted a settled record was never stored, so it cannot be copied or found.
+**1. Answers from before the migration.** The migration copies the recorded own answers of money calls and flags them `carried_over`. The sweep only marks such an answer, and tells nobody, when its request was closed at or after the answer was saved (both by the database's clock, never the server's), or when a conflict item about it was ever opened, closed ones included. Any other is compared as a new one would be. An old answer that contradicted a settled record was never stored, so it cannot be copied or found.
 
-**2. How much the sweep reads.** At most ten pages of the sweep's batch for payments and ten for payouts, one transaction for each answer, on an index that holds only answers without a mark. A page starts after the last row of the one before, so a row that fails does not hide the next. It is counted (`answer_failed`), the run is `partial`, and the next run tries again.
+**2. How much the sweep reads.** At most ten pages of the sweep's batch for payments and ten for payouts, one transaction for each answer, on an index that holds only answers without a mark. A page starts after the last row of the one before, so a row that fails does not hide the next. It is counted (`answer_failed`), the run is `partial`, and the next run tries again. **An answer that still cannot be compared one hour after it was saved goes to a person** as a `PROVIDER_ANSWER_CONFLICT` item, once, and is marked. An answer nobody could compare is treated as a contradiction: nothing new is sent until the item is closed. An hour is about twelve runs, so a short database problem tells nobody. Two cases get no such item: a request that is still open, because the sweep of open requests hands it to a person; and a call that no request in Commerce asked for, because there is no payment to name. That one is a defect in Fixora, and the run stays `partial` until it is repaired.
 
 **3. When the sweep does not run.** **No alert fires today.** The age of the job's last success is measured (`scheduler.last_success.age`), but its limit is not set (OD-DATA-007-01). Staff see the retry refused with `EARLIER_ANSWER_IN_CONFLICT` and no open item. The refusal lasts until the sweep has run and a person has closed the item. That errs on the side of not paying. A limit for this job is owed before live keys. Only a real contradiction waits; see D-5.
 
@@ -38,6 +38,9 @@ A report says a contractor's $400 payout failed. Stripe's own answer to the same
 | The sweep told a person, who closed the item, before the call's own step went on; the call's own step told a person, who closed it, and the sweep runs | the same two files |
 | A run with answers it could not compare is `partial` | `commerce-worker.integration.test.ts` |
 | An agreeing answer delays no retry; a row that cannot be compared stops nothing | `payouts.integration.test.ts` |
+| An answer that cannot be compared for an hour: one item, and only then | `payouts.integration.test.ts` and `provider-webhook.integration.test.ts` |
+| A server clock an hour behind: an ordinary old payout that failed later is no contradiction | `payouts.integration.test.ts` |
+| Section 6 | `second-request.integration.test.ts`, with every kind; the payout of point 4 in `payouts.integration.test.ts`; point 5 also in `calls.integration.test.ts` |
 | An ordinary payment: every answer is marked at once and the sweep adds nothing | `provider-webhook.integration.test.ts` |
 | Kept with the completion or not at all; marked once; pages; the index; the guard; the copy in the migration | `calls.integration.test.ts` of the payments package |
 
@@ -49,18 +52,23 @@ A report says a contractor's $400 payout failed. Stripe's own answer to the same
 
 - The amount of a contradicting answer is not kept. The provider's reference is, and finds it there. Nothing in Fixora reads either; staff compare at the provider.
 - Answers saved by the old release while the new one is rolled out are not kept, as before this change.
+- **During a rollout a person could be told twice, in one narrow case.** A new instance saves an answer and stops before comparing it. An old instance then handles that request and tells a person, but it knows no mark. If the person closes the item before the new sweep runs, the sweep opens a second one. Nothing is sent and no money moves. It ends when the last old instance stops.
+- **A later report keeps its own item.** When a report disagrees with what another report applied, and the call's own answer disagrees too, a person can get one item for each. They are two statements of the provider.
 - A request that is still open, with an answer that agrees, is left to the sweep of open requests. More than ten pages of those would hide later answers until they are settled.
 - Customer-record and onboarding calls move no money and are not kept here (G-COM-002-9, G-COM-002-11).
-- This change does not hold back a second hold, raise or refund. That is G-COM-002-14 (pull request #803).
 
-## 6. Border with pull request #803 (G-COM-002-14)
+## 6. Together with a held second request (G-COM-002-14, pull request #803)
 
-Whoever merges second adds, and tests with both changes together:
+Built on #803, which merges first. Both changes act on the same answers, so:
 
-1. `requestInTheWay`, after the check for an open conflict: a saved answer with `conflict` that nobody compared returns `EARLIER_ANSWER_IN_CONFLICT`.
-2. `handOverUnanswered`, before it opens an item: a request with an uncompared answer (`readUncomparedAnswer`) is skipped, because the step here opens the item. Without this, an answer younger than the sweep's margin could give two items for one cause.
-3. The branch of #803 for a reported decline moves into `compareOnResolvedIntent`.
+1. **A saved contradiction holds the next request at once.** `requestInTheWay` returns `EARLIER_ANSWER_IN_CONFLICT` for it, also before anyone was told.
+2. **One cause, one item.** The sweep of ended requests opens nothing while the call's own answer is saved and not compared. The comparison opens the item, when there is a contradiction.
+3. **A report that says "declined", then the call's own "it was made", with the call record not settled by the report.** The comparison finds this for a hold, a raise, a refund and a charge, with a stop in between or not. The request had ended without being applied, so before this the answer was marked as compared and nobody was told.
+4. **The answer is saved, the process stops, then a contradicting report arrives.** The report opens the item and marks the answer in the same transaction. After a person closes that item, the sweep opens none. A payout needs no such mark: once its request ended this way, its answer is compared only with a contradiction in the call record itself. A test holds that.
+5. **A check counts from the moment the call answered.** The kept answer proves when that was, so its time ends the wait for the call's lease. An item closed within those two minutes is a person's check, and no second item follows.
+
+A charge has its own rule for trying again: only the call's own decline, at its only attempt, allows it. A saved contradiction never does.
 
 ## 7. Migration and rollout
 
-One new table, expand only. The number is settled at merge (0153 is set aside; the file has the next free number on this branch). **Order:** the migration first, then the services. A service of this release needs the table to complete a money call. **Way back:** the old release ignores the table.
+One new table, expand only. The number is settled at merge; the file has the next free number on this branch. **Order:** the migration first, then the services. A service of this release needs the table to complete a money call. **Way back:** the old release ignores the table.

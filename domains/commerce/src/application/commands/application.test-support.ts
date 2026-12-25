@@ -492,8 +492,7 @@ export async function asCarriedOver(
     [operationId],
   );
   const closed = rows[0]?.updated_at;
-  if (closed === undefined)
-    throw new Error('asCarriedOver: no closed request of this operation');
+  if (closed === undefined) throw new Error('asCarriedOver: no closed request of this operation');
   await rewriteCallAnswer(
     tx,
     operationId,

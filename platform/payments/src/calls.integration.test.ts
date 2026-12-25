@@ -1167,11 +1167,15 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       ['not taken', 'DECLINED', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'), true],
     ] as const)(
       'an early report, then an answer that does not say the same (%s): the report still settles it',
-      async (_name, outcome, result, conflict) => {
+      async (name, outcome, result, conflict) => {
         const { operationId, before, done, after } = await reported(outcome, result as never);
         expect(done.conflict).toBe(conflict);
         expect(after).toEqual(before);
-        expect((await standing(operationId))?.ownAnswer).toBeNull();
+        // G-COM-002-13: the kept answer says that the call has answered; an unknown outcome keeps none
+        expect(await standing(operationId)).toMatchObject({
+          ownAnswer: null,
+          answerExpected: name === 'unknown',
+        });
         await lapse(operationId);
         expect(await standing(operationId)).toMatchObject({
           ownAnswer: null,

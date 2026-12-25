@@ -2298,9 +2298,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           failing.arm();
           await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
           await failedReport(call, true);
-          const [item] = await itemsOf(call.s.payout.id);
-          expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
-          await closeItem(call.s, item?.id ?? '');
+          const items = await itemsOf(call.s.payout.id);
+          expect(items.map((row) => row.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+          await closeItem(call.s, items[0]?.id ?? '');
           await sweepAnswers();
           await sweepAnswers();
           expect((await itemsOf(call.s.payout.id)).map((row) => row.status)).toEqual(['RESOLVED']);
