@@ -33,6 +33,7 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -179,6 +180,8 @@ export async function createPaymentCommand(
       },
       existing,
     );
+    // G-COM-002-14: the earlier payment ended, but its hold may still be made
+    await requireNoEarlierRequest(runtime, tx, 'authorize', { workOrderId });
     const payment = await runtime.payments.createPayment(tx, prepared);
     // FIX-COM-004 D-3: PAYMENT_CREATED in the transaction of the creation
     await handOver(runtime, tx, name, [], personActor(actor), [
@@ -252,6 +255,7 @@ export async function authorizePaymentCommand(
       throw precondition('EARLIER_HOLDS_NEED_REVIEW');
     }
     const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
+    await requireNoEarlierRequest(runtime, tx, 'authorize', payment);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
@@ -299,6 +303,7 @@ export async function adjustAuthorizationCommand(
       authorizations,
       approvedPrice: price,
     });
+    await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
     const held = latestHold(authorizations);
     if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
     const saved = await runtime.payments.savePayment(tx, asked.change);
@@ -511,9 +516,17 @@ export async function retryDeclinedCaptureCommand(
       authorizations,
       currentApprovedPrice: price,
       amount: held?.amount ?? price.amount,
-      standing: await readCaptureStanding(runtime, tx, payment, authorizations, attempts),
+      standing: await readCaptureStanding(
+        runtime,
+        tx,
+        payment,
+        authorizations,
+        attempts,
+        actor.userId,
+      ),
       now: runtime.clock(),
     });
+    // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
     const closed = items.filter((i) => i.status === 'OPEN');
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
@@ -600,6 +613,7 @@ export async function refundPaymentCommand(
       amount,
       requestedAt: now,
     });
+    await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),

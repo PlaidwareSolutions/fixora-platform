@@ -2,8 +2,8 @@ import { type Money, type MoneyWire, toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type MutatingOperation,
-  isPaymentCallInLease,
   readPaymentCall,
+  readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
 /**
@@ -12,7 +12,8 @@ import {
  * ADR-0019 only: no provider is called, and nothing is written.
  *
  * - `NOT_ASKED`: no call is recorded, so the provider has not been asked;
- * - `IN_PROGRESS`: the call is running now;
+ * - `IN_PROGRESS`: the call is running now, so its own answer is still expected, whatever an early
+ *   report already said;
  * - `PENDING`: the provider took the request and has not finished it;
  * - `NOT_APPLIED`: the request was not sent, or the provider refused to take it;
  * - `UNKNOWN`: it was asked and nobody knows the outcome, or the recorded answer does not fit the
@@ -74,10 +75,13 @@ export async function providerAnswerOf(
   tx: Transaction,
   asked: AskedCall,
 ): Promise<ProviderAnswerDto> {
-  // first: `readPaymentCall` answers a call still running as UNKNOWN
-  if (await isPaymentCallInLease(tx, asked.operationId)) return answer('IN_PROGRESS');
+  const standing = await readPaymentCallStanding(tx, asked.operationId);
   const result = await readPaymentCall(tx, asked.operationId);
-  if (result === undefined) return answer('NOT_ASKED');
+  if (standing === undefined || result === undefined) return answer('NOT_ASKED');
+  // `readPaymentCall` says UNKNOWN for a call still running, and an early report's news as if the call
+  // had answered. An answer a person must confirm is shown at once: that call's own answer was lost
+  const toConfirm = 'fact' in result && result.fact?.needsConfirmation === true;
+  if (standing.answerExpected && !toConfirm) return answer('IN_PROGRESS');
   if (result.operation !== asked.operation) return answer('UNKNOWN');
   switch (result.status) {
     case 'PENDING':

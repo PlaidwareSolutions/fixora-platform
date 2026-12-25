@@ -514,6 +514,14 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Blocks.** Live payouts (any payout that reads a claim hold), and every other consumer whose missed effect matters.
 - **Built (2026-12-01, `docs/implementation/G-PLAT-EVT-REDELIVER-1-plan.md`, lead-adopted D-1 to D-10; HIGH review pending).** The remedy is delivered as an audited operator command: `POST /api/v1/manage/event-redeliveries` (`requestEventRedelivery`; permission `event.redeliver`, platform_admin only, a staff power action; idempotent) records a request for ONE event id and ONE consumer name in `platform.event_redeliveries` after checking that the outbox row exists, is published, is inside the consumer marker window less one hour and has no pending request for that consumer, with an audit row `event.redelivery.request` naming the operator, the event, the consumer and the reason. The worker's scheduled job `event-redelivery` delivers the stored envelope to that consumer only, in the worker process, through the router's `consumeOnce` path (never the sweep, never Redis), and writes the outcome: `DELIVERED` or `ALREADY_APPLIED` (both resolve the consumer's failure record; an open `event-redispatch` expiry record is resolved once every reader of the version has applied the event), `FAILED` with the consumer's code (its record reopened), or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`, `EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`). `GET /api/v1/manage/event-redeliveries/{redeliveryId}` (`getEventRedelivery`, `job-failure.read`, audited `event.redelivery.read`) reads the outcome. The sweep is unchanged; the pinning test now names the command as the supported path. Runbook: `docs/runbooks/event-redelivery.md`. **Remaining gap:** an event published at or before the 30-day marker window less one hour ago cannot be redelivered safely by this command (an earlier application could no longer be recognised, and the delivered outbox row itself expires 30 days after delivery); a person decides those case by case. The retention period of the request records is not decided (class `event-redelivery-request`, deferred; nothing is purged).
 
+### G-PLAT-EVT-ROUTER-1 A refused event's record stays open after the event is redelivered (engineering; owner: platform (outbox/worker); raised by the review of #760, 2026-12-24)
+
+- **Gap.** A worker that does not know an event, or its version, records `job_type` `event-router` with the event id (`envelopeOf`, `apps/worker/src/consumers.ts`). A later delivery resolves only the record of the consumer (`resolveFailure`, `event-consumer:<consumer>`). The `event-router` record stays `open`, and no command closes it.
+- **Consequence.** The list of open failures shows a problem that is already repaired. No event is lost by it. A person may repeat the repair, which is safe (`ALREADY_APPLIED`).
+- **Now.** `docs/runbooks/event-redelivery.md` step 1b says so.
+- **Remedy (owed work).** Resolve the `event-router` record of an event once every registered reader of its version has applied it, as the `event-redispatch` record is resolved today.
+- **Blocks.** Nothing.
+
 ## 6. Raised at planning: FIX-SUP-007 (reviewer reads and trade and skill retirement)
 
 ### OD-SUP-007-01 What the reviewer's evidence read shows beside the document (owner; privacy; raised by the FIX-SUP-007 plan, D-5)
@@ -1016,6 +1024,54 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Gap.** The payout hold is Commerce's, from `CLAIM_OPENED` (FIX-COM-004). No staff read tells the claim workbench whether, or which, payout is held for its work order.
 - **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
 - **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
+
+## 32. Raised at planning: FIX-OPSW-008 (payment/payout exception workbench)
+
+Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercial value is registered or named.
+
+### G-OPSW-008-1 No staff read lists the open reconciliation items (lead; Commerce; plan S-1)
+
+- **Gap.** An item is readable only on its own payment, and `RECONCILIATION_EXCEPTION_CREATED` opens no Operations case. An unknown outcome or a dispute is therefore on no list.
+- **What would close it.** A Commerce staff read of the items by status, oldest first, naming the payment and the payout. No migration.
+- **Placeholder.** The screen lists the payment cases only and says that open items are not listed. The requirement is not complete without the list.
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
+
+### G-OPSW-008-2 No staff read answers a payment's payouts (lead; Commerce; plan S-2; links G-OPSW-009-2)
+
+- **Gap.** A payout is reached only from a failed payout's case or by its identifier, so one waiting to be evaluated or released cannot be found.
+- **What would close it.** The payouts on the staff payment view (identifier, state, version, amount, time).
+- **Placeholder.** "Open by identifier".
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
+
+### G-OPSW-008-3 The provider's recorded answer is not shown before a person confirms it (lead; Commerce; plan S-3; links G-COM-004-5)
+
+- **Gap.** After a `READ`, no field says whether the provider's answer was success, a decline or still unknown, except for a payout the provider never reported on. A person would confirm an answer they cannot see.
+- **What would close it.** The recorded answer on each provider call of the staff payment and payout views.
+- **Placeholder (fails closed).** Confirm is not offered for those calls.
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
+
+### G-OPSW-008-4 A money action on the workbench is not a manual action of a case (lead; plan D-3; links G-OPSW-006-5, OD-W8-17)
+
+- **Gap.** The requirement's step 3 calls every money action a manual action. No Commerce kind is declared, a kind cannot record an amount, and a reconciliation item has no case.
+- **Options.** (A) The workbench calls Commerce's staff commands, which already require the sign-in within 15 minutes and a reason and write the audit record. (B) Commerce kinds are declared first, with an amount in the recorded input and a closed list of money reasons.
+- **Recommendation.** A.
+- **Placeholder.** No money action is sent until this is answered.
+- **Answered 2026-12-24: A,** by a part-owner (`docs/01-business/founder-decisions/owner-decision-2026-12-24-staff-money-actions.md`). Closed.
+
+### G-OPSW-008-5 No limit on the provider requests of one payment (lead; Commerce; review of #761)
+
+- **Gap.** The staff view reads the recorded answer of each request of a payment one after another, and nothing bounds their number.
+- **What would close it.** A limit, before any screen shows many payments at once.
+- **Placeholder.** None needed now: each screen opens one payment.
+
+### G-OPSW-008-6 A refund on the record does not name the request that made it (lead; Commerce; review of #757)
+
+- **Gap.** `getPaymentAsStaff` answers each refund and provider request with identifiers the server made. The browser knows only its own `Idempotency-Key`. So after a lost answer no read can tell a person's refund from another one of the same amount.
+- **What would close it.** The staff read names, for the person who asked, which refund their request made, for example by a client reference recorded with the refund.
+- **What remains.** Only the browser tab that sent the refund knows of it before the server has recorded it. After a sign-out, in a tab that never held the request, or for another staff member, nothing shows it. So in that short window two refunds can be asked for, each a request of its own, and both can be made. The server still refuses more than was charged in total. Once the first is recorded, the page lists it and a new refund's confirmation names it.
+- **Signing out.** It drops the kept request. The page warns beside the request itself; the sign-out button, which every staff screen shares, does not ask.
+- **To decide before live keys** (also on the paid-pilot readiness checklist, Z-57). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
+- **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 

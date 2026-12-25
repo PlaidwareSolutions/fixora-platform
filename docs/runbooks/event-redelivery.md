@@ -12,6 +12,7 @@ Use it after the cause is fixed (the database is back, the worker that reads the
 
 - **Who:** a staff member holding `event.redeliver` (`platform_admin` only), signed in with two factor kinds within the last 15 minutes (a staff power action). Reading the outcome needs `job-failure.read` (`platform_admin` only).
 - **The event id and the consumer name.** Both are in the consumer's failure record: `listJobFailures` (`GET /api/v1/manage/job-failures?status=open`) shows `job_type` `event-consumer:<consumer>` and `job_id` the event id. The consumer name is the `job_type` without `event-consumer:` (for example `commerce.claim-closed`). For an expired row the record is `job_type` `event-redispatch` with the event id; name each consumer that still needs it, one request each.
+- **An event the worker did not know at all.** A worker whose build lacks the event's contract, or that version of it, refuses the event before it looks at any consumer. The record is `job_type` `event-router`, `last_error_code` `EVENT_CONTRACT_VIOLATION`, `job_id` the event id. It names no consumer, so the search for `event-consumer:<consumer>` finds nothing. Use step 1b below, and ask once for each consumer that reads the event.
 - **A reason** for the audit row (at most 500 characters, no personal data: it is kept in the audit row and, by the staff script, as an unsalted hash).
 
 ## Steps
@@ -22,6 +23,15 @@ Use it after the cause is fixed (the database is back, the worker that reads the
    node scripts/staff/staff-call.mjs call listJobFailures --environment <env> \
      --query status=open --query job_type=event-consumer:<consumer>
    ```
+
+   **1b.** When the running worker did not know the event or its version (for example a new publisher went live before the new worker):
+
+   ```sh
+   node scripts/staff/staff-call.mjs call listJobFailures --environment <env> \
+     --query status=open --query job_type=event-router
+   ```
+
+   Deploy a worker that knows the event first. **This record stays open after a successful redelivery**, because a delivery resolves only the consumer's own record, and no command closes it (G-PLAT-EVT-ROUTER-1). Go by the status of the redelivery, not by this record. A job that is not a real event, or that has no stored event, leaves the same kind of record: its redelivery is answered `EVENT_REDELIVERY_EVENT_NOT_FOUND`, and nothing needs repair.
 
 2. Ask for the redelivery (answered **202** with the request, status `REQUESTED`):
 

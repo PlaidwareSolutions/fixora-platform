@@ -4,9 +4,8 @@ import { composeCommerceApplication } from '@fixora/domain-commerce/application'
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { money } from '@fixora/money';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
-import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
-import { createLogger, runWithContext } from '@fixora/platform-observability';
+import { createLogger } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import {
   type ScriptedPaymentProvider,
@@ -27,6 +26,7 @@ import { createRouter } from './http/router.js';
 import { createApiServer } from './http/server.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { paymentWebhookRoutes } from './routes/payments-webhook.js';
+import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
 import { stubCommerceRoutes } from './test-support/domains.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
@@ -50,8 +50,10 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * writes anything. Within a row every 403 is one answer byte for byte; on the payer rows an unknown
  * payment or work order answers the same. The Commerce policies are declared with no active version
  * (as in every environment today), so capture and refund answer the specified refusal after
- * authorization passed; no payout can exist over HTTP (G-COM-002-6), so the payout rows answer 404
- * for the staff who may call them. The inventory test holds the rows equal to the route table.
+ * authorization passed. The payout rows come after those and each runs on a real payout: the first of
+ * them activates test versions of the fee and the release rule, and Commerce's own consumer and job
+ * create the payout, so an allowed call does its work and a member of the payee company is refused
+ * for being one. The inventory test holds the rows equal to the route table.
  * Beyond the cross product: the OD-W6-08 fallback journey as the named person (D-11) and the secret
  * scan (D-12).
  */
@@ -125,14 +127,19 @@ const PRICE = {
   ],
 };
 
-type Stage = 'WORK_ORDER' | 'CREATED' | 'AUTHORIZED' | 'UNKNOWN';
+type PayoutStage = 'PAYOUT_CREATED' | 'PAYOUT_HELD' | 'PAYOUT_FAILED' | 'PAYOUT_UNKNOWN';
+type Stage = 'WORK_ORDER' | 'CREATED' | 'AUTHORIZED' | 'UNKNOWN' | PayoutStage;
+const isPayoutStage = (stage: Stage): stage is PayoutStage => stage.startsWith('PAYOUT_');
 
 interface Seed {
   readonly workOrderId: string;
   paymentId: string;
   version: number;
-  /** The authorization's operation id (the provider call a person reconciles). */
+  /** The provider call a person reconciles: the authorization's, or on a payout stage the release's. */
   operationId: string;
+  /** Set on a payout stage only: the payment's real payout, in the state the stage names. */
+  payoutId: string;
+  payoutVersion: number;
 }
 
 interface Row {
@@ -162,7 +169,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (24 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -221,6 +228,12 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, payee_organization_id, provider_customer_reference)
        VALUES ($1, $2, $3, 'cus_fixture_matrix')`,
       [owner.userId, fake.providers.provider, company.id],
+    );
+    // the payee's account at the provider (seen active by onboarding), which a payout needs
+    await sql(
+      `INSERT INTO commerce.payee_provider_references (payee_organization_id, provider, provider_payee_reference, recorded_at)
+       VALUES ($1, $2, 'acct_fixture_matrix', now())`,
+      [company.id, fake.providers.provider],
     );
     const opsAgent = await world.user();
     await sql(
@@ -353,6 +366,8 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       paymentId: '',
       version: 0,
       operationId: '',
+      payoutId: '',
+      payoutVersion: 0,
     };
     if (stage === 'WORK_ORDER') return s;
     const made = await post(
@@ -366,7 +381,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
     s.version = payment.version;
     if (stage === 'CREATED') return s;
     fake.scripts.authorize.script(
-      stage === 'AUTHORIZED'
+      stage !== 'UNKNOWN'
         ? succeed({
             status: 'SUCCEEDED',
             providerReference: `pi_${randomUUID().slice(0, 8)}`,
@@ -386,13 +401,104 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
     const settled = await until(
       () => staffView(s.paymentId),
       (view) =>
-        stage === 'AUTHORIZED'
-          ? view.state === 'AUTHORIZED'
-          : view.reconciliation_items.length === 1,
+        stage !== 'UNKNOWN' ? view.state === 'AUTHORIZED' : view.reconciliation_items.length === 1,
     );
     s.version = settled.version;
     s.operationId = settled.intents[0]?.operation_id ?? '';
+    if (isPayoutStage(stage)) await seedPayout(s, stage);
     return s;
+  }
+
+  let policiesActive = false;
+  /** Test versions of the fee and the release rule. The rows that prove the refusal without a fee version run before. */
+  async function activateTestPolicies(): Promise<void> {
+    if (policiesActive) return;
+    policiesActive = true;
+    await activatePolicyVersion(a(), 'commerce.platform-fee', { feeRateBps: 1000 });
+    await activatePolicyVersion(a(), 'commerce.payout-release', {
+      requireCustomerSignoff: false,
+      reviewPeriodSeconds: 0,
+    });
+  }
+
+  const payoutView = async (payoutId: string) =>
+    (await get('getPayoutAsStaff', `/manage/payouts/${payoutId}`, person('staff').principal))
+      .data as {
+      state: string;
+      version: number;
+      release_requests: { operation_id: string; reconciliation_item_id: string | null }[];
+    };
+  const payoutAnswer = (status: 'SUCCEEDED' | 'DECLINED') =>
+    succeed({
+      status,
+      providerReference: `po_${randomUUID().slice(0, 8)}`,
+      amount: status === 'SUCCEEDED' ? money(10_995n, 'USD') : null,
+      occurredAt: new Date(),
+    });
+
+  /** The held payment captured, its payout made by Commerce's own job, and moved by staff over HTTP. */
+  async function seedPayout(s: Seed, stage: PayoutStage): Promise<void> {
+    await activateTestPolicies();
+    const staff = person('staff').principal;
+    const charge = `pi_${randomUUID().slice(0, 8)}`;
+    const captured = {
+      providerReference: charge,
+      amount: money(12_550n, 'USD'),
+      occurredAt: new Date(),
+    };
+    fake.scripts.capture.script(succeed({ status: 'SUCCEEDED', ...captured }));
+    const asked = await post(
+      'capturePaymentV2',
+      `/manage/payments/${s.paymentId}/capture/v2`,
+      staff,
+      { expected_version: s.version, reason: 'the work is done' },
+    );
+    expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+    const payment = await until(
+      () => staffView(s.paymentId),
+      (view) => view.state === 'CAPTURED',
+    );
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'CAPTURE',
+        status: 'SUCCEEDED',
+        ...captured,
+        processingFee: money(300n, 'USD'),
+      }),
+    );
+    s.payoutId = await createPayoutOf(a(), s);
+    s.version = payment.version;
+    const read = async () => {
+      const view = await payoutView(s.payoutId);
+      s.payoutVersion = view.version;
+      return view;
+    };
+    expect((await read()).state).toBe('NOT_ELIGIBLE');
+    if (stage === 'PAYOUT_CREATED') return;
+    const evaluated = await post(
+      'evaluatePayoutEligibility',
+      `/manage/payouts/${s.payoutId}/evaluate`,
+      staff,
+      { expected_version: s.payoutVersion },
+    );
+    expect(evaluated.status, JSON.stringify(evaluated.body)).toBe(200);
+    expect((await read()).state).toBe('HOLD');
+    if (stage === 'PAYOUT_HELD') return;
+    fake.scripts.createPayout.script(
+      stage === 'PAYOUT_FAILED' ? payoutAnswer('DECLINED') : fail(new Error('the answer was lost')),
+    );
+    const released = await post('releasePayout', `/manage/payouts/${s.payoutId}/release`, staff, {
+      expected_version: s.payoutVersion,
+      reason: 'the work is done',
+    });
+    expect(released.status, JSON.stringify(released.body)).toBe(202);
+    const settled = await until(read, (view) =>
+      stage === 'PAYOUT_FAILED'
+        ? view.state === 'FAILED'
+        : typeof view.release_requests[0]?.reconciliation_item_id === 'string',
+    );
+    s.operationId = settled.release_requests[0]?.operation_id ?? '';
   }
 
   /** Everything a call on this fixture could have written (plan D-4). */
@@ -422,7 +528,17 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
         ]),
       );
     }
-    const many = (text: string) => sql(text, [ids as unknown as string]);
+    // the payment's payouts and their release requests; their rows below are read by payout id too
+    const payouts = await sql<{ id: string }>(
+      'SELECT * FROM commerce.payouts WHERE payment_id = ANY($1::uuid[]) ORDER BY id',
+      [ids as unknown as string],
+    );
+    const payoutIds = payouts.map((p) => p.id);
+    const releases = await sql(
+      'SELECT * FROM commerce.payout_release_intents WHERE payout_id = ANY($1::uuid[]) ORDER BY operation_id',
+      [payoutIds as unknown as string],
+    );
+    const many = (text: string) => sql(text, [[...ids, ...payoutIds] as unknown as string]);
     return JSON.stringify({
       // plan D-4: the scripted provider's call count of every method (no denial may call it)
       providerCalls: Object.fromEntries(
@@ -430,6 +546,8 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       ),
       payments,
       children,
+      payouts,
+      releases,
       operations: await many(
         'SELECT aggregate_type, aggregate_id, operation_id FROM commerce.aggregate_operations WHERE aggregate_id::text = ANY($1::text[]) ORDER BY 1, 2, 3',
       ),
@@ -443,6 +561,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
   }
 
   const versioned = (s: Seed) => ({ expected_version: s.version });
+  const onPayout = (s: Seed) => ({ expected_version: s.payoutVersion });
   const STAFF_POWER: readonly Kind[] = ['staff', 'staffPayeeMember'];
   const ROWS: readonly Row[] = [
     // ---- the payer (the request's creator; OD-W6-18 option A), on the caller's own user --------
@@ -598,15 +717,27 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
     },
     {
+      // G-COM-004-9: no payment is known, so the payee check of the row above cannot be made
+      operationId: 'resolveUnmatchedReconciliationItem',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/resolve`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
       operationId: 'evaluatePayoutEligibility',
       permission: 'payout.evaluate',
       staff: true,
       method: 'POST',
       recent: true,
-      stage: 'CREATED',
-      path: () => `/manage/payouts/${randomUUID()}/evaluate`,
-      body: () => ({ expected_version: 1 }),
-      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+      stage: 'PAYOUT_CREATED',
+      path: (s) => `/manage/payouts/${s.payoutId}/evaluate`,
+      body: onPayout,
+      allow: { who: STAFF_POWER, status: 200 },
     },
     {
       operationId: 'releasePayout',
@@ -614,10 +745,11 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       staff: true,
       method: 'POST',
       recent: true,
-      stage: 'CREATED',
-      path: () => `/manage/payouts/${randomUUID()}/release`,
-      body: () => ({ expected_version: 1, reason: 'matrix' }),
-      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+      stage: 'PAYOUT_HELD',
+      path: (s) => `/manage/payouts/${s.payoutId}/release`,
+      body: (s) => ({ ...onPayout(s), reason: 'matrix' }),
+      // never a member of the payee company (OD-COM-002-03): staffPayeeMember is denied
+      allow: { who: ['staff'], status: 202 },
     },
     {
       // FIX-COM-002 Part 10 (owner decision 2026-12-02): a staff member retries a failed payout
@@ -626,10 +758,11 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       staff: true,
       method: 'POST',
       recent: true,
-      stage: 'CREATED',
-      path: () => `/manage/payouts/${randomUUID()}/retry`,
-      body: () => ({ expected_version: 1, reason: 'matrix' }),
-      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+      stage: 'PAYOUT_FAILED',
+      path: (s) => `/manage/payouts/${s.payoutId}/retry`,
+      body: (s) => ({ ...onPayout(s), reason: 'matrix' }),
+      // never a member of the payee company (OD-COM-002-03): staffPayeeMember is denied
+      allow: { who: ['staff'], status: 202 },
     },
     {
       // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
@@ -650,15 +783,16 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       staff: true,
       method: 'POST',
       recent: true,
-      stage: 'CREATED',
-      path: () => `/manage/payouts/${randomUUID()}/reconcile`,
-      body: () => ({
-        expected_version: 1,
-        operation_id: randomUUID(),
+      stage: 'PAYOUT_UNKNOWN',
+      path: (s) => `/manage/payouts/${s.payoutId}/reconcile`,
+      body: (s) => ({
+        ...onPayout(s),
+        operation_id: s.operationId,
         action: 'READ',
         reason: 'matrix',
       }),
-      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+      // never a member of the payee company, not even to READ (FIX-COM-002 Part 8)
+      allow: { who: ['staff'], status: 202 },
     },
     {
       operationId: 'getPayoutAsStaff',
@@ -666,13 +800,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       staff: true,
       method: 'GET',
       recent: false,
-      stage: 'CREATED',
-      path: () => `/manage/payouts/${randomUUID()}`,
-      allow: {
-        who: ['staff', 'staffStale', 'staffPayeeMember'],
-        status: 404,
-        code: 'COMMERCE_PAYOUT_NOT_FOUND',
-      },
+      stage: 'PAYOUT_CREATED',
+      path: (s) => `/manage/payouts/${s.payoutId}`,
+      allow: { who: ['staff', 'staffStale', 'staffPayeeMember'], status: 200 },
     },
     // ---- the technician (FIX-TECH-013): own completed jobs' payout status in the path's company ----
     {
@@ -748,9 +878,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 23 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 24 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(23);
+    expect(ROWS).toHaveLength(24);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -830,6 +960,13 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
             }),
           );
         }
+        const releases =
+          row.operationId === 'releasePayout' || row.operationId === 'retryFailedPayout';
+        if (releases) fake.scripts.createPayout.script(payoutAnswer('SUCCEEDED'));
+        const statusReads = fake.scripts.getPayoutStatus.callCount;
+        if (row.operationId === 'reconcilePayout') {
+          fake.scripts.getPayoutStatus.script(fail(new Error('the provider gave no answer')));
+        }
         // review finding 4: an allowed caller met by the specified refusal writes nothing either
         const refusal = row.allow.status >= 400 ? await fingerprint(fresh) : undefined;
         const got = await call(row, fresh, kind);
@@ -844,6 +981,22 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
           await until(
             () => staffView(fresh.paymentId),
             (view) => view.state === 'AUTHORIZED',
+          );
+        }
+        // the allowed call did its work on the real payout
+        if (row.operationId === 'evaluatePayoutEligibility') {
+          expect((await payoutView(fresh.payoutId)).state).toBe('HOLD');
+        }
+        if (releases) {
+          await until(
+            () => payoutView(fresh.payoutId),
+            (view) => view.state === 'RELEASED',
+          );
+        }
+        if (row.operationId === 'reconcilePayout') {
+          await until(
+            () => Promise.resolve(fake.scripts.getPayoutStatus.callCount),
+            (n) => n === statusReads + 1,
           );
         }
         executed.allow += 1;
@@ -1002,62 +1155,12 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
   }, 60_000);
 
   // ---- Part 2b: a dispute, from the provider's signed report to the named person ------------------
-  /** A fixture fee version, authored by one person and approved by another. A test rate only. */
-  async function activateTestFee(): Promise<void> {
-    const risk = a().risk.commands;
-    const [author, approver] = [randomUUID(), randomUUID()].map((id) => ({
-      type: 'user' as const,
-      id,
-    }));
-    if (author === undefined || approver === undefined) throw new Error('no actors');
-    const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
-        a().database.transaction(work),
-      );
-    const reason = 'fixture version for the FIX-COM-005 Part 2b proof';
-    const created = await inTx((tx) =>
-      risk.createPolicyVersion(tx, {
-        policyName: 'commerce.platform-fee',
-        scope: {},
-        values: { feeRateBps: 1000 },
-        effectiveFrom: null,
-        effectiveTo: null,
-        actor: author,
-      }),
-    );
-    const versionId = created.policy_version_id;
-    const validated = await inTx((tx) =>
-      risk.validatePolicyVersion(tx, {
-        versionId,
-        expectedVersion: created.version,
-        actor: author,
-      }),
-    );
-    const approved = await inTx((tx) =>
-      risk.approvePolicyVersion(tx, {
-        versionId,
-        expectedVersion: validated.version,
-        reason,
-        environment: 'staging',
-        approverIsSoleHolder: false,
-        actor: approver,
-      }),
-    );
-    await inTx((tx) =>
-      risk.activatePolicyVersion(tx, {
-        environment: 'development',
-        versionId,
-        expectedVersion: approved.version,
-        reason,
-        actor: approver,
-      }),
-    );
-  }
-
-  /** The D-12 scan of every payment's audit rows and events, and of every log line so far. */
+  /** The D-12 scan of every payment's and payout's audit rows and events, and of every log line so far. */
   async function expectNoSecretKept(): Promise<void> {
-    const payments = await sql<{ id: string }>('SELECT id::text AS id FROM commerce.payments');
-    const ids = payments.map((p) => p.id);
+    const records = await sql<{ id: string }>(
+      'SELECT id::text AS id FROM commerce.payments UNION ALL SELECT id::text FROM commerce.payouts',
+    );
+    const ids = records.map((p) => p.id);
     expect(ids.length).toBeGreaterThan(0);
     const audit = await sql(
       'SELECT action, before_summary, after_summary, reason FROM platform.audit_events WHERE resource_id = ANY($1::text[])',
@@ -1072,7 +1175,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
     const logs = a().sink.records;
     expect(logs.length).toBeGreaterThan(0);
     const forbidden =
-      /(?:sk|rk|pk)_(?:test|live)_|whsec_|_secret_|pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+      /(?:sk|rk|pk)_(?:test|live)_|whsec_|_secret_|pm_test_matrix|cus_fixture_matrix|acct_fixture_matrix|(?:dp|po)_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
     for (const [name, value] of [
       ['audit', audit],
       ['outbox', outbox],
@@ -1085,8 +1188,8 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
 
   test('Part 2b over HTTP: a signed dispute report reaches the named person, who alone closes its opening item; a duplicate, a re-signed body and a late report change nothing; two closings at once record one outcome', async () => {
     const s = await seed('AUTHORIZED');
-    // last but the scan: the matrix rows above prove the refusal with no fee version
-    await activateTestFee();
+    // after the matrix rows that prove the refusal with no fee version
+    await activateTestPolicies();
     const charge = `pi_${randomUUID().slice(0, 8)}`;
     fake.scripts.capture.script(
       succeed({
