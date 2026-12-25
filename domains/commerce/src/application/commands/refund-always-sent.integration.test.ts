@@ -9,7 +9,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -209,17 +209,18 @@ describe('G-COM-002-23: a refund is always sent', () => {
   };
   /** The provider reports the refund of this request; `beforeCommit` runs while the report is held. */
   async function report(
-    operationId: string,
+    operationId: string | null,
     minor: number | null,
     outcome: 'CONFIRMED' | 'DECLINED' = 'CONFIRMED',
     beforeCommit: () => Promise<void> = () => Promise.resolve(),
+    providerReference = `re_${randomUUID().slice(0, 12)}`,
   ): Promise<void> {
     const verified = await verifiedPaymentWebhook(
       `evt_${randomUUID()}`,
       paymentWebhookData({
         subject: 'REFUND',
         outcome,
-        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        providerReference,
         amount: minor === null ? null : usd(BigInt(minor)),
         operationId,
         occurredAt: new Date('2026-12-25T10:00:00.000Z'),
@@ -478,6 +479,181 @@ describe('G-COM-002-23: a refund is always sent', () => {
       expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'WAITING' });
       expect(fake.scripts.refund.callCount).toBe(before);
       expect((await itemsOf(id)).map((i) => i.kind)).toContain('PROVIDER_ANSWER_CONFLICT');
+    });
+  });
+
+  describe('G-COM-002-25: a refund that took nothing, and a report that says "declined" about it', () => {
+    const closeItems = async (id: string): Promise<void> => {
+      for (const item of (await paymentOf(id)).reconciliation_items) {
+        if (item.status !== 'OPEN') continue;
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            reconciliationItemId: item.id,
+            expectedVersion: item.version,
+            reason: 'looked at it',
+          }),
+        );
+      }
+    };
+    /** A first refund that ended and took nothing. */
+    async function ended(how: 'REFUSED' | 'NEVER_SENT', minor = 12_000) {
+      const { id } = await captured();
+      const first = followUpOf(await refund(id, minor));
+      if (how === 'NEVER_SENT') await heldBack(id, first.operationId);
+      else {
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        await app.providerCalls.advance(first);
+      }
+      return { id, first };
+    }
+    const BOTH = ['REFUSED', 'NEVER_SENT'] as const;
+
+    test.each(BOTH)('%s, then the report: the amount can be asked for again, once', async (how) => {
+      const { id, first } = await ended(how);
+      await report(first.operationId, 12_000, 'DECLINED');
+      expect(await send(id, 12_000, 're_2')).toMatchObject({ kind: 'APPLIED' });
+      expect(await appRejection(refund(id, 551))).toMatchObject(exceeds);
+      expect(await send(id, 550, 're_3')).toMatchObject({ kind: 'APPLIED' });
+      expect((await paymentOf(id)).state).toBe('REFUNDED');
+    });
+
+    test.each(BOTH)('%s, asked again, then the report: the second one is sent', async (how) => {
+      const { id, first } = await ended(how);
+      const second = followUpOf(await refund(id, 12_000));
+      await report(first.operationId, 12_000, 'DECLINED');
+      fake.scripts.refund.script(answer('SUCCEEDED', 're_2', 12_000n));
+      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });
+    });
+
+    test.each(BOTH)('%s: its item was closed before the report came', async (how) => {
+      const { id, first } = await ended(how);
+      await closeItems(id);
+      await report(first.operationId, 12_000, 'DECLINED');
+      await closeItems(id);
+      expect(await send(id, 12_000, 're_2')).toMatchObject({ kind: 'APPLIED' });
+    });
+
+    test.each(BOTH)('%s, "declined", asked again, then "paid": nothing is sent', async (how) => {
+      const { id, first } = await ended(how);
+      await report(first.operationId, 12_000, 'DECLINED');
+      const second = followUpOf(await refund(id, 12_000));
+      const before = fake.scripts.refund.callCount;
+      await report(first.operationId, 12_000);
+      expect(await app.providerCalls.advance(second)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.refund.callCount).toBe(before);
+      expect(await appRejection(refund(id, 551))).toMatchObject(exceeds);
+    });
+
+    test.each([
+      ['paid, then declined', ['CONFIRMED', 'DECLINED'], 12_000],
+      ['declined, then paid', ['DECLINED', 'CONFIRMED'], 12_000],
+      ['declined, then paid without an amount', ['DECLINED', 'CONFIRMED'], null],
+    ] as const)('two reports, %s: it counts', async (_name, outcomes, minor) => {
+      for (const how of BOTH) {
+        const { id, first } = await ended(how);
+        for (const outcome of outcomes) {
+          await report(first.operationId, outcome === 'DECLINED' ? 12_000 : minor, outcome);
+        }
+        await closeItems(id);
+        expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+      }
+    });
+
+    test.each(BOTH)(
+      '%s, "declined" under a reference, then "paid" that names only that reference: it counts',
+      async (how) => {
+        const { id, first } = await ended(how);
+        const reference = `re_${randomUUID().slice(0, 12)}`;
+        const now = () => Promise.resolve();
+        await report(first.operationId, 12_000, 'DECLINED', now, reference);
+        const second = followUpOf(await refund(id, 12_000));
+        const before = fake.scripts.refund.callCount;
+        await report(null, 12_000, 'CONFIRMED', now, reference);
+        await app.providerCalls.advance(second);
+        expect(fake.scripts.refund.callCount).toBe(before);
+        expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+      },
+    );
+
+    test('tried twice, then the report: it still counts, the first try is unclear', async () => {
+      const { id } = await captured();
+      const asked = followUpOf(await refund(id, 12_000));
+      fake.scripts.refund.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'),
+        scriptedFailure(PROVIDER_REJECTED, 'refund'),
+      );
+      await app.providerCalls.advance(asked);
+      await app.providerCalls.advance(asked);
+      await report(asked.operationId, 12_000, 'DECLINED');
+      await closeItems(id);
+      expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+    });
+
+    test('could not be reached, and closed: it still counts, with and without the report', async () => {
+      for (const reported of [false, true]) {
+        const { id } = await captured();
+        const asked = followUpOf(await refund(id, 12_000));
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+        await app.providerCalls.advance(asked);
+        await rows(
+          `UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = $2
+            WHERE operation_id = $1`,
+          [asked.operationId, world.now],
+        );
+        if (reported) await report(asked.operationId, 12_000, 'DECLINED');
+        await closeItems(id);
+        expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+      }
+    });
+
+    test('unclear, then the report: it still counts', async () => {
+      const { id } = await captured();
+      const asked = followUpOf(await refund(id, 12_000));
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+      await app.providerCalls.advance(asked);
+      await report(asked.operationId, 12_000, 'DECLINED');
+      expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+    });
+
+    test('the report comes first, while the provider is still refusing the refund: it can be asked for again', async () => {
+      const { id } = await captured();
+      const asked = followUpOf(await refund(id, 12_000));
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+      const { gateway, payouts } = fake.providers;
+      const providers = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          refund: async (...args: Parameters<typeof gateway.refund>) => {
+            await report(asked.operationId, 12_000, 'DECLINED');
+            return gateway.refund(...args);
+          },
+        }),
+        payouts,
+      });
+      await composeFor(handle.db(), world, providers).providerCalls.advance(asked);
+      expect(await itemsOf(id)).toEqual([{ kind: 'PROVIDER_DECLINED', status: 'OPEN' }]);
+      expect(await send(id, 12_000, 're_2')).toMatchObject({ kind: 'APPLIED' });
+    });
+
+    test('the report and the second send at the same moment, many times: sent exactly once', async () => {
+      for (let round = 0; round < 12; round += 1) {
+        const { first, id } = await ended('REFUSED');
+        const second = followUpOf(await refund(id, 12_000));
+        const before = fake.scripts.refund.callCount;
+        fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID()}`, 12_000n));
+        await Promise.all([
+          app.providerCalls.advance(second),
+          report(first.operationId, 12_000, 'DECLINED'),
+        ]);
+        expect(fake.scripts.refund.callCount - before).toBe(1);
+        expect((await paymentOf(id)).state).toBe('PARTIALLY_REFUNDED');
+        fake.scripts.refund.reset();
+      }
     });
   });
 

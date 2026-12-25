@@ -678,14 +678,14 @@ Not a founder decision. Example: a job is closed and staff refund Maria $100. Fi
 - **Checked in reverse:** the check has one caller. A payout, its repeat, a read and a report from the provider do not pass through it. A payout has a check of its own, which asks about the payout and not about the job's price.
 - **Not known:** nothing here was tried with real Stripe.
 
-### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys.**
+### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
 
 Not a founder decision. Example: staff refund Maria $120 and the provider refuses the request. A moment later its report says the same: declined. No money moved, but that $120 can no longer be refunded.
 
-- **Proven:** `RefundPayment` answers `REFUND_EXCEEDS_REFUNDABLE`, `RetryDeclinedRefund` answers `DECLINE_NOT_PROVEN`, and closing the item changes nothing. If staff had already asked again and the report comes before the send, the new refund is closed as not sent and the amount is stuck in the same way.
-- **Why:** a refund that took nothing stops counting only when no report at all is about it (`refundsThatTookNothing` asks `hasReportOfCall`). A report that says "declined" is a report too.
-- **It fails closed:** too little can be refunded, never too much. Maria can be paid back only outside Fixora.
-- **Proposed fix, not built (it needs a review of its own):** a report that says declined takes no money. For a refund that was never sent, or whose every attempt was answered with a "no", count it only when a report says anything else than declined. `wasRefundReported` already asks that, also by the references the call named. An attempt with no clear answer ("could not be reached") is not a "no", so that refund keeps counting. The check before the send stays, so a later "paid" report still stops the second refund.
+- **Before:** a refund that took nothing stopped counting only when no report at all was about it. A report that says "declined" is a report too, so the amount was stuck for good, also when staff had already asked again. Too little could be refunded, never too much.
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-25-plan.md`).** For a refund that was never sent, or whose only try was refused, only a report that says something else than declined counts. The check before the send stays, so a later "paid" report still stops the second refund.
+- **Stricter in two places.** A refund whose provider could not be reached now counts, also once its request is closed. And a "paid" report that names only a reference which an earlier "declined" report named is connected to that refund.
+- **What remains:** a "paid" report with no name Fixora knows (point 5 of G-COM-005-13). What real Stripe sends is not known.
 
 ### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
 

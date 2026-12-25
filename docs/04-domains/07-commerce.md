@@ -953,3 +953,11 @@ No state, arrow, event, permission or table changes.
 - **Asked again in the claim of every refund, just before the send, under the payment's lock.** Nothing is sent when the payment is `DISPUTED`, or when the provider reported a dispute of its charge that waits to be joined or for a person to close its item. The request is closed and a person gets `PROVIDER_CALL_NOT_SENT`, or keeps the `PROVIDER_NOT_APPLIED` it already had. This is the one exception to "a refund is always sent" above, which is about the job.
 - **`RefundPayment` and `RetryDeclinedRefund`** refuse with `DISPUTE_REPORTED` under the same rule. Before, a dispute the rules refused (every dispute of a partly refunded payment is one) did not refuse a refund.
 - **A dispute reported after the send** changes nothing here: the refund went out once, and a person gets both items.
+
+# Amendment 2026-12-25: a refused refund that is also reported as declined (G-COM-002-25; section 7)
+
+No state, arrow, event, permission or table changes. It replaces the second point of the amendment "a refund is always sent" (G-COM-002-23).
+
+- **A refund that ended and took nothing no longer counts** when it was never sent, or its only try was refused by the provider, no report about it says anything other than declined, and the provider's own record never showed it paid. Before, a report that said "declined" made it count for good.
+- **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal.
+- **A report is about a refund** also when it names only a reference that another report of that refund named.
