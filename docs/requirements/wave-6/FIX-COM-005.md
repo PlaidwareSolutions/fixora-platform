@@ -72,7 +72,7 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 ## Acceptance Criteria
 
 - [x] The matrix passes for every route; every refusal returns the non-participant answer where the specification requires it.
-- [x] No retry, replay or concurrent request creates a second authorization, capture, refund or payout.
+- [ ] No retry, replay or concurrent request creates a second authorization, capture, refund or payout.
 - [x] An unknown outcome is never reported as success, in the API, the event stream or the audit.
 - [ ] Each exception kind is resolved by the fallback through commands only.
 - [x] No log line, event or audit row contains a card number, payment credential or provider secret (a scan test).
