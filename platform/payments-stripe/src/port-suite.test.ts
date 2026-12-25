@@ -6,7 +6,7 @@ import {
   type PortUnderTest,
   paymentPortSuite,
 } from '@fixora/platform-payments/testing';
-import { describe, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { createStripePaymentProviders } from './adapter.js';
 import { type Reply, error, object, ok, recorder } from './recorder.test-support.js';
@@ -45,6 +45,9 @@ const searchReplies = (name: 'customer' | 'account', prefix: string) => ({
   PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
 });
 
+/** Stripe's card error, naming the same intent the good answers name. */
+const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
+
 /** One reply for each outcome that differs by method; the failures every method shares follow. */
 const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>> = {
   createCustomerReference: {
@@ -59,27 +62,27 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     SUCCEEDED: ok(object(PI)),
     OTHER_AMOUNT: ok(object(PI, { amount_capturable: OTHER })),
     PENDING: ok(object(PI, { status: 'processing' })),
-    DECLINED: error('card_declined'),
+    DECLINED: DECLINED_FOR_THE_HOLD,
     PROVIDER_INVALID_RESPONSE: ok(object(PI, { status: 'succeeded' })),
   },
   adjustAuthorization: {
     SUCCEEDED: ok(object('payment_intent_incremented')),
     OTHER_AMOUNT: ok(object('payment_intent_incremented', { amount_capturable: OTHER })),
     PENDING: ok(object('payment_intent_incremented', { status: 'processing' })),
-    DECLINED: error('card_declined'),
+    DECLINED: DECLINED_FOR_THE_HOLD,
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_incremented', { status: 'other' })),
   },
   capture: {
     SUCCEEDED: ok(object('payment_intent_captured')),
     OTHER_AMOUNT: ok(object('payment_intent_captured', { amount_received: OTHER })),
     PENDING: ok(object('payment_intent_captured', { status: 'processing' })),
-    DECLINED: error('capture_card_declined'),
+    DECLINED: DECLINED_FOR_THE_HOLD,
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_captured', { amount_received: null })),
   },
   refund: {
     SUCCEEDED: ok(object('refund_succeeded')),
     OTHER_AMOUNT: ok(object('refund_succeeded', { amount: OTHER })),
-    PENDING: ok(object('refund_pending')),
+    PENDING: ok(object('refund_pending', { id: 're_Fx0000000001' })),
     DECLINED: ok(object('refund_succeeded', { status: 'failed' })),
     PROVIDER_INVALID_RESPONSE: ok(object('refund_succeeded', { amount: null })),
   },
@@ -132,6 +135,10 @@ const SHARED: Partial<Record<PortOutcome, Reply>> = {
 function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
   const reply = REPLIES[method][outcome] ?? SHARED[outcome];
   if (reply === undefined) throw new Error(`no recorded answer for ${method}: ${outcome}`);
+  return portsWith(method, reply);
+}
+
+function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
   // a new company also asks for the address of its set-up page
   const wire = recorder(reply, ...(method === 'onboardPayee' ? [ok(object('account_link'))] : []));
   const ports = createStripePaymentProviders({
@@ -163,9 +170,32 @@ const references = {
   paymentMethod: 'pm_Fx0000000001',
   authorization: `${ACCOUNT}/pi_Fx0000000001`,
   capture: `${ACCOUNT}/pi_Fx0000000001`,
+  refund: `${ACCOUNT}/re_Fx0000000001`,
   payout: `${ACCOUNT}/po_Fx0000000001`,
 };
 
 describe('the Stripe adapter passes the shared port suite', () => {
   for (const { name, run } of paymentPortSuite({ references, prepare })) test(name, run);
+});
+
+describe('a success in another currency is an answer the adapter cannot read, never a US dollar amount', () => {
+  // the amount is right and only the currency is not: 99.00 EUR must not become 99.00 USD
+  for (const currency of ['eur', 'jpy']) {
+    const inAnother = (method: PortMethod): PortUnderTest => {
+      const reply = REPLIES[method].SUCCEEDED;
+      if (reply === undefined || !('body' in reply)) throw new Error(`no success of ${method}`);
+      return portsWith(method, ok({ ...(reply.body as object), currency }));
+    };
+    const cases = paymentPortSuite({ references, prepare: inAnother }).filter(({ name }) => {
+      const [method, outcome] = name.split(': ');
+      return (
+        outcome === 'PROVIDER_INVALID_RESPONSE' &&
+        REPLIES[method as PortMethod].SUCCEEDED !== undefined
+      );
+    });
+    test(`${currency}: every method that states an amount`, () => {
+      expect(cases).toHaveLength(7);
+    });
+    for (const { name, run } of cases) test(`${currency}: ${name}`, run);
+  }
 });
