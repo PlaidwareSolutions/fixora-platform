@@ -65,6 +65,7 @@ import {
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -775,12 +776,21 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
       reconcilePayments: async (run?: SweepRun) => {
+        // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
+        // before a later step finds the same request undecided
+        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
-        if (payments.interrupted) return payments;
+        const both = Object.freeze({
+          examined: answers.examined + payments.examined,
+          outcomes: Object.freeze({ ...answers.outcomes, ...payments.outcomes }),
+          interrupted: payments.interrupted,
+        });
+        if (both.interrupted) return both;
         const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
         return Object.freeze({
-          examined: payments.examined + releases.examined,
-          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          examined: both.examined + releases.examined,
+          outcomes: Object.freeze({ ...both.outcomes, ...releases.outcomes }),
           interrupted: releases.interrupted,
         });
       },
