@@ -583,10 +583,19 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
       if (again.length === 4) expect(again[3]).toBe(first);
 
       // the signal stops the second pass too, and the next run goes on after the last one read
-      let asked = 0;
-      expect(
-        await app.jobs.createCapturePayouts({ now: SOON, shouldStop: () => (asked += 1) > 3 }),
-      ).toMatchObject({ captures: 2, interrupted: true });
+      const before = readNow().length;
+      fake.scripts.getPaymentStatus.script(...Array.from({ length: 6 }, () => unreadable()));
+      for (let n = 0; n < 3; n += 1) {
+        let asked = 0;
+        // at the start, before the new capture, before the first of the others; then it stops
+        expect(
+          await app.jobs.createCapturePayouts({ now: SOON, shouldStop: () => (asked += 1) > 3 }),
+        ).toMatchObject({ captures: 2 });
+      }
+      const stopped = readNow()
+        .slice(before)
+        .filter((_, at) => at % 2 === 1);
+      expect(new Set(stopped).size).toBe(3);
     });
 
     test('a dispute, a refund or an open claim in between: the payout is set up and is not eligible', async () => {

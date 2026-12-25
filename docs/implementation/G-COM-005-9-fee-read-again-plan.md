@@ -54,3 +54,13 @@ All in `payout-creation.integration.test.ts`, "G-COM-005-9, rule E".
 | Two sweeps at once; one of them failing; one seeing another amount | "two sweeps at once ..." and "a read that failed or differed ..." |
 | More unreadable captures than one batch; new captures first; the stop signal | "captures that stay unreadable ..." |
 | A dispute, refund or open claim in between: set up, not eligible | "a dispute, a refund or an open claim ..." |
+
+## 5. Broken by hand
+
+Fourteen rules, one at a time, each caught by `payout-creation.integration.test.ts` and restored: no lock on the payment; the difference, the recorded fee and the open item each ignored under the lock; a closed item never opened again; the walk not advanced, never starting over, and starting over after a stop; the second pass dropped, and not handing over; the list reading differing amounts, ignoring its position, and listing open items only; a fee as large as the share. The start after a stop was missed at first, so the test of the walk now covers it.
+
+## 6. Changed tests
+
+- "a fee the provider does not show yet ..." no longer expects that a payment with an item is never read again.
+- `dispute-facts` and `report-races`: the captures earlier tests left behind are now settled with an item that shows a difference (`settleOpenCaptures`), because an unreadable one is read again.
+- `dispute-facts`, "a dispute racing the creation of the payout": the payout is now always set up. Before, the losing side could leave a `PAYOUT_NOT_CREATED` item although nothing was wrong with the fee.
