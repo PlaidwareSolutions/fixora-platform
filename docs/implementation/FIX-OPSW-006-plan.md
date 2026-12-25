@@ -313,3 +313,27 @@ FIX-OPSW-006 stays IN PROGRESS. OD-OPSW-006-01 in the Wave 8 register asks wheth
 | P4-4 | The role | Unchanged. The key the server lists for the session only decides whether the work orders are asked for: a request known to be refused would count among the denials people watch in an outage. The server still decides, and its refusal for exactly the missing permission (`AUTH_FORBIDDEN`) is taken the same way | Seeding `work-order.staff-read` (a part-owner's decision) |
 
 **Proof.** `dispatch-api.test.ts` "only the work orders may be hidden ..."; `dispatch-workbench.test.tsx` "an account that may not see the work orders ..."; `e2e/specs/dispatch.spec.ts` "an account that may not see the work orders still dispatches ..." with the accessibility scan. The other Operations screens, read against the seeds, are listed in the register under G-OPSW-006-6.
+
+## 14. Completion evidence (2026-12-25)
+
+**FIX-OPSW-006 is DONE with this pull request.** OD-OPSW-006-01 was decided A on 2026-12-25: built and tested in the repository is enough for DONE. This replaces the status in sections 11.7 and 12.7. Nothing here was run on Staging, and staff use no real data in the screens before FIX-SEC-005's live proof (rule R-1).
+
+### 14.1 The four acceptance boxes
+
+| Box | Proof (`apps/operations`) |
+| --- | --- |
+| Every dispatch leg from the screen, in a browser test | `dispatch.spec.ts`: "the open exceptions ..." (the list); "the dispatch legs (AC-1) ..." (start matching, generate, read candidates, offer, escalate, assign, with the paths, bodies and keys received); "the takeover (AC-1) ..." and "the takeover a person decides on (AC-1) ..." (read the request, take over, assign another). `runbook.test.ts`, new here: the screen calls every leg the runbook names, so a leg added later without its screen fails the test |
+| A takeover without a recent sign-in | `dispatch.spec.ts` "a takeover without a fresh sign-in (AC-2) ..."; `refusals.test.ts` "AC-2 ..."; `dispatch-api.test.ts` "a refusal for a fresh sign-in ..."; that the real route needs one: API `staff-routes.test.ts` |
+| A version conflict reads again and resends nothing | `dispatch.spec.ts` "a version conflict (AC-3) ..."; `dispatch-api.test.ts` "a version conflict is one request ..."; `refusals.test.ts` "AC-3 ..." |
+| No page holds data outside the access gate | `baseline.spec.ts`, for `/ops/dispatch` and `/ops/dispatch/[requestId]`: "signed out ..." (no record in the document, nothing asked of the API) and "refused ..." (no record, no read); `source-scan.test.ts` "every component file under app/ ..." |
+
+**Runs before the last join with `main` (2026-12-25, one machine under heavy load):** unit tests of the Operations app 1,063 of 1,063 in 63 files; `dispatch.spec.ts` and `baseline.spec.ts` 227 of 228. All 25 tests of `dispatch.spec.ts` passed. The one that failed is the focus test of the case page in `baseline.spec.ts`: after five seconds the page still said "Checking your access", so it had not opened yet; it is not one of the tests named above. The numbers of the exact head are in the pull request.
+
+**`runbook.test.ts` broken by hand, each break found:** a leg added to the runbook that no screen has; the takeover taken off the list of forwarded operations; the assignment renamed in the calls of the screen.
+
+### 14.2 What DONE does not say
+
+- **A takeover done directly on the dispatch screen writes no manual-action record on a case** (G-OPSW-006-5). It is audited. With a case linked, the takeover is done in the case and is a manual action.
+- The screen cannot show who is assigned or whether they are on the way (G-OPSW-006-3), nor find a case by its request (G-OPSW-006-4). A technician whose visit is under way cannot be replaced (OD-FUL-008-01, undecided).
+- **No screen-reader pass by a person is recorded** (OD-W8-26 A). It is due before the screens go live, with Part 3 and FIX-OPSW-015 Part 2. It is not an acceptance box.
+- Part 3, live use, waits for FIX-SEC-005. Until then the staff script stays the current path for every leg (OD-W8-27 A).

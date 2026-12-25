@@ -10,7 +10,11 @@ import {
 } from '@fixora/platform-payments';
 import { describe, expect, test } from 'vitest';
 
-import { type StripePayeeOnboarding, createStripePaymentProviders } from './adapter.js';
+import {
+  RECORD_LIST_PAGES,
+  type StripePayeeOnboarding,
+  createStripePaymentProviders,
+} from './adapter.js';
 import {
   type Reply,
   type SentRequest,
@@ -428,6 +432,182 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
   });
 });
 
+describe('releaseAuthorization (ADR-0023 RH-1, RH-9, RH-10)', () => {
+  const RELEASE = {
+    operationId: OP,
+    authorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
+    amount: USD(15_000n),
+  };
+  const CANCELED_AT = 1764590400;
+  const canceled = (changes: Record<string, unknown> = {}) =>
+    object('payment_intent_incremented', {
+      status: 'canceled',
+      amount_capturable: 0,
+      canceled_at: CANCELED_AT,
+      cancellation_reason: null,
+      ...changes,
+    });
+  /** Stripe's refusal because of the intent's state, with the intent it attaches. */
+  const refusedWith = (intent?: Record<string, unknown>): Reply => ({
+    status: 400,
+    body: {
+      error: {
+        type: 'invalid_request_error',
+        code: 'payment_intent_unexpected_state',
+        message: 'fixture message, never read',
+        ...(intent === undefined ? {} : { payment_intent: intent }),
+      },
+    },
+  });
+
+  test('cancels the whole hold on the payee account under its own key, naming no amount and no reason', async () => {
+    const p = ports([ok(canceled(), DATE)]);
+    const answer = await p.gateway.releaseAuthorization(RELEASE, CONTEXT);
+    const sent = only(p.sent);
+    expect(sent).toMatchObject({
+      method: 'POST',
+      path: '/v1/payment_intents/pi_Fx0000000001/cancel',
+      account: ACCOUNT,
+      idempotencyKey: `fixora.v1.releaseAuthorization.${OP}`,
+    });
+    expect(sent.form).toEqual({});
+    expect(answer).toEqual({
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+      // the hold that ended, a raise included, as Stripe reports it
+      amount: USD(15_000n),
+      occurredAt: new Date(CANCELED_AT * 1000),
+      holdAlreadyEnded: false,
+    });
+  });
+
+  test('a hold that had already ended is the result asked for, and says so (RH-9)', async () => {
+    for (const cancellation_reason of ['automatic', null]) {
+      const p = ports([refusedWith(canceled({ cancellation_reason }))]);
+      expect(await p.gateway.releaseAuthorization(RELEASE, CONTEXT)).toEqual({
+        status: 'SUCCEEDED',
+        providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+        amount: USD(15_000n),
+        occurredAt: new Date(CANCELED_AT * 1000),
+        holdAlreadyEnded: true,
+      });
+    }
+  });
+
+  test('a hold already charged is DECLINED: it was not released and never can be', async () => {
+    const p = ports([refusedWith(object('payment_intent_captured'))]);
+    const answer = await p.gateway.releaseAuthorization(RELEASE, CONTEXT);
+    expect(answer).toMatchObject({ status: 'DECLINED', amount: null });
+    expect(answer).not.toHaveProperty('holdAlreadyEnded');
+  });
+
+  test('a refusal that shows neither, names no intent or names another one stays unclear', async () => {
+    for (const intent of [
+      undefined,
+      object('payment_intent_requires_capture'),
+      canceled({ id: 'pi_Fx0000000002' }),
+      object('payment_intent_captured', { id: 'pi_Fx0000000002' }),
+    ]) {
+      const p = ports([refusedWith(intent)]);
+      expect(await failureCode(p.gateway.releaseAuthorization(RELEASE, CONTEXT))).toBe(
+        'PROVIDER_OUTCOME_UNKNOWN',
+      );
+    }
+  });
+
+  test('an answer that is not this intent cancelled, with its amount, is PROVIDER_INVALID_RESPONSE', async () => {
+    for (const intent of [
+      object('payment_intent_requires_capture'),
+      object('payment_intent_captured'),
+      canceled({ id: 'pi_Fx0000000002' }),
+      canceled({ amount: 0 }),
+      canceled({ amount: undefined }),
+    ]) {
+      const p = ports([ok(intent, DATE)]);
+      expect(await failureCode(p.gateway.releaseAuthorization(RELEASE, CONTEXT))).toBe(
+        'PROVIDER_INVALID_RESPONSE',
+      );
+    }
+  });
+
+  test('a reference that is no hold, or an operation id that is no uuid, sends nothing', async () => {
+    for (const change of [
+      { authorizationReference: 'pi_Fx0000000001' },
+      { authorizationReference: `${ACCOUNT}/ch_Fx0000000001` },
+      { operationId: 'not-a-uuid' },
+    ]) {
+      const p = ports([]);
+      expect(
+        await failureCode(p.gateway.releaseAuthorization({ ...RELEASE, ...change }, CONTEXT)),
+      ).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
+  });
+
+  test('a read by operation id reads the hold it is told of; an expired hold is told apart', async () => {
+    const query = {
+      subject: 'AUTHORIZATION_RELEASE' as const,
+      operationId: OP,
+      accountReference: ACCOUNT,
+      paymentReference: `${ACCOUNT}/pi_Fx0000000001`,
+    };
+    const read = async (reply: Reply) => {
+      const p = ports([reply]);
+      const answer = await p.gateway.getPaymentStatus(query, CONTEXT);
+      expect(only(p.sent)).toMatchObject({
+        method: 'GET',
+        path: '/v1/payment_intents/pi_Fx0000000001',
+        account: ACCOUNT,
+      });
+      return answer;
+    };
+    const found = {
+      found: true,
+      subject: 'AUTHORIZATION_RELEASE',
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+      amount: USD(15_000n),
+      occurredAt: new Date(CANCELED_AT * 1000),
+    };
+    expect(await read(ok(canceled(), DATE))).toEqual(found);
+    for (const cancellation_reason of ['automatic', 'expired']) {
+      expect(await read(ok(canceled({ cancellation_reason }), DATE))).toEqual({
+        ...found,
+        holdAlreadyEnded: true,
+      });
+    }
+    expect(await read(ok(object('payment_intent_captured'), DATE))).toMatchObject({
+      status: 'DECLINED',
+      amount: null,
+    });
+    // still held, or not there: never proof (PC-5)
+    expect(await read(ok(object('payment_intent_requires_capture'), DATE))).toEqual({
+      found: false,
+    });
+    expect(await read(error('not_found'))).toEqual({ found: false });
+  });
+
+  test('a read without its hold, or with one of another account, is refused before any send', async () => {
+    for (const paymentReference of [undefined, 'acct_Fx0000000002/pi_Fx0000000001']) {
+      const p = ports([]);
+      expect(
+        await failureCode(
+          p.gateway.getPaymentStatus(
+            {
+              subject: 'AUTHORIZATION_RELEASE',
+              operationId: OP,
+              accountReference: ACCOUNT,
+              ...(paymentReference === undefined ? {} : { paymentReference }),
+            },
+            CONTEXT,
+          ),
+        ),
+      ).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
+  });
+});
+
 const CAPTURE = {
   operationId: OP,
   authorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
@@ -800,6 +980,21 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     ).toEqual({ found: false });
   });
 
+  test('a refund read by its reference names that refund', async () => {
+    const p = ports([ok(object('refund_succeeded'))]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'REFUND', providerReference: `${ACCOUNT}/re_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toMatchObject({
+      found: true,
+      subject: 'REFUND',
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/re_Fx0000000001`,
+    });
+  });
+
   test('404 on a read is found: false', async () => {
     const p = ports([error('not_found')]);
     expect(
@@ -891,6 +1086,8 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       found: true,
       subject: 'REFUND',
       status: 'SUCCEEDED',
+      // the call record has no reference to compare it with, so this one is what is stored
+      providerReference: `${ACCOUNT}/re_Fx0000000001`,
     });
     expect(p.sent[0]).toMatchObject({
       method: 'GET',
@@ -1069,5 +1266,98 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       amount: null,
       occurredAt: NOW,
     });
+  });
+});
+
+describe('the search for a record whose answer was lost (SC-7, amendment 2026-12-24, part B)', () => {
+  const claimed = new Date('2026-12-01T12:00:00.000Z');
+  const since = String(Math.floor(claimed.getTime() / 1000) - 300);
+  const CREATED = new Date(1764583200 * 1000);
+  const list = (data: unknown, has_more: unknown = false) => ok({ object: 'list', data, has_more });
+  const mine = { metadata: { fixora_operation_id: OP } };
+  const customer = (n: number, changes = {}) =>
+    object('customer', { id: `cus_Fx000000000${String(n)}`, ...changes });
+  const account = (n: number, changes = {}) =>
+    object('account', { id: `acct_Fx000000000${String(n)}`, created: 1764583200, ...changes });
+  const customers = (replies: Reply[], query = {}) => {
+    const p = ports(replies);
+    return {
+      p,
+      found: () =>
+        p.gateway.findCustomerReferences(
+          { operationId: OP, payeeReference: ACCOUNT, notBefore: claimed, ...query },
+          CONTEXT,
+        ),
+    };
+  };
+
+  test('customers are listed on the connected account to the last page, and matched by operation id', async () => {
+    const { p, found } = customers([
+      list([customer(1), customer(2)], true),
+      list([customer(3, mine), customer(4, { metadata: {} })]),
+    ]);
+    expect(await found()).toEqual([
+      { reference: `${ACCOUNT}/cus_Fx0000000003`, occurredAt: CREATED },
+    ]);
+    expect(p.sent).toMatchObject([
+      { method: 'GET', path: '/v1/customers', account: ACCOUNT },
+      { method: 'GET', path: '/v1/customers', account: ACCOUNT },
+    ]);
+    expect(p.sent.map((sent) => sent.query)).toEqual([
+      { limit: '100', 'created[gte]': since },
+      { limit: '100', 'created[gte]': since, starting_after: 'cus_Fx0000000002' },
+    ]);
+    expect(p.sent.every((sent) => sent.idempotencyKey === null)).toBe(true);
+  });
+
+  test('two customers with the id are both answered; one shown on two pages is one', async () => {
+    const two = customers([list([customer(1, mine)], true), list([customer(2, mine)])]);
+    expect(await two.found()).toHaveLength(2);
+    const twice = customers([list([customer(1, mine)], true), list([customer(1, mine)])]);
+    expect(await twice.found()).toHaveLength(1);
+    expect(await customers([list([])]).found()).toEqual([]);
+  });
+
+  test('payee accounts are listed on the platform, also while onboarding is withheld', async () => {
+    const p = ports([list([account(1), account(2, mine)])]);
+    expect(await p.payouts.findPayees({ operationId: OP, notBefore: claimed }, CONTEXT)).toEqual([
+      { reference: 'acct_Fx0000000002', occurredAt: CREATED },
+    ]);
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/accounts',
+      account: null,
+      query: { limit: '100', 'created[gte]': since },
+    });
+  });
+
+  test.each([
+    ['a second page that fails', [list([customer(1, mine)], true), error('server_error')]],
+    ['no word on whether more follow', [list([customer(1, mine)], null)]],
+    ['more to follow after an empty page', [list([], true)]],
+    ['no list', [list(null)]],
+    ['an entry without an id', [list([{ ...mine }])]],
+  ])('%s is a failure, never "none" or "one"', async (_name, replies) => {
+    await expect(customers(replies).found()).rejects.toSatisfy(isProviderFailure);
+  });
+
+  test('a list that does not end is unclear', async () => {
+    const { p, found } = customers(
+      Array.from({ length: RECORD_LIST_PAGES + 1 }, () => list([customer(1)], true)),
+    );
+    expect(await failureCode(found())).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    expect(p.sent).toHaveLength(RECORD_LIST_PAGES);
+  });
+
+  test('a search without the account, the claim time or a proper operation id sends nothing', async () => {
+    for (const query of [
+      { payeeReference: 'not-an-account' },
+      { notBefore: undefined },
+      { operationId: 'x' },
+    ]) {
+      const { p, found } = customers([], query);
+      expect(await failureCode(found())).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
   });
 });

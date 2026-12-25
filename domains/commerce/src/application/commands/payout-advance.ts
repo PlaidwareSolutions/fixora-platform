@@ -13,6 +13,7 @@ import {
   markAnswerCompared,
   readPaymentCall,
   readSilentPayout,
+  readStuckPayout,
   readUncomparedAnswer,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
@@ -40,7 +41,6 @@ import {
   isWithheld,
   isWriteConflict,
 } from './advance.js';
-import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import {
   type PayoutRuntime,
   earlierAnswerInConflict,
@@ -53,8 +53,16 @@ import {
   isRepeatsOwnAttempt,
   repeatRefusal,
 } from './payout-repeat.js';
+import { earlierRequestsRefuse } from './payout-start-again.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
-import { closeRepeatedItem, resolveApplied } from './payout-stuck.js';
+import {
+  closeRepeatedItem,
+  isStuck,
+  openItemOfRelease,
+  payoutFailureInDoubt,
+  resolveApplied,
+  stuckBasis,
+} from './payout-stuck.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -544,8 +552,8 @@ async function withholdIfNotEligible(
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
-      // G-COM-002-19: nor may an earlier request still turn out to have paid
-      if ((await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined) {
+      // G-COM-002-19, G-COM-005-9 (C, D): nor may an earlier request still turn out to have paid
+      if ((await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined) {
         return 'NOT_ELIGIBLE';
       }
       // 4. G-COM-004-3: only reads that gave no answer are left
@@ -682,10 +690,10 @@ async function advanceInContext(
             throw new SendWithheld();
           }
         }
-        // G-COM-002-19: the same for a request that may still turn out to have paid
+        // G-COM-002-19, G-COM-005-9 (C, D): the same for a request that may still turn out to have paid
         if (
           intent !== undefined &&
-          (await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined
+          (await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined
         ) {
           throw new SendWithheld();
         }
@@ -706,7 +714,7 @@ async function advanceInContext(
 
 /**
  * A person's READ of a payout the provider accepted and never reported on (G-COM-002-10; ADR-0019
- * PC-5, amendment 2026-12-24): the provider's record of exactly that payout, read outside any
+ * PC-5, amendment 2026-12-24), or of a stuck one whose answers disagree (G-COM-005-9): the provider's record of exactly that payout, read outside any
  * transaction and kept beside the call record. Nothing moves: a finding waits for `CONFIRM`, with
  * the item a person already holds or one opened here. `undefined` when the payout is not one that
  * may be asked about; the ordinary READ then answers.
@@ -725,22 +733,44 @@ async function askAboutSilentPayout(
     if (intent === undefined) throw new TypeError('advancePayoutRelease: no intent under this id');
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
-    return (await mayAskAboutPayout(runtime, tx, payout, intent)) ? { intent, payout } : undefined;
+    const basis = await stuckBasis(runtime, tx, payout, intent);
+    if (basis !== undefined) return { intent, payout, basis };
+    return (await mayAskAboutPayout(runtime, tx, payout, intent))
+      ? { intent, payout, basis }
+      : undefined;
   };
-  if ((await database.transaction((tx) => load(tx, false))) === undefined) return undefined;
-  const read = await readSilentPayout(database, providers, operationId, {
+  const about = await database.transaction((tx) => load(tx, false));
+  if (about === undefined) return undefined;
+  const context = {
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
-  });
+  };
+  const read =
+    about.basis === undefined
+      ? await readSilentPayout(database, providers, operationId, context)
+      : await readStuckPayout(database, providers, operationId, about.basis, context);
   if (read.kind === 'NOT_ACCEPTED') return undefined;
   if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
+  if (about.basis !== undefined && read.shownNotFailed) {
+    const itemId = await tellOfLateRead(runtime, operationId, actor);
+    if (itemId !== undefined) {
+      return Object.freeze({
+        kind: 'RECONCILIATION' as const,
+        reconciliationKind: 'PROVIDER_ANSWER_CONFLICT' as const,
+        reconciliationItemId: itemId,
+        resolved: false,
+      });
+    }
+  }
   if (read.finding === 'NOTHING') return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
   return database.transaction(async (tx) => {
     const release = await load(tx, true);
     // a report applied while the provider was read: nothing is left to confirm
     if (release === undefined) return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
     const itemId =
-      (await openSilenceItem(runtime, tx, release.intent)) ??
+      (release.basis === undefined
+        ? await openSilenceItem(runtime, tx, release.intent)
+        : await openItemOfRelease(runtime, tx, operationId)) ??
       (await openItemForRelease(runtime, tx, release, 'CONFIRMATION_REQUIRED', { actor }));
     return Object.freeze({
       kind: 'RECONCILIATION' as const,
@@ -748,6 +778,32 @@ async function askAboutSilentPayout(
       reconciliationItemId: itemId,
       resolved: false,
     });
+  });
+}
+
+/**
+ * G-COM-005-9: a read that showed a payout pending or paid and ended after a colleague confirmed that
+ * all had failed. The retry is refused from then on, so one item tells a person why. `undefined` when
+ * the payout is still stuck (its own item is open) or nobody confirmed a failure.
+ */
+async function tellOfLateRead(
+  runtime: PayoutRuntime,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<string | undefined> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new TypeError('advancePayoutRelease: no intent under this id');
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    if (await isStuck(runtime, tx, payout, intent)) return undefined;
+    if (!(await payoutFailureInDoubt(runtime, tx, intent))) return undefined;
+    return (
+      (await openItemOfRelease(runtime, tx, operationId)) ??
+      (await openItemForRelease(runtime, tx, { intent, payout }, 'PROVIDER_ANSWER_CONFLICT', {
+        actor,
+      }))
+    );
   });
 }
 

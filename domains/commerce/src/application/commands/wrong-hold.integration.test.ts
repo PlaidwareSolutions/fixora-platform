@@ -414,6 +414,53 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     expect((await paymentOf(agrees.paymentId)).state).toBe('AUTH_FAILED');
   });
 
+  test('the job was taken back meanwhile: the payment still ends, and no new card is held for that company', async () => {
+    // G-COM-002-22: only what charges a card asks about the job; ending a payment does not
+    const of = await wronglyHeld();
+    const parties = world.parties.get(of.job.serviceRequestId);
+    if (parties === undefined) throw new Error('no parties');
+    world.parties.set(of.job.serviceRequestId, { ...parties, assignmentStanding: 'TAKEN_BACK' });
+    const read = await look(of, shows(of, 'DECLINED'));
+    await confirm(of, read.id);
+    expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+    const error = await appRejection(asked(of.job));
+    expect(error.details).toMatchObject({ reason: 'ASSIGNMENT_TAKEN_BACK' });
+  });
+
+  // two attempts of one call: the second answer is kept beside the call's record, which stays the first's
+  test.each([
+    ['exactly the amount asked', (of: Asked) => of.job.price, 'RESOLVED'],
+    ['something that differs, with no amount kept', () => null, 'RESOLVED'],
+    ['the same wrong amount', wrong, undefined],
+  ] as const)(
+    'another attempt of the call answered %s: read and ended only when it agrees',
+    async (_name, amountOf, reason) => {
+      const of = await wronglyHeld();
+      const amount = amountOf(of);
+      await inTx(async (tx) => {
+        await tx.query(
+          `INSERT INTO platform.payment_call_answers
+             (operation_id, attempt, state, conflict, provider_reference)
+           VALUES ($1, 2, 'SUCCEEDED', $2, $3)`,
+          [of.ask.operationId, reason !== undefined, of.hold],
+        );
+        if (amount === null) return;
+        await tx.query(
+          `INSERT INTO platform.payment_call_answer_amounts
+             (operation_id, attempt, amount_minor, currency) VALUES ($1, 2, $2, $3)`,
+          [of.ask.operationId, amount.amountMinor.toString(), amount.currency],
+        );
+      });
+      if (reason !== undefined) {
+        expect(await refused(of, () => reconcile(of, 'READ'))).toBe(reason);
+        return;
+      }
+      const read = await look(of, shows(of, 'DECLINED'));
+      await confirm(of, read.id);
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+    },
+  );
+
   test("the call's own answer is still pending: about another hold nothing is read or ended, about the same one it is", async () => {
     // the first hold is gone, but the second one may still be made
     const two = await answeredLate(() => pending('pi_second'));

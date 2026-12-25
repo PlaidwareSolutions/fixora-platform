@@ -9,6 +9,7 @@
  *   `@fixora/platform-adapters/testing`, one script per method, registered as composed providers
  *   (review C2), so a test scripts every outcome, including each of the four provider failure codes,
  *   for every method.
+ * - `paymentPortSuite(...)`: the one suite the fake and every adapter pass (FIX-COM-006 box 4).
  * - `testPaymentFact(...)`: a provider fact for rule tests, minted as the port mints one.
  * - `paymentWebhookData(...)` and `verifiedPaymentWebhook(...)`: the normalised payload a payment
  *   adapter's verifier returns, and that payload as a verified event (through the test verifier of
@@ -55,6 +56,16 @@ import { type RegisteredPaymentProviders, registerPaymentProviders } from './pro
 import { WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
 
 export { fail, succeed };
+export {
+  PORT_SUITE_AMOUNTS,
+  PORT_SUITE_OPERATION_ID,
+  PORT_SUITE_OTHER_AMOUNT,
+  type PortMethod,
+  type PortOutcome,
+  type PortSuiteHost,
+  type PortUnderTest,
+  paymentPortSuite,
+} from './port-suite.js';
 export type { ScriptedOutcome };
 
 export type PaymentPortMethod = PaymentGatewayMethod | PayoutProviderMethod;
@@ -345,6 +356,20 @@ export async function forgetAnswerAmounts(tx: Transaction, operationId: string):
     [operationId],
   );
   if (rowCount === 0) throw new Error('forgetAnswerAmounts: no amount was kept');
+}
+
+/** G-COM-005-9: another attempt of the call answers late, "pending", and names `reference`. */
+export async function keepLateTestAnswer(
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference)
+     SELECT operation_id, max(attempt) + 1, 'PENDING', true, $2 FROM platform.payment_call_answers
+      WHERE operation_id = $1::uuid GROUP BY operation_id`,
+    [operationId, reference],
+  );
 }
 
 /**

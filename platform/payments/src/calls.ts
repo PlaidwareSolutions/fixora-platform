@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
-
-import { type Money, isMoney, toWire } from '@fixora/money';
+import { type Money, isMoney } from '@fixora/money';
 import {
   type ProviderCallContext,
   type ProviderFailureCode,
@@ -24,17 +22,19 @@ import {
   readMoneyCallAnswer,
   readPayeeOnboardingAnswer,
   readPaymentEntry,
+  readReleaseAuthorizationAnswer,
 } from './answers.js';
 import { keepOwnAnswer, readUncomparedAnswer } from './call-answers.js';
 import {
   MONEY_OPERATION_SUBJECT,
   type MoneyCallAnswer,
   type MutatingAnswers,
-  type MutatingInputs,
   type MutatingOperation,
+  type ReleaseAuthorizationAnswer,
   type StatusReadScope,
   isMoneyOperation,
   isMutatingOperation,
+  isRecordOperation,
 } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { readBoundStatus } from './reads.js';
@@ -50,18 +50,27 @@ import {
   sameMoney,
 } from './record.js';
 import {
+  type PaymentCallRequest,
+  namesTheAskedHold,
+  paymentCallFingerprint,
+} from './request-fingerprint.js';
+import {
   COMPLETE_CALL_SQL,
   CONFIRM_OWN_ANSWER_SQL,
   INSERT_CLAIM_SQL,
   LOCK_CALL_SQL,
   READ_CALL_SQL,
   IN_REPEAT_WINDOW_SQL,
+  LOCK_REFERENCE_SQL,
+  REFERENCE_HELD_SQL,
   READ_CALL_STANDING_SQL,
   RECLAIM_SQL,
+  RECLAIM_UNCLEAR_SQL,
   SETTLE_OPEN_CALL_SQL,
 } from './sql.js';
 
 export type { PaymentCallResult, PaymentCallState } from './record.js';
+export { type PaymentCallRequest, paymentCallFingerprint } from './request-fingerprint.js';
 
 /**
  * The provider-call protocol of ADR-0019 (Accepted 2026-11-25; OD-W6-24), FIX-COM-006 plan D-5, made structural
@@ -89,10 +98,6 @@ export const PAYMENT_CALL_LEASE_SECONDS = 120;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export type PaymentCallRequest = {
-  [O in MutatingOperation]: { readonly operation: O; readonly input: MutatingInputs[O] };
-}[MutatingOperation];
-
 /** A claimed call, ready to dispatch. Only `claimPaymentCall` creates one. */
 export interface PaymentCallClaim {
   readonly operationId: string;
@@ -100,6 +105,8 @@ export interface PaymentCallClaim {
   readonly provider: string;
   readonly attempt: number;
   readonly call: PaymentCallRequest;
+  /** An earlier attempt's outcome is unknown, so a "not taken" now does not settle the call. */
+  readonly afterUnclear: boolean;
 }
 
 export type ClaimOutcome =
@@ -125,6 +132,13 @@ export type ClaimOutcome =
  */
 export interface PaymentCallOptions {
   readonly beforeSend?: (tx: Transaction) => Promise<void>;
+  /**
+   * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person asked for this call to be sent
+   * again although its outcome is unknown. Only for a customer or a payee record, which move no money,
+   * under the same id and with the same content, and only while the provider still remembers the id
+   * (`PAYMENT_CALL_REPEAT_WINDOW_SECONDS`): otherwise the answer is `RECONCILE`, as without it.
+   */
+  readonly repeatUnclear?: boolean;
 }
 
 /** A statement `beforeSend` may run: a plain SELECT (a row lock included), never `SELECT ... INTO`. */
@@ -183,6 +197,11 @@ export type CallOutcome =
       readonly replayed: boolean;
       /** The answer disagrees with a settlement the record received meanwhile: to a person. */
       readonly conflict: boolean;
+      /**
+       * G-COM-002-9: only for a repeat of an unclear call that the provider did not take, or refused.
+       * The result stays `UNKNOWN`, because this says nothing about the earlier request.
+       */
+      readonly repeat?: 'NOT_TAKEN' | 'REFUSED';
     }
   | { readonly kind: 'MISMATCH' }
   | { readonly kind: 'IN_PROGRESS' }
@@ -206,30 +225,6 @@ export function assertDatabase(database: unknown, where: string): asserts databa
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError(`${where}: database must be a Database`);
   }
-}
-
-/**
- * Canonical JSON of a request: keys sorted, properties whose value is `undefined` left out (as JSON
- * leaves them out; review minor), `Money` as its wire object, `Date` as ISO text.
- */
-function canonical(value: unknown): string {
-  if (isMoney(value)) return canonical(toWire(value));
-  if (value instanceof Date) return JSON.stringify(value.toISOString());
-  if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
-  if (isRecord(value)) {
-    const keys = Object.keys(value)
-      .filter((key) => value[key] !== undefined)
-      .sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-/** The SHA-256 of the canonical request: what a repeated claim must match (PC-3). */
-export function paymentCallFingerprint(provider: string, call: PaymentCallRequest): string {
-  return createHash('sha256')
-    .update(canonical({ provider, operation: call.operation, input: call.input }))
-    .digest('hex');
 }
 
 function askedAmount(call: PaymentCallRequest): Money | null {
@@ -278,13 +273,19 @@ function checkRequest(provider: unknown, call: unknown, where: string): PaymentC
   return call as unknown as PaymentCallRequest;
 }
 
-function mintClaim(row: CallRow, provider: string, call: PaymentCallRequest): PaymentCallClaim {
+function mintClaim(
+  row: CallRow,
+  provider: string,
+  call: PaymentCallRequest,
+  afterUnclear = false,
+): PaymentCallClaim {
   const claim = Object.freeze({
     operationId: row.operation_id,
     operation: call.operation,
     provider,
     attempt: row.attempt,
     call,
+    afterUnclear,
   });
   CLAIMS.add(claim);
   return claim;
@@ -297,11 +298,16 @@ const IN_PROGRESS = Object.freeze({ kind: 'IN_PROGRESS' as const });
  * PC-3 (internal step). Claims an operation id in the given transaction, which must commit before the
  * dispatch. A new id is inserted `IN_FLIGHT` with its lease and the asked amount; an existing id is
  * answered from its row without dispatching, except a `PROVIDER_UNAVAILABLE` row, which is claimed
- * again as the next attempt.
+ * again as the next attempt, and, when `repeatUnclear` asks for it, a customer or payee call whose
+ * outcome is unknown, inside the window.
  */
 export async function claimPaymentCall(
   tx: Transaction,
-  input: { readonly provider: string; readonly call: PaymentCallRequest },
+  input: {
+    readonly provider: string;
+    readonly call: PaymentCallRequest;
+    readonly repeatUnclear?: boolean;
+  },
 ): Promise<ClaimOutcome> {
   assertTransaction(tx, 'claimPaymentCall');
   if (!isRecord(input)) throw new TypeError('claimPaymentCall: input must be an object');
@@ -332,6 +338,21 @@ export async function claimPaymentCall(
   }
   if (row.state === 'IN_FLIGHT' && !row.lease_lapsed) return IN_PROGRESS;
   if (isOpen(row)) {
+    if (input.repeatUnclear === true && isRecordOperation(call.operation)) {
+      const repeated = await tx.query<{ attempt: number }>(RECLAIM_UNCLEAR_SQL, [
+        operationId,
+        row.attempt,
+        PAYMENT_CALL_LEASE_SECONDS,
+        PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
+      ]);
+      const attempt = repeated.rows[0]?.attempt;
+      if (attempt !== undefined) {
+        return Object.freeze({
+          kind: 'DISPATCH',
+          claim: mintClaim({ ...row, attempt }, provider, call, true),
+        });
+      }
+    }
     return Object.freeze({ kind: 'RECONCILE', result: await resultOf(tx, row, null) });
   }
   if (row.state === 'NOT_APPLIED' && row.failure_code === 'PROVIDER_UNAVAILABLE') {
@@ -377,6 +398,8 @@ function invoke(
       return providers.gateway.authorize(call.input, context);
     case 'adjustAuthorization':
       return providers.gateway.adjustAuthorization(call.input, context);
+    case 'releaseAuthorization':
+      return providers.gateway.releaseAuthorization(call.input, context);
     case 'capture':
       return providers.gateway.capture(call.input, context);
     case 'refund':
@@ -399,6 +422,8 @@ function readAnswer(
       return readPaymentEntry(value);
     case 'onboardPayee':
       return readPayeeOnboardingAnswer(value);
+    case 'releaseAuthorization':
+      return readReleaseAuthorizationAnswer(value);
     default:
       return readMoneyCallAnswer(value);
   }
@@ -444,7 +469,16 @@ export async function dispatchPaymentCall(
     return mintDispatched({ claim, kind: 'FAILURE', code });
   }
   try {
-    return mintDispatched({ claim, kind: 'ANSWER', answer: readAnswer(claim.operation, raw) });
+    const answer = readAnswer(claim.operation, raw);
+    // an answer about another hold is no answer about this one (`namesTheAskedHold`)
+    if (
+      claim.call.operation === 'releaseAuthorization' &&
+      (answer as ReleaseAuthorizationAnswer).providerReference !==
+        claim.call.input.authorizationReference
+    ) {
+      return mintDispatched({ claim, kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
+    }
+    return mintDispatched({ claim, kind: 'ANSWER', answer });
   } catch {
     return mintDispatched({ claim, kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
   }
@@ -460,9 +494,12 @@ function settledState(dispatched: DispatchedPaymentCall): {
   if (dispatched.kind === 'FAILURE') {
     const notApplied =
       dispatched.code === 'PROVIDER_UNAVAILABLE' || dispatched.code === 'PROVIDER_REJECTED';
+    // G-COM-002-9: "not taken" is about this attempt only; the earlier one may have made the record,
+    // so the call stays unknown and can never be claimed again without the window
+    const stillUnclear = notApplied && dispatched.claim.afterUnclear;
     return {
-      state: notApplied ? 'NOT_APPLIED' : 'UNKNOWN',
-      code: dispatched.code,
+      state: notApplied && !stillUnclear ? 'NOT_APPLIED' : 'UNKNOWN',
+      code: stillUnclear ? 'PROVIDER_OUTCOME_UNKNOWN' : dispatched.code,
       reference: null,
       occurredAt: null,
       answered: null,
@@ -507,6 +544,14 @@ function settledState(dispatched: DispatchedPaymentCall): {
   }
 }
 
+/** ADR-0023 RH-9: what a release's answer said of the hold; `null` for every other dispatched call. */
+function holdAlreadyEnded(dispatched: DispatchedPaymentCall): boolean | null {
+  if (dispatched.kind !== 'ANSWER' || dispatched.claim.operation !== 'releaseAuthorization') {
+    return null;
+  }
+  return (dispatched.answer as ReleaseAuthorizationAnswer).holdAlreadyEnded ?? null;
+}
+
 /**
  * PC-4 (internal step). Records a dispatched call's answer by compare-and-set on the row's state and
  * attempt and returns what the record now says. A repeated completion (a retry after the completing
@@ -520,6 +565,13 @@ export async function completePaymentCall(
   return (await completeWithConflict(tx, dispatched)).result;
 }
 
+/** How a repeat of an unclear call ended when the provider did nothing with it (G-COM-002-9). */
+function repeatEnd(dispatched: DispatchedPaymentCall): 'NOT_TAKEN' | 'REFUSED' | undefined {
+  if (dispatched.kind !== 'FAILURE' || !dispatched.claim.afterUnclear) return undefined;
+  if (dispatched.code === 'PROVIDER_UNAVAILABLE') return 'NOT_TAKEN';
+  return dispatched.code === 'PROVIDER_REJECTED' ? 'REFUSED' : undefined;
+}
+
 /**
  * Second review m3: when the compare-and-set misses because the row was settled meanwhile (a joined
  * webhook or a bound read), the dispatched answer is compared with the record: a different state,
@@ -530,10 +582,15 @@ function answerConflicts(
   row: CallRow,
   answered: Money | null,
 ): boolean {
+  const settled = settledState(dispatched);
+  // G-COM-002-9: a repeat of an unclear call answered first; the earlier attempt's late answer names
+  // another record, so the provider made two
+  if (row.settled_by === 'ANSWER' && row.attempt !== dispatched.claim.attempt) {
+    return settled.reference !== null && settled.reference !== row.provider_reference;
+  }
   if (row.settled_by !== 'READ' && row.settled_by !== 'EVENT' && row.settled_by !== 'EARLY_EVENT') {
     return false;
   }
-  const settled = settledState(dispatched);
   // third review minor 2: an answer that itself is unknown cannot disagree with anything
   if (settled.state === 'UNKNOWN') return false;
   // FIX-COM-002 Part 14 (P14-D4; ADR-0019 PC-9, clarification 2026-12-24): "pending" is no result yet,
@@ -560,6 +617,18 @@ export async function completeWithConflict(
   }
   const { claim } = dispatched;
   const settled = settledState(dispatched);
+  // G-COM-002-9: a person may have confirmed this very record for another call (its mark at the
+  // provider can be edited). The call keeps its own answer, and a person hears of both
+  let heldElsewhere = false;
+  if (isRecordOperation(claim.operation) && settled.reference !== null) {
+    await tx.query(LOCK_REFERENCE_SQL, [claim.provider, settled.reference]);
+    const held = await tx.query(REFERENCE_HELD_SQL, [
+      claim.provider,
+      settled.reference,
+      claim.operationId,
+    ]);
+    heldElsewhere = held.rows.length > 0;
+  }
   const updated = await tx.query(COMPLETE_CALL_SQL, [
     claim.operationId,
     claim.attempt,
@@ -567,6 +636,7 @@ export async function completeWithConflict(
     settled.code,
     settled.reference,
     settled.occurredAt,
+    holdAlreadyEnded(dispatched),
   ]);
   if (updated.rowCount === 1 && settled.answered !== null) {
     await recordAmount(tx, claim.operationId, 'ANSWERED', settled.answered);
@@ -575,8 +645,9 @@ export async function completeWithConflict(
   if (row === undefined) throw new Error('completePaymentCall: the claimed row is missing');
   const answer = updated.rowCount === 1 && dispatched.kind === 'ANSWER' ? dispatched.answer : null;
   const conflict =
-    updated.rowCount !== 1 &&
-    answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
+    heldElsewhere ||
+    (updated.rowCount !== 1 &&
+      answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered));
   // G-COM-002-13: kept with the completion, so nothing that fails after it can lose the answer
   await keepOwnAnswer(tx, claim, settled, conflict);
   if (updated.rowCount !== 1 && !conflict) {
@@ -644,7 +715,11 @@ export async function callPaymentProvider(
     throw new TypeError('callPaymentProvider: beforeSend must be a function');
   }
   const claimed = await database.transaction(async (tx) => {
-    const outcome = await claimPaymentCall(tx, { provider: providers.provider, call });
+    const outcome = await claimPaymentCall(tx, {
+      provider: providers.provider,
+      call,
+      repeatUnclear: options.repeatUnclear === true,
+    });
     // advance race (FIX-COM-002 P3-7): the caller's last word before a send, in the claim's own
     // transaction; a throw rolls the claim back, so nothing is recorded and nothing is sent
     if (outcome.kind === 'DISPATCH' && beforeSend !== undefined) {
@@ -678,7 +753,14 @@ export async function callPaymentProvider(
       );
       // final check m4: a completion whose update missed (a retry after a commit that did land, or
       // a row settled meanwhile) answers from the record, without the answer's unstored values
-      return Object.freeze({ kind: 'RESULT', result, replayed: !applied, conflict });
+      const repeat = repeatEnd(dispatched);
+      return Object.freeze({
+        kind: 'RESULT',
+        result,
+        replayed: !applied,
+        conflict,
+        ...(repeat === undefined || !applied ? {} : { repeat }),
+      });
     } catch (error) {
       failure = error;
       // third review minor 4: only a database failure is worth another try; a defect is not
@@ -706,13 +788,15 @@ const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
  * provider reference the record already holds, or else by the operation id. Only a read that finds
  * the operation's own subject `SUCCEEDED` with exactly the asked amount, or `DECLINED`, settles the
  * record (in a transaction of its own, by compare-and-set); absence, `PENDING`, another subject,
- * another reference or another amount leave it unknown for a person (OD-W6-25). A read-resolved fact
+ * another reference, another hold than the one a release asked to end, or another amount leave it
+ * unknown for a person (OD-W6-25). A read-resolved fact
  * carries origin `PROVIDER_READ`, which the owning domain applies only after a person confirms it
  * (ADR-0019 PC-5a option B).
  *
  * FIX-COM-006 P2-D3 (ADR-0021 SC-7): a read by operation id carries `notBefore`, the record's own
  * claim time, and the caller's `scope`: the payee's account the call was made on and, for a refund,
- * the payment it refunds, each a reference the owning domain recorded.
+ * the payment it refunds or, for a release, the hold it releases, each a reference the owning domain
+ * recorded.
  */
 export async function resolvePaymentCall(
   database: Database,
@@ -765,6 +849,7 @@ export async function resolvePaymentCall(
       answer.status === 'PENDING' ||
       !isProviderReference(answer.providerReference) ||
       (row.provider_reference !== null && row.provider_reference !== answer.providerReference) ||
+      !namesTheAskedHold(row, asked, answer.providerReference) ||
       (answer.status === 'SUCCEEDED' && (asked === null || !sameMoney(answer.amount, asked)))
     ) {
       return UNRESOLVED;
@@ -778,6 +863,7 @@ export async function resolvePaymentCall(
       null,
       null,
       false,
+      answer.holdAlreadyEnded ?? null,
     ]);
     if (settled.rowCount === 1 && answer.amount !== null) {
       await recordAmount(tx, operationId, 'ANSWERED', answer.amount);
@@ -829,8 +915,9 @@ export interface PaymentCallStanding {
    */
   readonly answerPossibleUntil: Date;
   /**
-   * How many times the call was claimed: 1, and one more each time it was tried again after
-   * `PROVIDER_UNAVAILABLE`. `ownAnswer` is the answer to the latest attempt only.
+   * How many times the call was claimed: 1, and one more each time it was tried again: after
+   * `PROVIDER_UNAVAILABLE`, or because a person asked to repeat an unclear one (`repeatUnclear`).
+   * `ownAnswer` is the answer to the latest attempt only.
    */
   readonly attempts: number;
   /**

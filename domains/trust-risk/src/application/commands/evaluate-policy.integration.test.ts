@@ -20,6 +20,7 @@ import {
   POLICY_SOURCE_LOOKUP,
 } from '../../domain/state-machines/lifecycle-metrics.js';
 import { SYSTEM_ID, TEST_REGISTRY } from '../../domain/value-objects/fixtures.test-support.js';
+import { createDeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { createTrustRiskFacade } from '../../contracts/public.js';
 import { createPolicyDecisionRepository } from '../../infrastructure/repositories/policy-decision-repository.js';
 import { policyDefinitionRepository } from '../../infrastructure/repositories/policy-definition-repository.js';
@@ -27,23 +28,30 @@ import { policyVersionReadRepository } from '../../infrastructure/repositories/p
 import {
   appRejection,
   connectTestDatabase,
+  newPolicyName,
   rejection,
 } from '../../infrastructure/repositories/risk.test-support.js';
 import { createPreviewPolicy } from '../queries/preview-policy.js';
 import type { PolicySourceReads } from '../queries/policy-source.js';
 import {
+  JOB_CONTEXT_SCHEMA,
   type JobPolicy,
   STATE_SCOPE,
   capturingAudit,
   declaredJobPolicies,
   inRequest,
   inUnitOfWork,
+  jobPolicy,
   newUser,
   requestIds,
   walk,
   auditReads,
 } from './application.integration.test-support.js';
-import { type EvaluatePolicyRequest, createEvaluatePolicy } from './evaluate-policy.js';
+import {
+  COMMERCE_RECONCILE_PAYMENTS_POLICIES,
+  type EvaluatePolicyRequest,
+  createEvaluatePolicy,
+} from './evaluate-policy.js';
 import { type Observed, observed, operations } from './operations.test-support.js';
 
 /**
@@ -627,6 +635,33 @@ describe('FIX-RISK-002 EvaluatePolicy against a real PostgreSQL', () => {
     expect(error.code).toBe('RISK_ACTOR_NOT_PERMITTED');
     expect(error.details).toEqual({ operation: 'evaluate', actorType: 'system' });
     expect(await decisionRows(input.operationId)).toEqual([]);
+  });
+
+  test("G-COM-004-11: the payout evaluation's actor may evaluate the payout release policy only; any other is refused, nothing written", async () => {
+    // the other two rules Commerce declares, and one of no domain
+    const others = ['commerce.refund', 'commerce.platform-fee', newPolicyName()].map((name) =>
+      jobPolicy(name),
+    );
+    const seen = observed();
+    const production = createEvaluatePolicy({
+      logger: seen.logger,
+      telemetry: seen.telemetry,
+      declared: createDeclaredPolicies(
+        others.map((definition) => ({ definition, contextSchema: JOB_CONTEXT_SCHEMA })),
+      ),
+      serviceVersion: SERVICE_VERSION,
+      audit: capturingAudit().audit,
+    });
+    for (const policy of others) {
+      const input = request(policy, 9, {
+        actor: { type: 'system', id: systemActorId('commerce.reconcile-payments') },
+      });
+      const error = await appRejection(inUnitOfWork(() => production.evaluate(db(), input)));
+      expect(error.code, policy.name).toBe('RISK_ACTOR_NOT_PERMITTED');
+      expect(error.details).toEqual({ operation: 'evaluate', actorType: 'system' });
+      expect(await decisionRows(input.operationId)).toEqual([]);
+    }
+    expect(COMMERCE_RECONCILE_PAYMENTS_POLICIES).toEqual(['commerce.payout-release']);
   });
 
   test('a registered system caller is recorded as the actor; its deny audit input names it (D5)', async () => {

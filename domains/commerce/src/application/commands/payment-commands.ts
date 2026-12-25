@@ -19,7 +19,6 @@ import { type TransitionRecord, precondition } from '../../domain/state-machines
 import {
   latestHold,
   retryDeclinedCapture,
-  prepareAuthorizationAdjustment,
   preparePayment,
   prepareRefund,
   requestAuthorization,
@@ -28,12 +27,12 @@ import {
 import { isProviderReference } from '../../domain/value-objects/checks.js';
 import { PLATFORM_FEE_POLICY_NAME } from '../../policies/platform-fee.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
-import type { PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
-import { requireNoEarlierRequest } from './earlier-requests.js';
+import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { prepareHoldRaise } from './hold-raise.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -43,6 +42,7 @@ import {
   approvedPriceFrom,
   approvedPriceOf,
   approvedScopeOf,
+  partiesOf,
   auditPayment,
   claimOperation,
   handOver,
@@ -133,22 +133,10 @@ export interface CreatePaymentInput {
   readonly workOrderId: unknown;
 }
 
-async function partiesOf(
-  runtime: CommerceRuntime,
-  serviceRequestId: string,
-): Promise<PaymentParties | null> {
-  if (runtime.parties === undefined) throw portUnavailable();
-  try {
-    return await runtime.parties.partiesOfRequest(serviceRequestId);
-  } catch {
-    throw portUnavailable();
-  }
-}
-
 /**
  * `CreatePayment` (plan D-7, D-8, D-10; OD-COM-002-01 placeholder A): the request's creator creates
  * the payment of a work order whose current scope version has an approved price; the payee is the
- * contractor company of the live assignment. At most one live payment per work order (the rule,
+ * contractor company of the work order's own assignment, live or ended by the completion. At most one live payment per work order (the rule,
  * then the partial unique index under a race). No provider call.
  */
 export async function createPaymentCommand(
@@ -162,7 +150,7 @@ export async function createPaymentCommand(
   return observed(runtime, name, undefined, async () => {
     const scope = await approvedScopeOf(runtime, workOrderId);
     if (scope === undefined) throw notParticipant();
-    const parties = await partiesOf(runtime, scope.serviceRequestId);
+    const parties = await partiesOf(runtime, scope);
     // the actor first: a non-payer learns nothing about the price or the payee
     if (parties?.payerUserId !== actor.userId) throw notParticipant();
     const price = approvedPriceFrom(scope);
@@ -295,24 +283,18 @@ export async function adjustAuthorizationCommand(
     requireProviders(runtime);
     const payment = await loadPayment(runtime, tx, paymentId);
     requirePayerActor(payment, actor);
-    const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
-    const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
-    requireExpectedVersion(payment.version, input.expectedVersion);
-    const asked = prepareAuthorizationAdjustment(payment, {
-      actor: personOf(actor),
-      authorizations,
-      approvedPrice: price,
+    const asked = await prepareHoldRaise(runtime, tx, {
+      payment,
+      actor,
+      expectedVersion: input.expectedVersion,
     });
-    await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
-    const held = latestHold(authorizations);
-    if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: name,
       amount: asked.hold.amount,
       scopeVersionId: asked.hold.scopeVersionId,
-      paymentAuthorizationId: held.id,
+      paymentAuthorizationId: asked.held.id,
       askedByUserId: actor.userId,
     });
     await auditPayment(runtime, tx, {
@@ -605,11 +587,13 @@ export async function refundPaymentCommand(
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
+    // G-COM-002-23: one that ended without reaching the provider does not block its own repeat
+    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
     const now = runtime.clock();
     const asked = prepareRefund(payment, {
       actor: personOf(actor),
       captures,
-      refunds,
+      refunds: refunds.filter((refund) => !tookNothing.has(refund.id)),
       amount,
       requestedAt: now,
     });
@@ -643,6 +627,9 @@ export async function refundPaymentCommand(
         refund_id: refund.id,
         refund_policy_name: REFUND_POLICY_NAME,
         refund_policy_version: decided.policyVersion,
+        ...(tookNothing.size === 0
+          ? {}
+          : { refunds_that_took_nothing: [...tookNothing].join(',') }),
       },
     });
     return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });

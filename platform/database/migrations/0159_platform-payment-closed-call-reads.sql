@@ -1,4 +1,4 @@
--- 0155_platform-payment-closed-call-reads.sql (G-COM-005-13)
+-- 0159_platform-payment-closed-call-reads.sql (G-COM-005-13)
 -- owner: platform
 --
 -- What the provider's own record showed when a staff member asked about a refund whose request
@@ -21,8 +21,9 @@ CREATE TABLE platform.payment_closed_call_reads (
   operation_id uuid NOT NULL REFERENCES platform.payment_provider_calls (operation_id),
   finding text NOT NULL CONSTRAINT payment_closed_call_reads_finding_check
     CHECK (finding IN ('SUCCEEDED', 'DECLINED', 'NOTHING')),
+  -- the format of 0155, without "@": it can hold neither a sentence nor an e-mail address
   provider_reference text CONSTRAINT payment_closed_call_reads_provider_reference_check
-    CHECK (provider_reference ~ '^[\x21-\x7e]{1,255}$'),
+    CHECK (provider_reference ~ '^[\x21-\x3f\x41-\x7e]{1,255}$'),
   -- the provider's own time of what it showed; none when the read found nothing
   provider_occurred_at timestamptz CONSTRAINT payment_closed_call_reads_occurred_at_check
     CHECK (isfinite(provider_occurred_at)),

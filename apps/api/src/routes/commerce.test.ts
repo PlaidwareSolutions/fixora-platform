@@ -58,6 +58,8 @@ const OPERATIONS = [
   'retryFailedPayout',
   // G-COM-005-9 (owner decision 2026-12-24): a second staff member repeats a release not taken
   'repeatPayoutRelease',
+  // G-COM-005-9 (rules C and D): a staff member starts a refused or withheld payout again
+  'startPayoutAgain',
   'getPayoutAsStaff',
   // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call
   'reconcilePayout',
@@ -184,6 +186,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'retryDeclinedRefund',
     'retryFailedPayout',
     'repeatPayoutRelease',
+    'startPayoutAgain',
     'reconcilePayout',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
@@ -219,6 +222,10 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     });
     // G-COM-005-9: so is a repeat
     expect(access.repeatPayoutRelease).toMatchObject({
+      permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    expect(access.startPayoutAgain).toMatchObject({
       permission: { key: 'payout.release' },
       recentAuthentication: true,
     });
@@ -384,6 +391,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'retryDeclinedRefund',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
       'retryFailedPayout',
+      // G-COM-005-9: the new request's createPayout call, never re-sent on a replay
+      'startPayoutAgain',
     ]);
   });
 });

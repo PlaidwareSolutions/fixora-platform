@@ -498,6 +498,50 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       expect((await more(of)).outcome).toBe('changed');
     });
 
+    // G-COM-002-23 leaves a refund that took nothing out of the sum; one the record shows as paid is not that
+    describe('a refund the provider refused to take, and paid after all: 50.00 of 125.50 are back', () => {
+      const refusedToTake = async () => {
+        const of = await asked();
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        expect(await app.providerCalls.advance(of.ask)).toMatchObject({
+          reconciliationKind: 'PROVIDER_NOT_APPLIED',
+        });
+        return of;
+      };
+      const ask = async (of: Asked, minor: number) => {
+        const version = await versionOf(of.paymentId);
+        return inTx((tx) =>
+          app.commands.refundPayment(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            expectedVersion: version,
+            amount: { amount_minor: minor, currency: 'USD' },
+            reason: 'the rest comes back too',
+          }),
+        );
+      };
+
+      test('once recorded it counts: 75.51 more is refused, 75.50 is not', async () => {
+        const of = await refusedToTake();
+        await confirm(of, await seenPaid(of));
+        expect((await refundOf(of))?.status).toBe('COMPLETED');
+        expect(await appRejection(ask(of, 7_551))).toMatchObject({
+          details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' },
+        });
+        expect((await ask(of, 7_550)).outcome).toBe('changed');
+      });
+
+      test('one of 100.00 that staff asked for before is not sent once the first is recorded', async () => {
+        const of = await refusedToTake();
+        const second = followUpOf(await ask(of, 10_000));
+        await confirm(of, await seenPaid(of));
+        expect(await app.providerCalls.advance(second)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        });
+        expect(fake.scripts.refund.callCount).toBe(1);
+      });
+    });
+
     test('another refund asked before the read is not sent; it goes out once the first is recorded', async () => {
       const of = await declined();
       const second = followUpOf(await more(of));

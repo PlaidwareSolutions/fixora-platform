@@ -11,8 +11,10 @@ import {
   type OverrideEligibilityBlockResponse,
   type OrganizationInvitationResponse,
   type OverrideHistoryResponse,
+  type SetAvailabilityRequest,
   type SupplyCredentialResponse,
   type TechnicianActivationReviewResponse,
+  type TechnicianAvailabilityResponse,
   type TechnicianCredentialsResponse,
   type TechnicianEligibilityResponse,
   type TechnicianResponse,
@@ -30,6 +32,7 @@ import type { ReviewDeps } from '../review/review-api';
 import type { ActionResult } from '../review/use-action';
 import {
   type ClearReasonCode,
+  availabilityBody,
   backgroundCheckBody,
   blockBody,
   companyBody,
@@ -156,6 +159,15 @@ export const readTechnicianSkills = (
 ): Promise<CredentialResult<TechnicianSkillsResponse>> =>
   readWith(deps, (correlationId) =>
     deps.api.call('getTechnicianSkills', { params: { technicianId }, correlationId }),
+  );
+
+/** When a technician can work, with the version the list was read at. */
+export const readAvailability = (
+  deps: CredentialDeps,
+  technicianId: string,
+): Promise<CredentialResult<TechnicianAvailabilityResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('getTechnicianAvailability', { params: { technicianId }, correlationId }),
   );
 
 export const readTrades = (
@@ -480,5 +492,26 @@ export function reviseSkills(
   const body = skillsBody(expectedVersion, skillIds, reasonCode);
   return submit(deps, `${scope}:skills`, body, (intent) =>
     deps.api.call('reviseTechnicianSkills', { params: { technicianId }, body, ...keyed(intent) }),
+  );
+}
+
+/**
+ * The audited staff fallback (FIX-SUP-006; OD-W4-11 A): `windows` is the complete list, at the version
+ * it was read. The route asks for no recent sign-in; if it ever does, the refusal is shown as any.
+ */
+export function overrideAvailability(
+  deps: CredentialDeps,
+  scope: string,
+  technicianId: string,
+  expectedVersion: number,
+  windows: SetAvailabilityRequest['windows'],
+): Promise<CredentialResult<TechnicianResponse>> {
+  const body = availabilityBody(expectedVersion, windows);
+  return submit(deps, `${scope}:availability`, body, (intent) =>
+    deps.api.call('overrideTechnicianAvailability', {
+      params: { technicianId },
+      body,
+      ...keyed(intent),
+    }),
   );
 }

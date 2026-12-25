@@ -349,6 +349,7 @@ function renderOperations(
       `idempotent: ${String(summary.idempotent)}`,
       `versioned: ${String(summary.versioned)}`,
       `stream: ${String(summary.stream)}`,
+      ...(summary.singleAttempt === true ? ['singleAttempt: true'] : []),
       `body: ${shape.bodyType === null ? "'none'" : shape.bodyRequired ? "'required'" : "'optional'"}`,
       `successStatuses: [${shape.successStatuses.map(String).join(', ')}]`,
       `envelope: ${String(shape.envelope)}`,

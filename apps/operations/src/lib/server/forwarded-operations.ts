@@ -47,6 +47,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'getTechnicianSkills',
   'listTradesWithSkills',
   'reviseTechnicianSkills',
+  'getTechnicianAvailability',
+  'overrideTechnicianAvailability',
   // FIX-OPSW-006: the dispatch exception list and workbench (Marketplace Fulfillment and Service
   // Execution staff routes)
   'listOpenDispatchExceptions',
@@ -132,6 +134,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'evaluatePayoutEligibility',
   'releasePayout',
   'retryFailedPayout',
+  'repeatPayoutRelease',
   'reconcilePayout',
 ] as const satisfies readonly OperationId[]);
 

@@ -36,6 +36,32 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 const META = { request_id: KEY, correlation_id: CORRELATION };
 
 describe('createApiClient', () => {
+  it('marks every failure of an operation the contract sends once, and of no other (FIX-DIAG-013)', async () => {
+    const refusal = { error: { code: 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE' }, meta: META };
+    const { fetch } = scripted([
+      json(503, refusal),
+      new Error('the connection dropped'),
+      new Response('<html>', { status: 502 }),
+      new Error('the connection dropped'),
+    ]);
+    const client = createApiClient({
+      baseUrl: 'https://api.example.test',
+      client: IDENTITY,
+      credential: () => 'tok.en.value',
+      fetch,
+    });
+    for (const kind of ['api', 'network', 'malformed']) {
+      const result = await client.call('readEquipmentLabel', {
+        params: { propertyId: KEY },
+        body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: 'AAAA' },
+        idempotencyKey: KEY,
+      });
+      expect(result).toMatchObject({ ok: false, failure: { kind, singleAttempt: true } });
+    }
+    const other = await client.call('getCurrentUserContext', {});
+    expect(other.ok ? undefined : other.failure.singleAttempt).toBeUndefined();
+  });
+
   it('sends the request, correlation, client and bearer headers on every call (AC-02)', async () => {
     const { fetch, seen } = scripted([json(200, { data: { registered: false }, meta: META })]);
     const client = createApiClient({

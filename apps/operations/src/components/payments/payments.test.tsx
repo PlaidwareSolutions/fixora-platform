@@ -340,6 +340,61 @@ describe('unknown is never success (D-6)', () => {
   });
 });
 
+describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
+  const SOMEBODY = '99999999-9999-4999-8999-999999999999';
+  const stuck = (askedBy: string, overrides: Partial<StaffPayoutResponse> = {}) =>
+    payout({
+      state: 'RELEASE_PENDING',
+      way_out: 'SEND_SAME_AGAIN',
+      release_requests: [
+        release({
+          asked_by_user_id: askedBy,
+          resolution: 'RECONCILIATION',
+          resolved_at: '2026-12-20T13:01:00.000Z',
+          reconciliation_item_id: ITEM_ID,
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+      ],
+      ...overrides,
+    });
+
+  it('another person than the one who asked is offered to send the same again', () => {
+    const markup = payoutPage(stuck(SOMEBODY));
+    expect(actions(markup)).toEqual(['payout-send-same']);
+    expect(markup.replace(/\s+/g, ' ')).toContain(
+      'or confirmed that a stuck earlier try of this payout failed',
+    );
+    expect(markup).toContain('It needs a second person');
+    expect(markup).not.toContain('data-testid="handed-over"');
+  });
+
+  it('the person who asked first keeps the button and is told that somebody else must press it (D-9)', () => {
+    const me = '77777777-7777-4777-8777-777777777777';
+    const markup = payoutPage(stuck(me), { userId: me });
+    expect(actions(markup)).toEqual(['payout-send-same']);
+    expect(markup).toContain('somebody else must do this');
+    expect(markup).not.toContain(me.slice(0, 8));
+  });
+
+  it('without a way out, or without the key, there is no button', () => {
+    const none = payoutPage(stuck(SOMEBODY, { way_out: null }));
+    expect(actions(none)).toEqual([]);
+    expect(none).toContain('data-testid="handed-over"');
+    const reader = payoutPage(stuck(SOMEBODY), {
+      permissions: ALL.filter((key) => key !== ACTION_KEY.release),
+    });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+  });
+
+  it('an unmatched dispute is warned about on the page', () => {
+    expect(payoutPage(stuck(SOMEBODY))).not.toContain('unmatched-dispute');
+    expect(payoutPage(stuck(SOMEBODY, { unmatched_dispute_open: true }))).toContain(
+      'data-testid="unmatched-dispute"',
+    );
+  });
+});
+
 describe('a dispute that matches no payment (G-COM-005-7)', () => {
   const warned = (state: StaffPayoutResponse['state'], options?: Options): string =>
     payoutPage(payout({ state, unmatched_dispute_open: true }), options);

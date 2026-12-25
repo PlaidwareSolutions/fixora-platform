@@ -1,7 +1,7 @@
-# G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 built, not merged)
+# G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 merged)
 
 **Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
-**Step 1:** built in pull request #753, not merged (`docs/implementation/G-COM-004-1-step-1-plan.md`). Steps 2 to 4 are not built.
+**Step 1:** merged in pull request #753 (`docs/implementation/G-COM-004-1-step-1-plan.md`). Step 2 is built, not merged (section 3). Steps 3 and 4 are not built.
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 
@@ -49,6 +49,73 @@ Step 3 is deployed after step 1 is live, and every screen that reads the payment
 - A single read must be timed after the last old worker stops, by hand, in every environment, and again after any roll back. A check that runs again needs no timing: whatever a run missed, the next one finds.
 - It is a Commerce job on the `payments` queue. It reads payments in `AUTHORIZED`, oldest first and bounded, asks Service Execution for the state of each work order through the port Commerce uses today, and starts the same release the consumer starts. The release is asked once for each payment, so the check and the consumer together never release twice.
 - A work order whose state cannot be read is left for the next run. How often it runs is an engineering setting; the plan of step 3 sets it.
+
+### Change of 2026-12-24 to step 2: a second migration
+
+Step 2 has two migrations, not one. The coordinator accepted the second before it was built; the author of this plan has no conflict with it for step 3.
+
+- **`0157_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
+- **`0158_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
+
+Both only widen: longer lists and one nullable column. 0157 and 0158 follow 0156 of the label reading (FIX-DIAG-013).
+
+### Step 2 as built
+
+- **The operation.** `releaseAuthorization({ operationId, authorizationReference, amount })`. The amount is the whole hold as Commerce recorded it, raises included. Stripe is sent no amount. The answer carries the amount Stripe reports, for step 3 to compare.
+- **Released or expired.** A succeeded release says how the hold ended, and the call record keeps it:
+
+| `holdAlreadyEnded` | Meaning |
+| --- | --- |
+| `false` | Fixora's call ended the hold: its own answer, or the report with its key, said so |
+| `true` | The hold had ended before the call, or a read shows that it expired |
+| `null` | A read shows that it ended, but not how |
+
+- **Three meanings of `payment_intent.canceled`** (ADR-0021, amendment 2026-12-25, #838). In none of them does this step move a payment.
+
+| Stripe's report | Read as | What happens |
+| --- | --- | --- |
+| With the key of Fixora's release | `AUTHORIZATION_RELEASE`, with the amount held | It settles that call. If no such call is found, one `UNMATCHED_AUTHORIZATION` item tells a person |
+| No Fixora key: somebody cancelled the hold at Stripe | `AUTHORIZATION`, no amount | It joins its payment. One `PROVIDER_OUTCOME_UNKNOWN` item tells a person |
+| No Fixora key, reason `automatic` or `expired`: the hold lapsed | Acknowledged only (`HOLD_ENDED_BY_PROVIDER`) | No item, no false alarm. The rule for it is still open (G-COM-006-1) |
+
+  A report with the key of any other Fixora call is refused.
+- **A hold already charged** is answered `DECLINED`.
+- **An unclear answer** is settled only by a read of the hold or by the report with the release's key, and both need a person (PC-5a). The read needs the account and the hold's reference as its scope.
+- **Only news of the same hold counts** (review of #862). The call record keeps no hold, only the fingerprint of the request. So before an answer, a read or a report settles a release, the hold it names is compared with the one asked for. News of another hold settles nothing, even with the right amount and the right key: a report is kept and one `UNMATCHED_AUTHORIZATION` item tells a person, and a read or an answer leaves the release unclear.
+- **A lost answer is never sent again.** The repeat that a person may ask for since G-COM-002-9 (#827) is for a customer or a company record only; a release asked for that way is answered from the record, and nothing is sent.
+- **The shared port suite** of FIX-COM-006 (#872) has the release's cases, for the fake and the Stripe adapter: ended by this call, already ended, already charged, another amount than the recorded hold, and the four failures.
+- **Nothing calls the operation yet.** Step 3 does.
+
+### Rules step 3 must hold itself (review of #862)
+
+- **One release for each payment.** The call record stops a repeat of the same operation id only. Two releases of one hold under two operation ids are both sent, and both succeed (the second as already ended). Step 3 must refuse the second before it is recorded.
+- **Contradicting answers.** `saved-answers.ts` in Commerce lists the payment calls whose own answer is compared again later. `releaseAuthorization` is not in that list, because nothing sends it yet. Step 3 adds it, with a test.
+- **Work that was completed.** Before a release is recorded, and again just before it is sent, Commerce asks Service Execution whether the work order was completed. A homeowner can cancel after the work is done and before that news arrives. Completed, unknown or a failed read: no release, and one item for a person.
+- **A charge that was held back** because the job had ended leaves the payment in `CAPTURE_PENDING` with the hold still on the card, so a search for `AUTHORIZED` payments misses it. Step 3 must find it too, and release only when no charge was sent or the recorded one was not applied. A raise held back the same way leaves the payment `AUTHORIZED`; its closed request must not block the release.
+
+### Notes for step 3, not built yet
+
+- The rule on who has the job is `assignmentStandingOf`: release only on `TAKEN_BACK`. The Fulfillment port of G-COM-002-22 also answers it; use the same completed-work read as G-COM-002-22. Test the order: complete, cancel, deliver the news late.
+- Adopted: when a job is taken back from a company, or the homeowner cancels the request, Fixora frees that hold by itself through the regular check, with no new Fulfillment event. Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; looked at again before live keys. Record it as a dated amendment of ADR-0023.
+- Nothing is released when a charge was sent, is unclear or succeeded, or while a raise is open or unclear. An unknown end reason releases nothing and tells a person. No cancellation fee is assumed.
+- Homeowner cancellation is the third trigger: show it with the real command.
+- Just before the send, under the payment row's lock, ask again whether the job is still taken back or cancelled and whether a charge exists. Test a job given back to the same company within five minutes.
+- The regular check is bounded, oldest first, and rows that keep failing cannot starve it. A check that fails for good reaches a person.
+- The homeowner and staff screens accept `VOID_PENDING` and `VOIDED` in the same pull request, and the contract says how an older reader treats a new value.
+
+### What must be live first
+
+| Order | What | Why |
+| --- | --- | --- |
+| 1 | Migrations 0157 and 0158 | The new code reads the new column on every payment call |
+| 2 | `fixora-worker` of step 2 | An older worker cannot read the new subject. Its sweep fails on the report and marks it as waiting for a person (`SWEEP_FAILED`) for good: a later worker does not take it up |
+| 3 | `fixora-api` of step 2 | It holds both the Stripe mapping and the code that stores the report, so neither is live without the other |
+| 4 | The Stripe endpoint is subscribed to `payment_intent.canceled` (the mapping list has it since #838) | Reports of a release are read only from row 3 on. Reports without a Fixora key are read since #838 |
+| 5 | Step 3 | It makes the first release call |
+
+**To check in the sandbox before step 3 (review of step 2, by reading):** Stripe may also send `refund.*` events when a hold is cancelled. With the key of Fixora's release the verifier refuses them (`verifier.ts`), so Stripe would keep sending them.
+
+**A report of a release that arrives too early:** the older API answers `WEBHOOK_PAYLOAD_INVALID` and stores nothing. Stripe sends it again for a limited time, so it is stored only if row 3 is done by then. That time is about three days in live mode; for test mode, which is all Fixora uses, it has to be checked in the sandbox run. After it, somebody has to resend the report from Stripe. Row 4 prevents this.
 
 ## 4. What the tests must prove
 

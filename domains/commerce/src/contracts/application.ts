@@ -95,6 +95,7 @@ import {
   getPayoutAsStaff,
   releasePayoutCommand,
   retryFailedPayoutCommand,
+  startPayoutAgainCommand,
 } from '../application/commands/payout-commands.js';
 import { repeatPayoutReleaseCommand } from '../application/commands/payout-repeat.js';
 import {
@@ -163,6 +164,7 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -317,7 +319,14 @@ export {
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
+  // G-COM-002-21: the one rule for how the end of a work order's assignment counts
+  assignmentStandingOf,
+  isPayable,
 };
+export type {
+  AssignmentEndFacts,
+  AssignmentStanding,
+} from '../application/commands/assignment-standing.js';
 export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
@@ -493,6 +502,11 @@ export interface CommerceApplication {
      * whose release failed; never automatic.
      */
     readonly retryFailedPayout: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+    /** G-COM-005-9 (C, D): a staff member starts a refused or withheld payout again. */
+    readonly startPayoutAgain: (
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
@@ -743,6 +757,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
       retryFailedPayout: (tx, input) => retryFailedPayoutCommand(payoutRuntime, tx, input),
       repeatPayoutRelease: (tx, input) => repeatPayoutReleaseCommand(payoutRuntime, tx, input),
+      startPayoutAgain: (tx, input) => startPayoutAgainCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     payoutCalls: Object.freeze({

@@ -113,6 +113,8 @@ describe('payment refusals (D-8)', () => {
     ),
     ...[
       'WORK_ORDER_UNKNOWN',
+      'ASSIGNMENT_TAKEN_BACK',
+      'ASSIGNMENT_END_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
       'PRICE_NOT_RECORDED',
       'CHANGE_PENDING',
@@ -130,7 +132,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(13);
+    expect(applicable).toHaveLength(14);
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {
@@ -154,7 +156,9 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toMatch(
       /payout, charge the card again, or send the refund again/,
     );
-    expect(paymentCopy(refusal.id).body).toContain('closed no such item');
+    expect(paymentCopy(refusal.id).body).toContain(
+      'you confirmed that a stuck earlier try of this payout failed',
+    );
   });
 
   it('every eligibility reason has its text, and one it does not know is named', () => {

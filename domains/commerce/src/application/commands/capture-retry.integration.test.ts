@@ -567,6 +567,30 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await refused(p.paymentId)).toEqual(precondition('HOLD_NOT_CURRENT'));
     });
 
+    test('G-COM-002-22: when the job was taken back from the company, at the press and just before the send', async () => {
+      const takeBack = (job: Job): void => {
+        const parties = world.parties.get(job.serviceRequestId);
+        if (parties === undefined) throw new Error('no parties');
+        world.parties.set(job.serviceRequestId, { ...parties, assignmentStanding: 'TAKEN_BACK' });
+      };
+      const pressed = await declined();
+      takeBack(pressed.job);
+      expect(await refused(pressed.paymentId)).toEqual({
+        code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+        details: { reason: 'ASSIGNMENT_TAKEN_BACK' },
+      });
+
+      const asked = await declined();
+      const second = await retried(asked.paymentId);
+      takeBack(asked.job);
+      const calls = fake.scripts.capture.callCount;
+      expect(await app.providerCalls.advance(second)).toMatchObject({
+        reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+        resolved: true,
+      });
+      expect(fake.scripts.capture.callCount).toBe(calls);
+    });
+
     test('once the hold is seven days old, and not a moment before', async () => {
       const p = await declined();
       const madeAt = world.now.getTime();
@@ -739,6 +763,25 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       ]);
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
     });
+
+    test.each([
+      ['declined', 'PROVIDER_DECLINED:OPEN'],
+      ['rejected', 'PROVIDER_NOT_APPLIED:OPEN'],
+    ] as const)(
+      'reported charged again while the conflict is open and it still says "%s": a person sees that report too, and nobody can charge again',
+      async (how, own) => {
+        const p = how === 'declined' ? await declined() : await rejected();
+        await report(p, { operationId: p.first.operationId });
+        const again = await report(p, { operationId: p.first.operationId });
+        expect(again.outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+        expect(await kindsOf(p.paymentId)).toEqual([
+          'PROVIDER_ANSWER_CONFLICT:OPEN',
+          'PROVIDER_ANSWER_CONFLICT:OPEN',
+          own,
+        ]);
+        expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
+      },
+    );
 
     test('a charge reported between the press and the send: nothing is sent', async () => {
       const p = await rejected();

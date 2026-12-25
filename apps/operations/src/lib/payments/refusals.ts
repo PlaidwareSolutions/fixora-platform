@@ -250,7 +250,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You asked for this payout first, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did not ask for this payout and closed no such item. Nothing was sent.',
+        'You asked for this payout first, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -351,6 +351,16 @@ const BY_DETAIL: Readonly<
     field: 'reason',
     of: Object.freeze({
       WORK_ORDER_UNKNOWN: entry('refetch', 'The work order was not found', NOTHING),
+      ASSIGNMENT_TAKEN_BACK: entry(
+        'refetch',
+        'This company no longer has the job',
+        `The job was taken over or cancelled before the work was completed, so nothing new can be charged for this company. ${NOTHING}`,
+      ),
+      ASSIGNMENT_END_UNKNOWN: entry(
+        'refetch',
+        'It is not clear whether this company still has the job',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
       SCOPE_NOT_CONFIRMED: entry('refetch', 'The customer has not approved the work', NOTHING),
       PRICE_NOT_RECORDED: entry('refetch', 'The approved work has no price', NOTHING),
       CHANGE_PENDING: entry(
@@ -437,6 +447,11 @@ const BY_DETAIL: Readonly<
         'keep',
         'Another staff member must confirm this',
         `You closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who closed no such item. ${NOTHING}`,
+      ),
+      REPORT_SINCE_READ: entry(
+        'refetch',
+        'Something new was reported since you asked',
+        `The provider reported something about this payout after the answer you saw. Ask the provider again, then confirm the new answer. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',

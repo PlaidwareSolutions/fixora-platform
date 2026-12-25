@@ -62,6 +62,8 @@ operations:
     - RetryDeclinedRefund
     # Amendment 2026-12-25 (FIX-COM-002, G-COM-005-9)
     - CheckCaptureAgain
+    # Amendment 2026-12-24 (FIX-COM-002, G-COM-005-9 rules C and D)
+    - StartPayoutAgain
     # Amendment 2026-12-24 (FIX-COM-005, G-COM-005-13)
     - WithdrawUnsentRefund
   # Section 8

@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 
 import type {
+  AiPurpose,
   AiRolloutEnvironment,
   AiRolloutKind,
   AiRolloutStatus,
@@ -47,6 +48,7 @@ export interface VersionRegistrations {
 export interface AiRollout {
   readonly id: string;
   readonly environment: AiRolloutEnvironment;
+  readonly purpose: AiPurpose;
   readonly kind: AiRolloutKind;
   readonly modelVersionId: string;
   readonly promptVersionId: string;
@@ -68,6 +70,7 @@ export interface AiRollout {
 export interface NewAiRollout {
   readonly id: string;
   readonly environment: AiRolloutEnvironment;
+  readonly purpose: AiPurpose;
   readonly kind: AiRolloutKind;
   readonly modelVersionId: string;
   readonly promptVersionId: string;
@@ -99,7 +102,7 @@ export interface AiRolloutStaffGrants {
  * and `supersede` (`ACTIVE` to `SUPERSEDED`), each a compare-and-set on the version.
  */
 export interface AiRolloutRepository {
-  /** `refused` when an open proposal of the environment already exists (the partial unique index). */
+  /** `refused` when an open proposal of the environment and purpose already exists (the partial unique index). */
   propose(
     tx: Transaction,
     input: NewAiRollout,
@@ -108,6 +111,7 @@ export interface AiRolloutRepository {
   getActive(
     tx: Transaction,
     environment: AiRolloutEnvironment,
+    purpose: AiPurpose,
     lock?: boolean,
   ): Promise<AiRollout | undefined>;
   /** `undefined` when the stored version is not `expectedVersion` or the row is not `PROPOSED`. */
@@ -126,11 +130,12 @@ export interface AiRolloutRepository {
     tx: Transaction,
     input: { readonly id: string; readonly expectedVersion: number; readonly at: Date },
   ): Promise<AiRollout | undefined>;
-  /** Newest first, keyset on `(created_at, id)` of the row named by `after` (same environment). */
+  /** Newest first, keyset on `(created_at, id)` of the row named by `after` (same environment and purpose). */
   list(
     tx: Transaction,
     input: {
       readonly environment: AiRolloutEnvironment;
+      readonly purpose: AiPurpose;
       readonly limit: number;
       readonly after?: string;
     },
