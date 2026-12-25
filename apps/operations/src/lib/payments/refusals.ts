@@ -380,6 +380,11 @@ const BY_DETAIL: Readonly<
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
+      AMOUNT_DIFFERS: entry(
+        'refetch',
+        'The provider shows another amount for this charge',
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
       READ_REPLACED: entry(
         'refetch',
         'The provider was asked again after the answer you saw',
