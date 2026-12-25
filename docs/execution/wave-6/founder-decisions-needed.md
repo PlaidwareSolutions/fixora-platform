@@ -461,6 +461,15 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 
 Not a founder decision. (a) The payments port's `onboardPayee` creates the account and answers one hosted address; no operation issues another for a company that already has its account, so a lapsed address, or a company that did not finish, has no path in the product (a person uses the provider's own dashboard). **Remedy:** a port operation for a new onboarding address, bound to the recorded payee reference, and a staff route for it. (b) An onboarding call whose outcome is unclear leaves the ask open and every later request refused (`COMMERCE_PAYEE_ONBOARDING_HELD`); no reconciliation item is opened and no staff command closes it (as G-COM-002-9 for the payer's customer reference). **Remedy:** a bound status read of the account by its operation id, or a staff close with a reason. **Precondition:** both before real payouts. Owner: the lead.
 
+**The item of (b) built 2026-12-24 by FIX-COM-002 Part 15 (on its branch).** It has no payment, so it is announced only once version 2 of `RECONCILIATION_EXCEPTION_CREATED` is in use (G-COM-004-9). The staff close of (b) and all of (a) stay open.
+
+**Two parts of (b) added 2026-12-24 (review of #769).** **Now:** staff cannot act on such an item. **Remedy:**
+
+1. The staff list of open items names the company of an onboarding item. Today no list shows an item without a payment, and the list in pull request #761 shows neither the company nor the operation.
+2. Staff can close an onboarding item whose request has already ended, by a late answer. `ResolveReconciliationItem` needs a payment, so today that item stays open, and after a late refusal the company stays refused.
+
+**This blocks live keys.** With a real provider, one lost answer can leave a contractor company unable to start being paid, and no staff command ends that. Nothing is held today: no deployed service composes a payment provider.
+
 ### G-COM-002-8 After the release call, a later provider fact about a payout reaches a person only (lead item; raised by the FIX-COM-002 Part 3 plan, P3-D1, P3-D7)
 
 Not a founder decision. The release's own answer is applied by its after-commit advance; nothing else applies a payout fact: no `RecordPayoutStatus` (a payout webhook joins no payment intent and is kept, G-COM-004-6), no payout half of `ReconcilePayment` (`READ`, `CONFIRM`; an unknown outcome or a fact that needs a person opens a reconciliation item a person can only close with `ResolveReconciliationItem`), no sweep of unresolved payout intents (an ask whose after-commit step never ran stays `RELEASE_PENDING` with no item until a replay of the same key), and `PAYOUT_PAID` stays pending. **Precondition (as G-COM-002-4 was for payments):** all of these exist before any deployable composes a payout provider. Owner: the lead.
@@ -506,6 +515,8 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
+
+**(1) built 2026-12-24 by FIX-COM-002 Part 15 (on its branch):** an item of an existing kind, on the payment, so version 1 of the event carries it. **(2) still open**, and still blocks live keys. Before it is built, the plan settles how a restart avoids a second customer record when the first request did succeed.
 
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
 
@@ -783,7 +794,7 @@ Not a founder decision: OD-W6-07 option A already says a payout with an open dis
 
 Not a founder decision. The insert of the provider event takes a shared lock on the payment through its foreign key; the payment's save then needs a stronger one. Two receipts at once each wait for the other, PostgreSQL ends one, and that request is answered 503 with nothing kept (`DATABASE_SERIALIZATION_FAILURE`). It is applied only if the provider delivers it again. **Remedy:** lock the payment row before the event is inserted, after checking the lock order against the capture, refund, payout and sweep paths. Owner: the lead.
 
-**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-3, on its branch).** The payment is locked before the event is inserted, for a dispute and for every report joined to a payment call (capture, authorization, refund). Two simultaneous reports are both accepted on their first delivery; each pair raced is listed in the plan. **Still open:** a raise of a hold and the reports of a retried payout were not raced. The entry closes when they are.
+**Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-3, on its branch).** The payment is locked before the event is inserted, for a dispute and for every report joined to a payment call (capture, authorization, refund). Two simultaneous reports are both accepted on their first delivery; each pair raced is listed in the plan. **Closed 2026-12-24, by the pull request that adds the last two races.** A raise of a hold and the reports of a retried payout are raced too, and exposed no defect (same plan section).
 
 ### G-COM-005-4 Closing one item can free a payout although the dispute is real (lead item with an owner question; raised by the third review of G-COM-005-2). **Blocks live keys.**
 
