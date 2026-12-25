@@ -480,6 +480,39 @@ describe('G-COM-002-23: a refund is always sent', () => {
     });
   });
 
+  test('the audit row of a new refund names the earlier ones that were left out, and only those', async () => {
+    /** What the audit row of this refund says was left out; `undefined` when it says nothing. */
+    const leftOut = async (asked: Awaited<ReturnType<typeof refund>>) => {
+      const found = await rows<{ after: Record<string, unknown> }>(
+        `SELECT after_summary AS after FROM platform.audit_events
+          WHERE action = 'payment.refund' AND after_summary ->> 'refund_id' = $1`,
+        [String(asked.data.refund_id)],
+      );
+      expect(found).toHaveLength(1);
+      return found[0]?.after.refunds_that_took_nothing;
+    };
+    const { id } = await captured();
+    const neverSent = await refund(id, 3_000);
+    expect(await leftOut(neverSent)).toBeUndefined();
+    await heldBack(id, followUpOf(neverSent).operationId);
+
+    const refused = await refund(id, 4_000);
+    expect(await leftOut(refused)).toBe(neverSent.data.refund_id);
+    fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+    await app.providerCalls.advance(followUpOf(refused));
+
+    // a refund that was paid is not named
+    const paid = await refund(id, 500);
+    fake.scripts.refund.script(answer('SUCCEEDED', 're_paid', 500n));
+    expect(await app.providerCalls.advance(followUpOf(paid))).toMatchObject({ kind: 'APPLIED' });
+    const last = await refund(id, 5_000);
+    expect(
+      String(await leftOut(last))
+        .split(',')
+        .sort(),
+    ).toEqual([neverSent, refused].map((asked) => String(asked.data.refund_id)).sort());
+  });
+
   test('the item of a held-back refund can be closed after the new one was sent, and stays closed', async () => {
     const { id } = await captured();
     const old = followUpOf(await refund(id, 12_000));
