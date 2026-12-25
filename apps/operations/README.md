@@ -170,7 +170,8 @@ trade or a skill stays on the Management app, and the technician's own two steps
   rule against two companies of one name and no read finds one by its name (G-OPSW-007-4), so the page warns
   before every creation that the company may already exist.
 - **One company** (`/ops/credentials/companies/{contractorId}`): its technicians in every status, its
-  credentials, its blocks and their history, its case, and the invitation of its administrator.
+  credentials, its blocks and their history, its case, and the invitation of its administrator. An account
+  that may not read the company itself (an operations agent) sees the rest, without the company's name.
 - **The invitation's one-time link** is shown once and lives in one component's memory. It goes when the person
   puts it away, leaves the page, signs out, or is signed out from another tab. The server side does not keep or
   write it: the forwarder answers `no-store`, holds no cache and logs nothing. With
@@ -190,7 +191,9 @@ decides.
 (`listOpenDispatchExceptions`: at most 50, oldest state change first, no paging; no age band is
 invented). Any other request is opened there by its full identifier. `/ops/dispatch/{requestId}` reads the
 request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
-(`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing. Ten
+(`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing, but for one case: when the server says that
+the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
+that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). Ten
 Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
 the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
@@ -279,8 +282,9 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Eight Commerce staff commands are called,
-only from `src/lib/payments/payment-api.ts`; none names a state. What is offered is
+Staff act straight from the payment (owner decision 2026-12-24). Nine Commerce staff commands are called,
+only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has one: closing a report
+that matches no payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`). What is offered is
 `src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
 `offer.test.ts`: charge, refund, ask the provider, confirm its answer, close an item; check, send and
 retry a payout. Every action states its amount and effect before "Confirm". Every one but the payout

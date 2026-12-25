@@ -104,6 +104,17 @@ export function waitsForAsker(payout: StaffPayoutResponse): boolean {
 }
 
 /**
+ * A provider's report that matches no payment (G-COM-004-9): closed on the list itself, by a command of
+ * its own. The server refuses any other kind of item there.
+ */
+export const isUnmatched = (item: {
+  readonly kind: string;
+  readonly payment_id: string | null;
+  readonly payout_id: string | null;
+}): boolean =>
+  item.payment_id === null && item.payout_id === null && item.kind.startsWith('UNMATCHED_');
+
+/**
  * Whether an item Fixora opened for a step it could not finish is about a payout. The payment's view does
  * not say so: such an item belongs to a request of the payment, or to one of its payouts.
  */

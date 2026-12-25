@@ -169,12 +169,14 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   refund: ['amount', 'expected_version', 'reason'],
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
+  'resolve-loose': ['expected_version', 'reason'],
   evaluate: ['expected_version'],
   release: ['expected_version', 'reason'],
   retry: ['expected_version', 'reason'],
   'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
+  ['resolve-loose', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/],
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
   ['payment-reconcile', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconcile$/],
@@ -266,7 +268,7 @@ export class PaymentStub {
               .filter((i) => i.status === 'OPEN')
               .map((i) => view(i, p.id, null)),
           ),
-          ...this.looseItems.map((i) => view(i, null, null)),
+          ...this.looseItems.filter((i) => i.status === 'OPEN').map((i) => view(i, null, null)),
         ],
         truncated: this.truncated,
       });
@@ -387,6 +389,7 @@ export class PaymentStub {
     if (['evaluate', 'release', 'retry', 'payout-reconcile'].includes(name)) {
       return this.runPayout(name, id, fields);
     }
+    if (name === 'resolve-loose') return this.resolveLoose(id, fields);
     const payment = this.payments.find((p) => p.id === id);
     if (payment === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
     if (name === 'resolve') return this.resolve(payment, inner, fields);
@@ -465,6 +468,41 @@ export class PaymentStub {
     payment.version += 1;
     payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
     return ok({ payment, result: 'APPLIED' });
+  }
+
+  /** `ResolveUnmatchedReconciliationItem`: the version is checked before the status, as the server does. */
+  private resolveLoose(id: string, fields: Record<string, unknown>): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (this.payments.some((p) => p.reconciliation_items.some((i) => i.id === id))) {
+      return refused('NOT_UNMATCHED');
+    }
+    const item = this.looseItems.find((i) => i.id === id);
+    if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
+    if (!item.kind.startsWith('UNMATCHED_')) return refused('NOT_UNMATCHED');
+    if (fields.expected_version !== item.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    if (item.status !== 'OPEN') return refused('RESOLVED');
+    const closed: StubItem = {
+      ...item,
+      status: 'RESOLVED',
+      resolved_by_user_id: ME_ID,
+      resolved_at: AT,
+      version: item.version + 1,
+    };
+    this.looseItems = this.looseItems.map((i) => (i === item ? closed : i));
+    const { id: closedId, kind, status, resolved_by_user_id, resolved_at, version } = closed;
+    return ok({
+      reconciliation_item: {
+        id: closedId,
+        kind,
+        status,
+        resolved_by_user_id,
+        resolved_at,
+        version,
+      },
+    });
   }
 
   private resolve(payment: StubPayment, id: string, fields: Record<string, unknown>): ApiAnswer {

@@ -112,6 +112,13 @@ export interface RouteAccess {
    * that builds each route.
    */
   readonly recentAuthentication?: boolean;
+  /**
+   * The same rule for a route where only some requests need it: when this answers `true` for the
+   * request, a stale session is refused `AUTH_RECENT_SIGN_IN_REQUIRED` once the body is read and before
+   * the resource, the organization, the permission or a stored answer is looked at. It reads the
+   * request only. Pinned by operation in `apps/api/src/staff-routes.test.ts`.
+   */
+  readonly recentAuthenticationWhen?: (request: ApiRequest) => boolean;
   /** ADR-0014 decision 3: `'multi'` needs two distinct factor kinds (staff consoles). */
   readonly requiredFactors?: 'multi';
   /**
@@ -139,6 +146,8 @@ export interface RouteAccessDefinition {
     ((request: ApiRequest) => string | undefined | Promise<string | undefined>) | undefined;
   /** ADR-0014 decision 2, resolved to a boolean. */
   readonly recentAuthentication: boolean;
+  /** The requests that need it, on a route where not every one does. */
+  readonly recentAuthenticationWhen: ((request: ApiRequest) => boolean) | undefined;
   /** ADR-0014 decision 3. */
   readonly requiredFactors: 'multi' | undefined;
   /** ADR-0014 amendment of 2026-11-07. */
@@ -660,6 +669,14 @@ function defineAccess(
   ) {
     throw new TypeError('defineRoute: access.recentAuthentication must be a boolean when given');
   }
+  if (
+    access.recentAuthenticationWhen !== undefined &&
+    (typeof access.recentAuthenticationWhen !== 'function' || access.recentAuthentication === true)
+  ) {
+    throw new TypeError(
+      'defineRoute: access.recentAuthenticationWhen must be a function, on a route that does not declare recentAuthentication',
+    );
+  }
   if (access.requiredFactors !== undefined && access.requiredFactors !== 'multi') {
     throw new TypeError("defineRoute: access.requiredFactors must be 'multi' when given");
   }
@@ -674,6 +691,8 @@ function defineAccess(
     allowUnregistered: access.allowUnregistered === true,
     organization: access.organization as RouteAccessDefinition['organization'],
     recentAuthentication: access.recentAuthentication === true,
+    recentAuthenticationWhen:
+      access.recentAuthenticationWhen as RouteAccessDefinition['recentAuthenticationWhen'],
     requiredFactors: access.requiredFactors,
     sessionAge: access.sessionAge,
   });
@@ -1000,6 +1019,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         (value.access.organization === undefined ||
           typeof value.access.organization === 'function') &&
         typeof value.access.recentAuthentication === 'boolean' &&
+        (value.access.recentAuthenticationWhen === undefined ||
+          typeof value.access.recentAuthenticationWhen === 'function') &&
         (value.access.requiredFactors === undefined || value.access.requiredFactors === 'multi') &&
         (value.access.sessionAge === undefined || isSessionAgeRule(value.access.sessionAge)))) &&
     Array.isArray(value.errors) &&
