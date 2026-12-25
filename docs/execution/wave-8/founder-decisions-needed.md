@@ -1054,7 +1054,7 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **What would close it.** The staff read names, for the person who asked, which refund their request made, for example by a client reference recorded with the refund.
 - **What remains.** Only the browser tab that sent the refund knows of it before the server has recorded it. After a sign-out, in a tab that never held the request, or for another staff member, nothing shows it. So in that short window two refunds can be asked for, each a request of its own, and both can be made. The server still refuses more than was charged in total. Once the first is recorded, the page lists it and a new refund's confirmation names it.
 - **Signing out.** It drops the kept request. The page warns beside the request itself; the sign-out button, which every staff screen shares, does not ask.
-- **To decide before live keys** (also on the paid-pilot readiness checklist, Z-55). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
+- **To decide before live keys** (also on the paid-pilot readiness checklist, Z-57). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
 - **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
