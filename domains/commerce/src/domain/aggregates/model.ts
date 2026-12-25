@@ -616,6 +616,8 @@ export interface ReconciliationRepository {
    * dispute of this one (G-COM-004-9).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
+  closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /**
    * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
    * that names the payout, or names or is linked by any of its release requests.
@@ -935,6 +937,19 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly operationId: string },
   ): Promise<readonly (string | null)[]>;
+  /**
+   * G-COM-005-9: the provider payout each report about this release call named (`null` when it named
+   * none), one entry for each report: joined to the call, still held, or without any request id but
+   * about one of `providerReferences` or a payout another report of this call named.
+   */
+  payoutReportsOfCall(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReferences: readonly string[];
+    },
+  ): Promise<readonly { readonly providerReference: string | null; readonly declined: boolean }[]>;
   /**
    * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
    * this release call. The same report again then says nothing new.

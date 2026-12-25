@@ -206,7 +206,8 @@ export const PRECONDITIONS = Object.freeze([
   'REPEAT_WINDOW_OVER',
   // G-COM-005-9: the provider reported on a request of this payout, so a person looks first
   'PROVIDER_REPORTED',
-  // G-COM-002-14: an earlier hold, raise or refund may still have moved money
+  // G-COM-002-14, G-COM-005-9 (C, D): an earlier hold, raise, refund or payout request may still have
+  // moved money
   'EARLIER_REQUEST_UNDECIDED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',

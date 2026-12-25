@@ -2956,7 +2956,7 @@ export type ReconcilePaymentRequest = {
   readonly provider_read_id?: string;
 };
 
-/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
+/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on, or of a stuck one, requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
 export type ReconcilePayoutRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
@@ -5961,6 +5961,12 @@ export interface OperationTypes {
     readonly data: PayoutCommandResponse;
   };
   readonly retryFailedPayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly startPayoutAgain: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: ReleasePayoutRequest;

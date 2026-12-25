@@ -2,7 +2,9 @@ import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
   type PaymentProviderFact,
+  type PayoutReadBasis,
   latestSilentPayoutRead,
+  markAnswerCompared,
   readPaymentCall,
 } from '@fixora/platform-payments';
 
@@ -20,7 +22,7 @@ import {
   failReleasedPayout,
   releasePaidPayout,
 } from '../../domain/state-machines/payout-operations.js';
-import { asksReconciliation, closeItem, isWriteConflict } from './advance.js';
+import { RECONCILIATION_KINDS, asksReconciliation, closeItem, isWriteConflict } from './advance.js';
 import { reasonText } from './reason-text.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import {
@@ -36,7 +38,7 @@ import {
   recordPaid,
   reportDisagreesWith,
 } from './payout-silence.js';
-import { resolveApplied } from './payout-stuck.js';
+import { openItemOfRelease, resolveApplied, sameBasis, stuckBasis } from './payout-stuck.js';
 import {
   type UserActor,
   handOver,
@@ -71,6 +73,11 @@ import {
  * paid; failed: failed), unless a report says otherwise (`REPORT_DISAGREES`). That `CONFIRM` names the
  * read (`provider_read_id`); one replaced since is refused (`READ_REPLACED`).
  *
+ * G-COM-005-9: both also serve a stuck payout whose answers disagree or do not fit. `READ` asks the
+ * provider about every payout it named for the request; `CONFIRM` applies the finding (exactly one
+ * paid: released, then paid; all failed: failed) and closes the request's items. A report or a
+ * reference recorded since the read refuses it (`REPORT_SINCE_READ`): the person reads again.
+ *
  * Never the payer of the payment and never a member of the company being paid. `expected_version`
  * is the payout's.
  */
@@ -97,6 +104,8 @@ async function intentOf(
   readonly intent: PayoutReleaseIntent;
   readonly payout: Payout;
   readonly silent: boolean;
+  /** A stuck payout that can be read: what a read asks about (G-COM-005-9). */
+  readonly basis: PayoutReadBasis | undefined;
 }> {
   // FOR UPDATE, as every advance, the webhook recorder and the sweeps lock it
   const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
@@ -104,8 +113,9 @@ async function intentOf(
   // under that lock, so a report applied meanwhile is seen
   const payout = await loadPayoutForStaff(runtime, tx, payoutId);
   const silent = await mayAskAboutPayout(runtime, tx, payout, intent);
-  if (intent.resolution !== null && !silent) throw notApplicable('RESOLVED');
-  return { intent, payout, silent };
+  const basis = await stuckBasis(runtime, tx, payout, intent);
+  if (intent.resolution !== null && !silent && basis === undefined) throw notApplicable('RESOLVED');
+  return { intent, payout, silent, basis };
 }
 
 /**
@@ -139,7 +149,7 @@ async function sourceOf(
 }
 
 /**
- * CONFIRM of a payout never reported on (G-COM-002-10): what the latest read found, applied by this
+ * CONFIRM of a payout never reported on (G-COM-002-10) or of a stuck one (G-COM-005-9): what the latest read found, applied by this
  * person under the release's lock. A rule refusal here is this person's answer and moves nothing.
  */
 async function confirmRead(
@@ -151,10 +161,11 @@ async function confirmRead(
     readonly intent: PayoutReleaseIntent;
     readonly reason: string;
     readonly providerReadId: string | null;
+    readonly basis: PayoutReadBasis | undefined;
   },
 ): Promise<PayoutCommandResult> {
   const name = 'ReconcilePayout';
-  const { actor, payout, intent } = input;
+  const { actor, payout, intent, basis } = input;
   const operationId = intent.operationId;
   const read = await latestSilentPayoutRead(tx, operationId);
   const fact = read?.fact ?? null;
@@ -162,11 +173,17 @@ async function confirmRead(
   // review M3: the person confirms the read they saw, never one a colleague made since
   if (input.providerReadId === null) throw requestInvalid(['provider_read_id']);
   if (input.providerReadId !== read.id) throw notApplicable('READ_REPLACED');
-  if (await reportDisagreesWith(runtime, tx, payout, intent, fact)) {
-    throw notApplicable('REPORT_DISAGREES');
+  if (basis === undefined) {
+    if (await reportDisagreesWith(runtime, tx, payout, intent, fact)) {
+      throw notApplicable('REPORT_DISAGREES');
+    }
+  } else if (read.basis === null || !sameBasis(read.basis, basis)) {
+    throw notApplicable('REPORT_SINCE_READ');
   }
   const itemId =
-    (await openSilenceItem(runtime, tx, intent)) ??
+    (basis === undefined
+      ? await openSilenceItem(runtime, tx, intent)
+      : await openItemOfRelease(runtime, tx, operationId)) ??
     (await openItemForRelease(runtime, tx, { intent, payout }, 'CONFIRMATION_REQUIRED', {
       actor: personActor(actor),
       fact,
@@ -180,8 +197,9 @@ async function confirmRead(
     confirmer: personOf(actor),
   };
   const open = intent.resolution === null;
+  const pending = open || basis !== undefined;
   const paid = fact.outcome === 'CONFIRMED';
-  const applied = open
+  const applied = pending
     ? paid
       ? releasePaidPayout(payout, move)
       : failPendingPayout(payout, move)
@@ -192,10 +210,15 @@ async function confirmRead(
   if (open) {
     await resolveApplied(runtime, tx, intent);
   }
+  // G-COM-002-13: this person has compared the call's own answer with the provider's record, so the
+  // sweep does not ask about it again. An answer that contradicts the call record keeps no mark
+  const result = await readPaymentCall(tx, operationId);
+  if (result !== undefined) await markAnswerCompared(tx, operationId, { result, conflict: false });
   let after = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, name, applied.transitions, personActor(actor));
-  if (open && paid) after = await recordPaid(runtime, tx, after, move, name, personActor(actor));
+  if (pending && paid) after = await recordPaid(runtime, tx, after, move, name, personActor(actor));
   await closeItem(runtime, tx, itemId, actor.userId);
+  if (basis !== undefined) await closeItemsOf(runtime, tx, operationId, actor.userId);
   await auditPayout(runtime, tx, {
     actor,
     action: 'payout.reconcile.confirm',
@@ -217,6 +240,22 @@ async function confirmRead(
     aggregateId: payout.id,
     data: Object.freeze({ payout: toPayoutDto(after), result: 'APPLIED' as const }),
   });
+}
+
+/** Every open item of a stuck request: the confirmed finding answers them all. */
+async function closeItemsOf(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  operationId: string,
+  userId: string,
+): Promise<void> {
+  for (const kind of RECONCILIATION_KINDS) {
+    for (;;) {
+      const open = await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind);
+      if (open === undefined) break;
+      await closeItem(runtime, tx, open, userId);
+    }
+  }
 }
 
 export async function reconcilePayoutCommand(
@@ -246,7 +285,12 @@ export async function reconcilePayoutCommand(
     const payment = await runtime.payments.loadPayment(tx, payout.paymentId);
     if (payment === undefined) throw new Error('ReconcilePayout: the payout names no payment');
     if (actor.userId === payment.payerUserId) throw notParticipant();
-    const { intent, payout: current, silent } = await intentOf(runtime, tx, payoutId, operationId);
+    const {
+      intent,
+      payout: current,
+      silent,
+      basis,
+    } = await intentOf(runtime, tx, payoutId, operationId);
 
     if (action === 'READ') {
       await auditPayout(runtime, tx, {
@@ -268,10 +312,17 @@ export async function reconcilePayoutCommand(
       });
     }
 
-    if (silent) {
+    if (silent || basis !== undefined) {
       // a report applied since the payout was read above moved it: the person looks again
       requireExpectedVersion(current.version, input.expectedVersion);
-      return confirmRead(runtime, tx, { actor, payout: current, intent, reason, providerReadId });
+      return confirmRead(runtime, tx, {
+        actor,
+        payout: current,
+        intent,
+        reason,
+        providerReadId,
+        basis,
+      });
     }
     // a read was named and there is none to confirm any more
     if (providerReadId !== null) throw notApplicable('READ_REPLACED');
