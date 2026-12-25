@@ -140,6 +140,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     paymentEntry,
     payeeOnboarding,
     customerRecords,
+    payeeAccounts,
   } = application;
 
   function route(input: {
@@ -327,6 +328,24 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     paymentId: pathId(request, 'paymentId', 'payment_id'),
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
+
+  /** The body and the item of a recovery (G-COM-002-9): no pipeline reads the version for it. */
+  const recovery = (request: ApiRequest) => {
+    const body = readBody(request.body, [
+      'expected_version',
+      'action',
+      'reason',
+      'provider_created_at',
+    ]);
+    return {
+      reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+      expectedVersion: body.expected_version,
+      action: body.action,
+      reason: body.reason,
+      providerCreatedAt: body.provider_created_at,
+      cancellation: request.signal,
+    };
+  };
 
   return [
     // ---- technician (FIX-TECH-013: own completed jobs' payout status; never an amount) ----------
@@ -694,26 +713,37 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_WRITE_CONFLICT'),
         error('COMMERCE_WRITE_REJECTED'),
       ],
-      handle: async (request) => {
-        const body = readBody(request.body, [
-          'expected_version',
-          'action',
-          'reason',
-          'provider_created_at',
-        ]);
-        return ok(
+      handle: async (request) =>
+        ok(
           await customerRecords.recover({
             actor: actingUser(request),
             paymentId: pathId(request, 'paymentId', 'payment_id'),
-            reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
-            expectedVersion: body.expected_version,
-            action: body.action,
-            reason: body.reason,
-            providerCreatedAt: body.provider_created_at,
-            cancellation: request.signal,
+            ...recovery(request),
           }),
-        );
-      },
+        ),
+    }),
+    route({
+      // G-COM-002-11 (b): the same for a contractor company's account, whose item names no payment. A
+      // repeat may create the account, so it needs the key of the onboarding start
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/payee-account',
+      operationId: 'recoverPayeeAccount',
+      permission: PAYEE_ONBOARD,
+      audience: 'staff',
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) =>
+        ok(await payeeAccounts.recover({ actor: actingUser(request), ...recovery(request) })),
     }),
     // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
     route({

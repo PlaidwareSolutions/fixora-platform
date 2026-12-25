@@ -137,6 +137,8 @@ const POWER_ACTIONS = [
   'recoverCustomerRecord',
   // FIX-ECO-002 D-3
   'recoverIntegration',
+  // G-COM-002-11 (b) (as startPayeeOnboarding)
+  'recoverPayeeAccount',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'refundPayment',
   // FIX-DIAG-011 D-15 (as approveAiRollout)

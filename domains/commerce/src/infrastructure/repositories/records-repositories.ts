@@ -220,12 +220,21 @@ export function createReconciliationRepository(): ReconciliationRepository {
         'limit',
         'an integer from 1 to 51',
       );
-      const { rows } = await tx.query<ItemRow>(
-        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE status = 'OPEN'
-           ORDER BY detected_at, id LIMIT $1`,
+      const { rows } = await tx.query<ItemRow & { readonly payee_organization_id: string | null }>(
+        `SELECT ${ITEM_COLUMNS},
+                (SELECT n.payee_organization_id
+                   FROM commerce.reconciliation_item_operations o
+                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+           FROM commerce.reconciliation_items WHERE status = 'OPEN'
+          ORDER BY detected_at, id LIMIT $1`,
         [limit],
       );
-      return Object.freeze(rows.map(toItem));
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ item: toItem(row), payeeOrganizationId: row.payee_organization_id }),
+        ),
+      );
     },
 
     async lockProviderObject(tx: Transaction, provider, providerReference) {

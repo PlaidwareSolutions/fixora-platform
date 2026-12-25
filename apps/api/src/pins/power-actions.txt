@@ -37,6 +37,7 @@ reconcilePayout
 recordCustomerSignoff
 recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion

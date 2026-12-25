@@ -559,11 +559,16 @@ export interface ReconciliationRepository {
     tx: Transaction,
     paymentId: string,
   ): Promise<readonly ReconciliationItem[]>;
-  /** FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). */
+  /**
+   * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
+   * company's onboarding request also names that company (G-COM-002-11 (b)).
+   */
   listOpenReconciliationItems(
     tx: Transaction,
     limit: number,
-  ): Promise<readonly ReconciliationItem[]>;
+  ): Promise<
+    readonly { readonly item: ReconciliationItem; readonly payeeOrganizationId: string | null }[]
+  >;
   /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.

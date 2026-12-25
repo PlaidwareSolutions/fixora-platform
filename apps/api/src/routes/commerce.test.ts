@@ -44,6 +44,8 @@ const OPERATIONS = [
   'resolveUnmatchedReconciliationItem',
   // G-COM-002-9: a staff member settles a homeowner's unclear customer record
   'recoverCustomerRecord',
+  // G-COM-002-11 (b): the same for a contractor company's account
+  'recoverPayeeAccount',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
@@ -204,6 +206,11 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // G-COM-005-9: so is a repeat
     expect(access.repeatPayoutRelease).toMatchObject({
       permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    // G-COM-002-11 (b): a repeat may create the account, so the key of the onboarding start
+    expect(access.recoverPayeeAccount).toMatchObject({
+      permission: { key: 'payee.onboard' },
       recentAuthentication: true,
     });
     // G-COM-002-9: moves no money, so the reconciler's key

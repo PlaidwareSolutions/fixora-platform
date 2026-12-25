@@ -11,7 +11,6 @@ import {
   type RecoveryInput,
   type RecoveryRequest,
   type RecoveryResult,
-  notApplicable,
   readRecoveryRequest,
   recoverRecord,
   requireRecoverable,

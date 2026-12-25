@@ -137,6 +137,7 @@ describe('what the script may call', () => {
     const CLOSED = new Set([
       'startPayeeOnboarding',
       'recoverCustomerRecord',
+      'recoverPayeeAccount',
       'previewPolicy',
       'findUsersByEmail',
       'revealUserContactDetails',
