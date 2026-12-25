@@ -712,3 +712,14 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: a staff member settles an unclear customer record (G-COM-002-9; sections 7 and 15)
+
+**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the company's account still has none.
+
+- **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation), by the rules below.
+- **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
+- **Finding nothing proves nothing.** `NONE`, `SEVERAL` and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
+- **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.
+- **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item.
+- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called) and `payment.customer-reference.record`. No provider reference in any of them, nor in the answer.

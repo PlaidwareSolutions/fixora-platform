@@ -35,6 +35,7 @@ rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
 refundPayment
 registerModelVersion

@@ -586,6 +586,19 @@ describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor ki
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
     },
     {
+      // G-COM-002-9: a staff member settles a homeowner's unclear customer record
+      operationId: 'recoverCustomerRecord',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) =>
+        `/manage/payments/${s.paymentId}/reconciliation-items/${randomUUID()}/customer-record`,
+      body: () => ({ expected_version: 1, action: 'LOOK', reason: 'matrix' }),
+      allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
       operationId: 'evaluatePayoutEligibility',
       permission: 'payout.evaluate',
       staff: true,
@@ -750,7 +763,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor ki
 
   test('the inventory: the matrix covers exactly the 23 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(23);
+    expect(ROWS).toHaveLength(24);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

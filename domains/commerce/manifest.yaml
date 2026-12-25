@@ -56,6 +56,8 @@ operations:
     - StartPayeeOnboarding
     # Amendment 2026-12-24 (G-COM-005-9; owner decision, test money only)
     - RepeatPayoutRelease
+    # Amendment 2026-12-24 (G-COM-002-9; ADR-0019 part B, test money only)
+    - RecoverCustomerRecord
   # Section 8
   queries:
     - GetPayment

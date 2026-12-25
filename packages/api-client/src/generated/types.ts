@@ -2955,6 +2955,22 @@ export type ReconcilePayoutRequest = {
   readonly provider_read_id?: string;
 };
 
+/** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it. */
+export type RecoverCustomerRecordRequest = {
+  readonly expected_version: number;
+  readonly action: "LOOK" | "CONFIRM" | "REPEAT";
+  readonly reason: string;
+  readonly provider_created_at?: string;
+};
+
+/** What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. CONFLICT: two different records were answered, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference. */
+export type RecoverCustomerRecordResponse = {
+  readonly payment_id: string;
+  readonly reconciliation_item_id: string;
+  readonly result: "FOUND" | "NONE" | "SEVERAL" | "UNREADABLE" | "ANSWERED" | "NOT_TAKEN" | "IN_PROGRESS" | "STILL_UNCLEAR" | "CONFLICT" | "RECORDED";
+  readonly provider_created_at: string | null;
+};
+
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
 export type ResolveReconciliationItemRequest = {
   readonly expected_version: number;
@@ -5855,6 +5871,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ReconcilePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly recoverCustomerRecord: {
+    readonly params: { readonly paymentId: string; readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: RecoverCustomerRecordRequest;
+    readonly data: RecoverCustomerRecordResponse;
   };
   readonly resolveReconciliationItem: {
     readonly params: { readonly paymentId: string; readonly reconciliationItemId: string; };

@@ -50,6 +50,13 @@ import {
   type StartPayeeOnboardingInput,
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
+import {
+  type CustomerRecordAction,
+  type CustomerRecordDto,
+  type CustomerRecordResult,
+  type RecoverCustomerRecordInput,
+  recoverCustomerRecordCommand,
+} from '../application/commands/customer-record.js';
 import type { CustomerReferenceRuntime } from '../application/commands/held-asks.js';
 import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
@@ -360,6 +367,10 @@ export type {
   ReleasePayoutInput,
   StaffPayoutDto,
   RefundDto,
+  CustomerRecordAction,
+  CustomerRecordDto,
+  CustomerRecordResult,
+  RecoverCustomerRecordInput,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
   RefundPaymentInput,
@@ -478,6 +489,14 @@ export interface CommerceApplication {
    */
   readonly paymentEntry: {
     readonly prepare: (input: PreparePaymentEntryInput) => Promise<PaymentEntryDto>;
+  };
+  /**
+   * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): `RecoverCustomerRecord`, a staff member
+   * looks for, confirms or asks again for a homeowner's customer record whose answer was lost. It
+   * takes no transaction, as `paymentEntry` (ADR-0019 PC-4), and moves no money.
+   */
+  readonly customerRecords: {
+    readonly recover: (input: RecoverCustomerRecordInput) => Promise<CustomerRecordDto>;
   };
   /**
    * FIX-COM-002 Part 11 (G-COM-002-7; owner decision 2026-12-02): `StartPayeeOnboarding`, a staff
@@ -668,6 +687,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
   return Object.freeze({
     paymentEntry: Object.freeze({
       prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
+    }),
+    customerRecords: Object.freeze({
+      recover: (input: RecoverCustomerRecordInput) =>
+        recoverCustomerRecordCommand(entryRuntime, input),
     }),
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
