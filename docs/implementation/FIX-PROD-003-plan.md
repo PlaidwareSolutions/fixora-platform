@@ -118,7 +118,7 @@ the scenarios work and nothing else.
 | The address rule (D-2a), 5 breaks: `host` ignored, `hostaddr` ignored, an empty host allowed, a key in capitals ignored, another scheme allowed | each failed a unit test; no test opens a connection to another machine |
 | The queue wait (D-3a): the consumer of `AI_ANALYSIS_COMPLETED` made to fail slowly | the suite fails with 2 open job failures; with the outbox check alone it passed |
 | The fixture exclusion: a fixture event refused during the run, and a failure with another code | each fails the suite |
-| The runner's own rules and arithmetic | 18 unit tests in `measure.test.ts`, 8 in `e2e-guard.test.ts` |
+| The runner's own rules and arithmetic | 17 unit tests in `measure.test.ts`, 9 in `e2e-guard.test.ts` |
 
 - **Found in the first run, a test matter:** 14 open worker failures. The shared harness verifies its
   fixture people as a stand-in system actor no registry names, and the worker refuses those events, as
