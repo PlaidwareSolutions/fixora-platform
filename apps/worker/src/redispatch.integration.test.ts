@@ -673,13 +673,13 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       await until(async () => ((await harness?.counts('core-jobs'))?.completed ?? 0) >= 1);
       await until(async () => {
         await cleaner.clean(1, new AbortController().signal);
-        return !(await run.bull.hasJob(envelope));
+        return !(await run.bull.hasJob(envelope, 'core-jobs'));
       });
       for (let sweeps = 0; sweeps < 2; sweeps += 1) {
         expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
       }
       expect(run.published).toEqual([]);
-      expect(await run.bull.hasJob(envelope)).toBe(false);
+      expect(await run.bull.hasJob(envelope, 'core-jobs')).toBe(false);
       expect((await markers(created.eventId)).map((m) => m.operation)).toHaveLength(1);
       expect(await openRecords(created.eventId)).toEqual([
         { job_type: 'event-consumer:operations.always-fails' },
