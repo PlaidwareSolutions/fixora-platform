@@ -53,6 +53,7 @@ export async function readStaffPaymentFacts(
         operationId: intent.operationId,
         operation: intent.providerOperation,
         amount: intent.amount,
+        resolved: intent.resolution !== null,
       }),
     );
   }

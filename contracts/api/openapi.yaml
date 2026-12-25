@@ -40413,7 +40413,7 @@ components:
           description: 'True when the payment has more payouts than payouts lists.'
           type: boolean
     ProviderAnswer:
-      description: 'FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline. CONFIRMED and DECLINED: the recorded answer. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text.'
+      description: 'FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline; also when the recorded answer states another amount or operation than was asked. CONFIRMED and DECLINED: the recorded answer. It is the answer to the call itself: a report that comes later about a call the provider already answered (PENDING, then a webhook) does not change it, and shows in the state of the record and the resolution of the request. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text.'
       type: object
       required: [status, amount, needs_confirmation]
       additionalProperties: false
@@ -40422,7 +40422,7 @@ components:
           type: string
           enum: [NOT_ASKED, IN_PROGRESS, PENDING, NOT_APPLIED, UNKNOWN, CONFIRMED, DECLINED]
         amount:
-          description: 'The amount the provider confirmed; null for every other status.'
+          description: 'The amount the provider confirmed, always the amount asked; null for every other status.'
           type: [object, 'null']
           required: [amount_minor, currency]
           additionalProperties: false
@@ -40430,7 +40430,7 @@ components:
             amount_minor: { type: integer, minimum: 0, maximum: 9007199254740991 }
             currency: { type: string, pattern: '^[A-Z]{3}$' }
         needs_confirmation:
-          description: 'True when the answer came after it had been lost: a person confirms it before it is applied (ADR-0019 PC-5a).'
+          description: 'True while a person must still confirm an answer that came after it had been lost, before it is applied (ADR-0019 PC-5a). False once the request is resolved.'
           type: boolean
     ReconciliationItemListResponse:
       description: 'The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match.'

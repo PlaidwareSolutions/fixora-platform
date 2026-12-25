@@ -1152,6 +1152,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
       expect(paid).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
       expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      // FIX-OPSW-008: the answer to the call itself stays; the state and the resolution show the end
+      const view = await app.queries.getPayoutAsStaff(s.payout.id);
+      expect([view.state, view.release_requests[0]?.resolution]).toEqual(['PAID', 'APPLIED']);
+      expect(view.release_requests[0]?.provider_answer).toEqual({
+        status: 'PENDING',
+        amount: null,
+        needs_confirmation: false,
+      });
       expect(movesOf()).toEqual([
         ['confirmPayoutRelease', 'RELEASED', WEBHOOK_ACTOR],
         ['confirmPayoutPaid', 'PAID', WEBHOOK_ACTOR],
