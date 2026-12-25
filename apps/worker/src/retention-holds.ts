@@ -8,10 +8,9 @@ import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
  * transaction never waits on its own pool). A rejection passes through: the consumer treats it as
  * "do not delete" (S6).
  *
- * Not composed in production yet: OD-RISK-002-04 (the check-then-act protocol a deleting consumer
- * needs; FIX-RISK-002 hand-off H-15) is open, so `startWorker` wires `UNRESOLVED_RETENTION_HOLDS`.
- * The worker's integration suite composes this adapter to prove the deletion path against a real
- * hold.
+ * No deployable composes it. FIX-ID-006 Part B (ADR-0017) moved the hold check into Trust & Risk's own
+ * consumer, `trust-risk.identity-deletion-requested`; Customer & Identity's worker accepts this port
+ * and ignores it.
  */
 export function createRetentionHoldAdapter(
   facade: Pick<TrustRiskFacade, 'getRetentionHolds'>,
