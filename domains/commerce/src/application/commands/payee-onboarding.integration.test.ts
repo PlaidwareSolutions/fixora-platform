@@ -286,8 +286,8 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect(fake.scripts.onboardPayee.callCount).toBe(1);
       expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
       expect(await references(id)).toEqual([]);
-      // the event's version 1 needs a payment, so nothing is announced yet (P15-D3)
-      expect(world.recorded).toEqual([]);
+      // announced once, in the item's own transaction (G-COM-002-11 b)
+      expect(world.recorded).toHaveLength(1);
     });
 
     test('an answer that disagrees with its call record (PC-9): one item, and no later request records either', async () => {
@@ -305,6 +305,24 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       }
       expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
       expect(await references(id)).toEqual([]);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('another answer was already stored: the first stays, and a person hears of the second account', async () => {
+      const id = company();
+      const other = `acct_${randomUUID()}`;
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), {
+            ANSWERED_BY_A_READ: other,
+          }),
+        );
+        await start(id);
+      };
+      fake.scripts.onboardPayee.script(account('acct_own_late'));
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect((await references(id)).map((one) => one.provider_payee_reference)).toEqual([other]);
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
       expect(fake.scripts.onboardPayee.callCount).toBe(1);
     });
 
@@ -427,17 +445,15 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
       expect(await items(id)).toHaveLength(1);
       expect(fake.scripts.onboardPayee.callCount).toBe(1);
-      // nothing closes an onboarding item yet (register G-COM-002-11 b); once closed, staff may ask
+      // a staff member closes it, and the company may be asked for again (G-COM-002-11 b)
+      const [open] = await items(id);
       await inTx((tx) =>
-        tx.query(
-          `UPDATE commerce.reconciliation_items i
-              SET status = 'RESOLVED', resolved_by_user_id = $2, resolved_at = now(),
-                  version = version + 1
-             FROM commerce.reconciliation_item_operations o
-             JOIN commerce.payee_onboarding_intents a ON a.operation_id = o.operation_id
-            WHERE o.reconciliation_item_id = i.id AND a.payee_organization_id = $1`,
-          [id, staff],
-        ),
+        app.commands.resolveUnmatchedReconciliationItem(tx, {
+          actor: person(staff),
+          reconciliationItemId: open?.id,
+          reason: 'the provider refused it',
+          expectedVersion: 1,
+        }),
       );
       fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
       await start(id);

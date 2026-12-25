@@ -27,7 +27,6 @@ import {
 import { isProviderReference } from '../../domain/value-objects/checks.js';
 import { PLATFORM_FEE_POLICY_NAME } from '../../policies/platform-fee.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
-import type { ApprovedScopeView, PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
@@ -43,6 +42,7 @@ import {
   approvedPriceFrom,
   approvedPriceOf,
   approvedScopeOf,
+  partiesOf,
   auditPayment,
   claimOperation,
   handOver,
@@ -131,18 +131,6 @@ export async function recordIntent(
 export interface CreatePaymentInput {
   readonly actor: unknown;
   readonly workOrderId: unknown;
-}
-
-async function partiesOf(
-  runtime: CommerceRuntime,
-  scope: ApprovedScopeView,
-): Promise<PaymentParties | null> {
-  if (runtime.parties === undefined) throw portUnavailable();
-  try {
-    return await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
-  } catch {
-    throw portUnavailable();
-  }
 }
 
 /**

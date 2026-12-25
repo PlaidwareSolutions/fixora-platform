@@ -1,7 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PayoutReadBasis,
+  type SilentPayoutRead,
   latestPayoutFailureRead,
+  latestSilentPayoutRead,
   listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
@@ -116,6 +118,32 @@ export const sameBasis = (one: PayoutReadBasis, other: PayoutReadBasis): boolean
   one.reports === other.reports &&
   one.references.length === other.references.length &&
   one.references.every((reference) => other.references.includes(reference));
+
+/** Whether what a read of a stuck payout found may still be confirmed: nothing was added since. */
+export const readStands = (
+  read: Pick<SilentPayoutRead, 'basis'>,
+  basis: PayoutReadBasis,
+): boolean => read.basis !== null && sameBasis(read.basis, basis);
+
+/**
+ * What the staff view says about reading a stuck payout (`stuck_step`), from what `ReconcilePayout` asks
+ * itself: `CONFIRM_FOUND` when the latest read found it paid or failed and still stands, `ASK_PROVIDER`
+ * when it can be read, `null` when it cannot.
+ */
+export async function stuckReadStep(
+  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
+  tx: Transaction,
+  payout: Payout,
+  release: PayoutReleaseIntent | undefined,
+): Promise<'ASK_PROVIDER' | 'CONFIRM_FOUND' | null> {
+  if (release === undefined) return null;
+  const basis = await stuckBasis(runtime, tx, payout, release);
+  if (basis === undefined) return null;
+  const read = await latestSilentPayoutRead(tx, release.operationId);
+  // nothing established, or something added since: the person asks (again)
+  if ((read?.fact ?? null) === null || read === undefined) return 'ASK_PROVIDER';
+  return readStands(read, basis) ? 'CONFIRM_FOUND' : 'ASK_PROVIDER';
+}
 
 type FailureRuntime = Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>;
 type EarlierRelease = Pick<PayoutReleaseIntent, 'operationId' | 'provider' | 'resolution'>;
