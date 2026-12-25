@@ -19,7 +19,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { isRepeatTurnedDown } from './payout-repeat.js';
+import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
 import { openItemOfRelease, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
@@ -197,11 +197,13 @@ export async function applyPayoutFact(
     return settled('APPLIED');
   }
 
-  // the open intent: a fact that contradicts the call's own recorded answer is never applied. A repeat
-  // that was turned down says nothing about the first request, so this may be that one's payout
-  const turnedDown =
-    intent.repeat !== null &&
-    isRepeatTurnedDown(intent, await readPaymentCall(tx, intent.operationId));
+  // the open intent: a fact that contradicts the call's own recorded answer is never applied. A later
+  // attempt that was turned down says nothing about an earlier one, so this may be that one's payout
+  const turnedDown = await isLaterAttemptTurnedDown(
+    tx,
+    intent.operationId,
+    await readPaymentCall(tx, intent.operationId),
+  );
   if (!turnedDown && (await context.contradicts())) return linked('PROVIDER_ANSWER_CONFLICT', true);
   if (await conflictsWithKept()) {
     return unlinked('PROVIDER_ANSWER_CONFLICT');

@@ -1859,6 +1859,36 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
       });
 
+      test.each(noes)(
+        'a second attempt without any repeat record is %s: the first one may still pay, so the payout stays blocked too',
+        async (_name, answer) => {
+          const s = await held();
+          const followUp = followUpOf(await release(s.payout.id));
+          // the process stopped after the first attempt was recorded and before it was applied
+          fake.scripts.createPayout.script(unavailable(), answer());
+          await callPaymentProvider(
+            db(),
+            fake.providers,
+            {
+              operation: 'createPayout',
+              input: {
+                operationId: followUp.operationId,
+                payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+                amount: usd(8_700n),
+              },
+            },
+            { correlationId: 'test', cancellation: NEVER_CANCELLED },
+          );
+          await app.payoutCalls.advance(followUp);
+          expect(calls()).toBe(2);
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+          expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+          expect((await appRejection(retry(s.payout.id, STAFF))).code).toBe(
+            'COMMERCE_INVALID_STATE_TRANSITION',
+          );
+        },
+      );
+
       test('a first request that is declined with no payout made still fails the payout, as before', async () => {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));

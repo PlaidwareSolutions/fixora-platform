@@ -44,7 +44,7 @@ import {
   eligibilityFactsOf,
   releaseRuleOf,
 } from './payout-commands.js';
-import { isRepeatTurnedDown, repeatRefusal } from './payout-repeat.js';
+import { isLaterAttemptTurnedDown, repeatRefusal } from './payout-repeat.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { closeRepeatedItem, resolveApplied } from './payout-stuck.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
@@ -319,8 +319,10 @@ async function applyPayoutOutcome(
   }
   if (outcome.conflict) return item('PROVIDER_ANSWER_CONFLICT', true);
   const result = outcome.result;
-  // G-COM-005-9: the first request's outcome is still unknown, so the request stays open for a report
-  if (isRepeatTurnedDown(intent, result)) return item('PROVIDER_NOT_APPLIED', false);
+  // G-COM-005-9: an earlier attempt's outcome is still unknown: the request stays open for a report
+  if (await isLaterAttemptTurnedDown(tx, operationId, result)) {
+    return item('PROVIDER_NOT_APPLIED', false);
+  }
   switch (result.status) {
     case 'PENDING':
       // the sweep: nothing settled the pending call within the margin; a person looks

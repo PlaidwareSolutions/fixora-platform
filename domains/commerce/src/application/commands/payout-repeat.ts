@@ -3,6 +3,7 @@ import {
   type PaymentCallResult,
   isPaymentCallInRepeatWindow,
   readPaymentCall,
+  readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
@@ -78,20 +79,25 @@ export async function repeatRefusal(
 }
 
 /**
- * Whether the answer the call record holds is a repeat's own "no": refused, or declined without making
- * a payout. It speaks about that attempt only; the first one may have arrived and may still pay. So
- * the payout never becomes `FAILED` from it (a retry sends a new id), the request stays open, and a
- * later report of the payout does not contradict it.
+ * Whether a call was sent more than once and the answer to the latest attempt is a "no": refused, or
+ * declined without making a payout. It speaks about that attempt only; an earlier one may have arrived
+ * and may still pay. So the payout never becomes `FAILED` from it (a retry sends a new id), the
+ * request stays open, and a later report of the payout does not contradict it.
  */
-export function isRepeatTurnedDown(
-  release: Pick<PayoutReleaseIntent, 'repeat'>,
+export async function isLaterAttemptTurnedDown(
+  tx: Transaction,
+  operationId: string,
   answer: PaymentCallResult | undefined,
-): boolean {
-  if (release.repeat === null || answer === undefined) return false;
-  if (answer.status === 'NOT_APPLIED') return !answer.retryable;
-  if (answer.status !== 'DECLINED') return false;
-  const { fact } = answer;
-  return fact.origin.kind === 'PROVIDER_RESPONSE' && fact.providerReference === null;
+): Promise<boolean> {
+  if (answer === undefined) return false;
+  const no =
+    answer.status === 'NOT_APPLIED'
+      ? !answer.retryable
+      : answer.status === 'DECLINED' &&
+        answer.fact.origin.kind === 'PROVIDER_RESPONSE' &&
+        answer.fact.providerReference === null;
+  if (!no) return false;
+  return ((await readPaymentCallStanding(tx, operationId))?.attempts ?? 0) > 1;
 }
 
 export async function repeatPayoutReleaseCommand(

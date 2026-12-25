@@ -20,7 +20,7 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 | R-5 | **A report recorded for any request of the payout** | The repeat is refused | Only reports about the last request: an earlier one may have paid |
 | R-6 | **The last check** | The window, reports, conflicts, the item and both people are read again inside the claim, under the request's lock. The eligibility rule, claims and risk are read just before it | |
 | R-7 | **A repeat that did not go out** | It ends, and a person asks again. It never waits and goes out later | |
-| R-8 | **A repeat that is refused, or declined with no payout made** | The payout stays `RELEASE_PENDING` with its item; the request stays open. No repeat, retry or release is possible. A later report of the payout is applied once, and the item is left for a person to close | `FAILED`: a retry would send a new id while the first request may still pay |
+| R-8 | **A repeat that is refused, or declined with no payout made** | Decided by the number of attempts on the call record, so it holds for any second attempt. The payout stays `RELEASE_PENDING` with its item; the request stays open. No repeat, retry or release is possible. A later report of the payout is applied once, and the item is left for a person to close | `FAILED`: a retry would send a new id while the first request may still pay |
 | R-9 | **The item** | Found by its request, because the sweep may have opened it again | The link stored on the request |
 
 **Why the report in R-8 is applied and not held as a conflict.** ADR-0019 PC-9 holds a report that contradicts the call's own answer. Here that answer is the repeat's. It is no statement about the first request, so nothing contradicts. Without a repeat the older rule stands.
