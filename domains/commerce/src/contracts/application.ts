@@ -62,7 +62,7 @@ import {
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   type PayoutCreationRun,
   type PayoutCreationSummary,
-  createCapturePayoutsSweep,
+  createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import type { DisputeCheckFinding } from '../domain/value-objects/vocabulary.js';
@@ -275,6 +275,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.platform-fee',
   // FIX-COM-002 Part 3 (P3-D2): the release rule's version values (OD-W6-07)
   'commerce.payout-release',
+  // a staff refund reads the values of the decided version too (OD-W6-06)
+  'commerce.refund',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
@@ -795,8 +797,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
-      createCapturePayouts: (run?: PayoutCreationRun) =>
-        createCapturePayoutsSweep(payoutRuntime, run),
+      createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

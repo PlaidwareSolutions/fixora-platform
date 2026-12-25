@@ -62,7 +62,22 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 **The latest check decides.** If a report that disagrees arrives after `ALL_WON`, the payout is refused again and you get an item. Check again.
 
-**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`). The same holds for a `PAYOUT_NOT_CREATED` item: no command creates that payout later.
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
+
+## A payout that was never set up (`PAYOUT_NOT_CREATED`)
+
+Disputed or not, this item says that Fixora charged the homeowner but could not set up the contractor's payout. Look at the difference it shows.
+
+| Difference | What happened | What to do |
+| --- | --- | --- |
+| Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
+| Not zero | Stripe shows another amount, or the fee is larger than the contractor's share. Fixora does not try again | Tell the commerce lead. Staff decide case by case |
+| Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
+
+- **Setting the payout up pays nobody.** A person still releases it, after every check. A dispute, a refund or an open claim still blocks it.
+- **A staff member must close the item.** Fixora never does.
+- **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
+- **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
