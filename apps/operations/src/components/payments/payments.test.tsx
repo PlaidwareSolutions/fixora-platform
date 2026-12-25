@@ -103,7 +103,7 @@ describe('what a payment’s page offers (D-4)', () => {
     ['CAPTURED', ['payment-refund']],
     ['PARTIALLY_REFUNDED', ['payment-refund']],
     ['REFUNDED', []],
-    ['DISPUTED', []],
+    ['DISPUTED', ['payment-check-disputes']],
   ] as const)('%s offers %j and nothing else', (state, offered) => {
     const markup = paymentPage(payment({ state }));
     expect(actions(markup)).toEqual([...offered]);

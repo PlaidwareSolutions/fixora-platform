@@ -568,7 +568,7 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 - A report that arrives after the last check before the call cannot stop that call.
 - A payout withheld by that last check stays `RELEASE_PENDING` (G-COM-005-9).
 - Not run against the Stripe sandbox. Both register entries stay open for that and block live keys.
-- The button on the staff payment screen is not built; it follows FIX-OPSW-008.
+- The button is on the staff payment page (FIX-OPSW-008, its own pull request).
 
 **Tests.** `dispute-facts.integration` ("G-COM-005-5: a second dispute, and the staff check of every dispute", real PostgreSQL, scripted provider) unless named otherwise.
 

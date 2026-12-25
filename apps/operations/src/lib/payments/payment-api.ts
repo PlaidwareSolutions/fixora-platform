@@ -121,6 +121,19 @@ export function reconcilePayment(
   );
 }
 
+/** Asks to read what the provider shows for every dispute of the payment. */
+export function checkPaymentDisputes(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:check-disputes`, body, (intent) =>
+    deps.api.call('checkPaymentDisputes', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
 /** Closes one open item at the ITEM's version; it moves no money and no state of the payment. */
 export function closeItem(
   deps: PaymentDeps,

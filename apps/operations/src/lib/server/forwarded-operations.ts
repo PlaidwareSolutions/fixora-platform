@@ -111,6 +111,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'capturePaymentV2',
   'refundPayment',
   'reconcilePayment',
+  'checkPaymentDisputes',
   'resolveReconciliationItem',
   'evaluatePayoutEligibility',
   'releasePayout',

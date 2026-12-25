@@ -169,6 +169,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   refund: ['amount', 'expected_version', 'reason'],
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
+  'dispute-check': ['expected_version', 'reason'],
   evaluate: ['expected_version'],
   release: ['expected_version', 'reason'],
   retry: ['expected_version', 'reason'],
@@ -177,6 +178,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
 const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
+  ['dispute-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/disputes\/check$/],
   ['payment-reconcile', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconcile$/],
   [
     'resolve',
@@ -198,6 +200,8 @@ export class PaymentStub {
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
   providerAnswers = false;
+  /** What the provider shows when the disputes are checked; none: the read was interrupted. */
+  disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   ineligible: string[] = [];
@@ -418,6 +422,21 @@ export class PaymentStub {
         }),
       ];
       return this.waiting({ payment });
+    }
+    if (name === 'dispute-check') {
+      if (payment.state !== 'DISPUTED') {
+        return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOT_DISPUTED' });
+      }
+      const answer = ok({ payment: { ...payment } }, 202);
+      // the read follows the answer
+      if (this.disputesShown !== undefined) {
+        payment.dispute_check = {
+          finding: this.disputesShown,
+          allows_payout: this.disputesShown === 'ALL_WON',
+          checked_at: `2026-12-22T1${String(this.counter % 10)}:00:00.000Z`,
+        };
+      }
+      return answer;
     }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {

@@ -365,6 +365,11 @@ const BY_DETAIL: Readonly<
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
+      NOT_DISPUTED: entry(
+        'refetch',
+        'This payment is not marked as disputed',
+        `Its disputes can be checked only while it is. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
+      ),
       READ_REPLACED: entry(
         'refetch',
         'The provider was asked again after the answer you saw',

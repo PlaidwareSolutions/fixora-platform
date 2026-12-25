@@ -20,6 +20,7 @@ import {
   askRefundAgain,
   askReleaseAgain,
   capturePayment,
+  checkPaymentDisputes,
   closeItem,
   evaluatePayout,
   isReason,
@@ -123,8 +124,9 @@ describe('the commands: one route, a closed body and a request code each; none n
   it('sends exactly what each contract takes', async () => {
     const amount = readTypedAmount('50.00', 'USD');
     if (amount === undefined) throw new Error('fixture');
-    const { deps, seen, asker } = await setup(Array.from({ length: 9 }, () => ok({}, 202)));
+    const { deps, seen, asker } = await setup(Array.from({ length: 10 }, () => ok({}, 202)));
     await capturePayment(deps, PAYMENT_ID, 3, 'why');
+    await checkPaymentDisputes(deps, PAYMENT_ID, 4, 'why');
     await refundPayment(deps, asker, PAYMENT_ID, 3, amount, 'why');
     await reconcilePayment(deps, PAYMENT_ID, 3, OPERATION_ID, 'READ', 'why');
     await closeItem(deps, PAYMENT_ID, ITEM_ID, 1, 'why');
@@ -136,6 +138,7 @@ describe('the commands: one route, a closed body and a request code each; none n
     const reason = 'why';
     expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
       ['POST', `${PAYMENT}/capture/v2`, { expected_version: 3, reason }],
+      ['POST', `${PAYMENT}/disputes/check`, { expected_version: 4, reason }],
       ['POST', `${PAYMENT}/refunds`, { expected_version: 3, amount: usd(5000), reason }],
       [
         'POST',
@@ -167,7 +170,7 @@ describe('the commands: one route, a closed body and a request code each; none n
         },
       ],
     ]);
-    expect(new Set(seen.map(keyOf)).size).toBe(9);
+    expect(new Set(seen.map(keyOf)).size).toBe(10);
     expect(JSON.stringify(seen.map((s) => s.body))).not.toMatch(/"state"|"status"/);
   });
 

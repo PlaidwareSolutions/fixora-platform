@@ -27,6 +27,7 @@ import {
   RefundAgainForm,
   RefundForm,
 } from './payment-actions';
+import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 
@@ -133,6 +134,9 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               ))}
             </ul>
           )}
+          {payment.dispute_check === null ? null : (
+            <DisputeCheckResult check={payment.dispute_check} />
+          )}
         </dd>
       </dl>
     </section>
@@ -206,9 +210,12 @@ export function PaymentBody({
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
-  const offered = (moneyAction === undefined ? 0 : 1) + calls.length + items.length;
+  const disputed = payment.state === 'DISPUTED';
+  const offered =
+    (moneyAction === undefined ? 0 : 1) + (disputed ? 1 : 0) + calls.length + items.length;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
+    (disputed && holds('ask') ? 1 : 0) +
     (holds('ask') ? calls.length + items.length : 0);
   return (
     <>
@@ -241,6 +248,13 @@ export function PaymentBody({
               />
             ))
           : null}
+        {disputed && holds('ask') ? (
+          <CheckDisputesForm
+            key={`check-disputes:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+          />
+        ) : null}
         {holds('close')
           ? items.map((item) => (
               <CloseItemForm
