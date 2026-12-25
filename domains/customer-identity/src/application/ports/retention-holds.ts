@@ -2,18 +2,15 @@ import { AppError } from '@fixora/platform-errors';
 import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
 
 /**
- * The retention-hold port (FIX-ID-004 decision D11; ADR-0011 S2, S6, P1 and "Account deletion"):
- * what the account-deletion consumer asks before it erases a user's personal data, in Customer &
- * Identity's own vocabulary. The composition root implements it over Trust & Risk's
- * `GetRetentionHolds` facade on the decision pool, and the manifest declares it (`ports`). The
- * answer is read at decision time and never cached. A rejection, of any kind, means "do not
- * delete": the consumer rethrows and the job is retried (S6).
+ * The retention-hold port (FIX-ID-004 decision D11; ADR-0011 S2, S6, P1). Retired as a check: since
+ * FIX-ID-006 Part B (ADR-0017, which answered OD-RISK-002-04) an erasure starts as an intent that
+ * Trust & Risk's own consumer, `trust-risk.identity-deletion-requested`, clears or vetoes after
+ * reading the holds in its own schema. Nothing in this domain calls the port any more:
+ * `createCustomerIdentityWorker` accepts it and ignores it, so that no caller had to change, and no
+ * deployable passes one.
  *
- * OD-RISK-002-04 (hand-off H-15 of FIX-RISK-002) is open: the facade's answer is a snapshot with no
- * check-then-act guarantee, and which protocol binds a deleting consumer is an ADR-0011 amendment.
- * Until it is decided the production compositions wire `UNRESOLVED_RETENTION_HOLDS`, which always
- * rejects, so no production deletion can happen even if a deletion event existed (OD-0011-2 keeps
- * the workflow from publishing one); the real adapter is composed in tests only.
+ * Its meaning is unchanged for whoever still implements it: the answer is read when asked and never
+ * cached, and a rejection of any kind means "do not delete".
  */
 export interface RetentionHoldPort {
   /** Whether the subject is under an active legal or claim hold. Rejects when unknown. */
@@ -28,12 +25,12 @@ export function isRetentionHoldPort(value: unknown): value is RetentionHoldPort 
   );
 }
 
-/** The decision that keeps the production hold port fail-closed (D11). */
+/** The decision this port waited for (D11); ADR-0017 answered it. */
 export const HOLD_PROTOCOL_DECISION = 'OD-RISK-002-04';
 
 /**
- * The production hold port until OD-RISK-002-04 is decided: every answer is "unknown", so the
- * consumer deletes nothing (`POLICY_UNRESOLVED`; the runner retries it like any failure, then records it).
+ * The port's fail-closed stand-in: every answer is "unknown" (`POLICY_UNRESOLVED`). No deployable
+ * wires it since FIX-ID-006 Part B; tests that still pass a hold port use it.
  */
 export const UNRESOLVED_RETENTION_HOLDS: RetentionHoldPort = Object.freeze({
   isHeld: () =>
