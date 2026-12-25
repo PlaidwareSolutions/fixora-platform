@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import type { Database } from '@fixora/platform-database';
 import type { Logger } from '@fixora/platform-observability';
@@ -181,40 +183,71 @@ export interface JobMoney {
   readonly state: string;
   readonly currency: string;
   /** The first hold, then what it was raised to. */
-  readonly holds: readonly number[];
-  readonly captures: readonly number[];
-  readonly refunds: readonly { readonly status: string; readonly amount: number }[];
+  readonly holds: readonly bigint[];
+  readonly captures: readonly bigint[];
+  readonly refunds: readonly { readonly status: string; readonly amount: bigint }[];
   readonly payouts: readonly {
     readonly state: string;
-    readonly amount: number;
-    readonly share: number;
-    readonly fee: number;
+    readonly amount: bigint;
+    readonly share: bigint;
+    readonly fee: bigint;
     readonly requests: number;
   }[];
-  readonly platform_fee: number | null;
+  readonly platform_fee: bigint | null;
   /** The provider's name of the hold and the charge, as Fixora recorded it. */
+  readonly reference: string | null;
+}
+
+/** The same row as it leaves the database: every amount as text, so that none passes through a float. */
+interface JobMoneyRow extends Record<string, unknown> {
+  readonly state: string;
+  readonly currency: string;
+  readonly holds: readonly string[];
+  readonly captures: readonly string[];
+  readonly refunds: readonly { readonly status: string; readonly amount: string }[];
+  readonly payouts: readonly {
+    readonly state: string;
+    readonly amount: string;
+    readonly share: string;
+    readonly fee: string;
+    readonly requests: number;
+  }[];
+  readonly platform_fee: string | null;
   readonly reference: string | null;
 }
 
 export async function readJobMoney(database: Database): Promise<readonly JobMoney[]> {
   const { rows } = await database.transaction((tx) =>
-    tx.query<JobMoney & Record<string, unknown>>(
+    tx.query<JobMoneyRow>(
       `SELECT p.state, p.currency, (SELECT min(c.provider_reference) FROM commerce.payment_captures c WHERE c.payment_id = p.id) AS reference,
-              COALESCE((SELECT json_agg(a.amount_minor ORDER BY a.sequence_number)
+              COALESCE((SELECT json_agg(a.amount_minor::text ORDER BY a.sequence_number)
                  FROM commerce.payment_authorizations a WHERE a.payment_id = p.id), '[]') AS holds,
-              COALESCE((SELECT json_agg(c.amount_minor)
+              COALESCE((SELECT json_agg(c.amount_minor::text)
                  FROM commerce.payment_captures c WHERE c.payment_id = p.id), '[]') AS captures,
-              COALESCE((SELECT json_agg(json_build_object('status', r.status, 'amount', r.amount_minor))
+              COALESCE((SELECT json_agg(json_build_object('status', r.status, 'amount', r.amount_minor::text))
                  FROM commerce.refunds r WHERE r.payment_id = p.id), '[]') AS refunds,
-              COALESCE((SELECT json_agg(json_build_object('state', o.state, 'amount', o.amount_minor,
-                        'share', o.payee_share_minor, 'fee', o.processing_fee_minor,
+              COALESCE((SELECT json_agg(json_build_object('state', o.state, 'amount', o.amount_minor::text,
+                        'share', o.payee_share_minor::text, 'fee', o.processing_fee_minor::text,
                         'requests', (SELECT count(*) FROM commerce.payout_release_intents i WHERE i.payout_id = o.id)))
                  FROM commerce.payouts o WHERE o.payment_id = p.id), '[]') AS payouts,
-              (SELECT f.amount_minor::int FROM commerce.platform_fees f WHERE f.payment_id = p.id) AS platform_fee
+              (SELECT f.amount_minor::text FROM commerce.platform_fees f WHERE f.payment_id = p.id) AS platform_fee
          FROM commerce.payments p ORDER BY p.created_at, p.id`,
     ),
   );
-  return rows;
+  return rows.map((row) => ({
+    ...row,
+    holds: row.holds.map(BigInt),
+    captures: row.captures.map(BigInt),
+    refunds: row.refunds.map(({ status, amount }) => ({ status, amount: BigInt(amount) })),
+    payouts: row.payouts.map(({ state, amount, share, fee, requests }) => ({
+      state,
+      amount: BigInt(amount),
+      share: BigInt(share),
+      fee: BigInt(fee),
+      requests,
+    })),
+    platform_fee: row.platform_fee === null ? null : BigInt(row.platform_fee),
+  }));
 }
 
 export interface ReportRecord {
@@ -248,10 +281,10 @@ export async function readReports(database: Database, made: number): Promise<Rep
 export interface AskedMoney {
   readonly currency: string;
   readonly jobs: number;
-  readonly firstPrice: number;
-  readonly approvedPrice: number;
-  readonly platformFee: number;
-  readonly refund: number;
+  readonly firstPrice: bigint;
+  readonly approvedPrice: bigint;
+  readonly platformFee: bigint;
+  readonly refund: bigint;
   /** Jobs whose charge was partly returned; the others were paid out. */
   readonly refundedJobs: number;
 }
@@ -270,7 +303,8 @@ export function moneyProblems(
   const must = (holds: boolean, sentence: string): void => {
     if (!holds) problems.push(sentence);
   };
-  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const same = (a: unknown, b: unknown): boolean => isDeepStrictEqual(a, b);
+  const ascending = (a: bigint, b: bigint): number => (a < b ? -1 : a > b ? 1 : 0);
   const of = (kind: BookEntry['kind']) => book.filter((entry) => entry.kind === kind);
   const minor = (entries: readonly BookEntry[]) => entries.map((entry) => entry.amountMinor);
 
@@ -358,11 +392,11 @@ export function moneyProblems(
   must(refunded === asked.refundedJobs, 'not exactly the asked jobs were refunded');
   must(
     same(
-      minor(of('createPayout')).sort((a, b) => a - b),
+      minor(of('createPayout')).sort(ascending),
       jobs
         .flatMap((job) => job.payouts.filter((payout) => payout.requests > 0))
         .map((payout) => payout.amount)
-        .sort((a, b) => a - b),
+        .sort(ascending),
     ),
     'the provider paid out other amounts than Fixora recorded',
   );

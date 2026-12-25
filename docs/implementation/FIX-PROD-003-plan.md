@@ -1,7 +1,7 @@
 # FIX-PROD-003 - Plan and Implementation Record (Load and performance baseline for critical journeys)
 
 **Requirement:** `docs/requirements/wave-11/FIX-PROD-003.md` (Wave 11, sequence 06 of 9, P0; owner
-platform). It is not changed by Part 1: no box is ticked and its status stays as it is.
+platform). No box is ticked. Part 1b sets its status to IN PROGRESS, because Part 1 is merged.
 **Review tier:** HIGH for Part 1. It changes the shared rule that says which database a test run may
 create, drop or write to (D-2). STANDARD for Part 1b: test code and this plan. No product code,
 contract, migration, configuration or dependency changes in either.

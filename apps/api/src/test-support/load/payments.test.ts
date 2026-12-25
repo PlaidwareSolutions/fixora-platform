@@ -19,18 +19,18 @@ import {
 const ASKED: AskedMoney = {
   currency: 'USD',
   jobs: 2,
-  firstPrice: 100,
-  approvedPrice: 1_000,
-  platformFee: 100,
-  refund: 50,
+  firstPrice: 100n,
+  approvedPrice: 1_000n,
+  platformFee: 100n,
+  refund: 50n,
   refundedJobs: 1,
 };
 const entry = (
   kind: BookEntry['kind'],
-  amountMinor: number,
+  amountMinor: bigint,
   reference: string,
   on: string,
-  platformFeeMinor?: number,
+  platformFeeMinor?: bigint,
 ): BookEntry => ({
   operationId: `${kind}-${reference}`,
   kind,
@@ -42,33 +42,33 @@ const entry = (
   calls: 1,
 });
 const charged = (reference: string): BookEntry[] => [
-  entry('authorize', 100, reference, 'customer'),
-  entry('adjustAuthorization', 1_000, reference, reference),
-  entry('capture', 1_000, reference, reference, 100),
+  entry('authorize', 100n, reference, 'customer'),
+  entry('adjustAuthorization', 1_000n, reference, reference),
+  entry('capture', 1_000n, reference, reference, 100n),
 ];
-const SHARE = 900;
+const SHARE = 900n;
 const PAID = SHARE - CARD_FEE_MINOR;
 const BOOK: readonly BookEntry[] = [
   ...charged('paid'),
   entry('createPayout', PAID, 'payout', PAYEE_ACCOUNT),
   ...charged('returned'),
-  entry('refund', 50, 'refund', 'returned'),
+  entry('refund', 50n, 'refund', 'returned'),
 ];
 const PAYOUT = { state: 'PAID', amount: PAID, share: SHARE, fee: CARD_FEE_MINOR, requests: 1 };
 const PAID_JOB: JobMoney = {
   state: 'CAPTURED',
   currency: 'USD',
-  holds: [100, 1_000],
-  captures: [1_000],
+  holds: [100n, 1_000n],
+  captures: [1_000n],
   refunds: [],
   payouts: [PAYOUT],
-  platform_fee: 100,
+  platform_fee: 100n,
   reference: 'paid',
 };
 const RETURNED_JOB: JobMoney = {
   ...PAID_JOB,
   state: 'PARTIALLY_REFUNDED',
-  refunds: [{ status: 'COMPLETED', amount: 50 }],
+  refunds: [{ status: 'COMPLETED', amount: 50n }],
   payouts: [{ ...PAYOUT, state: 'NOT_ELIGIBLE', requests: 0 }],
   reference: 'returned',
 };
@@ -112,43 +112,46 @@ describe('FIX-PROD-003 Part 1b: the money check of a load run', () => {
     ['a second payment', { jobs: [PAID_JOB, RETURNED_JOB, PAID_JOB] }, 'one payment per job'],
     [
       'a second hold',
-      { book: [...BOOK, entry('authorize', 100, 'again', 'customer')] },
+      { book: [...BOOK, entry('authorize', 100n, 'again', 'customer')] },
       'one hold per job',
     ],
     ['a request sent twice', changed('capture-paid', { calls: 2 }), 'more than once'],
     [
       'a raise to another amount',
-      changed('adjustAuthorization-paid', { amountMinor: 1_001 }),
+      changed('adjustAuthorization-paid', { amountMinor: 1_001n }),
       'a hold at the provider',
     ],
-    ['a hold recorded twice', paid({ holds: [100, 1_000, 1_000] }), 'a recorded hold'],
+    ['a hold recorded twice', paid({ holds: [100n, 1_000n, 1_000n] }), 'a recorded hold'],
     [
       'a second charge at the provider',
       {
-        book: [...BOOK, { ...entry('capture', 1_000, 'paid', 'paid', 100), operationId: 'other' }],
+        book: [
+          ...BOOK,
+          { ...entry('capture', 1_000n, 'paid', 'paid', 100n), operationId: 'other' },
+        ],
       },
       'did not charge the approved price once',
     ],
-    ['a second recorded charge', paid({ captures: [1_000, 1_000] }), 'one recorded charge'],
+    ['a second recorded charge', paid({ captures: [1_000n, 1_000n] }), 'one recorded charge'],
     ['a second payout record', paid({ payouts: [PAYOUT, PAYOUT] }), 'one payout record'],
     [
       'a payout of one cent more',
-      paid({ payouts: [{ ...PAYOUT, amount: PAID + 1 }] }),
+      paid({ payouts: [{ ...PAYOUT, amount: PAID + 1n }] }),
       'do not add up',
     ],
     [
       'another platform fee at the provider',
-      changed('capture-paid', { platformFeeMinor: 99 }),
+      changed('capture-paid', { platformFeeMinor: 99n }),
       'do not add up',
     ],
     [
       'a refund of another amount',
-      returned({ refunds: [{ status: 'COMPLETED', amount: 51 }] }),
+      returned({ refunds: [{ status: 'COMPLETED', amount: 51n }] }),
       'a refund is not',
     ],
     [
       'a refund paid twice at the provider',
-      { book: [...BOOK, entry('refund', 50, 'refund-2', 'returned')] },
+      { book: [...BOOK, entry('refund', 50n, 'refund-2', 'returned')] },
       'a refund is not',
     ],
     ['a refunded job paid out', returned({ payouts: [PAYOUT] }), 'a refunded job was paid out'],
@@ -175,12 +178,12 @@ describe('FIX-PROD-003 Part 1b: the money check of a load run', () => {
     ],
     [
       'a charge on a hold of no job',
-      { book: [...BOOK, entry('capture', 1_000, 'unknown', 'unknown', 100)] },
+      { book: [...BOOK, entry('capture', 1_000n, 'unknown', 'unknown', 100n)] },
       'something else than the jobs asked',
     ],
     [
       'a refund on a charge of no job',
-      { book: [...BOOK, entry('refund', 50, 'refund-3', 'unknown')] },
+      { book: [...BOOK, entry('refund', 50n, 'refund-3', 'unknown')] },
       'something else than the jobs asked',
     ],
     ['a payment in another currency', paid({ currency: 'EUR' }), 'another currency'],
@@ -214,7 +217,7 @@ describe('FIX-PROD-003 Part 1b: the stand-in provider', () => {
     const first = await gateway.authorize(hold(operationId, 500n), {} as never);
     const again = await gateway.authorize(hold(operationId, 500n), {} as never);
     expect(again).toEqual(first);
-    expect(book.entries()).toMatchObject([{ kind: 'authorize', amountMinor: 500, calls: 2 }]);
+    expect(book.entries()).toMatchObject([{ kind: 'authorize', amountMinor: 500n, calls: 2 }]);
     expect(book.reports()).toHaveLength(1);
     expect(sent).toEqual(book.reports());
     await expect(

@@ -24,14 +24,14 @@ export type MoneyKind = 'authorize' | 'adjustAuthorization' | 'capture' | 'refun
 export interface BookEntry {
   readonly operationId: string;
   readonly kind: MoneyKind;
-  readonly amountMinor: number;
+  readonly amountMinor: bigint;
   readonly currency: string;
   /** The provider's own name of what it made or changed. */
   readonly reference: string;
   /** What it acted on: the hold of a raise or a charge, the charge of a refund, the payee. */
   readonly on: string;
   /** Fixora's own fee, which the provider keeps back for it; on a charge only. */
-  readonly platformFeeMinor?: number;
+  readonly platformFeeMinor?: bigint;
   /** How often this request arrived; the money moved once whatever this says. */
   readonly calls: number;
 }
@@ -50,7 +50,7 @@ const SUBJECTS: Readonly<Record<MoneyKind, PaymentFactSubject>> = Object.freeze(
 });
 
 /** The card fee the provider keeps on every charge: a test value. */
-export const CARD_FEE_MINOR = 300;
+export const CARD_FEE_MINOR = 300n;
 /** The payee's account, as onboarding would have recorded it. */
 export const PAYEE_ACCOUNT = 'acct_load_fixture';
 
@@ -75,7 +75,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       subject,
       outcome: 'CONFIRMED',
       providerReference: entry.reference,
-      amount: money(BigInt(entry.amountMinor), 'USD'),
+      amount: money(entry.amountMinor, 'USD'),
       occurredAt,
       operationId: entry.operationId,
     });
@@ -94,7 +94,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
   ): Promise<MoneyCallAnswer> => {
     const known = book.get(operationId);
     if (known !== undefined) {
-      if (known.entry.kind !== kind || BigInt(known.entry.amountMinor) !== amount.amountMinor)
+      if (known.entry.kind !== kind || known.entry.amountMinor !== amount.amountMinor)
         throw new Error('the load provider got one operation id for two different requests');
       known.entry = { ...known.entry, calls: known.entry.calls + 1 };
       return Promise.resolve(known.answer);
@@ -109,11 +109,11 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     const entry: BookEntry = {
       operationId,
       kind,
-      amountMinor: Number(amount.amountMinor),
+      amountMinor: amount.amountMinor,
       currency: amount.currency,
       reference: String(answer.providerReference),
       on,
-      ...(platformFee === undefined ? {} : { platformFeeMinor: Number(platformFee.amountMinor) }),
+      ...(platformFee === undefined ? {} : { platformFeeMinor: platformFee.amountMinor }),
       calls: 1,
     };
     book.set(operationId, { entry, answer });
@@ -136,9 +136,9 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       subject: entry.kind === 'createPayout' ? 'PAYOUT_PAID' : SUBJECTS[entry.kind],
       status: 'SUCCEEDED',
       providerReference: entry.reference,
-      amount: money(BigInt(entry.amountMinor), 'USD'),
+      amount: money(entry.amountMinor, 'USD'),
       occurredAt: answer.occurredAt,
-      ...(entry.kind === 'capture' ? { processingFee: money(BigInt(CARD_FEE_MINOR), 'USD') } : {}),
+      ...(entry.kind === 'capture' ? { processingFee: money(CARD_FEE_MINOR, 'USD') } : {}),
     };
   };
   const KIND_OF: Readonly<Record<string, MoneyKind>> = {

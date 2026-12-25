@@ -99,17 +99,19 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
         {
           currency: 'USD',
           jobs: volume.iterations,
-          firstPrice: FIRST_PRICE,
-          approvedPrice: APPROVED_PRICE,
-          platformFee: APPROVED_PRICE / 10,
-          refund: REFUND,
+          firstPrice: BigInt(FIRST_PRICE),
+          approvedPrice: BigInt(APPROVED_PRICE),
+          platformFee: BigInt(APPROVED_PRICE) / 10n,
+          refund: BigInt(REFUND),
           refundedJobs: refundedJobs.length,
         },
         jobs,
         payments.book.entries(),
         reports,
       ),
-      JSON.stringify({ jobs, reports }),
+      JSON.stringify({ jobs, reports }, (_key, value: unknown) =>
+        typeof value === 'bigint' ? String(value) : value,
+      ),
     ).toEqual([]);
   }, 120_000);
 
