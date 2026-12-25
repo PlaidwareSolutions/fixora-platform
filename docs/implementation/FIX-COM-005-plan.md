@@ -555,7 +555,7 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 | E-23 | An update that says it is closed | The Stripe adapter reads `won`, `lost` and `warning_closed` on an update as the closing (ADR-0021 SC-6, note of 2026-12-24) |
 | E-24 | The check | `CheckPaymentDisputes`: asked in the request, read after the commit, recorded under the payment's lock in `commerce.dispute_checks` (append only). New port read `listDisputes`; a list is complete only when read to its end |
 | E-25 | What a check outranks | Only the reports it saw. The row keeps when the read started and how many reports from before it were known. A report received later is judged by itself; one received earlier and saved later makes the check no longer stand |
-| E-26 | Two people | `closedDisputeItem` also counts whoever asked for any check whose finding was recorded. Read at the release, at the retry and just before the call |
+| E-26 | Two people | `closedDisputeItem` also counts whoever asked for any check whose finding was recorded. Read at the release, the retry, the repeat and the start again, and just before the call |
 | E-27 | A report that refuses a payout tells a person | Also when it is a second closing dated before the first. After a check, one rule (`checkStands`, the payout's own): an item is opened when the check stood without the report and does not with it, also for a report that agrees with the win but was saved late. If the report comes in while the provider is being read, there is no check yet to compare: the finding is then `NOT_READ`, which the person who asked reads (review of #826). The staff view answers `allows_payout` from the same rule. A report that names a recorded dispute and no known charge is joined to its payment |
 | E-28 | No event for a check | Nothing outside Commerce acts on it. The ask is audited (`payment.dispute.check`), the finding is on the staff view |
 
@@ -598,6 +598,8 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 - After the review: the finding made without the payment's lock; a dispute's provider ignored; the finding not corrected for a report during the read; a person told although the payout was refused already; the closing of a win silent; every report counted as seen; the time of the receipt replaced by now; `allows_payout` from the finding alone; the judged report counted twice in the sweep.
 
 Of the first 36, two were not caught at first: another dispute's reports compared, and any inquiry status taken as closed. A test was added for each, and the same break is caught now.
+
+**Joined with the later payout commands (2026-12-25).** No rule of the check changed. Three things follow from the join. E-26 also holds for "send again" (`RepeatPayoutRelease`), for the person who released and the one who repeats, and for "start again" (`StartPayoutAgain`). A payout withheld because of a contradicting report can now start again once a check found every dispute won. The provider port suite covers `listDisputes`: an open dispute is never left out and never shown as won. Tests: "a payout withheld for a contradicting report starts again after a check ..."; ""send again" after a check that ... asked for" (two forms).
 
 ## A declined refund may be sent again (OD-COM-003-03, 2026-12-24, its own pull request)
 

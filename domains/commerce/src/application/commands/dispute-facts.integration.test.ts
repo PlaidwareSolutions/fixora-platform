@@ -1710,7 +1710,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       const version = async () => (await payoutOf(paymentId))?.version ?? 0;
       const payoutId = evaluated.data.payout.id;
       const asked = async (
-        command: 'releasePayout' | 'retryFailedPayout' | 'startPayoutAgain',
+        command: 'releasePayout' | 'retryFailedPayout' | 'startPayoutAgain' | 'repeatPayoutRelease',
         userId: string,
       ) => {
         const expectedVersion = await version();
@@ -1732,6 +1732,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         release: (userId: string = STAFF) => asked('releasePayout', userId),
         retry: (userId: string = STAFF) => asked('retryFailedPayout', userId),
         startAgain: (userId: string = STAFF) => asked('startPayoutAgain', userId),
+        repeat: (userId: string) => asked('repeatPayoutRelease', userId),
       };
     }
     function reports(job: Job) {
@@ -2516,6 +2517,70 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           'COMMERCE_INVALID_STATE_TRANSITION',
         );
       });
+
+      // the rules of G-COM-005-9 and this check, joined: each way to send a payout knows who asked
+      const pending = () =>
+        succeed({
+          status: 'PENDING',
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          amount: null,
+          occurredAt: AT,
+        });
+      const needsAnother = async (asked: Promise<unknown>) => {
+        expect((await appRejection(asked)).details).toEqual({
+          precondition: 'SECOND_PERSON_NEEDED',
+        });
+      };
+
+      test('G-COM-005-9 (D): a payout withheld for a contradicting report starts again after a check, never by whoever asked for it', async () => {
+        const ready = await withPayout();
+        await ended(ready);
+        await closeAll(ready.paymentId);
+        const first = await sendOf(ready);
+        await ready.report('CLOSED_LOST', CLOSED_AT + 5);
+        expect(await app.payoutCalls.advance(first)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        await closeAll(ready.paymentId, 'PROVIDER_FACT_REFUSED');
+        const refusal = await appRejection(ready.startAgain(THIRD_STAFF));
+        expect(refusal.code).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
+        expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+        await needsAnother(ready.startAgain(CHECKER));
+        const { followUp } = await ready.startAgain(THIRD_STAFF);
+        if (followUp === undefined) throw new Error('no follow-up');
+        fake.scripts.createPayout.script(pending());
+        expect((await app.payoutCalls.advance(followUp)).kind).toBe('WAITING');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+      });
+
+      test.each([
+        ['another person', CHECKER, true],
+        ['the person who released', STAFF, false],
+      ] as const)(
+        'G-COM-005-9: "send again" after a check that %s asked for',
+        async (_who, checker, another) => {
+          const ready = await withPayout();
+          const first = await sendOf(ready, STAFF);
+          fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+          await app.payoutCalls.advance(first);
+          await ended(ready);
+          await closeAll(ready.paymentId, 'DISPUTE_OPENED');
+          await closeAll(ready.paymentId, 'DISPUTE_CLOSED');
+          expect(await check(ready, listed([ready.reference, 'WON']), checker)).toBe('ALL_WON');
+          await needsAnother(ready.repeat(checker));
+          if (another) {
+            const { followUp } = await ready.repeat(THIRD_STAFF);
+            if (followUp === undefined) throw new Error('no follow-up');
+            fake.scripts.createPayout.script(pending());
+            expect((await app.payoutCalls.advance(followUp)).kind).toBe('WAITING');
+          } else {
+            // both people must be free of it, the one who released and the one who repeats
+            await needsAnother(ready.repeat(THIRD_STAFF));
+          }
+          expect(fake.scripts.createPayout.callCount).toBe(another ? 2 : 1);
+        },
+      );
 
       test('who may ask: never the payer or a member of the paid company; only for a disputed payment, at its version, with a reason', async () => {
         const ready = await inDoubt();
