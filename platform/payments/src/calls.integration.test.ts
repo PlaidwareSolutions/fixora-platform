@@ -26,7 +26,12 @@ import {
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
+import {
+  listUncomparedAnswers,
+  listOwnAnswers,
+  markAnswerCompared,
+  readUncomparedAnswer,
+} from './call-answers.js';
 import {
   type PaymentCallRequest,
   PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
@@ -1592,6 +1597,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
           carried_over: false,
           compared: false,
         },
+      ]);
+      // G-COM-005-13: with what it named, which the call's record does not show
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual([
+        { state: 'SUCCEEDED', conflict: true, providerReference: c.reference, amount: USD(1_200n) },
       ]);
       const replay = await callPaymentProvider(db(), c.fake.providers, c.call, CONTEXT);
       expect(replay).toMatchObject({

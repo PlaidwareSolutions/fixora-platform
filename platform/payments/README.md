@@ -65,7 +65,7 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `platform.payment_call_answers`, in the completion's transaction, even when it contradicts what had
   settled the call (PC-9, clarification 2026-12-24, G-COM-002-13). The domain calls
   `markAnswerCompared(tx, operationId, outcome)` in its own transaction, under its request's lock, when
-  it deals with the answer; `listUncomparedAnswers` gives its sweep the answers without a mark, and
+  it deals with the answer; `listOwnAnswers` gives what each answer named, its amount included (since 0155); `listUncomparedAnswers` gives its sweep the answers without a mark, and
   `readUncomparedAnswer` tells whether one is waiting. The time it was saved also ends the wait that
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
 
