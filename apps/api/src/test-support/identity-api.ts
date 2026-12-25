@@ -125,6 +125,9 @@ import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { composeIntelligenceApplication } from '@fixora/domain-intelligence/application';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
+import type { RateLimiter } from '@fixora/platform-security';
+import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
+import { composeWorkOrderLabels } from '../composition/label-reading.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import {
@@ -154,6 +157,7 @@ import {
 } from '@fixora/domain-service-execution';
 import {
   type ServiceApplicationDeps,
+  TECHNICIAN_WORK_ORDER_RECORD,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type {
@@ -541,6 +545,10 @@ export interface IdentityApi {
 const POOL = 120;
 
 export interface StartIdentityApiOptions {
+  /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
+  readonly labelReading?: LabelReadingComposition;
+  /** FIX-DIAG-013: needed with a label reader, whose routes are counted. */
+  readonly rateLimiter?: RateLimiter;
   /** FIX-PLAT-010: the flags the harness declares; none by default, as `FLAG_DEFINITIONS`. */
   readonly flagDefinitions?: readonly FlagDefinition[];
   /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
@@ -982,6 +990,7 @@ export async function startIdentityApi(
   // FIX-DIAG-002: the Diagnosis routes over the port fakes and an in-memory object store
   const diagnosis = diagnosisRoutesForTests({
     database: faults,
+    ...(options.labelReading === undefined ? {} : { labelReading: options.labelReading }),
     // FIX-DIAG-011 review M-1: the real staff-grant check, as the bootstrap binds it
     staffGrants: application.staffGrants,
     logger,
@@ -1117,6 +1126,12 @@ export async function startIdentityApi(
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decision });
   const serviceSupply = createMarketplaceSupplyFacade({ database: faults });
+  const serviceOnDecisionPool = composeServiceApplication({
+    database: decision,
+    logger,
+    telemetry: riskTelemetry,
+    outbox, // never used: only the lookups of this instance are read
+  });
   const serviceExecution = {
     application: composeServiceApplication({
       database: faults,
@@ -1179,12 +1194,7 @@ export async function startIdentityApi(
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
     // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, every read on the decision pool
     workOrderEquipmentIds: composeWorkOrderEquipment({
-      workOrderFacts: composeServiceApplication({
-        database: decision,
-        logger,
-        telemetry: riskTelemetry,
-        outbox, // never used: only the lookups of this instance are read
-      }).lookups.workOrderFacts,
+      workOrderFacts: serviceOnDecisionPool.lookups.workOrderFacts,
       requestFacts: (id: string) => decisionFulfillment.lookups.requestFacts(id),
       home: homeOnDecisionPool,
     }),
@@ -1432,7 +1442,20 @@ export async function startIdentityApi(
             getGeographyPath: (id) => homeFacade.getGeographyPath(id),
           }),
         },
-        diagnosis: { ...diagnosis, telemetry: riskTelemetry },
+        diagnosis: {
+          ...diagnosis,
+          telemetry: riskTelemetry,
+          // FIX-DIAG-013: as the bootstrap
+          workOrderLabels: composeWorkOrderLabels({
+            permission: TECHNICIAN_WORK_ORDER_RECORD.permission,
+            workOrderFacts: (id) => serviceOnDecisionPool.lookups.workOrderFacts(id),
+            contractorOfTechnician: async (technicianId) =>
+              (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
+            getWorkOrder: (viewer, id) =>
+              serviceExecution.application.queries.getWorkOrder(viewer, id),
+            requestFacts: (id) => decisionFulfillment.lookups.requestFacts(id),
+          }),
+        },
         customerIdentity: application,
         organization: { application, organizations },
         homeIntelligence: {
@@ -1465,6 +1488,7 @@ export async function startIdentityApi(
     // ADR-0014 decision 4 as in production; it acts only when a sign-in reports the email verified
     accountVerifier: composition.accountVerifier,
     telemetry: riskTelemetry,
+    ...(options.rateLimiter === undefined ? {} : { rateLimiter: options.rateLimiter }),
     settings: {
       bodyLimitBytes: 16_384,
       requestTimeoutMs: options.requestTimeoutMs ?? 10_000,
