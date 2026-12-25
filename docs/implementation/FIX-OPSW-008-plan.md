@@ -100,6 +100,28 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 - **An item kind this screen does not know** is treated as a possible dispute: the stricter text is shown before it is closed.
 - **The accessibility baseline (FIX-OPSW-015, #754) is on `main`** and covers the three pages: their rows in `e2e/screens.ts`, the shared field, the report catalogue, and the focus into and out of the confirmation. After a version conflict the focus is not lost here: it goes to the notice, or back to the button (G-OPSW-015-6 is the general rule).
 
+## 4c. A lost customer record or company account (2026-12-25)
+
+**Tier HIGH. Test money only. Merges after #884, #885 and #834.** The screen for `recoverCustomerRecord` (G-COM-002-9) and `recoverPayeeAccount` (G-COM-002-11 b). The rules are the server's (`G-COM-002-9-plan.md`, sections 5 and 6; ADR-0019, amendment 2026-12-24, part B).
+
+**Example.** Fixora asks Stripe to set up a contractor's account and the answer is lost. Ana opens the item, looks, and one account is found. She confirms it, and the item closes. When none is found, the page says that this proves nothing, and offers to send the same request again.
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| L-1 | A homeowner's record is handled on the payment's page (`payment.reconcile`), a company's account on the list (`payee.onboard`), where its item names the company | A company's item has no payment |
+| L-2 | "Look" is always there. "Confirm" follows only a look that found one, "Send the same request again" only an answer that found none, was lost or was not taken. After an answer that is here already: L-9 | ADR-0019 B: look first, and repeat only if none is found. It guides; the server decides |
+| L-3 | Each of the 13 results has its own words and says what to do next. "None found" says first that it proves nothing | Unknown is never success (D-6) |
+| L-4 | One press is one request. Neither operation takes an `Idempotency-Key`, so nothing is kept (D-15) and nothing is sent again by itself. After a lost answer the page reads again and offers only "Look" | A hidden second send could lose the setup address without anyone knowing. The server recognises the request itself |
+| L-5 | The last answer (its name and the time) is kept in memory with what was typed, until sign-out | The time must survive a new sign-in, and is never stored |
+| L-6 | The setup address is shown once: in the memory of the page, as text to copy and never as a link. It goes when it is put away, when the page is left, or when the session ends | ADR-0019 PC-8; as the invitation link (FIX-OPSW-007) |
+| L-7 | On a payment, an unclear item is about the customer record when nothing was ever asked about that payment. | The read does not say what an item is about (G-OPSW-008-8). A charge or a payout has always been asked for |
+| L-8 | "Close the item" stays, and says that it works only once the request has ended | Only the server knows whether it has |
+| L-9 | After `ANSWERED` and `NOT_TAKEN` staff can confirm the provider's answer; no time is sent. After `NOT_TAKEN`, "send again" comes first. Closing before that is no longer possible is refused, and the page says so | The server's final rules (B-29, B-31, B-32 of the G-COM-002-9 plan). This closes G-OPSW-008-9 |
+
+**Tests.** `lost-records.test.ts`, `setup-address.test.ts`, `payment-api.test.ts`, `refusals.test.ts`, `payments.test.tsx`; `lost-records.spec.ts` in the browser.
+
+**Not covered.** After "confirm" the company has no setup address, and no button makes a new one (G-COM-002-11 a). After 23 hours, when nothing is found, only the commerce lead can go on. Two different answers stay with the commerce lead.
+
 ## 5. Acceptance criteria to tests
 
 | Criterion                                                                    | Tests                                                                                                                                                                                                                                                                               |

@@ -1,4 +1,9 @@
-import type { StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+import type {
+  RecoverCustomerRecordResponse,
+  RecoverPayeeAccountResponse,
+  StaffPaymentResponse,
+  StaffPayoutResponse,
+} from '@fixora/api-client';
 
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 
@@ -7,7 +12,8 @@ import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
  * answers with the contract's envelopes and codes, and applies the server's rules where the screens
  * depend on them: the state each command needs, the expected version (the item's own for a close), the
  * fresh sign-in checked before the key is read, idempotency by key and body, the second person after a
- * dispute, and a release that stays pending until the same request is sent again. It checks what it is
+ * dispute, a lost record that is looked for, confirmed or asked for again, and a release that stays
+ * pending until the same request is sent again. It checks what it is
  * sent: the bearer, the `Idempotency-Key`, the closed body fields and the query; anything else is a
  * violation a test asserts is empty. It proves this app against the contract; it does not prove the
  * server or any provider.
@@ -41,6 +47,7 @@ export const PAYMENT_KEYS = [
   'payment.reconcile',
   'payout.evaluate',
   'payout.release',
+  'payee.onboard',
   'ops-queue.read',
 ] as const;
 
@@ -147,6 +154,29 @@ export const stubRelease = (n: number, overrides: Partial<StubRelease> = {}): St
   ...overrides,
 });
 
+/** What the provider knows about one lost record, and what the server knows about its request. */
+export interface LostAsk {
+  /** The company of an onboarding item; absent for a customer record. */
+  companyId?: string;
+  /** What a look answers while the request is open. */
+  look: RecoverCustomerRecordResponse['result'];
+  /** When the provider made the one it shows. */
+  madeAt?: string;
+  /** What sending again answers; `RECORDED` stores the record. */
+  repeat: RecoverCustomerRecordResponse['result'];
+  windowOver?: boolean;
+  /** The provider refused the request, so it is never sent again and its item may be closed at once. */
+  refused?: boolean;
+  /** The request has ended: the item may be closed. */
+  ended?: boolean;
+  /** The hosted setup address that comes with a stored repeat, once. */
+  address?: string;
+}
+
+/** `mayEndUntaken`: not taken, and not to be sent again any more. */
+const mayClose = ({ ended, look, windowOver, refused }: LostAsk): boolean =>
+  ended === true || (look === 'NOT_TAKEN' && (windowOver === true || refused === true));
+
 export interface Recorded {
   readonly method: string;
   readonly path: string;
@@ -177,11 +207,18 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   'resolve-loose': ['expected_version', 'reason'],
   evaluate: ['expected_version'],
   release: ['expected_version', 'reason'],
+  'customer-record': ['action', 'expected_version', 'reason'],
+  'payee-account': ['action', 'expected_version', 'reason'],
   retry: ['expected_version', 'reason'],
   repeat: ['expected_version', 'reason'],
   'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
+  [
+    'customer-record',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconciliation-items\/([0-9a-f-]{36})\/customer-record$/,
+  ],
+  ['payee-account', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/payee-account$/],
   ['resolve-loose', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/],
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
   ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
@@ -204,6 +241,8 @@ export class PaymentStub {
   payouts: StubPayout[] = [];
   /** Items tied to no payment, listed beside the payments' own open items. */
   looseItems: StubItem[] = [];
+  /** The lost records, by the identifier of their item. */
+  readonly lost = new Map<string, LostAsk>();
   truncated = false;
   cases: { id: string; subject_type: 'PAYMENT' | 'PAYOUT'; subject_id: string }[] = [];
   recentSignIn = true;
@@ -277,6 +316,7 @@ export class PaymentStub {
         version: item.version,
         payment_id,
         payout_id,
+        payee_organization_id: this.lost.get(item.id)?.companyId ?? null,
       });
       return ok({
         items: [
@@ -336,6 +376,11 @@ export class PaymentStub {
       if (match === null) continue;
       // the pipeline checks the fresh sign-in before the key is read: nothing is stored
       if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      if (name === 'customer-record' || name === 'payee-account') {
+        // neither route reads an Idempotency-Key: the contract declares none
+        if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
+        return this.recover(name, match[1] ?? '', match[2], body as Record<string, unknown>);
+      }
       if (key === undefined || !UUID.test(key)) {
         this.violations.push(`${path}: no Idempotency-Key`);
         return err(400, 'IDEMPOTENCY_KEY_REQUIRED');
@@ -376,6 +421,101 @@ export class PaymentStub {
       return answer;
     }
     return undefined;
+  }
+
+  /** `RecoverCustomerRecord` and `RecoverPayeeAccount`, in the order of the server's own checks. */
+  private recover(
+    name: 'customer-record' | 'payee-account',
+    first: string,
+    inner: string | undefined,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const { action, reason, provider_created_at: seenAt } = fields;
+    const wanted = ['action', 'expected_version', 'reason'];
+    if (action === 'CONFIRM' && seenAt !== undefined) wanted.splice(2, 0, 'provider_created_at');
+    if (
+      JSON.stringify(Object.keys(fields).sort()) !== JSON.stringify(wanted) ||
+      !['LOOK', 'CONFIRM', 'REPEAT'].includes(String(action))
+    ) {
+      this.violations.push(`${name}: body fields ${JSON.stringify(fields)}`);
+      return err(400, 'COMMERCE_REQUEST_INVALID', { fields: Object.keys(fields) });
+    }
+    if (typeof reason !== 'string' || reason.trim() === '' || reason.length > 500) {
+      this.violations.push(`${name}: a reason the server would refuse`);
+    }
+    const payment = inner === undefined ? undefined : this.payments.find((p) => p.id === first);
+    if (inner !== undefined && payment === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
+    const id = inner ?? first;
+    const item = (payment?.reconciliation_items ?? this.looseItems).find((i) => i.id === id);
+    const ask = this.lost.get(id);
+    const about = (inner === undefined) === (ask?.companyId !== undefined);
+    if (item === undefined || (inner === undefined && !about)) {
+      return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
+    }
+    const refused = (why: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: why });
+    if (fields.expected_version !== item.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    if (ask === undefined || !about) return refused('NOT_RECOVERABLE');
+    if (item.status !== 'OPEN' || ask.ended === true) return refused('RESOLVED');
+    if (item.kind !== 'PROVIDER_OUTCOME_UNKNOWN') return refused('NOT_RECOVERABLE');
+    if (action === 'REPEAT' && ask.windowOver === true) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REPEAT_WINDOW_OVER' });
+    }
+    const answered = ask.look === 'ANSWERED';
+    if (action === 'CONFIRM' && seenAt === undefined && !answered && ask.look !== 'NOT_TAKEN') {
+      return err(400, 'COMMERCE_REQUEST_INVALID', { fields: ['provider_created_at'] });
+    }
+    const shown = ask.look === 'FOUND' ? (ask.madeAt ?? AT) : null;
+    const result =
+      action === 'REPEAT'
+        ? ask.repeat
+        : action === 'CONFIRM' && answered
+          ? ask.repeat
+          : action === 'CONFIRM' && shown !== null && seenAt === shown
+            ? 'RECORDED'
+            : ask.look;
+    if (result === 'NOT_TAKEN' && action !== 'LOOK' && ask.refused === true) ask.ended = true;
+    if (result === 'RECORDED' || (result === 'CONFLICT' && action !== 'LOOK')) {
+      this.closeLost(item, payment, result === 'CONFLICT');
+    }
+    const common = {
+      reconciliation_item_id: id,
+      result,
+      provider_created_at: result === 'FOUND' ? shown : null,
+    };
+    if (inner !== undefined) {
+      return ok({ payment_id: first, ...common } satisfies RecoverCustomerRecordResponse);
+    }
+    const hosted = action === 'REPEAT' && result === 'RECORDED' ? ask.address : undefined;
+    return ok({
+      payee_organization_id: ask.companyId ?? NIL,
+      ...common,
+      onboarding:
+        hosted === undefined ? null : { url: hosted, valid_until: '2026-12-25T11:00:00.000Z' },
+    } satisfies RecoverPayeeAccountResponse);
+  }
+
+  /** A stored record closes the item; two different answers replace it with one that says so. */
+  private closeLost(item: StubItem, payment: StubPayment | undefined, conflict: boolean): void {
+    const closed: StubItem = {
+      ...item,
+      status: 'RESOLVED',
+      resolved_by_user_id: ME_ID,
+      resolved_at: AT,
+      version: item.version + 1,
+    };
+    this.counter += 1;
+    const replacement = stubItem(this.counter, { kind: 'PROVIDER_ANSWER_CONFLICT' });
+    const items = (all: readonly StubItem[]): StubItem[] => [
+      ...all.map((i) => (i === item ? closed : i)),
+      ...(conflict ? [replacement] : []),
+    ];
+    if (payment === undefined) this.looseItems = items(this.looseItems);
+    else payment.reconciliation_items = items(payment.reconciliation_items);
+    const ask = this.lost.get(item.id);
+    if (conflict && ask !== undefined) this.lost.set(replacement.id, { ...ask });
   }
 
   /** What the server does after its answer: the safety reads, then the provider. */
@@ -549,11 +689,13 @@ export class PaymentStub {
     }
     const item = this.looseItems.find((i) => i.id === id);
     if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
-    if (!item.kind.startsWith('UNMATCHED_')) return refused('NOT_UNMATCHED');
+    const ask = this.lost.get(id);
+    if (!item.kind.startsWith('UNMATCHED_') && ask === undefined) return refused('NOT_UNMATCHED');
     if (fields.expected_version !== item.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: item.version });
     }
     if (item.status !== 'OPEN') return refused('RESOLVED');
+    if (ask !== undefined && !mayClose(ask)) return refused('INTENT_OPEN');
     const closed: StubItem = {
       ...item,
       status: 'RESOLVED',
@@ -580,6 +722,10 @@ export class PaymentStub {
     if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
     if (fields.expected_version !== item.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    const ask = this.lost.get(id);
+    if (ask !== undefined && !mayClose(ask)) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'INTENT_OPEN' });
     }
     if (item.difference.amount_minor !== 0 && this.amountDiffers(payment)) {
       return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'AMOUNT_DIFFERS' });

@@ -2,6 +2,7 @@ import type { StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-clie
 import { describe, expect, it } from 'vitest';
 
 import {
+  COMPANY_ID,
   ITEM_ID,
   OPERATION_ID,
   PAYMENT_ID,
@@ -22,7 +23,7 @@ import { type HeldRelease, createReleaseKeys } from '../../lib/payments/release-
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { ASKED, type PaymentContext, confirmed } from './payment-forms';
-import { CloseUnmatchedForm, ItemTable } from './payment-list';
+import { CloseUnmatchedForm, CompanyItem, ItemTable } from './payment-list';
 import { PaymentNotice } from './payment-notice';
 import { PaymentBody } from './payment-workbench';
 import { PayoutBody } from './payout-workbench';
@@ -540,5 +541,92 @@ describe('the lists and the notice', () => {
     for (const id of [data.payer_user_id, data.payee_organization_id, data.work_order_id]) {
       expect(text).not.toContain(id);
     }
+  });
+});
+
+describe('a lost customer record or company account (section 4c)', () => {
+  const unclear = item({ kind: 'PROVIDER_OUTCOME_UNKNOWN', version: 2 });
+  const created = payment({
+    state: 'CREATED',
+    authorizations: [],
+    reconciliation_items: [unclear],
+  });
+
+  it('on the payment: only looking is offered at first, beside closing, and it says that none proves nothing', () => {
+    const markup = paymentPage(created);
+    expect(actions(markup)).toEqual([`look-${ITEM_ID}`, `close-${ITEM_ID}`]);
+    expect(markup).toContain('If none is found, that does not prove that none was made.');
+    expect(markup).toContain('The answer about a customer record was lost');
+    expect(markup).toContain('Send it again first');
+    const reader = paymentPage(created, { permissions: ['payment.staff-read', 'payee.onboard'] });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+  });
+
+  it('another unclear item of a payment keeps its own way', () => {
+    const asked = payment({
+      state: 'CAPTURE_PENDING',
+      reconciliation_items: [unclear],
+      intents: [intent({ reconciliation_item_id: ITEM_ID })],
+    });
+    expect(actions(paymentPage(asked))).toEqual([`ask-${OPERATION_ID}`]);
+  });
+
+  const listed = (kind: string) => ({
+    id: ITEM_ID,
+    kind,
+    status: 'OPEN' as const,
+    difference: usd(0),
+    detected_at: '2026-12-20T12:00:00.000Z',
+    version: 1,
+    payment_id: null,
+    payout_id: null,
+    payee_organization_id: COMPANY_ID,
+  });
+  const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
+    show((context) => (
+      <CompanyItem
+        item={listed(kind)}
+        companyId={COMPANY_ID}
+        only
+        context={context}
+        mayOnboard={mayOnboard}
+        mayClose={mayClose}
+        onRecorded={() => ''}
+      />
+    ));
+
+  it('on the list: the company is named, and each key shows its own actions', () => {
+    const both = company('PROVIDER_OUTCOME_UNKNOWN', true, true);
+    expect(actions(both)).toEqual([`look-${ITEM_ID}`, `close-${ITEM_ID}`]);
+    expect(both).toContain(COMPANY_ID);
+    expect(both).not.toContain('data-testid="not-your-action"');
+    const onboard = company('PROVIDER_OUTCOME_UNKNOWN', true, false);
+    expect(actions(onboard)).toEqual([`look-${ITEM_ID}`]);
+    expect(onboard).toContain('data-testid="not-your-action"');
+    expect(actions(company('PROVIDER_OUTCOME_UNKNOWN', false, true))).toEqual([`close-${ITEM_ID}`]);
+  });
+
+  it('two answers about a company are never looked for again, and go to the commerce lead', () => {
+    const markup = company('PROVIDER_ANSWER_CONFLICT', true, true);
+    expect(actions(markup)).toEqual([`close-${ITEM_ID}`]);
+    expect(markup).toContain('tell the commerce lead');
+    expect(markup).not.toContain('payout again');
+  });
+
+  it('the table says which company, and where to handle it', () => {
+    const table = (mayClose: boolean, mayOnboard: boolean, kind = 'PROVIDER_OUTCOME_UNKNOWN') =>
+      show(() => (
+        <ItemTable
+          data={{ items: [listed(kind)], truncated: false }}
+          mayClose={mayClose}
+          mayOnboard={mayOnboard}
+        />
+      ));
+    expect(table(false, true)).toContain('The answer about a company’s account was lost');
+    expect(table(false, true)).toContain(`About company ${COMPANY_ID.slice(0, 8)}`);
+    expect(table(false, true)).toContain('Handle it below');
+    expect(table(false, false)).toContain('not handle it');
+    expect(table(false, true, 'PROVIDER_ANSWER_CONFLICT')).toContain('not handle it');
   });
 });

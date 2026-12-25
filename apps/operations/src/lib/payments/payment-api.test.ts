@@ -30,6 +30,8 @@ import {
   reasonToSend,
   reconcilePayment,
   reconcilePayout,
+  recoverCustomerRecord,
+  recoverPayeeAccount,
   refundPayment,
   releasePayout,
   retryDeclinedCapture,
@@ -321,5 +323,70 @@ describe('asking for a refund again (D-15)', () => {
     const { deps, asker } = await setup([problem(409, 'VERSION_CONFLICT', { current_version: 4 })]);
     const result = await refundPayment(deps, asker, PAYMENT_ID, 3, fifty(), 'why');
     expect(result.ok ? undefined : result.refusal).not.toHaveProperty('earlier');
+  });
+});
+
+describe('a lost customer record or company account (section 4c, L-4)', () => {
+  const MADE = '2026-12-20T09:59:58.123Z';
+  const customer = (result: string) =>
+    ok({
+      payment_id: PAYMENT_ID,
+      reconciliation_item_id: ITEM_ID,
+      result,
+      provider_created_at: null,
+    });
+
+  it('sends the item’s version, the step and the reason, the time only to confirm, and no key', async () => {
+    const { deps, seen, items } = await setup([
+      customer('NONE'),
+      customer('RECORDED'),
+      ok({ result: 'STILL_UNCLEAR' }),
+      ok({ result: 'RECORDED' }),
+    ]);
+    await recoverCustomerRecord(deps, PAYMENT_ID, ITEM_ID, 2, { action: 'LOOK' }, 'Lost');
+    await recoverCustomerRecord(
+      deps,
+      PAYMENT_ID,
+      ITEM_ID,
+      2,
+      { action: 'CONFIRM', createdAt: MADE },
+      'Seen',
+    );
+    await recoverPayeeAccount(deps, ITEM_ID, 4, { action: 'REPEAT' }, 'None found');
+    // the request has its answer: there is no time to send
+    const confirm = { action: 'CONFIRM', createdAt: null } as const;
+    await recoverPayeeAccount(deps, ITEM_ID, 4, confirm, 'Answered');
+    const path = `${PAYMENT}/reconciliation-items/${ITEM_ID}/customer-record`;
+    expect(seen.map((r) => [r.method, r.url, r.body])).toEqual([
+      ['POST', path, { expected_version: 2, action: 'LOOK', reason: 'Lost' }],
+      [
+        'POST',
+        path,
+        { expected_version: 2, action: 'CONFIRM', reason: 'Seen', provider_created_at: MADE },
+      ],
+      [
+        'POST',
+        `${BASE}/reconciliation-items/${ITEM_ID}/payee-account`,
+        { expected_version: 4, action: 'REPEAT', reason: 'None found' },
+      ],
+      [
+        'POST',
+        `${BASE}/reconciliation-items/${ITEM_ID}/payee-account`,
+        { expected_version: 4, action: 'CONFIRM', reason: 'Answered' },
+      ],
+    ]);
+    expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(items.size).toBe(0);
+  });
+
+  it.each([
+    ['a lost connection', 'lost' as const],
+    ['a server that failed', problem(503, 'SERVICE_UNAVAILABLE')],
+    ['a busy server', problem(429, 'RATE_LIMITED')],
+  ])('%s: never sent again by itself', async (_, first) => {
+    const { deps, seen } = await setup([first, ok({ result: 'RECORDED' })]);
+    const result = await recoverPayeeAccount(deps, ITEM_ID, 1, { action: 'REPEAT' }, 'None found');
+    expect(result.ok).toBe(false);
+    expect(seen).toHaveLength(1);
   });
 });

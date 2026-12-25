@@ -5,18 +5,29 @@ import {
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ReconciliationItemListResponse,
+  type RecoverCustomerRecordResponse,
+  type RecoverPayeeAccountRequest,
+  type RecoverPayeeAccountResponse,
   type ResolveReconciliationItemResponse,
   type ResolveUnmatchedReconciliationItemResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
+  createCorrelation,
   createIntent,
 } from '@fixora/api-client';
 import type { Money } from '@fixora/money';
 
-import { type DispatchDeps, keyed, readCall, submitCommand } from '../dispatch/dispatch-api';
+import {
+  type DispatchDeps,
+  isExpiredForCommand,
+  keyed,
+  readCall,
+  submitCommand,
+} from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
-import { type PaymentRefusal, mayHaveActed, paymentRefusalOf } from './refusals';
+import type { LostSubject } from './lost-records';
+import { type PaymentRefusal, mayHaveActed, paymentRefusalOf, recoveryRefusalOf } from './refusals';
 import type {
   HeldRefund,
   HeldRelease,
@@ -370,3 +381,72 @@ export const askReleaseAgain = (
   held: HeldRelease,
 ): Promise<PaymentResult<PayoutCommandResponse>> =>
   sendRelease(deps, asker, payoutId, held, held.key);
+
+/** One step about a lost record: look for it, confirm the one that was found, or send again (L-2). */
+export type Recovery =
+  | { readonly action: 'LOOK' | 'REPEAT' }
+  /** `createdAt` is the time the last look answered, sent back as it came; null when the request has its answer. */
+  | { readonly action: 'CONFIRM'; readonly createdAt: string | null };
+
+const recoveryBody = (
+  recovery: Recovery,
+  itemVersion: number,
+  reason: string,
+): RecoverPayeeAccountRequest => ({
+  expected_version: itemVersion,
+  action: recovery.action,
+  reason,
+  ...(recovery.action === 'CONFIRM' && recovery.createdAt !== null
+    ? { provider_created_at: recovery.createdAt }
+    : {}),
+});
+
+/**
+ * One press is one request (L-4). These operations take no `Idempotency-Key`, so nothing is kept and no
+ * lost answer is asked for again by itself: a second send could lose a company's setup address without
+ * anyone knowing. Only an expired credential, refused before anything was read, is renewed.
+ */
+async function askOnce<T>(
+  deps: PaymentDeps,
+  subject: LostSubject,
+  send: (correlationId: string) => Promise<ApiResult<T>>,
+): Promise<PaymentResult<T>> {
+  const { correlationId } = createCorrelation();
+  const answer = await deps.session.withRenewal(() => send(correlationId), isExpiredForCommand);
+  return answer.ok
+    ? { ok: true, data: answer.data, replayed: false }
+    : { ok: false, refusal: recoveryRefusalOf(answer.failure, subject) };
+}
+
+/** A homeowner's lost customer record, at the ITEM's version (G-COM-002-9); it moves no money. */
+export const recoverCustomerRecord = (
+  deps: PaymentDeps,
+  paymentId: string,
+  itemId: string,
+  itemVersion: number,
+  recovery: Recovery,
+  reason: string,
+): Promise<PaymentResult<RecoverCustomerRecordResponse>> =>
+  askOnce(deps, 'customer', (correlationId) =>
+    deps.api.call('recoverCustomerRecord', {
+      params: { paymentId, reconciliationItemId: itemId },
+      body: recoveryBody(recovery, itemVersion, reason),
+      correlationId,
+    }),
+  );
+
+/** A company's lost account, from its item alone (G-COM-002-11 b). The answer may carry a secret (L-6). */
+export const recoverPayeeAccount = (
+  deps: PaymentDeps,
+  itemId: string,
+  itemVersion: number,
+  recovery: Recovery,
+  reason: string,
+): Promise<PaymentResult<RecoverPayeeAccountResponse>> =>
+  askOnce(deps, 'company', (correlationId) =>
+    deps.api.call('recoverPayeeAccount', {
+      params: { reconciliationItemId: itemId },
+      body: recoveryBody(recovery, itemVersion, reason),
+      correlationId,
+    }),
+  );
