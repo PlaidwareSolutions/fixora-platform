@@ -225,6 +225,8 @@ export class PaymentStub {
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** The same about a charge or a hold whose request was closed. */
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** The tries to charge carried different fees: the server lets nobody record the charge. */
+  feesDiffer = false;
   /** Something reported the refund as paid: it is not sent again. */
   refundReportedPaid = false;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
@@ -733,6 +735,7 @@ export class PaymentStub {
     const judged = payment.reconciliation_items.some(
       (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolved_by_user_id === ME_ID,
     );
+    if (charge && this.feesDiffer) return refused('FEES_DIFFER');
     if (judged) return refused('SECOND_PERSON_NEEDED');
     payment.version += 1;
     payment.state = charge ? 'CAPTURED' : 'AUTH_FAILED';

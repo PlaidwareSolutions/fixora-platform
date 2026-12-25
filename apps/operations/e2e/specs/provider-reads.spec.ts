@@ -201,6 +201,28 @@ for (const [kind, found, shown, effect, after, state] of [
   });
 }
 
+test('a charge tried with different fees: said before the click, refused in words, and nothing is recorded', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = waiting('charge');
+  ps.requestRead = 'SUCCEEDED';
+  ps.feesDiffer = true;
+  await open(page, ps);
+  await review(page, 'charge-check');
+  await askAndRefresh(page, 'charge-check');
+  await expect(await review(page, 'charge-confirm')).toContainText(
+    'more than once with different Fixora fees, nobody can record it here yet',
+  );
+  await press(page, 'charge-confirm');
+  await expect(refusal(page)).toContainText('Fixora cannot tell which fee was taken');
+  await expect(refusal(page)).toContainText('Tell the commerce lead');
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  await expect(page.getByTestId('done')).toHaveCount(0);
+  expect(ps.payment(1)).toMatchObject({ state: 'CAPTURE_PENDING', version: 6, capture: null });
+  expect(ps.violations).toEqual([]);
+});
+
 test('a read that settles nothing offers no confirmation, only the question again', async ({
   page,
 }) => {
