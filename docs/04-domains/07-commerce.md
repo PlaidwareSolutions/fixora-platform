@@ -736,7 +736,7 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Section 15.** `payment.refund.retry`: the reason, both refund ids, both operation ids, the item closed and the policy version.
 - **Section 17: a late report.** When a refund the provider declined is then reported as paid, or as unclear, a person gets an item of its own, also while the declined one is open. If the refund was `FAILED` it becomes `REQUESTED` and counts again, in the same transaction. Nothing else is applied.
 - **Payouts are unchanged.** Any refund, a failed one too, still blocks the payout.
-- **Not decided.** No command settles a refund that counts again, or a new one that was not sent (G-COM-005-13).
+- **Not decided.** No command settles a refund that counts again (G-COM-005-13). A new one that was not sent: see the amendment on withdrawing it.
 
 # Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
 
@@ -769,3 +769,16 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: a refund that was never sent may be withdrawn (G-COM-005-13; sections 7, 15 and 17)
+
+**Status: in force for test money only; looked at again before live keys.** The recommended options, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Implementation record: `docs/implementation/FIX-COM-005-plan.md`. The text above is unchanged; this amendment adds to it.
+
+- **The case.** Staff send a declined refund again. Before the new one leaves, a report says that the first one was paid, so Fixora does not send it. Until now it kept counting for good, and that amount could not be refunded again.
+- **Section 7, Command contract.** `WithdrawUnsentRefund` (Mutation): a staff member with two factors within 15 minutes and a reason, never the payer and never a member of the company the payment pays, withdraws a refund that was never sent. Route `POST /api/v1/manage/payments/{paymentId}/refunds/{refundId}/withdraw`, permission `payment.refund`. The refund becomes `FAILED`, stops counting, and its open item is closed. The provider is not asked. No job, consumer or sweep withdraws one. Refused:
+  - when a call was ever made for it, whatever came of it (`REFUND_SENT`);
+  - when anything reported it as paid (`REFUND_REPORTED_PAID`);
+  - while its request is still open, because it may be sent at any moment (`REFUND_REQUEST_OPEN`);
+  - when it is completed, replaced or withdrawn already (`REFUND_NOT_REQUESTED`).
+- **Section 15.** `payment.refund.withdraw`: the reason, the refund id, the operation id and the item closed.
+- **Section 17: at the same moment.** The request is locked before the payment, as for a send. Either the send's record is seen and the withdrawal is refused, or the request is closed and nothing can be sent any more. A report about a withdrawn refund makes it count again, as for any failed one.

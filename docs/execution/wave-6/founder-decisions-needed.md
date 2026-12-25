@@ -1087,9 +1087,9 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 1. **Not proven.** Whether the provider can still pay a refund whose request it declined. Try it in the sandbox: a refused refund, its status later, and every event about it. If it can, sending it again risks paying twice. The provider also lists a refund as pending first and may report its failure later. Such a report is no proof under the rule, so that refund cannot be sent again; whether it should be is part of this check.
 2. **A failed refund that was paid after all.** It counts again and a person has an item. No command records it as completed, so the payment's state does not show it.
-3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and keeps counting. No command withdraws it, so that amount cannot be refunded again.
+3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and keeps counting. No command withdraws it, so that amount cannot be refunded again. **Built 2026-12-24:** `WithdrawUnsentRefund`, for test money.
 
-**Now (fails closed):** in cases 2 and 3 less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
+**Now (fails closed):** in case 2, and in case 3 until staff withdraw it, less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

@@ -582,6 +582,19 @@ describe('FIX-COM-005 the Commerce authorization matrix (25 routes x 16 actor ki
       allow: { who: ['staff'], status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
+      // G-COM-005-13: a staff member withdraws a refund that was never sent
+      operationId: 'withdrawUnsentRefund',
+      permission: 'payment.refund',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/refunds/${randomUUID()}/withdraw`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix refund withdraw' }),
+      // never a member of the payee company, as a confirmation: staffPayeeMember is denied
+      allow: { who: ['staff'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' },
+    },
+    {
       operationId: 'reconcilePayment',
       permission: 'payment.reconcile',
       staff: true,
@@ -775,7 +788,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (25 routes x 16 actor ki
 
   test('the inventory: the matrix covers exactly the 25 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(25);
+    expect(ROWS).toHaveLength(26);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

@@ -221,7 +221,21 @@ const BY_DETAIL: Readonly<
         'That refund is not on record for this payment',
         `Tell the commerce lead. ${NOTHING}`,
       ),
-      REFUND_NOT_REQUESTED: entry('refetch', 'That refund was never asked for', NOTHING),
+      REFUND_NOT_REQUESTED: entry(
+        'refetch',
+        'That refund is not waiting any more',
+        `It was paid, replaced or withdrawn already. ${NOTHING}`,
+      ),
+      REFUND_SENT: entry(
+        'refetch',
+        'This refund was sent to the provider',
+        `Only a refund that was never sent can be withdrawn. The customer may have the money. ${NOTHING}`,
+      ),
+      REFUND_REQUEST_OPEN: entry(
+        'refetch',
+        'This refund may still be sent',
+        `It is waiting to go to the provider. Look again in a few minutes. ${NOTHING}`,
+      ),
       FULL_REFUND_FROM_CAPTURED: entry(
         'keep',
         'The whole charge cannot be refunded in one step',

@@ -323,9 +323,15 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
   });
 
   test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
-    for (const pattern of [/\bretryDeclinedRefund\s*\(/, /\bfailRefund\s*\(/]) {
-      expect(naming(pattern), String(pattern)).toEqual(['commands/refund-retry.ts']);
-    }
+    expect(naming(/\bretryDeclinedRefund\s*\(/)).toEqual(['commands/refund-retry.ts']);
+    // G-COM-005-13: a refund also fails when a person withdraws one that was never sent
+    expect(naming(/\bfailRefund\s*\(/)).toEqual([
+      'commands/refund-retry.ts',
+      'commands/refund-withdraw.ts',
+    ]);
+    expect(find('commands/refund-withdraw.ts').text).toMatch(
+      /withdrawUnsentRefund\(payment, \{\s*actor: personOf\(actor\),/,
+    );
     expect(find('commands/refund-retry.ts').text).toMatch(
       /retryDeclinedRefund\(payment, \{\s*actor: personOf\(actor\),/,
     );

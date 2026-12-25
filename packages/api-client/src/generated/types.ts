@@ -2944,6 +2944,12 @@ export type RetryDeclinedRefundRequest = {
   readonly reason: string;
 };
 
+/** A refund that was never sent, withdrawn (G-COM-005-13): the version read and a reason recorded in the audit. */
+export type WithdrawUnsentRefundRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
@@ -5897,6 +5903,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; readonly refundId: string; };
     readonly query: undefined;
     readonly body: RetryDeclinedRefundRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly withdrawUnsentRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: WithdrawUnsentRefundRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getPayoutAsStaff: {

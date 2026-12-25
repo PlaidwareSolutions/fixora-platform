@@ -565,3 +565,15 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 **Tests:** `refund-retry.integration` (24): the new refund; what still counts; each refusal; two staff members, a second refund, and a report at the same moment; what the database refuses.
 
 **Broken by hand, each caught and restored (19).** Sent more than once; any answer as proof; reports not read, or read only when joined; the chain; open items; the same person after a conflict; no check before the call; the payment not locked there; a paid report that does not count again, is kept under the declined item, or opens an item each time; a failed refund that still counts; the company; the declined item left open; the version not read again; the payer sees both; the new status published; the old refund not named. **Not caught, on their own (3).** In the chain, reading the reports and reading the status each cover for the other; without both, two tests fail. The refusal while a reported dispute waits has no test here: the first refund is already refused then, so the case cannot be set up in order.
+
+## A refund that was never sent may be withdrawn (G-COM-005-13, 2026-12-24, its own pull request)
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| W-1 | Which refunds | Only one whose request is closed and that has no call record. "Never sent" is read from the call record, not from the kind of alert |
+| W-2 | A request still open | Refused. It is sent, or stopped, by itself; a second way to stop it would race with the send for no gain |
+| W-3 | What it becomes | `FAILED`, as a refund that was replaced. No migration, no new state |
+| W-4 | Locks | The request, then the payment. The claim writes its call record before it locks the request, and is undone when the request is closed |
+| W-5 | In which states | Also `REFUNDED` and `DISPUTED`, where the refund can be left over |
+
+**Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (7): the result and its audit; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
