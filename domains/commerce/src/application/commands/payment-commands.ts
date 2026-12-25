@@ -75,7 +75,7 @@ export interface PaymentCommandData {
   readonly [record: string]: unknown;
 }
 
-async function respond(
+export async function respond(
   runtime: CommerceRuntime,
   tx: Transaction,
   outcome: CommandResult<unknown>['outcome'],
@@ -113,7 +113,7 @@ async function respond(
 }
 
 /** Records the intent under a fresh operation id, in the command's transaction (ADR-0019 PC-4). */
-async function recordIntent(
+export async function recordIntent(
   runtime: CommerceRuntime,
   tx: Transaction,
   input: Omit<NewProviderCallIntent, 'operationId' | 'askedAt'> & {
@@ -337,7 +337,7 @@ const policyNotConfigured = (policy: string): AppError =>
  * changed); any other failure is the retryable port error, never a pass (S6). Returns the decided
  * version's number and values on an allow.
  */
-async function decidePolicy(
+export async function decidePolicy(
   runtime: CommerceRuntime,
   policyName: string,
   payment: Payment,

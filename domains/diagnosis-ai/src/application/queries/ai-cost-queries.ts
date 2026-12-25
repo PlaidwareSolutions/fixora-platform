@@ -24,7 +24,7 @@ export interface AiCostResponse {
   /** Exclusive. */
   readonly period_end: string;
   readonly currency: 'USD';
-  /** Billed provider answers recorded in the month. */
+  /** Billed provider answers of the month; a label read counts in the month its photo was sent. */
   readonly calls: number;
   /** Those with no price: their cost is unknown and is not in `cost_micro_usd`. */
   readonly unpriced_calls: number;

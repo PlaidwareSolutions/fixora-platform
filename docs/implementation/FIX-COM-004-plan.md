@@ -502,6 +502,76 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 
 **Pointer (2026-12-02): `RetryFailedPayout` built by FIX-COM-002 Part 10** as a staff command, not a job (owner decision 2026-12-02: a staff member retries, nothing retries by itself).
 
+# Completion evidence (2026-12-24)
+
+**FIX-COM-004 is DONE with this pull request.** This part lists the proof of each of the 16 acceptance boxes, first read test by test at `main` `dcf42524a`. All 16 are ticked, each proven by a named test on `main` or in this pull request. The last three were box 5 (#818), box 11 (#838) and box 13 (#837), read at `main` `89442d066` on 2026-12-25. **DONE is for test money only:** nothing here is proven against a real provider, and "What must be settled before live keys" below stays open.
+
+Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.integration`, **P** `payouts.integration`, **PS** `provider-sweep.integration`, **PW** `provider-webhook.integration`, **D** `dispute-facts.integration`, **S** `sweep.integration`, **SRC** `sources.test`, **U** `unmatched-items.integration`, **PCR** `payout-creation.integration` (all in `domains/commerce/src/application/commands/`); **WE** `commerce-events.integration`, **WW** `commerce-worker.integration` (`apps/worker/src/`); **WH** `payments-webhook.integration`, **WC** `payments-webhook-commerce.integration`, **M** `commerce-matrix.integration` (`apps/api/src/`); **PC** `calls.integration`, **R** `restore.integration` (`platform/payments/src/`).
+
+| # | Box | State | Proof, and what is missing |
+| --- | --- | --- | --- |
+| 1 | Each event is written with its state change | **Ticked** | WE, for all 15 events, through the real outbox and dispatcher: undone after the event was written, nothing is stored or published, and the same change then works again; saved, it is published once and is valid. E: a failing event leaves no payment, hold or audit row. The reconciliation event has a case for version 1 and for version 2 |
+| 2 | Duplicate, re-signed and out-of-order webhooks | **Ticked** | WH and WC over HTTP: a repeat and a re-signed changed body record nothing more; a bad signature is refused. M "Part 2b over HTTP" and D: the same with a change of state. Out of order: PW "a webhook ahead of its call is HELD", PS "the oldest fact first", P "a paid report before the created one", D "reports that arrive after the closing". **Limit:** two answers of the provider that contradict each other were lost until #815 (on `main` since 2026-12-25) kept them (G-COM-002-13); that is no duplicate, re-signed or late webhook |
+| 3 | A consumed event delivered twice changes nothing | **Ticked** | CN: `CLAIM_OPENED`, `CLAIM_CLOSED`, `WORK_COMPLETED` and `CUSTOMER_SIGNED_OFF` twice; the other three write nothing at all (CN, CU). WW: claims delivered twice through the real router |
+| 4 | An open claim holds the payout; its close lifts only that hold | **Ticked** | CN and WW: two claims on one job, one closed, the other still holds; a close before its open. P: an open claim makes the payout not eligible, and refuses the release and the retry |
+| 5 | Each job is documented, with an Ops escalation | **Ticked** | The next table documents each job, and each one that can fail for good tells a person by an item. The last one missing was the payout evaluation: on `main` since #818 (2026-12-25), P "FIX-COM-004: an evaluation that keeps failing reaches a person". The evaluation also runs as the job of the worker itself, over a real payout and with the real Trust & Risk instead of a stand-in: `apps/worker/src/commerce-events.integration.test.ts` "G-COM-004-11" (#860). Before #860 that domain refused the job's own actor, so the job could never put a payout that was ready on hold; staff could, by hand |
+| 6 | The W6-C6 hand-offs | **Ticked** | Closed or handed on with a reason: the Commerce specification, amendment "Cross-domain hand-offs (W6-C6)" (no `PAYMENT_AUTHORIZED` consumer, because authorization is no prerequisite to work; no erasure of Commerce rows), and the Supply specification, amendment FIX-RISK-009 (`CLAIM_OPENED` has no effect there; OD-RISK-009-02). Commerce reports what it keeps on an erasure: `commerce-held-report.integration` |
+| 7 | Scope events at version 2; never a recomputed total | **Ticked** | CU: both consumers read version 2 only and read no field. The price comes from the facade: `commands.integration` "the ask holds exactly the approved price". An unknown version is refused and recorded: `apps/worker/src/consumers.integration`, "AC-07" |
+| 8 | The recorder writes the event and applies the fact in the receipt's transaction | **Ticked** | PW: the row holds the provider's event id and time; "a receipt rolled back keeps nothing"; "the pending-then-final flow applies". SRC: the recorder opens no transaction |
+| 9 | Held facts | **Ticked** | Waits without an item: PW "HELD" and PS "a fact still held waits within the margin, then is handed to a person as an item that names no payment (G-COM-004-9)". Joins once its call answered, `ALREADY_APPLIED` when it agrees: PS. Disagreeing: an item, PS "review B-1: a held fact contradicting the call answer" |
+| 10 | The sweep `ReconcilePayments` | **Ticked** | S "a call answered before a crash is applied from its record"; PS for held facts and unknown calls; WW: the provider half runs on the `payments` queue. **Limit:** the half that reads only Fixora's own record runs on the ordinary scheduler (P3-D1); ADR-0019 PC-11 asks for the queue only for work that calls the provider |
+| 11 | A refund or reversal made on the provider's dashboard always reaches a person | **Ticked** | None is recorded by itself, and each opens one item. A refund: PW "a refund made on the provider dashboard" and U "row 1". A payout taken back from the contractor's bank: U "box 11: a payout taken back on the dashboard, its creation and then its end, is one item for a person; nothing moves". A card hold cancelled there: PW "FIX-COM-004 box 11: a hold cancelled on the dashboard is one item on its payment; the payment stays as it is". How the Stripe adapter reads these events: `platform/payments-stripe/src/verifier.test.ts` (#838; ADR-0021, amendment 2026-12-25). **Limits:** the events are written after Stripe's documentation, not seen from Stripe. A hold that Stripe itself ends after about 7 days is only acknowledged; it is no act of a person (G-COM-006-1) |
+| 12 | A lost settlement is run again | **Ticked** | PS "a lost settlement is run again from the recorded fact"; PC "the settlement from a recorded event is idempotent" (`NOT_OPEN` the second time) |
+| 13 | Never a new operation over a recorded step | **Ticked** | The sweeps send nothing (SRC). The lead's note allows a new operation after a **proven** failure, and `main` now asks for that proof. A payout retry waits until the earlier payout is settled (G-COM-002-19, #837): P "a failure is reported while the call has not answered ...: no second payout is asked for or sent" and "a lost call that was sent twice stays undecided". A second hold, raise or refund while the first may still succeed is refused (#803): `second-request.integration`, for each of the three, at the request and again before the send. A second try of a charge needs the call's own decline: `capture-retry.integration` |
+| 14 | A held capture or raise without Fixora's id | **Ticked** | It never joins by its reference alone: PC "second review Maj2"; R "condition 2: a capture without the echoed operation id". It becomes an item: U "row 2", for a capture and for a raise |
+| 15 | The sweep before the webhook address | **Ticked** | The three duties of the sweep are on `main` (boxes 10 and 12), and the address is off: `composition/payments.test` "unselected ... no webhook route"; `scripts/railway/manifest.test.mjs` "the payment provider ships merged and off" |
+| 16 | The writer and the sweep before any provider | **Ticked** | `compose-guard.test`: a provider without the outbox is refused. E and S: each applied answer has one audit row under a registered system actor. S: a call never sent, an answer never applied and a lost answer; nothing is sent |
+
+**The jobs (box 5).** Idempotency is the same rule everywhere: each piece of work locks its record and is written once.
+
+| Job | Retry | Terminal failure | Who hears of it |
+| --- | --- | --- | --- |
+| `ProcessProviderWebhook` (inside the webhook's own transaction) | The provider sends again; the sweep repeats a lost settlement | The receipt is undone and nothing is kept | A reconciliation item, or for a report that matches no payment the next job |
+| `ReconcilePayments`, own record | The next run | One failed attempt hands the request, for a payment or for a payout, to a person (`SWEEP_ADVANCE_FAILED`). An item that cannot be written is tried again | An item (payout half: P "FIX-COM-004: a release the sweep cannot advance") |
+| `ReconcileProviderFacts`, on the `payments` queue | The next slot; at most three reads of one call, an hour apart; five tries for a kept dispute | `SWEEP_FAILED`; a dispute gets `DISPUTE_NOT_RECORDED` | An item, also for a report that matches no payment (U rows 1 to 8). A dispute whose charge Fixora does not know gets its item after a day |
+| `CreateCapturePayouts`, same queue | Every run for 24 hours. When only the card fee could not be read, every run after that too | `PAYOUT_NOT_CREATED` | An item. For an unreadable fee, a later read that succeeds sets the payout up, and an item closed too early opens again (PCR "rule E"). In the other cases no command creates the payout (G-COM-005-9) |
+| `EvaluatePayouts`, same run as `ReconcilePayments` | The next run, also after the item is open | None: it tries again without end, and the run is reported as `partial` | One `SWEEP_ADVANCE_FAILED` item that names the payout, after five counted failures in a row, at least 30 minutes apart (#818). The count is kept in memory, so a restart of the worker starts it again |
+| `ReleaseEligiblePayouts` | Not built: a person releases each payout (OD-W6-07 option A) | | |
+| Key expiry (`COMMERCE_AGGREGATE_OPERATION_RETENTION`, Part 4) | The next run; rows another transaction holds are skipped | None of its own: a key that stays is harmless | The run's record, as for every expiry job |
+| `RetryFailedPayout` | A staff command, not a job (owner, 2026-12-02) | | |
+
+**Smaller gap, built by nobody.** `ReconcilePayments` reads as `succeeded` when only its payout half failed, or when an item could not be written: `apps/worker` counts `failed` and not `payout_failed`, `handoff_failed` or `payout_handoff_failed`. The item still opens, on this run or a later one, so this does not hold the box.
+
+**Broken by hand (2026-12-24).** Nine rules, one at a time, each caught by a test and restored: a claim's close lifts every hold of the job (box 4); a capture that keeps failing, and a payout release the sweep cannot advance, are handed to nobody (box 5); a held fact is handed over at once, and a report without a payment gets no item (boxes 9, 11, 14); an answered call is not applied by the sweep (box 10); a lost settlement is not run again (box 12); a charge joins by its reference alone (box 14); an applied answer is not audited (box 16). The payout release had no test before; this pull request adds it.
+
+**Run (2026-12-24)**, on `main` `dcf42524a` with the open pull requests #751, #757, #803 (`d006c243c`), #810, #817, #818 (`65d91b3fd`) and #820 merged in locally, so the proofs also hold with them; #803 and #818 changed since: Commerce integration 807 passed and 1 skipped, payments 66, the named worker files 74, the named API files 59, unit and architecture suites 51 of 51 tasks, `manifest.test` 344. The second payout of G-COM-002-19 was seen again with a test that is not kept.
+
+**Run (2026-12-25)**, for box 5, on this branch joined with `main` `6788b2b49`: `payouts.integration` 192 passed.
+
+## Primary flow
+
+| Step | State |
+| --- | --- |
+| 1, fifteen events | Built. All are registered; WE fails when a registered event has no case |
+| 2, seven consumers | Built. Three apply nothing, by decision (D-8) |
+| 3, the webhook | Built, with the test verifier. "Asynchronously" became "in the receipt's transaction" (box 8) |
+| 4, the jobs | Built as in the table; the alert of box 5 is on `main` (#818) |
+| 5, W6-C6 | Closed (box 6) |
+
+## What must be settled before live keys
+
+Beside the entries below: what is still open of G-COM-004-9 (the item for a report that matches no payment names neither the provider's record nor the amount; checklist line Z-37), and the G-COM-002 entries, which are listed in `docs/implementation/FIX-COM-002-plan.md`, section P16-1.
+
+Nothing blocks DONE: FIX-COM-002 is DONE (#768), as are the other requirements this one names as a dependency.
+
+**Blocks live keys, not DONE:** the card hold of a cancelled job, which nothing frees by itself yet (G-COM-004-1; decided by an owner on 2026-12-24, its own pull requests, `docs/implementation/G-COM-004-1-plan.md`; no box asks for it), G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
+
+**Needs an owner's answer:** nothing for DONE. The question whether a contractor may be paid while an unmatched dispute waits is for live money (`docs/implementation/G-COM-004-9-plan.md`, section 4). OD-W6-14 and OD-W6-16 are open and their placeholders hold.
+
+## Can it be DONE without Staging or a Stripe account?
+
+**Yes.** The requirement asks for tests "against the scripted fake and the test verifier", and no box names Staging or a provider account. Box 15 asks for the opposite: the address stays off until the sweep exists.
+
 # Part 4: old operation keys expire (2026-12-24)
 
 **Branch:** `req/FIX-COM-004-key-expiry`, from `origin/main`. **Review tier: HIGH** (it deletes rows in the money schema). No migration, no published contract change, no owner value invented: a part-owner chose the 30 days for this table on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). FD-14 statement 8 names stored HTTP idempotency keys; reading it to cover these was engineering's reading, and the decision replaces it.
@@ -517,7 +587,7 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 
 **Tests.** `commands.integration.test.ts` and `payouts.integration.test.ts` (a refund and a payout replayed after every key is gone: refused, nothing sent), `retention.integration.test.ts` (cutoff, batch, its largest size, oldest first, a row another transaction holds, the oldest overdue key, second run, refused actors), `system-actors.test.ts`, `retention.test.ts` (this class alone is active), `erasure-held-report.test.ts` (the account-deletion report says `EXPIRES`, 30 days), the worker's `bindings.test.ts` and `bootstrap.integration.test.ts`, and the registry's own suites.
 
-**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS.
+**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS. **Later (2026-12-25):** the first two are built and merged; the third was decided, and only its first step (a cancelled job is announced, #753) is on `main`: the card hold is not freed by itself yet. It has its own register entry, G-COM-004-1, and no box asks for it. See "Completion evidence".
 
 # G-COM-004-3: Trust & Risk's own claims before a payout (2026-12-24)
 
