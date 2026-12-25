@@ -1567,7 +1567,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     const minutesFrom = (minutes: number) => new Date(AT.getTime() + minutes * 60_000);
 
     /** A captured payment and its payout; the first report may come before the capture (`early`). */
-    async function withPayout(early?: (send: ReturnType<typeof reports>) => Promise<void>) {
+    async function withPayout(
+      early?: (send: ReturnType<typeof reports>) => Promise<void>,
+      evaluatesTo = early === undefined ? 'HOLD' : 'NOT_ELIGIBLE',
+    ) {
       await drainCaptures();
       const job = seedJob(world);
       const send = reports(job);
@@ -1575,7 +1578,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       if (early !== undefined) await early(send);
       await answered();
       const { evaluated, stateNow } = await payable(job, paymentId, send.charge);
-      expect(evaluated.data.payout.state).toBe(early === undefined ? 'HOLD' : 'NOT_ELIGIBLE');
+      expect(evaluated.data.payout.state).toBe(evaluatesTo);
       const version = async () => (await payoutOf(paymentId))?.version ?? 0;
       const payoutId = evaluated.data.payout.id;
       const asked = async (command: 'releasePayout' | 'retryFailedPayout', userId: string) => {
@@ -1624,7 +1627,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           undefined,
           input.receipt ?? true,
         );
-      return { charge, reference, evt, report };
+      return { job, charge, reference, evt, report };
     }
     /** A staff member closes every open item about the payment (or of one kind), with a reason. */
     async function closeAll(paymentId: string, kind?: string, userId: string = OTHER_STAFF) {
@@ -1932,9 +1935,14 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         return composeFor(db(), world, providers, { outbox }).disputeChecks.run(await ask(ready));
       };
       /** A report received now, and saved only when the returned function is called. */
-      const received = async (ready: Ready, stage: PaymentDisputeStage, minutes: number) => {
+      const received = async (
+        ready: Pick<Ready, 'job' | 'reference' | 'charge'>,
+        stage: PaymentDisputeStage,
+        minutes: number,
+      ) => {
+        const eventId = `evt_${randomUUID().slice(0, 8)}`;
         const verified = await verifiedPaymentWebhook(
-          `evt_${randomUUID().slice(0, 8)}`,
+          eventId,
           paymentWebhookData({
             subject: 'DISPUTE',
             outcome: 'CONFIRMED',
@@ -1945,8 +1953,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           }),
         );
         const { provider } = fake.providers;
-        return async (tx: Transaction) =>
-          app.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
+        return async (tx: Transaction) => {
+          await recordTestWebhookReceipt(tx, provider, eventId);
+          return app.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
+        };
       };
       /** Won, then reported lost, with every item closed: nothing but a check ends it. */
       async function inDoubt() {
@@ -2237,6 +2247,52 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(open.map((i) => i.kind).sort()).toEqual(['DISPUTE_CLOSED', 'PROVIDER_FACT_REFUSED']);
         await closeAll(ready.paymentId);
         await refused(ready);
+      });
+
+      test('the sweep joins a report the check had seen: it takes nothing away, and nobody is told', async () => {
+        const ready = await withPayout(async ({ report }) => {
+          await report('OPENED', OPENED_AT);
+          await report('CLOSED_WON', CLOSED_AT);
+          await report('UPDATED', CLOSED_AT + 5);
+        });
+        const late = await eventRow(`${ready.evt}_3`);
+        await failingSweep(1, lostConnection, 0, late?.id);
+        expect(await sweptOf(`${ready.evt}_3`)).toBeUndefined();
+        expect((await app.queries.getPaymentAsStaff(ready.paymentId)).state).toBe('DISPUTED');
+        await closeAll(ready.paymentId);
+        expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+        const told = await kindsOf(ready.paymentId);
+        await sweepAfter(0);
+        expect(await sweptOf(`${ready.evt}_3`)).toMatchObject({ outcome: 'ALREADY_APPLIED' });
+        expect(await kindsOf(ready.paymentId)).toEqual(told);
+        expect(await shown(ready)).toMatchObject({ finding: 'ALL_WON', allows_payout: true });
+      });
+
+      test('the sweep joins a report the check had not seen (received before the capture, saved after the check): a person is told', async () => {
+        let commit: () => void = () => undefined;
+        const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+        let saving: Promise<unknown> = Promise.resolve();
+        const ready = await withPayout(async (send) => {
+          const save = await received(send, 'UPDATED', CLOSED_AT + 5);
+          await new Promise<void>((saved, failed) => {
+            saving = inTx(async (tx) => {
+              expect(await save(tx)).toMatchObject({ disposition: 'KEPT' });
+              saved();
+              await mayCommit;
+            }).catch(failed);
+          });
+        }, 'HOLD');
+        await ended(ready);
+        await closeAll(ready.paymentId);
+        expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+        commit();
+        await saving;
+        const told = (await kindsOf(ready.paymentId)).length;
+        await sweepAfter(0);
+        const open = (await itemsOf(ready.paymentId)).filter((i) => i.status === 'OPEN');
+        expect(open.map((i) => i.kind)).toEqual(['PROVIDER_FACT_REFUSED']);
+        expect(await kindsOf(ready.paymentId)).toHaveLength(told + 1);
+        expect(await shown(ready)).toMatchObject({ allows_payout: false });
       });
 
       test('a report being saved while the finding is made: the finding waits for it', async () => {

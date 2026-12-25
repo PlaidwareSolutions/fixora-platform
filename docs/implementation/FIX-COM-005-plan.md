@@ -578,6 +578,7 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 | A changed outcome, or an update at the second of the win, ends through the check | "a changed outcome ends through the check ..."; "... ends through the check" (three forms) |
 | A report while the provider is being read | "a report received while the provider is being read" (four forms) |
 | A report between the check and the release | "a report between the check and the release" (three forms); "a report received before the check and saved after it ..." |
+| A payout refused after a check: somebody is always told (review of #826) | "a report during the read ..." (two); "a report that agrees ..., received before the check and saved after its finding" (two forms); "the first closing of a dispute, received before the check ..."; "the sweep joins a report the check had seen", and "... had not seen"; "a report being saved while the finding is made ..." |
 | Asked again just before the payout is sent | "... between the release and the call to the provider: nothing is sent" (three forms) |
 | Two checks at once | "two checks at once: the one that started last decides ..." |
 | Never paid twice | "one payout is sent after a check, and a second release is refused" |
@@ -587,11 +588,13 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 | Who may ask | "who may ask ..."; `apps/api` `commerce-matrix.integration` |
 | The route asks only after its commit, and nobody can send a finding | `apps/api` `routes/commerce.test`, "G-COM-005-5" |
 
-**Broken by hand (36), one at a time, each restored.** 34 were caught at once.
+**Broken by hand (45), one at a time, each restored.** The first 36: 34 were caught at once. Nine more after the review of #826, all caught.
 
 - In the rule: a second dispute refused; one win enough; another dispute's reports counted; any finding stands; a report the check did not see; a later report not judged, of an uncovered dispute, of any stage, or not recorded; the same instant counted as before; the check ignored; an open item ignored; an unknown dispute, a missing one, an empty list, an unread list or a loss ignored.
 - In the command: the payer or a member of the paid company may ask; the version not compared; any payment state; no audit row; a failed read keeps the older answer; a part of a list used; whoever asked may release; the first check decides instead of the last.
 - In the reports: one that names only its dispute not joined; a late one after a check, or a second closing, silent; another dispute's reports compared.
 - In the adapter: a long list read once; a dispute listed twice accepted; only the first page read; any inquiry status taken as closed; a list that never ends accepted; the status of an update dropped.
 
-Two were not caught at first: another dispute's reports compared, and any inquiry status taken as closed. A test was added for each, and the same break is caught now.
+- After the review: the finding made without the payment's lock; a dispute's provider ignored; the finding not corrected for a report during the read; a person told although the payout was refused already; the closing of a win silent; every report counted as seen; the time of the receipt replaced by now; `allows_payout` from the finding alone; the judged report counted twice in the sweep.
+
+Of the first 36, two were not caught at first: another dispute's reports compared, and any inquiry status taken as closed. A test was added for each, and the same break is caught now.
