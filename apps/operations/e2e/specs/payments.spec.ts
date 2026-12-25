@@ -1096,6 +1096,9 @@ test('a dispute that matches no payment: the page and the confirmation warn, and
   await expect(warning).toBeVisible();
   await expect(warning).toHaveRole('status');
   await expect(warning).toContainText('matches no payment');
+  // the item may not be there yet, or be past the end of the list: the page promises neither
+  await expect(warning).toContainText('can take a day to appear');
+  await expect(warning).toContainText('may not show every item');
   const overflow = () =>
     page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;
@@ -1126,7 +1129,7 @@ test('a dispute that matches no payment: the page and the confirmation warn, and
   const step = panel(page, 'payout-release').getByRole('group', { name: /^Confirm: / });
   await expect(step).toBeFocused();
   await expect(step).toHaveAccessibleDescription(
-    /^A dispute that matches no payment is open\..*send \$261\.00/,
+    /^A dispute that matches no payment was reported\..*send \$261\.00/,
   );
   expect(await overflow()).toBe(0);
   await axe(page);

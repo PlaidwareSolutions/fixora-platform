@@ -76,7 +76,7 @@ function evaluated(data: PayoutCommandResponse): string {
 
 /** G-COM-005-7: a warning, never a lock. It comes first in each confirmation that sends the payout. */
 const DISPUTE_FIRST =
-  'A dispute that matches no payment is open. It could be about this payout. Look at it first. ';
+  'A dispute that matches no payment was reported. It could be about this payout. Look at it first. ';
 
 const warnedStatement = (payout: StaffPayoutResponse, statement: string): string =>
   `${payout.unmatched_dispute_open ? DISPUTE_FIRST : ''}${statement}`;
@@ -85,12 +85,14 @@ function UnmatchedDispute() {
   return (
     <div className="notice" role="status" data-testid="unmatched-dispute">
       <p>
-        A dispute that matches no payment is open. It could be about this payout: Fixora cannot
+        A dispute that matches no payment was reported. It could be about this payout: Fixora cannot
         tell. Look at it before you send this payout. If you cannot find out which job it is about,
         ask the commerce lead first. You can still send the payout.
       </p>
       <p>
-        <Link href="/ops/payments">Look at the open items</Link>
+        <Link href="/ops/payments">Look at the open items</Link>. The list starts with the oldest
+        and may not show every item, and the item of a dispute can take a day to appear. If you do
+        not find it there, look for the dispute at the payment provider.
       </p>
     </div>
   );

@@ -1354,14 +1354,21 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       }),
     );
   const DAY = 60 * 24 + 1;
+  /** Ends what earlier tests left: the staff view answers for every report there is. */
+  const quietUnmatched = async () => {
+    await sweepAfter(DAY);
+    const open = await rows<{ id: string; version: number }>(
+      "SELECT id, version FROM commerce.reconciliation_items WHERE kind = 'UNMATCHED_DISPUTE' AND status = 'OPEN'",
+    );
+    for (const left of open) await closeUnmatched(left);
+  };
 
-  test('G-COM-005-7: the staff view of any payout says while an unmatched dispute is open; the release is not stopped', async () => {
+  test('G-COM-005-7: the staff view of any payout says so at once and until the item is closed; the release is not stopped', async () => {
     const openOnes = () =>
       rows<{ id: string; version: number }>(
         "SELECT id, version FROM commerce.reconciliation_items WHERE kind = 'UNMATCHED_DISPUTE' AND status = 'OPEN'",
       );
-    // what the tests before left open would answer for this one
-    for (const left of await openOnes()) await closeUnmatched(left);
+    await quietUnmatched();
     await drainCaptures();
     const job = seedJob(world);
     const { charge } = refs();
@@ -1379,8 +1386,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       stage: 'OPENED',
       amount: usd(500n),
     });
-    expect(await warned()).toBe(false);
-    // an open item of another kind is no dispute; the test writes it
+    // no item yet: that takes a day, and the warning does not wait for it
+    expect(await openOnes()).toHaveLength(0);
+    expect(await warned()).toBe(true);
+    // an item of another kind tells nobody about the dispute; the test writes it
     const other = await inTx(async (tx) =>
       reconciliationRepository.createReconciliationItem(tx, {
         id: randomUUID(),
@@ -1390,8 +1399,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         detectedAt: world.now,
       }),
     );
-    expect(await warned()).toBe(false);
     await closeUnmatched(other);
+    expect(await warned()).toBe(true);
 
     await sweepAfter(DAY);
     expect(await openOnes()).toHaveLength(1);
@@ -1401,7 +1410,78 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect(await warned()).toBe(true);
     await closeUnmatched((await openOnes())[0]);
     expect(await warned()).toBe(false);
+    // the provider reports the same dispute again: nobody has looked at that
+    world.now = new Date(world.now.getTime() + 1000);
+    await dispute(`${unknown.evt}_2`, {
+      reference: unknown.reference,
+      charge: unknown.charge,
+      stage: 'UPDATED',
+      amount: usd(500n),
+    });
+    expect(await warned()).toBe(true);
+    await quietUnmatched();
   });
+
+  test.each([
+    ['names no charge', null, 'CONFIRMED', true],
+    ['the provider declined', 'charge', 'DECLINED', false],
+  ] as const)('G-COM-005-7: a report that %s', async (_name, which, outcome, expected) => {
+    await quietUnmatched();
+    const job = seedJob(world);
+    const { charge } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await answered();
+    const { evaluated } = await payable(job, paymentId, charge);
+    const unknown = refs();
+    await dispute(unknown.evt, {
+      reference: unknown.reference,
+      charge: which === null ? null : unknown.charge,
+      stage: 'OPENED',
+      amount: usd(500n),
+      outcome,
+    });
+    const view = await app.queries.getPayoutAsStaff(evaluated.data.payout.id);
+    expect(view.unmatched_dispute_open).toBe(expected);
+    await quietUnmatched();
+  });
+
+  test.each([false, true])(
+    'G-COM-005-7: a payment gets the dispute (its item was opened: %s): other payouts warn no more, and its own stays refused',
+    async (told) => {
+      await quietUnmatched();
+      await drainCaptures();
+      const other = seedJob(world);
+      const otherRefs = refs();
+      const asked = await captureAsked(other, otherRefs.charge);
+      await asked.answered();
+      const ready = await payable(other, asked.paymentId, otherRefs.charge);
+      const warned = async () =>
+        (await app.queries.getPayoutAsStaff(ready.evaluated.data.payout.id)).unmatched_dispute_open;
+
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const { paymentId, answered } = await captureAsked(job, charge);
+      await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+      if (told) await sweepAfter(DAY);
+      expect(await warned()).toBe(true);
+
+      await answered();
+      const own = await payable(job, paymentId, charge);
+      // before any run joined it, and after
+      for (const joined of [false, true]) {
+        if (joined) await sweepAfter(DAY);
+        expect(await sweptOf(evt)).toEqual(
+          joined ? expect.objectContaining({ outcome: 'APPLIED' }) : undefined,
+        );
+        expect(await warned()).toBe(false);
+        expect((await evaluatedAgain(paymentId))?.reasons).toContain('DISPUTE_RECORDED');
+        await appRejection(own.release());
+      }
+      // the item itself stays with a person
+      const items = await unmatchedOf([evt]);
+      expect(items.map((item) => item.status)).toEqual(told ? ['OPEN'] : []);
+    },
+  );
 
   test.each([true, false])(
     'G-COM-004-9 D-4: the item of an unmatched dispute (closed before a late capture: %s) never lets that payout go',
