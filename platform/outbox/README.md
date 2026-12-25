@@ -187,12 +187,12 @@ the correlation. The dispatcher never deletes a row; a published row is deleted 
 delivery by the retention expiry (above). Every publish and its log lines run inside the event's own
 correlation.
 
-| State       | Columns                                     | Who moves it on                                 |
-| ----------- | ------------------------------------------- | ----------------------------------------------- |
-| `pending`   | `published_at` null, `attempt_count` 0      | the next tick                                   |
-| `retrying`  | `attempt_count` > 0, `next_attempt_at` set  | the first tick after `next_attempt_at`          |
+| State       | Columns                                     | Who moves it on                                  |
+| ----------- | ------------------------------------------- | ------------------------------------------------ |
+| `pending`   | `published_at` null, `attempt_count` 0      | the next tick                                    |
+| `retrying`  | `attempt_count` > 0, `next_attempt_at` set  | the first tick after `next_attempt_at`           |
 | `parked`    | `parked_at` set, an open `job_failures` row | an operator, through `restartParkedEvent(tx, …)` |
-| `published` | `published_at` set                          | the retention expiry, 30 days after delivery    |
+| `published` | `published_at` set                          | the retention expiry, 30 days after delivery     |
 
 `restartParkedEvent(tx, { eventId, now, markerWindow })` (G-PROD-006-2) is the operator's command: it
 locks the row, refuses an event that is missing, not parked, or recorded the marker window less one hour
