@@ -261,4 +261,34 @@ describe('the reads (D-3)', () => {
       expect((await readDispatchWorkbench(deps, REQUEST_ID)).ok, String(failing)).toBe(false);
     }
   });
+
+  it('only the work orders may be hidden from an account: the same refusal of another read, and any other failure of this one, fail the workbench (G-OPSW-006-6)', async () => {
+    const forbidden = () => problem(403, 'AUTH_FORBIDDEN');
+    const readable = [() => ok(exception()), () => ok({ candidates: [candidate()] })];
+    const agent = await setup([...readable.map((answer) => answer()), forbidden()]);
+    const result = await readDispatchWorkbench(agent.deps, REQUEST_ID);
+    expect(result.ok ? result.data : 'refused').toEqual({
+      request: exception(),
+      candidates: [candidate()],
+      workOrders: 'not_permitted',
+    });
+    for (let refused = 0; refused < readable.length; refused += 1) {
+      const answers = [...readable, forbidden];
+      const { deps } = await setup(
+        answers.map((answer, i) => (i === refused ? forbidden() : answer())),
+      );
+      const other = await readDispatchWorkbench(deps, REQUEST_ID);
+      expect(other.ok ? 'ok' : other.refusal.id, String(refused)).toBe('forbidden');
+    }
+    for (const failure of [
+      problem(401, 'AUTH_MULTI_FACTOR_REQUIRED'),
+      problem(401, 'AUTH_SESSION_TOO_OLD'),
+      problem(403, 'IDENTITY_ACCOUNT_RESTRICTED'),
+      problem(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND'),
+      problem(500, 'INTERNAL_UNEXPECTED'),
+    ]) {
+      const { deps } = await setup([...readable.map((answer) => answer()), failure]);
+      expect((await readDispatchWorkbench(deps, REQUEST_ID)).ok).toBe(false);
+    }
+  });
 });

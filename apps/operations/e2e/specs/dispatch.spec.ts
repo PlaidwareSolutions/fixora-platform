@@ -407,6 +407,40 @@ test('offline: actions are switched off, and coming back online reads again befo
   expect(posts(ds)).toHaveLength(0);
 });
 
+test('an account that may not see the work orders still dispatches: that section says so, and the takeover says what cannot be seen (G-OPSW-006-6)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.workOrdersAllowed = false;
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'ASSIGNED',
+      candidates: [stubCandidate(1)],
+      assignment: {
+        id: '00000990-0000-4000-8000-000000000000',
+        technician_id: technicianId(1),
+        candidate_id: stubCandidate(1).id,
+      },
+    }),
+  ];
+  await enter(page, ds, `/ops/dispatch/${requestId(1)}`);
+  await expect(page.getByTestId('request-state')).toHaveText('Assigned');
+  await expect(page.getByTestId('work-orders-not-permitted')).toContainText('may not see');
+  await expect(page.getByTestId('work-orders-none')).toHaveCount(0);
+  await expect(page.locator('main [data-refusal]')).toHaveCount(0);
+  await axe(page);
+  const takeover = panel(page, 'take-over');
+  await takeover.getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await takeover.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('take-over-statement')).toContainText(
+    'cannot say whether a visit is under way',
+  );
+  await takeover.getByRole('button', { name: /^Confirm: / }).click();
+  await decided(page, 'taken over');
+  await expect(page.getByTestId('request-state')).toContainText('manual dispatch');
+});
+
 test('the takeover a person decides on (AC-1): a request the list does not hold is opened by its identifier, taken over at the version read, then assigned', async ({
   page,
 }) => {

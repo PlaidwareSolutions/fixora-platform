@@ -68,10 +68,16 @@ export interface DispatchWorkbenchData {
   /** The request as the server read it now, whatever its state and whether or not it is listed. */
   readonly request: DispatchRequestResponse;
   readonly candidates: readonly MatchCandidate[];
-  readonly workOrders: readonly WorkOrderResponse[];
+  /** The work orders, or `not_permitted` when the server says this account may not see them. */
+  readonly workOrders: readonly WorkOrderResponse[] | 'not_permitted';
 }
 
-/** Every read of one request's workbench, all or nothing (D-3). */
+/**
+ * Every read of one request's workbench, all or nothing (D-3), with one exception (G-OPSW-006-6, A):
+ * an account without `work-order.staff-read` still gets the request and the candidates, and is told
+ * that the work orders are hidden. The server says so; no key is read here. Any other failed read, a
+ * refusal of the other two included, still fails the workbench.
+ */
 export async function readDispatchWorkbench(
   deps: DispatchDeps,
   requestId: string,
@@ -84,14 +90,14 @@ export async function readDispatchWorkbench(
   // the first refusal wins, in a fixed order, so the screen names one cause
   if (!request.ok) return request;
   if (!candidates.ok) return candidates;
-  if (!workOrders.ok) return workOrders;
+  if (!workOrders.ok && workOrders.refusal.id !== 'forbidden') return workOrders;
   return {
     ok: true,
     replayed: false,
     data: {
       request: request.data,
       candidates: candidates.data.candidates,
-      workOrders: workOrders.data.work_orders,
+      workOrders: workOrders.ok ? workOrders.data.work_orders : 'not_permitted',
     },
   };
 }
