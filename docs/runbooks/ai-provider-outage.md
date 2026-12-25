@@ -40,8 +40,8 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
    analysis; the case goes to the human review queue (`diagnosis-review.md`, the OD-W2-05 fallback).
    Make sure the review queue is being worked.
 2. **A long outage:** **[owner]** may turn processing off (`DIAGNOSIS_PROCESSING`) so new cases wait
-   in `ai-media` instead of exhausting (the two diagnosis events route there and wait while processing
-   is off).
+   in `ai-media` instead of exhausting (the AI worker's jobs of the two diagnosis events wait there while
+   processing is off; the case timeline is not affected).
 3. **A rejected request (`AI_PROVIDER_REJECTED`) on many cases:** a Fixora change or a provider
    change; the fix is a code change. Never edit a case by hand.
 
