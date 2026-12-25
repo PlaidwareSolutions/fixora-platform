@@ -138,7 +138,7 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 | `payout.created` | `PAYOUT_RELEASE` | `CONFIRMED`, `amount`, with the echoed key |
 
 **Not mapped yet:**
-- `payment_intent.canceled`, a hold released or expired. There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
+- `payment_intent.canceled`, a hold released or expired (**one half is proposed below, amendment 2026-12-25**). There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
@@ -261,3 +261,23 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
 - **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
 - **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
+
+## Amendment 2026-12-25 (proposed by engineering, for the lead under delegated authority; test money): what a person does on Stripe's dashboard (SC-6; FIX-COM-004 box 11)
+
+**Example.** A contractor was paid $400. Somebody at Fixora takes the $400 back on Stripe's dashboard. Nobody told Fixora's own records. Now a staff member gets an item and looks.
+
+**What a "reversal" is under SC-2 option A.** A payout goes from the contractor's Stripe balance to their bank. Fixora makes no transfer, so there is no transfer to reverse, and `transfer.reversed` cannot come from a payment of ours. It stays unmapped. The act that takes money back from a contractor is a **payout reversal**. Stripe makes it a payout of its own: its amount is below zero and `original_payout` names the first payout. Stripe sends `payout.created`, `payout.updated` and `payout.paid` for it, and sometimes `payout.failed` (<https://docs.stripe.com/connect/payout-reversals>, <https://docs.stripe.com/api/payouts/reverse>, read 2026-12-25).
+
+| Event | Read as | What happens |
+| --- | --- | --- |
+| `payout.created` of a payout reversal (no Fixora key; an amount below zero, or `original_payout` set) | `PAYOUT_RELEASE`, `CONFIRMED`, **no amount**, the reversal's own reference | The port makes it an unclear fact. It joins no payout. One `UNMATCHED_PAYOUT` item tells a person. Before, it was acknowledged only |
+| `payout.paid`, `.failed`, `.canceled` of a payout reversal | `PAYOUT_PAID`, no amount (no change) | Joins the item that is open |
+| `payment_intent.canceled`, no Fixora key, any other reason or none | `AUTHORIZATION`, `CONFIRMED`, **no amount** | An unclear fact about a hold Fixora knows. One `PROVIDER_OUTCOME_UNKNOWN` item on that payment tells a person. The payment does not move |
+| `payment_intent.canceled` with `cancellation_reason` `automatic` or `expired` | Acknowledged only, `HOLD_ENDED_BY_PROVIDER` | Stripe ended the hold itself. No alarm, no record. **What must follow stays G-COM-006-1** |
+| `payment_intent.canceled` with a Fixora key | Refused | Fixora sends no cancellation today. ADR-0023 maps its own when it is built |
+
+- **Why no amount.** A confirmed fact without an amount is unclear by rule (ADR-0019 PC-7), so nothing can apply it, and no call record is settled by it. A payout reversal's amount is below zero, which the port does not carry.
+- **One more subscribed type:** `payment_intent.canceled`.
+- **Limit: the item does not say "taken back" or "cancelled".** The person finds that at Stripe. A subject and an item kind of their own need a migration and a new event kind; that belongs to G-COM-006-1.
+- **Limit: Fixora's own fee.** A fee given back by hand, without a refund, is an event of the platform's account and does not reach this endpoint. The homeowner's and the contractor's payment do not change by it.
+- **To verify in the sandbox run:** that a reversal made on the dashboard sends these events with no idempotency key of ours, and which `cancellation_reason` a dashboard cancellation and a lapsed hold carry. An unknown or missing reason tells a person.

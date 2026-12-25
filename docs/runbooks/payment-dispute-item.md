@@ -88,10 +88,12 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 | `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard |
 | `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
-| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, **or one that somebody took back from the contractor's bank** on the provider's dashboard. The provider shows that as a payout below zero, which names the payout it takes back |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
 2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, and it does not warn you yet (a warning is decided for test money, not built).
 3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
 
 If the provider reports something new about the same record later, you get a new item.
+
+**A card hold cancelled on the provider's dashboard** is different: Fixora knows the payment, so the payment gets a `PROVIDER_OUTCOME_UNKNOWN` item. At the provider the payment reads as cancelled. The payment at Fixora still reads `AUTHORIZED`, but the card can no longer be charged with that hold. Tell the commerce lead (G-COM-006-1).

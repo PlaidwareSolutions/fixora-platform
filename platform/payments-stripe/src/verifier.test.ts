@@ -155,7 +155,7 @@ describe('after the signature (SC-5, SC-10)', () => {
 
   test('an unmapped type, another API version, no account or a body that is not JSON is refused', async () => {
     for (const body of [
-      event('payment_intent.canceled', object('payment_intent_requires_capture')),
+      event('transfer.reversed', { id: 'tr_Fx0000000001', object: 'transfer' }),
       event('account.updated', object('account')),
       event('payment_intent.succeeded', object('payment_intent_captured'), {
         api_version: '2020-08-27',
@@ -367,6 +367,72 @@ describe('the mapping (SC-6)', () => {
     }
   });
 
+  // Stripe's documentation (docs.stripe.com/connect/payout-reversals): a reversal is a payout below zero
+  const reversal = () =>
+    object('payout_pending', {
+      id: 'po_Fx000000Rev1',
+      amount: -11900,
+      original_payout: 'po_Fx0000000001',
+    });
+
+  test('a payout taken back on the dashboard names its own payout and no amount, never the first one', async () => {
+    const reversed = `${ACCOUNT}/po_Fx000000Rev1`;
+    expect(await payloadOf(event('payout.created', reversal()))).toEqual({
+      subject: 'PAYOUT_RELEASE',
+      outcome: 'CONFIRMED',
+      provider_reference: reversed,
+      amount: null,
+      occurred_at: AT,
+      operation_id: null,
+    });
+    // each sign of a reversal is enough by itself
+    for (const only of [{ amount: 11900 }, { original_payout: null }]) {
+      expect(await payloadOf(event('payout.created', { ...reversal(), ...only }))).toMatchObject({
+        subject: 'PAYOUT_RELEASE',
+      });
+    }
+    for (const type of ['payout.paid', 'payout.failed', 'payout.canceled']) {
+      expect(await payloadOf(event(type, reversal())), type).toMatchObject({
+        subject: 'PAYOUT_PAID',
+        provider_reference: reversed,
+        amount: null,
+      });
+    }
+  });
+
+  test('a hold cancelled on the dashboard is reported without an amount; one Stripe ended is acknowledged only', async () => {
+    const canceled = (cancellation_reason: string | null) =>
+      object('payment_intent_requires_capture', {
+        status: 'canceled',
+        amount_capturable: 0,
+        cancellation_reason,
+      });
+    for (const reason of [null, 'requested_by_customer', 'duplicate', 'fraudulent', 'abandoned']) {
+      expect(
+        await payloadOf(event('payment_intent.canceled', canceled(reason))),
+        String(reason),
+      ).toEqual({
+        subject: 'AUTHORIZATION',
+        outcome: 'CONFIRMED',
+        provider_reference: pi,
+        amount: null,
+        occurred_at: AT,
+        operation_id: null,
+      });
+    }
+    for (const reason of ['automatic', 'expired']) {
+      expect(await payloadOf(event('payment_intent.canceled', canceled(reason)))).toEqual({
+        acknowledged_only: 'HOLD_ENDED_BY_PROVIDER',
+      });
+    }
+    // Fixora sends no cancellation: a Fixora key on one is not read as anything
+    expect(
+      await codeOf(
+        verified(event('payment_intent.canceled', canceled(null), {}, `fixora.v1.authorize.${OP}`)),
+      ),
+    ).toBe('WEBHOOK_PAYLOAD_INVALID');
+  });
+
   test('every subscribed type is mapped by a test above', () => {
     expect([...STRIPE_MAPPED_EVENT_TYPES].sort()).toEqual(
       [
@@ -376,6 +442,7 @@ describe('the mapping (SC-6)', () => {
         'charge.dispute.funds_withdrawn',
         'charge.dispute.updated',
         'payment_intent.amount_capturable_updated',
+        'payment_intent.canceled',
         'payment_intent.payment_failed',
         'payment_intent.succeeded',
         'payout.canceled',
@@ -438,6 +505,28 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         null,
         'PAYOUT_PAID',
         'CONFIRMED',
+      ],
+      // the dashboard's acts: unclear facts, which no rule can apply
+      [
+        'payment_intent.canceled',
+        object('payment_intent_requires_capture', { cancellation_reason: null }),
+        null,
+        'AUTHORIZATION',
+        'UNKNOWN',
+      ],
+      [
+        'payout.created',
+        object('payout_pending', { amount: -11900, original_payout: 'po_Fx0000000002' }),
+        null,
+        'PAYOUT_RELEASE',
+        'UNKNOWN',
+      ],
+      [
+        'payout.paid',
+        object('payout_pending', { amount: -11900, original_payout: 'po_Fx0000000002' }),
+        null,
+        'PAYOUT_PAID',
+        'UNKNOWN',
       ],
     ];
     for (const [type, data, key, subject, outcome] of cases) {

@@ -43,10 +43,14 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  * - only the event types of SC-6 are normalised, into the payload `readPaymentWebhook` reads; any
  *   other type, or a mapped type whose object cannot be read exactly, is `WEBHOOK_PAYLOAD_INVALID`.
  *   The type appears in the event, never the content.
- * - Two exact cases are acknowledged and not applied (G-COM-006-3, review 2026-12-02): a refund event
- *   whose refund is still pending, and `payout.created` with no Fixora key (Stripe's own payout
- *   schedule). Their payload is `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt,
+ * - Three exact cases are acknowledged and not applied (G-COM-006-3, review 2026-12-02): a refund event
+ *   whose refund is still pending, `payout.created` with no Fixora key (Stripe's own payout
+ *   schedule), and a hold that Stripe itself ended (G-COM-006-1). Their payload is `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt,
  *   answers 2xx and changes nothing, so a redelivery storm cannot make Stripe disable the endpoint.
+ *
+ * - What a person did on Stripe's dashboard is told to a person and changes nothing (SC-6, amendment
+ *   2026-12-25): a payout taken back from the contractor's bank, and a card hold cancelled there. Both
+ *   carry no amount, which the port reads as an unclear fact, so no rule can apply them.
  *
  * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
  * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
@@ -68,6 +72,7 @@ export const STRIPE_MAPPED_EVENT_TYPES = Object.freeze([
   'payment_intent.amount_capturable_updated',
   'payment_intent.payment_failed',
   'payment_intent.succeeded',
+  'payment_intent.canceled',
   'refund.created',
   'refund.updated',
   'refund.failed',
@@ -136,6 +141,17 @@ const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, PaymentDisputeStage>> = Obj
   'charge.dispute.funds_withdrawn': 'FUNDS_WITHDRAWN',
   'charge.dispute.funds_reinstated': 'FUNDS_REINSTATED',
 });
+
+/** The cancellation reasons Stripe gives by itself, so not a person's act on the dashboard. */
+const ENDED_BY_STRIPE: ReadonlySet<unknown> = new Set(['automatic', 'expired']);
+
+/**
+ * A payout that takes an earlier one back from the contractor's bank: a payout of its own, below zero,
+ * that names the first one (`original_payout`).
+ */
+const isPayoutReversal = (payout: Record<string, unknown>): boolean =>
+  stringOf(payout.original_payout) !== null ||
+  (typeof payout.amount === 'number' && payout.amount < 0);
 
 function closedStage(status: unknown): PaymentDisputeStage {
   if (status === 'won') return 'CLOSED_WON';
@@ -217,6 +233,17 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         amountOf('amount_received'),
         echoOf(['capture'], true),
       );
+    case 'payment_intent.canceled': {
+      // Fixora sends no cancellation, so one that carries a Fixora key is refused until ADR-0023 maps it
+      if (echoed !== null) throw invalid();
+      const hold = reference(['pi']);
+      // Stripe ended it: the 7 days passed. No rule says what follows (G-COM-006-1); a charge of it is
+      // refused by Stripe, and that reaches a person
+      if (ENDED_BY_STRIPE.has(object.cancellation_reason)) {
+        return acknowledgedOnlyPayload('HOLD_ENDED_BY_PROVIDER');
+      }
+      return fact('AUTHORIZATION', 'CONFIRMED', hold, null, null);
+    }
     case 'refund.created':
     case 'refund.updated':
     case 'refund.failed': {
@@ -268,7 +295,11 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
       // (G-COM-006-3); its `payout.paid` or `payout.failed` reaches Commerce by its reference. A key
       // of another Fixora operation is still refused.
       if (echoed === null) {
-        reference(['po']);
+        const payout = reference(['po']);
+        // its own reference is new, so it joins no payout of Fixora's and a person is told. Its
+        // `payout.paid` or `payout.failed` has the same reference and joins the same item
+        if (isPayoutReversal(object))
+          return fact('PAYOUT_RELEASE', 'CONFIRMED', payout, null, null);
         return acknowledgedOnlyPayload('PAYOUT_NOT_ASKED');
       }
       return fact(

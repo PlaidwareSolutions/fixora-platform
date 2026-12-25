@@ -322,6 +322,29 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(appended.length).toBe(before);
   });
 
+  test('FIX-COM-004 box 11: a hold cancelled on the dashboard is one item on its payment; the payment stays as it is', async () => {
+    const job = seedJob(world);
+    const hold = `pi_${randomUUID().slice(0, 8)}`;
+    const paymentId = await authorized(job, app, hold);
+    const sent = appended.length;
+    // what the Stripe verifier makes of the cancellation: the hold's reference and no amount
+    const { delivery, outcome } = await deliver(`evt_${randomUUID()}`, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: hold,
+      amount: null,
+    });
+    expect(delivery.fact.outcome).toBe('UNKNOWN');
+    expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'OPEN' }),
+    ]);
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    expect(appended.slice(sent).map((e) => e.event_type)).toEqual([
+      'fixora.commerce.reconciliation_exception_created',
+    ]);
+  });
+
   test('the pending-then-final flow applies without a person, under commerce.provider-webhook', async () => {
     const job = seedJob(world);
     const { paymentId, operationId } = await pendingCapture(job);
