@@ -293,11 +293,9 @@ Rule R-1 applies: on stubs only, test money only.
 Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
 service carries them yet (hand-off H-3; FIX-SEC-005 plan section 7, owner actions). Public:
 `PUBLIC_API_BASE_URL` (the API origin; with the identity provider only this application's server
-calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider),
+calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider) and
 `PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11: the origin of the signed evidence links; without
-it the review screens show counts and types, not media) and `PUBLIC_CONTRACTOR_APP_ORIGIN`
-(FIX-OPSW-007: the contractor application's origin, before the path of an invitation link; without it the
-screen shows the path only). Server only, required together with the
+it the review screens show counts and types, not media). Server only, required together with the
 identity provider (FIX-SEC-005): `STAFF_APP_ORIGIN` (this application's exact public origin),
 `STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local machine
 and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API,
