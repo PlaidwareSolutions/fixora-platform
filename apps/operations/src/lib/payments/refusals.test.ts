@@ -118,6 +118,8 @@ describe('payment refusals (D-8)', () => {
       'CHANGE_PENDING',
       'CURRENCY_MISMATCH',
     ].map((v) => ['COMMERCE_APPROVED_PRICE_UNAVAILABLE', 'reason', v] as const),
+    // `CheckCaptureAgain` names its one reason itself (G-COM-005-9)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
