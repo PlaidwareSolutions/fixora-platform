@@ -87,28 +87,35 @@ const NOT_SENT_CODES: ReadonlySet<string> = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
+/**
+ * Two of them can also end a connection already in use, after the request was written. They count only
+ * when the failing step was the connect itself; otherwise the outcome is unclear (G-COM-002-2).
+ */
+const NOT_SENT_ON_CONNECT_ONLY: ReadonlySet<string> = new Set(['ENETUNREACH', 'EHOSTUNREACH']);
+
 function codeOf(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const code = (value as { code?: unknown }).code;
   return typeof code === 'string' ? code : undefined;
 }
 
+function isNotSent(value: unknown): boolean {
+  const code = codeOf(value);
+  if (code === undefined || !NOT_SENT_CODES.has(code)) return false;
+  return (
+    !NOT_SENT_ON_CONNECT_ONLY.has(code) || (value as { syscall?: unknown }).syscall === 'connect'
+  );
+}
+
 /** True only when every reason the fetch gives is a before-send failure. */
 export function failedBeforeSend(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const cause = (error as { cause?: unknown }).cause;
-  const direct = codeOf(error) ?? codeOf(cause);
-  if (direct !== undefined) return NOT_SENT_CODES.has(direct);
+  if (codeOf(error) !== undefined) return isNotSent(error);
+  if (codeOf(cause) !== undefined) return isNotSent(cause);
   // happy eyeballs: one reason per address tried
   const errors = (cause as { errors?: unknown } | undefined)?.errors;
-  return (
-    Array.isArray(errors) &&
-    errors.length > 0 &&
-    errors.every((item) => {
-      const code = codeOf(item);
-      return code !== undefined && NOT_SENT_CODES.has(code);
-    })
-  );
+  return Array.isArray(errors) && errors.length > 0 && errors.every(isNotSent);
 }
 
 /**
@@ -185,6 +192,28 @@ function field(value: unknown, key: string): unknown {
     : undefined;
 }
 
+/** The error types of Stripe's v1 API. */
+const STRIPE_ERROR_TYPES: ReadonlySet<unknown> = new Set([
+  'api_error',
+  'card_error',
+  'idempotency_error',
+  'invalid_request_error',
+]);
+
+/**
+ * Whether Stripe itself gave the answer: its request id and one of its error types. Anything between
+ * Fixora and Stripe (a proxy, a gateway) can answer `403` or `429` too, and may have passed the
+ * request on first, so its status proves nothing (G-COM-002-2).
+ */
+function isStripesOwn(error: Stripe.errors.StripeError): boolean {
+  const requestId: unknown = error.requestId;
+  return (
+    typeof requestId === 'string' &&
+    requestId.startsWith('req_') &&
+    STRIPE_ERROR_TYPES.has(error.rawType)
+  );
+}
+
 /**
  * SC-8, by HTTP status, Stripe's error type and code only, never its message:
  *
@@ -192,6 +221,8 @@ function field(value: unknown, key: string): unknown {
  * | --- | --- |
  * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
+ * | `429` `lock_timeout` without a request id | `PROVIDER_UNAVAILABLE` (Stripe did not process it, so it has no request id) |
+ * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered) |
  * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted); a release reads the intent Stripe attaches |
  * | `429` | `PROVIDER_UNAVAILABLE` |
@@ -221,6 +252,12 @@ export function meaningOf(error: unknown): StripeErrorMeaning {
     };
   }
   const status = error.statusCode;
+  // Stripe's rate-limits page: a request that could not get an object's lock is not processed, "which
+  // means they're not assigned a request ID". The code is Stripe's, so this one needs no request id
+  if (status === 429 && error.code === 'lock_timeout' && error.requestId === undefined) {
+    return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
+  }
+  if (!isStripesOwn(error)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   if (error.rawType === 'idempotency_error' || error.type === 'StripeIdempotencyError') {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }

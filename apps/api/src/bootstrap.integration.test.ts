@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
 import {
@@ -8,10 +10,25 @@ import {
 } from '@fixora/platform-database/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { readPins } from '@fixora/test-utils/pins';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { startApi } from './bootstrap.js';
+import type * as CommerceComposition from './composition/commerce.js';
 import type { ListeningAddress } from './http/server.js';
+
+/** What the bootstrap composed Commerce with; the real composition runs unchanged. */
+type CommerceDeps = Parameters<(typeof CommerceComposition)['composeCommerceApplication']>[0];
+const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[] }));
+vi.mock('./composition/commerce.js', async (original) => {
+  const real = await original<typeof CommerceComposition>();
+  return {
+    ...real,
+    composeCommerceApplication: (deps: CommerceDeps) => {
+      composedWith.commerce.push(deps);
+      return real.composeCommerceApplication(deps);
+    },
+  };
+});
 
 /**
  * The API smoke test (FIX-API-001, decision D9): the real bootstrap against the PostgreSQL named by
@@ -197,6 +214,7 @@ describe('fixora-api bootstrap against the real database', () => {
       authorizer: 'customer-identity', // FIX-ID-005 AC-01: the domain authoriser, not deny-all
       log_level: 'info',
       port: bound?.port,
+      address: expect.stringMatching(/^(::|0\.0\.0\.0)$/) as string, // the deployed start accepts on every address
       cors_allowed_origins: 1,
       declared_policies: 19, // FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     });
@@ -245,6 +263,38 @@ describe('fixora-api bootstrap against the real database', () => {
         'streams-on',
       ),
     ).toBe(401);
+  });
+
+  test('G-COM-004-3: the API asks Trust & Risk itself for the open claims of a work order', async () => {
+    const [claimed, unclaimed] = [randomUUID(), randomUUID()];
+    await admin?.rows(
+      "INSERT INTO risk.claims (work_order_id, service_request_id, opened_by_actor_type, opened_by_actor_id, operation_id) VALUES ($1, $2, 'user', $3, $4)",
+      [claimed, randomUUID(), randomUUID(), randomUUID()],
+    );
+    composedWith.commerce.length = 0;
+    const controller = new AbortController();
+    let listening: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      listening = resolve;
+    });
+    const run = startApi({
+      source: source('claims-1'),
+      signal: controller.signal,
+      sink,
+      onListening: () => {
+        listening();
+      },
+    });
+    try {
+      await Promise.race([ready, run]);
+      expect(composedWith.commerce).toHaveLength(1);
+      const { workOrderClaims } = composedWith.commerce[0] as CommerceDeps;
+      expect(await workOrderClaims?.openClaimState(claimed)).toBe('OPEN');
+      expect(await workOrderClaims?.openClaimState(unclaimed)).toBe('NONE');
+    } finally {
+      controller.abort();
+      await run;
+    }
   });
 
   test('a stop signal during start-up ends the process without listening', async () => {

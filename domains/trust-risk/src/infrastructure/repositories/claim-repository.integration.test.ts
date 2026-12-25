@@ -7,9 +7,15 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import type { ClaimAggregate, NewClaim } from '../../domain/aggregates/claim.js';
+import { createOpenClaimStateReader } from '../../contracts/public.js';
+import {
+  CLAIM_STATUSES,
+  type ClaimAggregate,
+  type NewClaim,
+} from '../../domain/aggregates/claim.js';
 import { RISK_WRITE_REJECTED } from '../../domain/errors/risk-errors.js';
 import { CLAIM_OPERATION_ID_CONSTRAINT, claimRepository } from './claim-repository.js';
 import { incidentRepository } from './incident-repository.js';
@@ -373,6 +379,26 @@ describe('FIX-RISK-009 the claim tables and repository against a real PostgreSQL
         status: 'EVIDENCE_GATHERING',
       });
     });
+  });
+
+  test('G-COM-004-3: a claim in any state but CLOSED is open on its own work order only; the public reader answers the same', async () => {
+    const logger = createLogger({
+      identity: { service_name: 'test', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    });
+    const reader = createOpenClaimStateReader({ database: db(), logger });
+    expect(await reader.stateOf(newId())).toBe('NONE');
+    for (const status of CLAIM_STATUSES) {
+      const claim = await claimAt(status);
+      expect(await reader.stateOf(claim.workOrderId), status).toBe(
+        status === 'CLOSED' ? 'NONE' : 'OPEN',
+      );
+      // a closed claim beside an open one hides nothing
+      if (status !== 'CLOSED') continue;
+      await open(claimInput({ workOrderId: claim.workOrderId }));
+      expect(await reader.stateOf(claim.workOrderId)).toBe('OPEN');
+    }
+    expect(await reader.stateOf('not-a-uuid')).toBe('UNKNOWN');
   });
 
   test('listByWorkOrder and listByStatus answer oldest first; summarizeOpen counts each waiting state', async () => {

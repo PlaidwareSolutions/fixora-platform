@@ -3,6 +3,16 @@
 import { type CaseRefusal, caseCopy } from '../../lib/cases/refusals';
 import { useShell } from '../../lib/shell-context';
 
+/** The correlation id the person can quote; a refusal that never reached the server has none. */
+export function SupportReference({ reference }: { readonly reference: string }) {
+  if (reference === '') return null;
+  return (
+    <>
+      Support reference: <code data-testid="support-reference">{reference}</code>
+    </>
+  );
+}
+
 /** One refusal of the server, in the screen's own words and with the support reference (D-5). */
 export function CaseNotice({
   refusal,
@@ -16,7 +26,7 @@ export function CaseNotice({
   const { retryAccess } = useShell();
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
-      <h3>{copy.title}</h3>
+      <p className="notice-title">{copy.title}</p>
       <p>{copy.body}</p>
       {withAction && refusal.effect === 'second_factor' && retryAccess !== undefined ? (
         <button type="button" onClick={retryAccess}>
@@ -25,7 +35,7 @@ export function CaseNotice({
       ) : null}
       {refusal.reference === '' ? null : (
         <p>
-          Support reference: <code data-testid="support-reference">{refusal.reference}</code>
+          <SupportReference reference={refusal.reference} />
         </p>
       )}
     </section>

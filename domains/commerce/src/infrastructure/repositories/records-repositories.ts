@@ -202,6 +202,23 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return Object.freeze(rows.map(toItem));
     },
 
+    async listOpenReconciliationItems(tx: Transaction, limit) {
+      const operation = 'listOpenReconciliationItems';
+      assertTransaction(tx, operation);
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 51,
+        operation,
+        'limit',
+        'an integer from 1 to 51',
+      );
+      const { rows } = await tx.query<ItemRow>(
+        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE status = 'OPEN'
+           ORDER BY detected_at, id LIMIT $1`,
+        [limit],
+      );
+      return Object.freeze(rows.map(toItem));
+    },
+
     async closedDisputeItem(tx: Transaction, paymentId, userId) {
       const operation = 'closedDisputeItem';
       assertTransaction(tx, operation);
@@ -704,6 +721,18 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
+    async hasReportOfCall(tx: Transaction, operationId) {
+      const operation = 'hasReportOfCall';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const rows = await tx.query(
+        `SELECT 1 FROM commerce.provider_event_facts
+          WHERE ask_operation_id = $1 OR echoed_operation_id = $1 LIMIT 1`,
+        [operationId],
+      );
+      return rows.rows.length > 0;
+    },
+
     async loadProviderEventFact(tx: Transaction, providerEventId) {
       const operation = 'loadProviderEventFact';
       assertTransaction(tx, operation);
@@ -764,6 +793,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.provider, input.operationId, input.providerReference],
       );
       return Object.freeze(rows.map(toEventFact));
+    },
+
+    async appliedPayoutReferences(tx: Transaction, input) {
+      const operation = 'appliedPayoutReferences';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly reference: string | null } & QueryRow>(
+        `SELECT DISTINCT e.provider_object_reference AS reference
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND f.ask_operation_id = $2 AND f.disposition = 'APPLIED'`,
+        [input.provider, input.operationId],
+      );
+      return Object.freeze(rows.map((row) => row.reference));
     },
 
     async countUnjoinedDisputes(tx: Transaction, input) {

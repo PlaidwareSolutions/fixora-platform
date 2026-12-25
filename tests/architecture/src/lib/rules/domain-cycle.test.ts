@@ -140,6 +140,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
     // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply;
     // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence;
     // FIX-COM-002 adds Commerce's six (plan D-25): none points back at Commerce
+    // G-COM-004-3 declares its two payout reads of Trust & Risk (the risk hold, the open claims)
     expect(declared).toEqual([
       'domains/commerce ApprovedScope service-execution',
       'domains/commerce PaymentPayer marketplace-fulfillment',
@@ -147,6 +148,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/commerce ConfirmerMemberships customer-identity',
       'domains/commerce CommercePolicy trust-risk',
       'domains/commerce DecidedPolicyValues trust-risk',
+      'domains/commerce PayoutRisk trust-risk',
+      'domains/commerce WorkOrderClaims trust-risk',
       'domains/customer-identity RetentionHolds trust-risk',
       'domains/diagnosis-ai MediaConsent customer-identity',
       'domains/diagnosis-ai SafetyPolicy trust-risk',
@@ -170,6 +173,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/growth ServiceRegionStatus home-intelligence',
       'domains/growth FrequencyPolicy trust-risk',
       'domains/growth CampaignStaffGrants customer-identity',
+      // FIX-VS-011 F-3, F-8: the home and requester of a completed job (Fulfillment declares none back)
+      'domains/growth ServiceRequestProperty marketplace-fulfillment',
       'domains/home-intelligence WaitlistConsent customer-identity',
       // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
       'domains/marketplace-fulfillment TradeCandidates marketplace-supply',

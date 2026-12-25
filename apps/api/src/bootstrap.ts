@@ -10,6 +10,7 @@ import {
   createDeclaredPolicies,
   createComplianceRequirementsReader,
   createEligibilityBlockStateReader,
+  createOpenClaimStateReader,
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
@@ -65,7 +66,10 @@ import {
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
 import { composeGrowthApplication } from '@fixora/domain-growth/application';
-import type { ServiceApplication } from '@fixora/domain-service-execution/application';
+import {
+  type ServiceApplication,
+  TECHNICIAN_WORK_ORDER_RECORD,
+} from '@fixora/domain-service-execution/application';
 import {
   createServiceExecutionFacade,
   createServiceExecutionCompletedWork,
@@ -81,6 +85,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
+import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
 import {
@@ -103,6 +108,7 @@ import {
   createPaymentPartiesAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
+  createWorkOrderClaimsAdapter,
   createTechnicianWorkAdapter,
 } from './composition/commerce.js';
 import {
@@ -545,6 +551,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       outbox, // never used: only the lookups of this instance are read
     });
+    // the lookups the routes compose, on the decision pool (ADR-0011 P1)
+    const serviceOnDecisionPool = composeServiceApplication({
+      database: decisionDatabase,
+      logger,
+      telemetry,
+      outbox, // never used: only the lookups of this instance are read
+    });
     const serviceExecution = composeServiceApplication({
       database,
       // FIX-SVC-007 D-5: a completion refused for unconfigured conditions is recorded in its own
@@ -591,6 +604,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
       riskHolds: createPayoutRiskAdapter(
         createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
+      // G-COM-004-3: the work order's open claims as Trust & Risk itself knows them
+      workOrderClaims: createWorkOrderClaimsAdapter(
+        createOpenClaimStateReader({ database: decisionDatabase, logger }),
       ),
       // FIX-COM-002 Part 11 (P11-D2): the payee company exists, Supply's facade
       payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
@@ -815,12 +832,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): the work order's property's equipment ids,
             // every read on the decision pool (the route reads them inside its transaction)
             workOrderEquipmentIds: composeWorkOrderEquipment({
-              workOrderFacts: composeServiceApplication({
-                database: decisionDatabase,
-                logger,
-                telemetry,
-                outbox, // never used: only the lookups of this instance are read
-              }).lookups.workOrderFacts,
+              workOrderFacts: serviceOnDecisionPool.lookups.workOrderFacts,
               requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
               home: homeOnDecisionPool,
             }),
@@ -854,6 +866,15 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           diagnosis: {
             application: diagnosis,
             telemetry,
+            // FIX-DIAG-013 (S4): the facts of a technician's label read; the route holds no transaction (P1)
+            workOrderLabels: composeWorkOrderLabels({
+              permission: TECHNICIAN_WORK_ORDER_RECORD.permission,
+              workOrderFacts: (id) => serviceOnDecisionPool.lookups.workOrderFacts(id),
+              contractorOfTechnician: async (technicianId) =>
+                (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+              getWorkOrder: (viewer, id) => serviceExecution.queries.getWorkOrder(viewer, id),
+              requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
+            }),
             propertyContext: async (propertyId) => {
               let property;
               try {

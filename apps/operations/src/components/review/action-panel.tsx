@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import type { ActionRefusal, ActionState } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
+import { useConfirmFocus } from '../../lib/use-confirm-focus';
 
 /**
  * One reviewer action (FIX-OPSW-005 D5): the fields, a button that moves to a confirmation step which
@@ -29,7 +30,7 @@ export function ActionPanel({
   readonly valid: boolean;
   readonly action: Pick<
     ActionState<ActionRefusal>,
-    'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
+    'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
   >;
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
@@ -37,6 +38,10 @@ export function ActionPanel({
   const { degraded, staleLists, readingAgain } = useShell();
   const disabled =
     degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, disabled, {
+    id,
+    refused: action.refusal !== undefined,
+  });
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <h3 id={`${id}-title`}>{title}</h3>
@@ -50,8 +55,16 @@ export function ActionPanel({
         </p>
       ) : null}
       {action.confirming ? (
-        <div role="group" aria-label={`Confirm: ${title}`}>
-          <p data-testid={`${id}-statement`}>{statement}</p>
+        <div
+          ref={step}
+          tabIndex={-1}
+          role="group"
+          aria-label={`Confirm: ${title}`}
+          aria-describedby={`${id}-statement`}
+        >
+          <p id={`${id}-statement`} data-testid={`${id}-statement`}>
+            {statement}
+          </p>
           <button type="button" disabled={disabled || !valid} onClick={onConfirm}>
             Confirm: {title}
           </button>{' '}
@@ -68,6 +81,7 @@ export function ActionPanel({
         </div>
       ) : (
         <button
+          ref={trigger}
           type="button"
           disabled={disabled || !valid}
           onClick={() => {

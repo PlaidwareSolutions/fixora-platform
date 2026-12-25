@@ -71,6 +71,18 @@ export interface PayoutRiskPort {
 }
 
 /**
+ * G-COM-004-3: Trust & Risk's own answer to whether a work order has a claim that is not closed, read
+ * beside Commerce's record of the claim events, which misses a claim whose event never reached it.
+ * Only `NONE` lets a payout through; `UNKNOWN` (any failure) is never eligible. The read runs in a
+ * transaction of its own on the decision pool (ADR-0011 T2, P1).
+ */
+export type WorkOrderClaimState = 'NONE' | 'OPEN' | 'UNKNOWN';
+
+export interface WorkOrderClaimsPort {
+  openClaimState(workOrderId: string): Promise<WorkOrderClaimState>;
+}
+
+/**
  * FIX-COM-002 Part 11 (plan P11-D2; G-COM-002-7): Marketplace Supply's `contractorExists`, asked
  * before a provider account is created for a company: the payee is the contractor company (FD-11).
  * Read in a transaction of its own on the decision pool (ADR-0011 T2, P1); a failure is unavailable,

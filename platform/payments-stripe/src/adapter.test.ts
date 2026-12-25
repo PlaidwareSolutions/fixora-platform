@@ -747,15 +747,44 @@ describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 
 describe('the failure table of SC-8 (one row per fixture)', () => {
   const capture = (p: ReturnType<typeof ports>) =>
     p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT);
-  const thrown = (code: string): Reply => ({
+  const thrown = (code: string, syscall?: string): Reply => ({
     throws: Object.assign(new TypeError('fetch failed'), {
-      cause: Object.assign(new Error('fixture message'), { code }),
+      cause: Object.assign(new Error('fixture message'), { code, syscall }),
+    }),
+  });
+  /** One reason for each address tried. */
+  const thrownEach = (...reasons: readonly { code: string; syscall: string }[]): Reply => ({
+    throws: Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('fixture message'), {
+        errors: reasons.map((reason) => Object.assign(new Error('fixture message'), reason)),
+      }),
     }),
   });
   const rows: readonly [string, Reply, string][] = [
     ['429 rate limited', error('rate_limited'), 'PROVIDER_UNAVAILABLE'],
     ['a connection refused before the send', thrown('ECONNREFUSED'), 'PROVIDER_UNAVAILABLE'],
     ['a name that did not resolve', thrown('ENOTFOUND'), 'PROVIDER_UNAVAILABLE'],
+    // G-COM-002-2: these two are "not sent" only when the connect itself failed
+    ['no route on connect', thrown('EHOSTUNREACH', 'connect'), 'PROVIDER_UNAVAILABLE'],
+    ['no network on connect', thrown('ENETUNREACH', 'connect'), 'PROVIDER_UNAVAILABLE'],
+    ['no route on an open connection', thrown('EHOSTUNREACH', 'read'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['no network, step not named', thrown('ENETUNREACH'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    [
+      'every address failed on connect',
+      thrownEach(
+        { code: 'ECONNREFUSED', syscall: 'connect' },
+        { code: 'ENETUNREACH', syscall: 'connect' },
+      ),
+      'PROVIDER_UNAVAILABLE',
+    ],
+    [
+      'one address failed after the connect',
+      thrownEach(
+        { code: 'ECONNREFUSED', syscall: 'connect' },
+        { code: 'EHOSTUNREACH', syscall: 'write' },
+      ),
+      'PROVIDER_OUTCOME_UNKNOWN',
+    ],
     ['400 invalid request', error('invalid_request'), 'PROVIDER_REJECTED'],
     ['404 on a mutating call', error('not_found'), 'PROVIDER_REJECTED'],
     ['401 authentication', error('authentication'), 'PROVIDER_REJECTED'],
@@ -803,6 +832,72 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
       expect(p.sent).toHaveLength(1);
     });
   }
+});
+
+describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', () => {
+  const stripes = { error: { type: 'invalid_request_error', message: 'fixture message' } };
+  const statuses = [400, 401, 402, 403, 404, 429];
+  const between: readonly [string, unknown, string | null][] = [
+    ['no request id', stripes, null],
+    ['a request id of another shape', stripes, 'abc-123'],
+    ['an error of another shape', { error: { type: 'forbidden' } }, 'req_Fx0000000001'],
+    ['an error that is only a word', { error: 'blocked' }, 'req_Fx0000000001'],
+    ['a body that is not JSON', undefined, 'req_Fx0000000001'],
+  ];
+  const calls: readonly [string, (p: ReturnType<typeof ports>) => Promise<unknown>][] = [
+    ['authorize', (p) => p.gateway.authorize(AUTHORIZE, CONTEXT)],
+    ['capture', (p) => p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)],
+  ];
+  for (const [call, run] of calls) {
+    test.each(between)(`${call}: %s is unclear, whatever the status`, async (_name, body, id) => {
+      for (const status of statuses) {
+        const p = ports([{ status, body, requestId: id }]);
+        expect([status, await failureCode(run(p))]).toEqual([status, 'PROVIDER_OUTCOME_UNKNOWN']);
+      }
+    });
+    test(`${call}: the same statuses from Stripe itself are clear`, async () => {
+      for (const status of statuses) {
+        const p = ports([{ status, body: stripes }]);
+        expect([status, await failureCode(run(p))]).toEqual([
+          status,
+          status === 429 ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_REJECTED',
+        ]);
+      }
+    });
+  }
+
+  const lockTimeout = {
+    error: { type: 'invalid_request_error', code: 'lock_timeout', message: 'fixture message' },
+  };
+  test.each(calls)(
+    '%s: a lock timeout was not processed, and carries no request id',
+    async (_call, run) => {
+      const p = ports([{ status: 429, body: lockTimeout, requestId: null }]);
+      expect(await failureCode(run(p))).toBe('PROVIDER_UNAVAILABLE');
+      // the exception is that code with that status only: another 429 without an id stays unclear
+      const uncoded = { type: 'invalid_request_error', message: 'fixture message' };
+      for (const body of [{ error: uncoded }, { error: { ...uncoded, code: 'rate_limit' } }]) {
+        const plain = ports([{ status: 429, body, requestId: null }]);
+        expect(await failureCode(run(plain))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      }
+      for (const status of [400, 403, 409, 500]) {
+        const other = ports([{ status, body: lockTimeout, requestId: null }]);
+        expect([status, await failureCode(run(other))]).toEqual([
+          status,
+          'PROVIDER_OUTCOME_UNKNOWN',
+        ]);
+      }
+    },
+  );
+
+  test('a card decline that Stripe did not sign is not a decline', async () => {
+    const declined = error('card_declined');
+    if ('throws' in declined) throw new Error('no fixture');
+    const p = ports([{ ...declined, requestId: null }]);
+    expect(await failureCode(p.gateway.authorize(AUTHORIZE, CONTEXT))).toBe(
+      'PROVIDER_OUTCOME_UNKNOWN',
+    );
+  });
 });
 
 describe('status reads (SC-7; ADR-0019 PC-5)', () => {

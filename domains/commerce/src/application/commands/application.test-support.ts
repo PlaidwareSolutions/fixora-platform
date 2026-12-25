@@ -25,6 +25,7 @@ import {
   type PayeeCompanyPort,
   type TechnicianWorkPort,
   type TransitionSink,
+  type WorkOrderClaimState,
   PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -80,6 +81,8 @@ export interface World {
    * not listed is UNKNOWN (fail closed), so a test names CLEAR explicitly.
    */
   readonly risk: Map<string, PayeeBlockState>;
+  /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
+  readonly claims: Map<string, WorkOrderClaimState>;
   failScope: boolean;
   /**
    * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
@@ -102,6 +105,7 @@ export function newWorld(): World {
     recorded: [],
     portCalls: [],
     risk: new Map(),
+    claims: new Map(),
     failScope: false,
     decisionOverrides: new Map(),
     now: new Date('2026-11-27T10:00:00.000Z'),
@@ -163,6 +167,7 @@ export function composeFor(
     readonly outbox?: CommerceOutbox;
     /** FIX-COM-002 Part 3: compose no risk-hold port (every payout's risk hold is unknown). */
     readonly noRiskPort?: boolean;
+    readonly noClaimsPort?: boolean;
     /** FIX-TECH-013: the caller's completed work in a company (absent: not composed). */
     readonly technicianWork?: TechnicianWorkPort;
     /** FIX-COM-006 Part 2 (P2-D13): a recording telemetry instead of none. */
@@ -213,6 +218,16 @@ export function composeFor(
             payeeBlockState: (payeeOrganizationId: string) => {
               note();
               return Promise.resolve(world.risk.get(payeeOrganizationId) ?? 'UNKNOWN');
+            },
+          },
+        }),
+    ...(options.noClaimsPort === true
+      ? {}
+      : {
+          workOrderClaims: {
+            openClaimState: (workOrderId: string) => {
+              note();
+              return Promise.resolve(world.claims.get(workOrderId) ?? 'NONE');
             },
           },
         }),
@@ -348,5 +363,33 @@ export function runtimeFor(
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
     clock: () => new Date(world.now.getTime()),
     newId: randomUUID,
+  });
+}
+
+/**
+ * FIX-COM-002 Part 14: the same real database, with `before` run (and committed, by its own
+ * connection) between a transaction's reads and its first statement that starts with (or matches) `statement`.
+ * It gives a real lost race on every try, without a mocked repository.
+ */
+export function racedDatabase(
+  database: Database,
+  statement: string | RegExp,
+  before: () => Promise<unknown>,
+): Database {
+  return Object.freeze({
+    ...database,
+    transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      database.transaction((tx) =>
+        work({
+          ...tx,
+          query: async (sql: string, params?: readonly unknown[]) => {
+            const text = sql.trimStart();
+            const starts =
+              typeof statement === 'string' ? text.startsWith(statement) : statement.test(text);
+            if (starts) await before();
+            return tx.query(sql, params as never);
+          },
+        }),
+      ),
   });
 }

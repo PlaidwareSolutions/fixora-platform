@@ -50,6 +50,7 @@ import {
   type StartPayeeOnboardingInput,
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
+import type { CustomerReferenceRuntime } from '../application/commands/held-asks.js';
 import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
 import {
@@ -159,6 +160,7 @@ import {
   type PayoutRiskPort,
   type TechnicianWorkPort,
   type TransitionSink,
+  type WorkOrderClaimsPort,
 } from '../application/ports/ports.js';
 import type {
   PaymentDto,
@@ -186,6 +188,10 @@ import {
   getPaymentStatus,
   getRefund,
 } from '../application/queries/queries.js';
+import {
+  type ReconciliationItemsDto,
+  listReconciliationItems,
+} from '../application/queries/reconciliation-items.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
@@ -319,6 +325,8 @@ export type {
   TechnicianWorkPort,
   TransitionContext,
   TransitionSink,
+  WorkOrderClaimState,
+  WorkOrderClaimsPort,
 } from '../application/ports/ports.js';
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
@@ -385,6 +393,11 @@ export interface CommerceApplicationDeps {
    * pool. Absent: every payout's risk hold is unknown, so nothing is eligible.
    */
   readonly riskHolds?: PayoutRiskPort;
+  /**
+   * G-COM-004-3: Trust & Risk's open-claim read of the work order, on the decision pool. Absent: every
+   * payout's claim status is unknown, so nothing is eligible.
+   */
+  readonly workOrderClaims?: WorkOrderClaimsPort;
   /**
    * FIX-COM-002 Part 11 (P11-D2): Marketplace Supply's `contractorExists`, on the decision pool.
    * Absent: starting a payee's onboarding is unavailable (fail closed).
@@ -492,6 +505,8 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
+    readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
     readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
     /**
@@ -623,6 +638,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeReferences: payeeReferenceRepository,
     releaseIntents: payoutReleaseIntentRepository,
     riskHolds: deps.riskHolds,
+    workOrderClaims: deps.workOrderClaims,
   });
   const entryRuntime: PaymentEntryRuntime = Object.freeze({
     ...runtime,
@@ -634,6 +650,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     ...runtime,
     onboardingIntents: payeeOnboardingIntentRepository,
     payeeCompanies: deps.payeeCompanies,
+  });
+  const resolveRuntime: PayoutRuntime & CustomerReferenceRuntime = Object.freeze({
+    ...payoutRuntime,
+    customerReferences: customerReferenceIntentRepository,
   });
   return Object.freeze({
     paymentEntry: Object.freeze({
@@ -651,7 +671,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
-        resolveReconciliationItemCommand(payoutRuntime, tx, input),
+        resolveReconciliationItemCommand(resolveRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
@@ -703,7 +723,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     queries: Object.freeze({
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
-      getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
+      getPaymentAsStaff: (id: string) => getPaymentAsStaff(payoutRuntime, id),
+      listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
         getTechnicianEarnings(

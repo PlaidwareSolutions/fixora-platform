@@ -1788,15 +1788,19 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       });
 
       test.each([
-        ['the releaser', STAFF, 0],
-        ['another person', OTHER_STAFF, 1],
+        ['the releaser', STAFF, 'NONE', 0],
+        // G-COM-004-3 beside it: what is known refuses for good; only an unanswered read waits
+        ['the releaser, and no answer about claims', STAFF, 'UNKNOWN', 0],
+        ['another person, and no answer about claims', OTHER_STAFF, 'UNKNOWN', 0],
+        ['another person', OTHER_STAFF, 'NONE', 1],
       ] as const)(
-        'a dispute reported and closed by %s between the release and the call to the provider',
-        async (_who, closer, calls) => {
+        'a dispute reported and closed between the release and the call to the provider, by %s',
+        async (_who, closer, claims, calls) => {
           const ready = await withPayout();
           const followUp = await sendOf(ready, STAFF);
           await ended(ready);
           await closeAll(ready.paymentId, undefined, closer);
+          world.claims.set(ready.job.workOrderId, claims);
           fake.scripts.createPayout.script(
             succeed({
               status: 'PENDING',
@@ -1808,7 +1812,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           expect(await app.payoutCalls.advance(followUp)).toMatchObject(
             calls === 1
               ? { kind: 'WAITING' }
-              : { kind: 'RECONCILIATION', reconciliationKind: 'PROVIDER_CALL_NOT_SENT' },
+              : {
+                  kind: 'RECONCILIATION',
+                  reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+                  resolved: closer === STAFF,
+                },
           );
           expect(fake.scripts.createPayout.callCount).toBe(calls);
         },

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CSV_HEADER,
   PAYOUT_STATUS_WORDS,
+  UNKNOWN_STATUS_WORDS,
   type PayoutReport,
   amountText,
   csvCell,
@@ -102,9 +103,11 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     ]);
   });
 
-  it("refuses another company's answer, an unknown state, a bad amount, a bad time or id", () => {
+  it("refuses another company's answer, a state that is no code, a bad amount, a bad time or id", () => {
     expect(readPayouts(body({ contractor_id: P2 }), ORG)).toBeUndefined();
-    expect(readPayouts(body({ payouts: [payout({ status: 'SETTLED' })] }), ORG)).toBeUndefined();
+    for (const status of [undefined, null, 7, '', 'settled', '=1+1', 'A'.repeat(65)]) {
+      expect(readPayouts(body({ payouts: [payout({ status })] }), ORG)).toBeUndefined();
+    }
     expect(
       readPayouts(
         body({ payouts: [payout({ amount: { amount_minor: 1, currency: 'EUR' } })] }),
@@ -117,6 +120,20 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(readPayouts(body({ payouts: [payout({ payout_id: '=1+1' })] }), ORG)).toBeUndefined();
     expect(readPayouts(body({ has_more: 'no' }), ORG)).toBeUndefined();
     expect(readPayouts(null, ORG)).toBeUndefined();
+  });
+
+  it('a state this app does not know keeps its row: "Status not known", the code and the amount', () => {
+    expect(Object.values(PAYOUT_STATUS_WORDS)).not.toContain(UNKNOWN_STATUS_WORDS);
+    const report = readPayouts(
+      body({ payouts: [payout({ status: 'ON_REVIEW' }), payout({ payout_id: P2 })] }),
+      ORG,
+    );
+    expect(report?.rows.map((row) => [row.status, row.words, row.amount])).toEqual([
+      ['ON_REVIEW', 'Status not known', '82.00'],
+      ['HOLD', 'Waiting for Fixora to release it', '82.00'],
+    ]);
+    if (report === undefined) throw new Error('unreadable');
+    expect(payoutsCsv(report)).toContain('"Status not known","ON_REVIEW","82.00","USD"');
   });
 
   it('an empty list is a real answer: no payout recorded (G-COM-002-6)', () => {
@@ -190,7 +207,7 @@ describe('the kept report (review m3, m4)', () => {
   it('an unreadable answer clears the kept report, so a later failure shows no earlier report', () => {
     const cleared = nextLastGood(
       good(),
-      { phase: 'success', data: body({ payouts: [payout({ status: 'SETTLED' })] }) },
+      { phase: 'success', data: body({ payouts: [payout({ status: 'no code' })] }) },
       ORG,
     );
     expect(cleared).toBeUndefined();

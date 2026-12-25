@@ -22,6 +22,7 @@ import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
 import { WorkOrderField, workOrderOf } from './work-order-field';
 
@@ -42,16 +43,13 @@ function OpenById() {
         event.preventDefault();
       }}
     >
-      <label htmlFor="open-complaint-id">Complaint identifier</label>
-      <input
+      <CheckedField
         id="open-complaint-id"
+        label="Complaint identifier"
         value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={value !== '' && !isUuid(trimmed)}
-        onChange={(event) => {
-          setValue(event.target.value);
-        }}
+        invalid={value !== '' && !isUuid(trimmed)}
+        error={NOT_AN_IDENTIFIER}
+        onChange={setValue}
       />
       {isUuid(trimmed) ? (
         <Link href={`/ops/complaints/${trimmed}`} data-testid="open-by-id">
@@ -121,16 +119,13 @@ function OpenComplaintForm({
           return 'The complaint is open.';
         }}
       >
-        <label htmlFor="complaint-work-order">Work order identifier</label>
-        <input
+        <CheckedField
           id="complaint-work-order"
+          label="Work order identifier"
           value={workOrder}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={workOrder !== '' && !isUuid(wo)}
-          onChange={(event) => {
-            setWorkOrder(event.target.value);
-          }}
+          invalid={workOrder !== '' && !isUuid(wo)}
+          error={NOT_AN_IDENTIFIER}
+          onChange={setWorkOrder}
         />
         <label htmlFor="complaint-subject">What it is about</label>
         <select

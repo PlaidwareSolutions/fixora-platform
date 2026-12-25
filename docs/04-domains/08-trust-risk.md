@@ -593,3 +593,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Retention and erasure.** The deferred retention classes risk-payment-fact (CONFIDENTIAL) and risk-fraud-signal (RESTRICTED) keep every row until OD-W6-14 names a period; nothing is purged and the schema refuses DELETE. Account erasure removes nothing here: the rows hold references, closed codes, instants and a system actor id.
 - **Not decided here.** Any signal that needs a number, such as repeated authorization failures within a window (OD-RISK-011-01, founder; not built); any consequence of a signal (OD-W6-22 option B); a refund-after-payout or dispute signal (later Commerce events); identity or device fingerprinting and external fraud providers (a vendor decision).
 - **Requirements.** FIX-RISK-011 implements the two tables, the three consumers, RiskSignalEvaluation, the query, the route and the permission.
+
+# Amendment 2026-12-24: the open-claim read (G-COM-004-3; section 8)
+
+- **Section 8, Query contract.** `GetOpenClaimState` answers `OPEN`, `NONE` or `UNKNOWN` for one work order. `OPEN` is a claim in any state but `CLOSED`; a withdrawn claim is `CLOSED`. It names no claim, person or outcome, runs in a transaction of its own and never throws: any failure is `UNKNOWN`. Commerce asks it before a payout. It has no route.

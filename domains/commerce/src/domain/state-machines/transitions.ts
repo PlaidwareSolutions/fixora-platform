@@ -26,6 +26,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'requestAuthorization',
   'confirmAuthorization',
   'failAuthorization',
+  'endUntakenAuthorization',
   'requestCapture',
   'confirmCapture',
   'completeRefund',
@@ -60,6 +61,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('CAPTURE_PENDING', 'confirmCapture', 'CAPTURED'),
     // the branch under AUTHORIZATION_PENDING
     row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
+    // the same arrow, G-COM-002-2 (owner decision 2026-12-24): the provider clearly did not take the
+    // request, so nothing is held and the homeowner may enter a card again (a new payment, D-13)
+    row('AUTHORIZATION_PENDING', 'endUntakenAuthorization', 'AUTH_FAILED'),
     // the refund chain and the dispute branch from CAPTURED
     row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
@@ -94,6 +98,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
     'ReconcilePayment',
   ]),
   failAuthorization: Object.freeze(['RecordProviderEvent', 'AuthorizePayment', 'ReconcilePayment']),
+  endUntakenAuthorization: Object.freeze(['AuthorizePayment', 'ReconcilePayment']),
   requestCapture: Object.freeze(['CapturePayment']),
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
