@@ -3,8 +3,14 @@ import type { Ref } from 'react';
 
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import { formatAmount } from '../../lib/payment/money';
-import type { AuthorizedScopeView, PaymentView } from '../../lib/payment/read';
-import { NOT_FOR_RELEASE, type Offer, STATUS_COPY, copyKey } from '../../lib/payment/status';
+import type { AuthorizedScopeView, HoldRaise, PaymentView } from '../../lib/payment/read';
+import {
+  NOT_FOR_RELEASE,
+  type Offer,
+  RAISE_COPY,
+  STATUS_COPY,
+  copyKey,
+} from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 
 /**
@@ -211,15 +217,56 @@ export function OfferSection({
   );
 }
 
+/** H-5: raising the hold after a new total was approved. The button only where the server allows it. */
+export function HoldRaiseSection({
+  standing,
+  offered,
+  busy,
+  onAsk,
+}: {
+  readonly standing: HoldRaise;
+  /** False while the request waits for a sign-in, or where this deployment has no card entry. */
+  readonly offered: boolean;
+  readonly busy: boolean;
+  readonly onAsk: () => void;
+}) {
+  const copy = RAISE_COPY[standing];
+  return (
+    <section
+      data-testid="payment-raise"
+      data-standing={standing}
+      aria-labelledby="payment-raise-heading"
+    >
+      <h2 id="payment-raise-heading">The new total</h2>
+      <p aria-live="polite" data-testid="payment-raise-text">
+        {copy.text}
+      </p>
+      {copy.ask !== undefined && offered ? (
+        <button type="button" data-testid="payment-raise-ask" disabled={busy} onClick={onAsk}>
+          {copy.ask}
+        </button>
+      ) : null}
+      {copy.support ? (
+        <p>
+          <Support />
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export type Notice =
   | { readonly kind: 'sent' }
+  /** H-5: the raise was recorded and asked; never shown as raised. */
+  | { readonly kind: 'raise_sent' }
+  | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
   | { readonly kind: 'not_available' }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
-      readonly step: 'create' | 'authorize';
+      readonly step: 'create' | 'authorize' | 'raise';
       readonly reference?: string;
     }
   | { readonly kind: 'cancelled' }
@@ -248,14 +295,20 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
                 : notice.kind === 'unsettled'
                   ? notice.step === 'authorize'
                     ? COMMAND_WORDS.unsettledAuthorize
-                    : COMMAND_WORDS.unsettledCreate
+                    : notice.step === 'raise'
+                      ? COMMAND_WORDS.raiseUnsettled
+                      : COMMAND_WORDS.unsettledCreate
                   : notice.kind === 'cancelled'
                     ? COMMAND_WORDS.cancelled
                     : notice.kind === 'entry_unavailable'
                       ? COMMAND_WORDS.entryUnavailable
                       : notice.kind === 'entry_try_again'
                         ? COMMAND_WORDS.entryTryAgain
-                        : RETURN_WORDS;
+                        : notice.kind === 'raise_sent'
+                          ? COMMAND_WORDS.raiseSent
+                          : notice.kind === 'raise_offline'
+                            ? COMMAND_WORDS.raiseOffline
+                            : RETURN_WORDS;
   return (
     <div aria-live="polite" data-testid="payment-notice-region">
       {words === undefined || notice === undefined ? null : (
@@ -293,7 +346,7 @@ export function StepUp({
   readonly onResend: () => void;
   readonly busy: boolean;
   /** `offline`: the card was taken but the device was offline before the send (review MINOR-5). */
-  readonly step?: 'authorize' | 'entry' | 'offline';
+  readonly step?: 'authorize' | 'entry' | 'offline' | 'raise';
 }) {
   return (
     <section
@@ -310,10 +363,16 @@ export function StepUp({
           ? COMMAND_WORDS.entryStepUp
           : step === 'offline'
             ? COMMAND_WORDS.keptOffline
-            : COMMAND_WORDS.stepUp}
+            : step === 'raise'
+              ? COMMAND_WORDS.raiseStepUp
+              : COMMAND_WORDS.stepUp}
       </p>
       <button type="button" data-testid="payment-resend" disabled={busy} onClick={onResend}>
-        {step === 'entry' ? COMMAND_WORDS.entryReopen : COMMAND_WORDS.resend}
+        {step === 'entry'
+          ? COMMAND_WORDS.entryReopen
+          : step === 'raise'
+            ? COMMAND_WORDS.raiseResend
+            : COMMAND_WORDS.resend}
       </button>
     </section>
   );

@@ -416,6 +416,8 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
 | Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Only "too busy" and "could not be reached", within 23 hours, have a command (test money). A payout reported failed after a refused repeat has none (G-COM-005-19) |
 | Z-65 | G-COM-002-20: nobody is told when a report names a second payout of the same request | Engineering | blocking | "Blocks live keys" |
+| Z-70 | G-HO-013-H5-1: a hold that the card provider will not raise has no way to another card | Engineering | blocking | "Blocks live keys". The job cannot be paid; no wrong amount is charged |
+| Z-71 | G-HO-013-H5-2: Stripe's incremental authorization on Fixora's pricing | Owner; engineering | blocking | "Blocks live keys". Written answer owed (ADR-0021), and one sandbox run |
 
 ## 14. Refusals that stay
 

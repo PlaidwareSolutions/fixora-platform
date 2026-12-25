@@ -64,6 +64,7 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       kind: 'payment',
       id: PAY,
       state: 'AUTHORIZED',
+      raise: null,
     });
   });
 

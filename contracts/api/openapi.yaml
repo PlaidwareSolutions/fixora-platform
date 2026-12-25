@@ -40764,7 +40764,7 @@ components:
         work_order_id: { type: string, format: uuid }
         payment:
           type: [object, 'null']
-          required: [id, state, version, state_changed_at]
+          required: [id, state, version, state_changed_at, hold_raise]
           additionalProperties: false
           properties:
             id: { type: string, format: uuid }
@@ -40784,6 +40784,10 @@ components:
                 ]
             version: { type: integer, minimum: 1 }
             state_changed_at: { type: string, format: date-time }
+            hold_raise:
+              description: 'Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no answer yet. NOT_RAISED: the last request did not raise the hold; it may be asked again. CHECKING: the answer is unclear and a person checks it. Null: nothing to raise, or it cannot be asked now.'
+              type: [string, 'null']
+              enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object

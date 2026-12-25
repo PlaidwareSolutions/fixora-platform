@@ -83,7 +83,7 @@ describe('FIX-HO-013 source scans', () => {
     }
   });
 
-  it('D-8, Part 2 P2-2: the two commands and the card-entry request are sent only from commands.ts, through the command book; nothing else is sent', () => {
+  it('D-8, Part 2 P2-2: the three commands and the card-entry request are sent only from commands.ts, through the command book; nothing else is sent', () => {
     for (const f of files) {
       const t = code(f);
       if (!f.endsWith('lib/payment/commands.ts'))
@@ -107,7 +107,10 @@ describe('FIX-HO-013 source scans', () => {
     );
     expect(entrySend).toContain("api.call('preparePaymentEntry'");
     expect(entrySend).not.toContain('idempotencyKey');
-    expect(commands).not.toMatch(/adjustAuthorization|capturePayment|refundPayment/);
+    // H-5: the raise is sent once in the module, with the derived key and no amount
+    expect(commands.split("'adjustAuthorization'")).toHaveLength(2);
+    expect(commands).toContain('body: { expected_version: target.version },');
+    expect(commands).not.toMatch(/capturePayment|refundPayment/);
     expect(commands).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const screen = named('components/payment/payment-screen.tsx');
     expect(screen).toContain('useCommandBook(retry)');
@@ -182,8 +185,8 @@ describe('FIX-HO-013 source scans', () => {
     expect(screen).toContain('void send(live.target, live.reference);');
     // "nothing was sent" is the offline pre-check's alone
     const commands = named('lib/payment/commands.ts');
-    // (Part 2: the card-entry request has the same pre-check, and moves no money)
-    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(3);
+    // (Part 2: the card-entry request has the same pre-check, and moves no money; H-5: so has the raise)
+    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(4);
   });
 
   it('review round 2026-12-01 MINOR-4: where there is no card entry, nothing is offered or sent', () => {

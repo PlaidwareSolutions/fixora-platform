@@ -1,6 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
-import type { PaymentState, PaymentView } from './read';
+import type { HoldRaise, PaymentState, PaymentView } from './read';
 
 /**
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
@@ -109,6 +109,38 @@ export function offerOf(data: ServicePayment): Offer {
   if (data.payment.state === 'AUTH_FAILED') return 'retry';
   return 'none';
 }
+
+export interface RaiseCopy {
+  readonly text: string;
+  /** The button that asks for the raise; absent where the server allows no request. */
+  readonly ask?: string;
+  readonly support: boolean;
+}
+
+/**
+ * H-5: raising the hold to a newly approved price, one entry per word of the server's `hold_raise`.
+ * A raise only changes what is held (the provider's request can never charge), so that is said.
+ */
+export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze({
+  NEEDED: {
+    text: 'You approved a new total. Your card still holds the earlier amount. Ask the card provider to hold the new total. A hold is not a charge.',
+    ask: 'Hold the new total',
+    support: false,
+  },
+  WAITING: {
+    text: 'Fixora asked the card provider to hold the new total and is waiting for its answer. The earlier hold stays.',
+    support: false,
+  },
+  NOT_RAISED: {
+    text: 'The card provider did not hold the new total. Nothing was charged. The earlier hold stays.',
+    ask: 'Try again',
+    support: true,
+  },
+  CHECKING: {
+    text: 'Fixora did not get a clear answer about holding the new total. A person at Fixora is checking it. This request never charges your card.',
+    support: true,
+  },
+});
 
 /** D-11: the states in which the server may still move the payment without the person. */
 const MOVING: ReadonlySet<PaymentState> = new Set<PaymentState>([
