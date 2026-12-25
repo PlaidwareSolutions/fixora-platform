@@ -721,6 +721,18 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
 
+# Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
+
+- **Refused at the request.** `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `RefundPayment` are refused (`COMMERCE_PRECONDITION_NOT_MET`) while an earlier request of the same kind is in the way. A hold is looked for on every payment of the work order, a raise and a refund on their own payment. `details.precondition` is `EARLIER_ANSWER_IN_CONFLICT` while an open `PROVIDER_ANSWER_CONFLICT` item names the earlier request, and `EARLIER_REQUEST_UNDECIDED` otherwise.
+- **When the earlier request is out of the way.** It was never sent; it succeeded and that is applied; the call itself answered, at its only attempt, that it took nothing; or, once it has ended, a person closed an item about it after the call could no longer answer, and no item about it is open. A decline that only a report states is not enough: the call may still answer that it succeeded. While a decline is reported, the call's own "succeeded" is not enough either: the two disagree, and Commerce may not have compared them yet. Times are the database's, for the call and the item alike.
+- **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
+- **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
+- **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for an ended request that is still in the way (its call never answered for itself, or its answer was saved and not compared), unless an item about it is open already. A request sent twice whose second answer is a decline gets that item at once.
+- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
+- **Not covered.** A capture and a payout have rules of their own.
+
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
 Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
