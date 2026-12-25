@@ -1090,6 +1090,7 @@ export async function recordedOutcome(
  * handed to a person and closed (`WORK_ORDER_NOT_CHARGEABLE`); on an unknown or unreadable state, or
  * with no port composed, nothing is sent and the item stays open for a person (fail closed). A call
  * already recorded (answered, unclear, in flight) sends nothing, so its answer is still applied.
+ * Never asked for a refund, which must always go through (G-COM-002-23).
  */
 async function withholdIfNotChargeable(
   runtime: CommerceRuntime,
@@ -1334,7 +1335,11 @@ async function advanceInContext(
     // READ, which may send again (canResend keeps describing what a person may do)
     outcome = held;
   } else if (prepared.kind === 'CALL' && providers !== undefined) {
-    const withheld = await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
+    // G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order
+    const withheld =
+      prepared.request.operation === 'refund'
+        ? undefined
+        : await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
     if (withheld !== undefined) return withheld;
     const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {

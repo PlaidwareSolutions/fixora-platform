@@ -139,8 +139,8 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
-    'A charge was held back because of the work order',
-    'Closing it does not send the charge.',
+    'A request was held back because of the work order',
+    'Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

@@ -124,3 +124,28 @@ export async function requireNoEarlierRequest(
   const reason = await earlierRequestInTheWay(...args);
   if (reason !== undefined) throw precondition(reason);
 }
+
+/**
+ * The refunds of a payment that ended and took nothing (G-COM-002-23), so they no longer count
+ * against what may still be refunded: the request is closed, which stops any later send
+ * (`intentStillOpen`), no provider report is about it, and the call was never made, or its only
+ * attempt was answered as not taken. A declined refund still counts: it has rules of its own
+ * (OD-COM-003-03). So does one that is open, unclear or was tried more than once.
+ */
+export async function refundsThatTookNothing(
+  runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
+  tx: Transaction,
+  paymentId: string,
+): Promise<ReadonlySet<string>> {
+  const ids = new Set<string>();
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+    if (intent.refundId === null || intent.resolution !== 'RECONCILIATION') continue;
+    const call = await readPaymentCallStanding(tx, intent.operationId);
+    const neverTaken =
+      call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1);
+    if (!neverTaken) continue;
+    if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId)) continue;
+    ids.add(intent.refundId);
+  }
+  return ids;
+}

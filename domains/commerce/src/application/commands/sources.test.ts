@@ -188,8 +188,9 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     ).toEqual(['createCustomerReference', 'createPaymentEntry']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
+    // G-COM-002-23: only a refund is sent without it, because it gives money back
     expect(advance.text).toMatch(
-      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+      /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
     // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send;
     // G-COM-002-14: and that no earlier hold, raise or refund is in the way

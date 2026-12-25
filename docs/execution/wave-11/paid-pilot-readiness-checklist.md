@@ -416,6 +416,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
 | Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Only "too busy" and "could not be reached", within 23 hours, have a command (test money). A payout reported failed after a refused repeat has none (G-COM-005-19) |
 | Z-65 | G-COM-002-20: nobody is told when a report names a second payout of the same request | Engineering | blocking | "Blocks live keys" |
+| Z-68 | G-COM-002-23: a refund of a closed or cancelled job was recorded and never sent | Engineering | blocking | Built; "Blocks live keys" until its pull request is merged. Not tried with real Stripe |
 
 ## 14. Refusals that stay
 
