@@ -46,8 +46,11 @@ it('is offered with payment.reconcile only, and says so to others', () => {
   expect(others).not.toContain('no-action');
 });
 
-it('says that a payout it stops can be started again, by somebody else (G-COM-005-9)', () => {
-  expect(ASKER_CANNOT_SEND).toContain('only another staff member can start it again');
+it('says that a payout it stops can often, not always, be started again by somebody else (G-COM-005-9, -23)', () => {
+  expect(ASKER_CANNOT_SEND).toContain(
+    'Another staff member can often start it again, but not always',
+  );
+  expect(ASKER_CANNOT_SEND).toContain('it may be that nobody can send it');
   expect(ASKER_CANNOT_SEND).not.toContain('for good');
 });
 

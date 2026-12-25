@@ -20,7 +20,7 @@ export const DISPUTES_ASKED =
 
 /** Whoever asks counts as having judged the dispute (the runbook, "Two people"). */
 export const ASKER_CANNOT_SEND =
-  'Whoever asks cannot send this payment’s payout afterwards: another staff member must. If you already asked to send it, do not ask for this check: a payout that has not gone out yet then stops, and only another staff member can start it again. Let someone else do it.';
+  'Whoever asks cannot send this payment’s payout afterwards: another staff member must. If you already asked to send it, do not ask for this check: a payout that has not gone out yet then stops. Another staff member can often start it again, but not always: if the provider was too busy or could not be reached, it may be that nobody can send it. Let someone else ask for this check.';
 
 /** The latest check, whatever the payment reads now. */
 export function DisputeCheckResult({ check }: { readonly check: DisputeCheck }) {
