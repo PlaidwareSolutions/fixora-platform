@@ -103,6 +103,18 @@ export function CaseDetails({
                 </Link>
               </>
             ) : null}
+            {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
+              // FIX-OPSW-008 D-1: a route, no call; the payment pages check their own key
+              <>
+                {' '}
+                <Link
+                  href={`/ops/payments/${c.subject_type === 'PAYOUT' ? 'payouts/' : ''}${encodeURIComponent(c.subject_id)}`}
+                  data-testid="payment-link"
+                >
+                  {c.subject_type === 'PAYOUT' ? 'Open the payout' : 'Open the payment'}
+                </Link>
+              </>
+            ) : null}
           </dd>
           <dt>Held by</dt>
           <dd data-testid="case-assignee">

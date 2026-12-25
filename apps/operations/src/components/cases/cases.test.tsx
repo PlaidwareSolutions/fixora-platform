@@ -380,6 +380,24 @@ describe('the case as answered (D-1, D-7)', () => {
     );
   });
 
+  it('links a PAYMENT and a PAYOUT case to its own page, a route and no call (FIX-OPSW-008 D-1)', () => {
+    const subject = '0c1d2e3f-4a5b-4c6d-8e7f-000000800101';
+    const base = viewOf('OPEN');
+    for (const [type, href] of [
+      ['PAYMENT', `/ops/payments/${subject}`],
+      ['PAYOUT', `/ops/payments/payouts/${subject}`],
+    ] as const) {
+      const view: OpsCaseViewResponse = {
+        ...base,
+        case: { ...base.case, case_kind: 'PAYMENT', subject_type: type, subject_id: subject },
+      };
+      expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
+        `<a data-testid="payment-link" href="${href}">`,
+      );
+    }
+    expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('payment-link');
+  });
+
   it('says that the work moves cannot be recorded yet in the states they would apply (G-OPSW-010-1)', () => {
     expect(markupOf(<CaseDetails view={viewOf('IN_PROGRESS', ME)} userId={ME} />).markup).toContain(
       'data-testid="no-work-moves"',

@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { build } from './app-context';
+import { PAYOUT_ID, PERSON_ID } from './payments/fixtures';
+import { RELEASE_KEYS_ITEM, releaseKeys } from './payments/release-keys';
 import { CONFIGURED } from './test-services';
 
 /**
@@ -30,5 +32,63 @@ describe('build: what typed text does at sign-out and at an ended session', () =
     session.markExpired();
     await session.signIn({ method: 'fixture', token: 'fixture-0123456789' } as const);
     expect(drafts.get('review-a:note')).toBeUndefined();
+  });
+});
+
+describe('build: a kept payout request ends with the person (FIX-OPSW-008 D-15)', () => {
+  const items = new Map<string, string>();
+  const tab = () => {
+    items.clear();
+    vi.stubGlobal('window', {
+      sessionStorage: {
+        getItem: (name: string) => items.get(name) ?? null,
+        setItem: (name: string, value: string) => void items.set(name, value),
+        removeItem: (name: string) => void items.delete(name),
+      },
+    });
+  };
+  const keep = (): void => {
+    releaseKeys.keep(PERSON_ID, PAYOUT_ID, {
+      kind: 'release',
+      key: '55555555-5555-4555-8555-555555555555',
+      version: 3,
+      reason: 'why',
+    });
+    expect(items.has(RELEASE_KEYS_ITEM)).toBe(true);
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const signIn = (session: ReturnType<typeof build>['session']) =>
+    session.signIn({ method: 'fixture', token: 'fixture-0123456789' } as const);
+
+  it('sign-out removes it', async () => {
+    tab();
+    const { session } = build(CONFIGURED);
+    await signIn(session);
+    keep();
+    await session.signOut();
+    expect(items.has(RELEASE_KEYS_ITEM)).toBe(false);
+  });
+
+  it('a page that finds nobody signed in removes it', async () => {
+    tab();
+    keep();
+    const { session } = build(CONFIGURED);
+    await session.restore();
+    expect(session.getState().status).toBe('signed_out');
+    expect(items.has(RELEASE_KEYS_ITEM)).toBe(false);
+  });
+
+  it('a step-up keeps it, and a next person who may be another removes it', async () => {
+    tab();
+    const { session } = build(CONFIGURED);
+    await signIn(session);
+    keep();
+    session.markExpired();
+    expect(items.has(RELEASE_KEYS_ITEM)).toBe(true);
+    // the fixture adapter names nobody, so the next sign-in may be another person (fails closed)
+    await signIn(session);
+    expect(items.has(RELEASE_KEYS_ITEM)).toBe(false);
   });
 });

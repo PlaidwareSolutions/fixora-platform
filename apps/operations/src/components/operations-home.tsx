@@ -10,6 +10,7 @@ import {
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
   OPS_QUEUE_PERMISSION,
+  PAYMENT_STAFF_READ_PERMISSION,
   SERVICE_EXCEPTION_PERMISSIONS,
   holdsAny,
 } from '../lib/access';
@@ -67,6 +68,11 @@ export function OperationsHome() {
       {holdsAny(permissions, INCIDENT_READ_PERMISSION) ? (
         <p>
           <Link href="/ops/incidents">Incidents</Link>
+        </p>
+      ) : null}
+      {holdsAny(permissions, PAYMENT_STAFF_READ_PERMISSION) ? (
+        <p>
+          <Link href="/ops/payments">Payments</Link>
         </p>
       ) : null}
     </>

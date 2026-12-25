@@ -1,0 +1,213 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { intent, item, payment, payout, release } from './fixtures';
+import { ITEM_KIND, PAYMENT_STATE, PAYOUT_STATE, itemKind } from './labels';
+import {
+  type PaymentState,
+  type PayoutState,
+  callOffer,
+  canClose,
+  paymentOffer,
+  payoutOffer,
+  releaseOffer,
+  waitsForAsker,
+} from './offer';
+
+/**
+ * The offers (FIX-OPSW-008 D-4), held to Commerce's own transition tables, read as text: a state or a
+ * move added there fails here until the offer changes with it.
+ */
+const COMMERCE = join(
+  import.meta.dirname,
+  '..',
+  '..',
+  '..',
+  '..',
+  '..',
+  'domains',
+  'commerce',
+  'src',
+);
+const TABLES = readFileSync(join(COMMERCE, 'domain/state-machines/transitions.ts'), 'utf8');
+const from = (operation: string): string[] =>
+  [...TABLES.matchAll(/row\('([A-Z_]+)', '([A-Za-z]+)', '[A-Z_]+'\)/g)]
+    .filter((m) => m[2] === operation)
+    .map((m) => m[1] ?? '')
+    .sort();
+const PAYMENT_STATES = Object.keys(PAYMENT_STATE) as PaymentState[];
+const PAYOUT_STATES = Object.keys(PAYOUT_STATE) as PayoutState[];
+
+describe('what a state offers', () => {
+  it('knows every state of both machines', () => {
+    const vocabulary = readFileSync(join(COMMERCE, 'domain/value-objects/vocabulary.ts'), 'utf8');
+    const states = (name: string): string[] => {
+      const start = vocabulary.indexOf(`export const ${name}`);
+      return [
+        ...vocabulary.slice(start, vocabulary.indexOf(']', start)).matchAll(/'([A-Z_]+)'/g),
+      ].map((m) => m[1] ?? '');
+    };
+    expect([...PAYMENT_STATES].sort()).toEqual(states('PAYMENT_STATES').sort());
+    expect([...PAYOUT_STATES].sort()).toEqual(states('PAYOUT_STATES').sort());
+  });
+
+  it('charge exactly where a capture may be asked for; refund exactly where one may be prepared', () => {
+    const offering = (action: string): string[] =>
+      PAYMENT_STATES.filter((s) => paymentOffer(s) === action).sort();
+    expect(offering('capture')).toEqual(from('requestCapture'));
+    const refundable = /prepareRefund: Object\.freeze\(\[([^\]]+)\]/.exec(TABLES)?.[1] ?? '';
+    expect(offering('refund')).toEqual(
+      [...refundable.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '').sort(),
+    );
+  });
+
+  it('evaluate, release and retry exactly where the payout table allows them', () => {
+    const offering = (action: string): string[] =>
+      PAYOUT_STATES.filter((s) => payoutOffer(s) === action).sort();
+    expect(offering('evaluate')).toEqual(from('markPayoutEligible'));
+    expect(offering('release')).toEqual(from('requestPayoutRelease'));
+    expect(offering('retry')).toEqual(from('retryPayoutRelease'));
+  });
+});
+
+describe('an open request to the provider', () => {
+  const answer = (
+    status: Parameters<typeof callOffer>[1]['status'],
+    needs_confirmation = false,
+  ) => ({
+    status,
+    amount: null,
+    needs_confirmation,
+  });
+
+  it('is confirmed only when a person must confirm an answer that says what happened', () => {
+    expect(callOffer(null, answer('CONFIRMED', true))).toBe('confirm');
+    expect(callOffer(null, answer('DECLINED', true))).toBe('confirm');
+    for (const status of ['UNKNOWN', 'PENDING', 'NOT_APPLIED', 'IN_PROGRESS'] as const) {
+      // even if the server ever set the mark on an answer that says nothing
+      expect(callOffer(null, answer(status, true)), status).toBe('ask');
+      expect(callOffer(null, answer(status)), status).toBe('ask');
+    }
+    expect(callOffer(null, answer('CONFIRMED'))).toBe('ask');
+  });
+
+  it('offers nothing when it is settled, or when the provider was never asked', () => {
+    expect(callOffer('APPLIED', answer('CONFIRMED', true))).toBeUndefined();
+    expect(callOffer('RECONCILIATION', answer('UNKNOWN'))).toBeUndefined();
+    expect(callOffer(null, answer('NOT_ASKED'))).toBeUndefined();
+  });
+});
+
+describe('a payout’s request', () => {
+  const PENDING = { status: 'PENDING', amount: null, needs_confirmation: false } as const;
+  const read = (found: 'PAID' | 'FAILED' | 'NOTHING') => ({
+    id: 'r',
+    found,
+    read_at: '2026-12-20T13:00:00.000Z',
+  });
+
+  it('RELEASED and not reported: ask, and confirm what a read found', () => {
+    const released = (overrides: Parameters<typeof release>[0]) =>
+      releaseOffer(
+        payout({
+          state: 'RELEASED',
+          release_requests: [release({ resolution: 'APPLIED', ...overrides })],
+        }),
+      );
+    expect(released({ provider_answer: PENDING })).toEqual({ ask: true, confirm: undefined });
+    expect(released({ provider_answer: PENDING, provider_read: read('NOTHING') })).toEqual({
+      ask: true,
+      confirm: undefined,
+    });
+    for (const found of ['PAID', 'FAILED'] as const) {
+      expect(released({ provider_answer: PENDING, provider_read: read(found) })).toEqual({
+        ask: true,
+        confirm: 'read',
+      });
+    }
+  });
+
+  it('RELEASE_PENDING: ask, confirm a late answer, or a read once it was handed to a person', () => {
+    const pending = (overrides: Parameters<typeof release>[0]) =>
+      releaseOffer(payout({ state: 'RELEASE_PENDING', release_requests: [release(overrides)] }));
+    expect(pending({})).toEqual({ ask: false, confirm: undefined });
+    expect(pending({ provider_answer: PENDING })).toEqual({ ask: true, confirm: undefined });
+    expect(
+      pending({ provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: true } }),
+    ).toEqual({ ask: false, confirm: 'answer' });
+    expect(
+      pending({
+        provider_answer: PENDING,
+        provider_read: read('PAID'),
+        reconciliation_item_id: 'i',
+      }),
+    ).toEqual({ ask: true, confirm: 'read' });
+    expect(pending({ resolution: 'RECONCILIATION', provider_answer: PENDING })).toEqual({
+      ask: false,
+      confirm: undefined,
+    });
+  });
+
+  it('only the newest request counts, and no other state offers one', () => {
+    const old = release({ resolution: 'RECONCILIATION' });
+    const open = release({ provider_answer: PENDING });
+    expect(
+      releaseOffer(payout({ state: 'RELEASE_PENDING', release_requests: [open, old] })).ask,
+    ).toBe(false);
+    for (const state of ['NOT_ELIGIBLE', 'ELIGIBLE', 'HOLD', 'PAID', 'FAILED'] as const) {
+      expect(releaseOffer(payout({ state, release_requests: [open] })), state).toEqual({
+        ask: false,
+        confirm: undefined,
+      });
+    }
+  });
+
+  it('waits for the person who asked only while it is pending, open and never sent', () => {
+    const waits = (state: PayoutState, overrides: Parameters<typeof release>[0] = {}) =>
+      waitsForAsker(payout({ state, release_requests: [release(overrides)] }));
+    expect(waits('RELEASE_PENDING')).toBe(true);
+    expect(waits('RELEASE_PENDING', { provider_answer: PENDING })).toBe(false);
+    expect(waits('RELEASE_PENDING', { resolution: 'RECONCILIATION' })).toBe(false);
+    expect(waits('HOLD')).toBe(false);
+  });
+});
+
+describe('an item', () => {
+  it('closes only while it is open and no request of the payment behind it is', () => {
+    const open = item();
+    expect(canClose(payment({ reconciliation_items: [open] }), open)).toBe(true);
+    expect(canClose(payment(), item({ status: 'RESOLVED' }))).toBe(false);
+    const linked = intent({ reconciliation_item_id: open.id });
+    expect(canClose(payment({ intents: [linked] }), open)).toBe(false);
+    expect(canClose(payment({ intents: [{ ...linked, resolution: 'APPLIED' }] }), open)).toBe(true);
+  });
+
+  it('every kind Commerce opens has its words; a later one is named and treated as a dispute', () => {
+    const advance = readFileSync(join(COMMERCE, 'application/commands/advance.ts'), 'utf8');
+    const start = advance.indexOf('export const RECONCILIATION_KINDS');
+    const code = advance
+      .slice(start, advance.indexOf('] as const', start))
+      .replace(/\/\/.*$/gm, '');
+    const kinds = [...code.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
+    expect(kinds.length).toBeGreaterThan(10);
+    expect(Object.keys(ITEM_KIND).sort()).toEqual([...kinds].sort());
+    expect(itemKind('UNMATCHED_SOMETHING').label).toContain('UNMATCHED_SOMETHING');
+    expect(itemKind('UNMATCHED_SOMETHING').dispute).toBe(true);
+  });
+
+  it('the four kinds of the dispute runbook are treated as about a dispute', () => {
+    expect(
+      Object.entries(ITEM_KIND)
+        .filter(([, text]) => text.dispute)
+        .map(([kind]) => kind)
+        .sort(),
+    ).toEqual([
+      'DISPUTE_CLOSED',
+      'DISPUTE_NOT_RECORDED',
+      'DISPUTE_OPENED',
+      'PROVIDER_FACT_REFUSED',
+    ]);
+  });
+});

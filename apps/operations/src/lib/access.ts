@@ -111,6 +111,14 @@ export const COMPLAINT_ADVANCE_PERMISSION = 'risk.complaint.advance';
 export const INCIDENT_READ_PERMISSION = 'risk.incident.read';
 export const INCIDENT_OPEN_PERMISSION = 'risk.incident.open';
 
+/**
+ * The keys of the payment screens (FIX-OPSW-008 D-1, D-4; Commerce's staff routes, migrations 0072 and
+ * 0118): the read's key shows the entry and mounts the pages; the others only decide which forms are
+ * shown. Presentation only: every command is authorised by its route. A contract test ties them to the
+ * seed and the contract.
+ */
+export const PAYMENT_STAFF_READ_PERMISSION = 'payment.staff-read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -159,6 +167,12 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Incidents',
     path: '/ops/incidents',
     permission: INCIDENT_READ_PERMISSION,
+  }),
+  // FIX-OPSW-008 D-1: the payment exceptions and the payment and payout workbenches
+  Object.freeze({
+    label: 'Payments',
+    path: '/ops/payments',
+    permission: PAYMENT_STAFF_READ_PERMISSION,
   }),
 ]);
 

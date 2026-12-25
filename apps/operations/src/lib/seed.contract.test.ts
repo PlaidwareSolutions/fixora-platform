@@ -14,6 +14,7 @@ import {
   COMPLAINT_READ_PERMISSION,
   INCIDENT_OPEN_PERMISSION,
   INCIDENT_READ_PERMISSION,
+  PAYMENT_STAFF_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -30,6 +31,7 @@ import {
   STAFF_USER_READ_PERMISSION,
   WORK_ORDER_STAFF_READ_PERMISSION,
 } from './access';
+import { ACTION_KEY as PAYMENT_ACTION_KEY } from './payments/offer';
 import { PICKER_ROLE_KEYS } from './cases/case-api';
 import {
   DISPATCH_CASE_KIND,
@@ -653,5 +655,48 @@ describe('the complaint and incident screens: the permissions and the operations
     const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);
     expect(at).toBeGreaterThan(-1);
     expect(/risk\.(complaint|incident)\.[a-z]+/.exec(contract.slice(at, at + 2500))?.[0]).toBe(key);
+  });
+});
+
+describe('the payment screens: the permissions and the operations (FIX-OPSW-008 D-1, D-4)', () => {
+  const KEYS = [PAYMENT_STAFF_READ_PERMISSION, ...new Set(Object.values(PAYMENT_ACTION_KEY))];
+
+  it.each(KEYS)('%s is declared once and granted to platform_admin only', (key) => {
+    const permission = `'${key}'`;
+    expect(
+      statements(allSql, 'identity.permissions').filter((s) => s.includes(permission)),
+    ).toHaveLength(1);
+    expect([
+      ...new Set(
+        statements(allSql, 'identity.role_permissions')
+          // one statement grants each role its own list (migration 0072): only the part that names the key
+          .flatMap((s) => s.split(/\bOR \(/))
+          .filter((s) => s.includes(permission))
+          .flatMap((s) => rolesOf(s)),
+      ),
+    ]).toEqual(['platform_admin']);
+    for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+      expect(cell).not.toContain(permission);
+    }
+  });
+
+  it.each([
+    ['listReconciliationItems', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['getPaymentAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['getPayoutAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['capturePaymentV2', 'post', PAYMENT_ACTION_KEY.capture],
+    ['refundPayment', 'post', PAYMENT_ACTION_KEY.refund],
+    ['reconcilePayment', 'post', PAYMENT_ACTION_KEY.ask],
+    ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
+    ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
+    ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
+    ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],
+    ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
+  ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);
+    expect(at).toBeGreaterThan(-1);
+    const own = contract.slice(at, contract.indexOf('operationId:', at + 60 + operation.length));
+    expect(/\b(?:payment|payout)\.(?:staff-read|[a-z]+)\b/.exec(own)?.[0]).toBe(key);
   });
 });

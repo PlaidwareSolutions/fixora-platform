@@ -1,0 +1,65 @@
+import {
+  type Money,
+  type MoneyWire,
+  fromWire,
+  isPositive,
+  isZero,
+  parseDecimal,
+  toDecimalString,
+  toWire,
+} from '@fixora/money';
+
+/**
+ * The payment screens' money (FIX-OPSW-008 D-7; ADR-0018 M-14, M-16, M-17). The only module of this
+ * app that reads a money wire object, reads a typed amount or formats one: always through
+ * `@fixora/money`, from exact integers and decimal text, never through a binary number. No total, fee
+ * or remaining balance is computed here: every amount shown is one the server sent or the person
+ * typed.
+ */
+
+/** The amount the server sent, or undefined when it cannot be read (shown as unreadable). */
+export function readAmount(value: unknown): Money | undefined {
+  try {
+    return fromWire(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** An amount for display, from its exact decimal text at the currency's exponent. */
+export function formatAmount(amount: Money): string {
+  const decimal = toDecimalString(amount);
+  const fraction = decimal.split('.')[1]?.length ?? 0;
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: amount.currency,
+    minimumFractionDigits: fraction,
+    maximumFractionDigits: fraction,
+  }).format(decimal as Intl.StringNumericLiteral);
+}
+
+export const UNREADABLE_AMOUNT = 'An amount this screen cannot read';
+
+/** The server's amount as text; never a guess when it cannot be read. */
+export function amountText(value: unknown): string {
+  const amount = readAmount(value);
+  return amount === undefined ? UNREADABLE_AMOUNT : formatAmount(amount);
+}
+
+/** True for a readable amount of exactly zero (an item that records no difference). */
+export function isNoAmount(value: unknown): boolean {
+  const amount = readAmount(value);
+  return amount !== undefined && isZero(amount);
+}
+
+/** A typed refund amount: exact, positive and in the payment's currency, or undefined. */
+export function readTypedAmount(text: string, currency: string): Money | undefined {
+  try {
+    const amount = parseDecimal(text.trim(), currency);
+    return isPositive(amount) ? amount : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const amountToSend = (amount: Money): MoneyWire => toWire(amount);

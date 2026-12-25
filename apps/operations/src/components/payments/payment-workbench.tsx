@@ -1,0 +1,285 @@
+'use client';
+
+import type { StaffPaymentResponse } from '@fixora/api-client';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+
+import {
+  ANSWERED_AS,
+  COMMAND_LABEL,
+  PAYMENT_STATE,
+  PAYOUT_STATE,
+  PROVIDER_ANSWER,
+  disputeText,
+  itemKind,
+} from '../../lib/payments/labels';
+import { amountText, isNoAmount } from '../../lib/payments/money';
+import { ACTION_KEY, callOffer, canClose, paymentOffer } from '../../lib/payments/offer';
+import { isUuid } from '../../lib/payments/payment-api';
+import { paymentTimeline } from '../../lib/payments/timeline';
+import { usePayment } from '../../lib/payments/use-payment-data';
+import { useShell } from '../../lib/shell-context';
+import { shortRef, when } from '../review/labels';
+import { CallForm, CaptureForm, CloseItemForm, RefundForm } from './payment-actions';
+import type { PaymentContext } from './payment-forms';
+import { RecordPage } from './payment-frame';
+
+/**
+ * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
+ * open items and the commands the state allows. Everything shown is the server's read; no total is
+ * computed, no provider reference, card detail or person's name is shown (D-12).
+ */
+
+const person = (id: string, userId: string | undefined): string =>
+  id === userId ? 'you' : `staff member ${shortRef(id)}`;
+
+/** The items of a payment and who closed each: shown, and no rule is worked out from it (D-9). */
+export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const { userId } = useShell();
+  if (payment.reconciliation_items.length === 0) return <p data-testid="items-none">None.</p>;
+  return (
+    <ul>
+      {payment.reconciliation_items.map((item) => (
+        <li key={item.id} data-item={item.id} data-status={item.status}>
+          {itemKind(item.kind).label}, opened {when(item.detected_at)}
+          {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
+          {item.status === 'OPEN' ? (
+            <strong>Open.</strong>
+          ) : (
+            <>
+              Closed
+              {item.resolved_by_user_id === null
+                ? ''
+                : ` by ${person(item.resolved_by_user_id, userId)}`}
+              {item.resolved_at === null ? '' : `, ${when(item.resolved_at)}`}.
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
+  return (
+    <section aria-labelledby="payment-title" data-section="payment">
+      <h2 id="payment-title">The payment</h2>
+      <dl>
+        <dt>State</dt>
+        <dd data-testid="payment-state">{PAYMENT_STATE[payment.state]}</dd>
+        <dt>Last changed</dt>
+        <dd>{when(payment.state_changed_at)}</dd>
+        <dt>Work order</dt>
+        <dd>
+          <code>{shortRef(payment.work_order_id)}</code>
+        </dd>
+        <dt>Company to be paid</dt>
+        <dd>
+          <code>{shortRef(payment.payee_organization_id)}</code>
+        </dd>
+        <dt>Held on the card</dt>
+        <dd data-testid="holds">
+          {payment.authorizations.length === 0 ? (
+            'Nothing'
+          ) : (
+            <ul>
+              {payment.authorizations.map((hold) => (
+                <li key={hold.id}>
+                  {amountText(hold.amount)}, {when(hold.authorized_at)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+        <dt>Charged</dt>
+        <dd data-testid="charged">
+          {payment.capture === null
+            ? 'Nothing'
+            : `${amountText(payment.capture.amount)}, ${when(payment.capture.captured_at)}`}
+        </dd>
+        <dt>Refunds</dt>
+        <dd data-testid="refunds">
+          {payment.refunds.length === 0 ? (
+            'None'
+          ) : (
+            <ul>
+              {payment.refunds.map((refund) => (
+                <li key={refund.id}>
+                  {amountText(refund.amount)}:{' '}
+                  {refund.completed_at === null
+                    ? 'asked for, not known to be refunded'
+                    : `refunded ${when(refund.completed_at)}`}
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+        <dt>Disputes</dt>
+        <dd data-testid="disputes">
+          {payment.disputes.length === 0 ? (
+            'None recorded'
+          ) : (
+            <ul>
+              {payment.disputes.map((dispute) => (
+                <li key={dispute.id}>
+                  {amountText(dispute.amount)}: {disputeText(dispute.outcome)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
+  return (
+    <section aria-labelledby="requests-title" data-section="requests">
+      <h2 id="requests-title">What the provider was asked</h2>
+      {payment.intents.length === 0 ? (
+        <p>Nothing.</p>
+      ) : (
+        <ul>
+          {payment.intents.map((intent) => (
+            <li key={intent.operation_id} data-request={intent.operation_id}>
+              To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
+              {when(intent.asked_at)}. {PROVIDER_ANSWER[intent.provider_answer.status]}
+              {intent.provider_answer.needs_confirmation && intent.resolution === null
+                ? ' after its first answer was lost: a person must confirm it'
+                : ''}
+              .{' '}
+              {intent.resolution === null
+                ? 'Not settled.'
+                : `The request ${ANSWERED_AS[intent.resolution]}.`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Payouts({ payment }: { readonly payment: StaffPaymentResponse }) {
+  return (
+    <section aria-labelledby="payouts-title" data-section="payouts">
+      <h2 id="payouts-title">Payouts to the company</h2>
+      {payment.payouts.length === 0 ? (
+        <p data-testid="payouts-none">None yet.</p>
+      ) : (
+        <ul>
+          {payment.payouts.map((payout) => (
+            <li key={payout.id}>
+              <Link href={`/ops/payments/payouts/${encodeURIComponent(payout.id)}`}>
+                Open payout {shortRef(payout.id)}
+              </Link>
+              : {amountText(payout.amount)}. {PAYOUT_STATE[payout.state]},{' '}
+              {when(payout.state_changed_at)}.
+            </li>
+          ))}
+        </ul>
+      )}
+      {payment.payouts_truncated ? <p>More payouts exist than are shown here.</p> : null}
+    </section>
+  );
+}
+
+export function PaymentBody({
+  payment,
+  context,
+  notice,
+}: {
+  readonly payment: StaffPaymentResponse;
+  readonly context: PaymentContext;
+  readonly notice: ReactNode;
+}) {
+  const { permissions = [] } = useShell();
+  const holds = (action: keyof typeof ACTION_KEY): boolean =>
+    permissions.includes(ACTION_KEY[action]);
+  const moneyAction = paymentOffer(payment.state);
+  const calls = payment.intents.flatMap((intent) => {
+    const action = callOffer(intent.resolution, intent.provider_answer);
+    return action === undefined ? [] : [{ intent, action }];
+  });
+  const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
+  const offered = (moneyAction === undefined ? 0 : 1) + calls.length + items.length;
+  const shown =
+    (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
+    (holds('ask') ? calls.length + items.length : 0);
+  return (
+    <>
+      <Money payment={payment} />
+      <Requests payment={payment} />
+      <section aria-labelledby="items-title" data-section="items">
+        <h2 id="items-title">Items for a person</h2>
+        <ItemList payment={payment} />
+      </section>
+      <Payouts payment={payment} />
+      <section aria-labelledby="actions-title" data-section="actions">
+        <h2 id="actions-title">Actions</h2>
+        {notice}
+        {offered === 0 ? (
+          <p data-testid="no-action">There is nothing to do on this payment now.</p>
+        ) : null}
+        {shown < offered ? (
+          <p className="hint" data-testid="not-your-action">
+            Some actions are not shown: your account cannot use them.
+          </p>
+        ) : null}
+        {holds('ask')
+          ? calls.map(({ intent, action }) => (
+              <CallForm
+                key={`${intent.operation_id}:${action}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                intent={intent}
+                action={action}
+              />
+            ))
+          : null}
+        {holds('close')
+          ? items.map((item) => (
+              <CloseItemForm
+                key={`${item.id}:${String(item.version)}`}
+                context={context}
+                payment={payment}
+                item={item}
+              />
+            ))
+          : null}
+        {moneyAction === 'capture' && holds('capture') ? (
+          <CaptureForm key={payment.version} context={context} payment={payment} />
+        ) : null}
+        {moneyAction === 'refund' && holds('refund') ? (
+          <RefundForm key={payment.version} context={context} payment={payment} />
+        ) : null}
+      </section>
+      <section aria-labelledby="timeline-title" data-section="timeline">
+        <h2 id="timeline-title">What happened</h2>
+        <ol>
+          {paymentTimeline(payment).map((entry) => (
+            <li key={entry.id}>
+              {when(entry.at)}: {entry.text}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </>
+  );
+}
+
+export function PaymentWorkbench({ paymentId }: { readonly paymentId: string }) {
+  const read = usePayment(isUuid(paymentId) ? paymentId : undefined);
+  return (
+    <RecordPage
+      heading={`Payment ${shortRef(paymentId)}`}
+      recordId={paymentId}
+      noun="payment"
+      read={read}
+    >
+      {(payment, context, notice) => (
+        <PaymentBody payment={payment} context={context} notice={notice} />
+      )}
+    </RecordPage>
+  );
+}

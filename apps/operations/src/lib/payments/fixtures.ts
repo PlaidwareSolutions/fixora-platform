@@ -1,0 +1,104 @@
+import type { StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+
+/** Real-shaped payment records for the unit tests (FIX-OPSW-008). Fixture ids and amounts only. */
+export const PAYMENT_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800101';
+export const PAYOUT_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800201';
+export const OPERATION_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800301';
+export const ITEM_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800401';
+export const COMPANY_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800501';
+export const PERSON_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800601';
+export const READ_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800701';
+const other = (n: number): string => `0c1d2e3f-4a5b-4c6d-8e7f-0000008009${String(n)}`;
+const AT = '2026-12-20T10:00:00.000Z';
+
+export const usd = (amount_minor: number) => ({ amount_minor, currency: 'USD' });
+
+export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPaymentResponse {
+  return {
+    id: PAYMENT_ID,
+    work_order_id: other(10),
+    state: 'AUTHORIZED',
+    version: 3,
+    currency: 'USD',
+    state_changed_at: AT,
+    created_at: '2026-12-20T09:00:00.000Z',
+    authorizations: [
+      {
+        id: other(11),
+        sequence_number: 1,
+        scope_version_id: other(12),
+        amount: usd(30000),
+        authorized_at: AT,
+      },
+    ],
+    capture: null,
+    refunds: [],
+    requests: [],
+    payer_user_id: other(13),
+    payee_organization_id: COMPANY_ID,
+    fee_splits: [],
+    intents: [],
+    reconciliation_items: [],
+    disputes: [],
+    payouts: [],
+    payouts_truncated: false,
+    ...overrides,
+  };
+}
+
+export type Intent = StaffPaymentResponse['intents'][number];
+export const intent = (overrides: Partial<Intent> = {}): Intent => ({
+  operation_id: OPERATION_ID,
+  command: 'CapturePayment',
+  amount: usd(30000),
+  asked_by_user_id: PERSON_ID,
+  asked_at: '2026-12-20T11:00:00.000Z',
+  resolution: null,
+  resolved_at: null,
+  reconciliation_item_id: null,
+  provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  ...overrides,
+});
+
+export type Item = StaffPaymentResponse['reconciliation_items'][number];
+export const item = (overrides: Partial<Item> = {}): Item => ({
+  id: ITEM_ID,
+  kind: 'DISPUTE_OPENED',
+  status: 'OPEN',
+  difference: usd(0),
+  detected_at: '2026-12-20T12:00:00.000Z',
+  resolved_by_user_id: null,
+  resolved_at: null,
+  version: 1,
+  ...overrides,
+});
+
+export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayoutResponse {
+  return {
+    id: PAYOUT_ID,
+    payment_id: PAYMENT_ID,
+    payment_capture_id: other(14),
+    payee_organization_id: COMPANY_ID,
+    payee_share: usd(27000),
+    processing_fee: usd(900),
+    amount: usd(26100),
+    state: 'HOLD',
+    version: 3,
+    state_changed_at: AT,
+    created_at: AT,
+    release_requests: [],
+    ...overrides,
+  };
+}
+
+export type Release = StaffPayoutResponse['release_requests'][number];
+export const release = (overrides: Partial<Release> = {}): Release => ({
+  operation_id: OPERATION_ID,
+  asked_at: '2026-12-20T13:00:00.000Z',
+  resolution: null,
+  resolved_at: null,
+  reconciliation_item_id: null,
+  provider_read: null,
+  provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
+  ...overrides,
+});

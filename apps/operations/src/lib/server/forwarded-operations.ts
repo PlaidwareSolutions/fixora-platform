@@ -104,6 +104,18 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listIncidents',
   'getIncident',
   'openIncident',
+  // FIX-OPSW-008: the payment screens (Commerce staff routes; the server decides every command)
+  'listReconciliationItems',
+  'getPaymentAsStaff',
+  'getPayoutAsStaff',
+  'capturePaymentV2',
+  'refundPayment',
+  'reconcilePayment',
+  'resolveReconciliationItem',
+  'evaluatePayoutEligibility',
+  'releasePayout',
+  'retryFailedPayout',
+  'reconcilePayout',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

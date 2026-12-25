@@ -1,0 +1,362 @@
+import type { StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  ITEM_ID,
+  OPERATION_ID,
+  PAYMENT_ID,
+  PAYOUT_ID,
+  PERSON_ID,
+  READ_ID,
+  intent,
+  item,
+  payment,
+  payout,
+  release,
+  usd,
+} from '../../lib/payments/fixtures';
+import { PAYOUT_STATE } from '../../lib/payments/labels';
+import { ACTION_KEY } from '../../lib/payments/offer';
+import type { PaymentDeps } from '../../lib/payments/payment-api';
+import { type HeldRelease, createReleaseKeys } from '../../lib/payments/release-keys';
+import { ShellContext } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import { ASKED, type PaymentContext, confirmed } from './payment-forms';
+import { ItemTable } from './payment-list';
+import { PaymentNotice } from './payment-notice';
+import { PaymentBody } from './payment-workbench';
+import { PayoutBody } from './payout-workbench';
+
+/**
+ * The payment and payout pages for each state, rendered to static markup (FIX-OPSW-008 D-4 to D-9,
+ * D-15). What is not offered is absent. What is sent, the sign-in, the reload and the refusals are
+ * proved in the browser suite (`e2e/specs/payments.spec.ts`).
+ */
+const noop = (): void => undefined;
+const ALL = [...new Set(Object.values(ACTION_KEY))];
+
+interface Options {
+  readonly permissions?: readonly string[];
+  readonly userId?: string;
+  readonly stale?: boolean;
+  readonly held?: HeldRelease;
+}
+
+function show(body: (context: PaymentContext) => React.ReactNode, options: Options = {}): string {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  const context: PaymentContext = {
+    deps: { drafts: services.drafts } as unknown as PaymentDeps,
+    onDone: noop,
+    onRefetch: noop,
+    onBlock: noop,
+    onNotice: noop,
+  };
+  return render(
+    services,
+    <ShellContext.Provider
+      value={{
+        userId: options.userId ?? PERSON_ID,
+        staleLists: options.stale,
+        permissions: options.permissions ?? ALL,
+      }}
+    >
+      {body(context)}
+    </ShellContext.Provider>,
+  );
+}
+
+const paymentPage = (data: StaffPaymentResponse, options?: Options): string =>
+  show((context) => <PaymentBody payment={data} context={context} notice={null} />, options);
+
+function payoutPage(data: StaffPayoutResponse, options: Options = {}): string {
+  const items = new Map<string, string>();
+  const keys = createReleaseKeys(() => ({
+    getItem: (name) => items.get(name) ?? null,
+    setItem: (name, value) => void items.set(name, value),
+    removeItem: (name) => void items.delete(name),
+  }));
+  if (options.held !== undefined) keys.keep(PERSON_ID, PAYOUT_ID, options.held);
+  return show(
+    (context) => (
+      <PayoutBody
+        payout={data}
+        payment={{ state: { phase: 'ready', data: payment() } }}
+        context={context}
+        notice={null}
+        keys={keys}
+      />
+    ),
+    options,
+  );
+}
+
+const actions = (markup: string): string[] =>
+  [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
+
+describe('what a payment’s page offers (D-4)', () => {
+  it.each([
+    ['CREATED', []],
+    ['AUTHORIZATION_PENDING', []],
+    ['AUTHORIZED', ['payment-capture']],
+    ['AUTH_FAILED', []],
+    ['CAPTURE_PENDING', []],
+    ['CAPTURED', ['payment-refund']],
+    ['PARTIALLY_REFUNDED', ['payment-refund']],
+    ['REFUNDED', []],
+    ['DISPUTED', []],
+  ] as const)('%s offers %j and nothing else', (state, offered) => {
+    const markup = paymentPage(payment({ state }));
+    expect(actions(markup)).toEqual([...offered]);
+    expect(markup.includes('data-testid="no-action"')).toBe(offered.length === 0);
+  });
+
+  it('an open request is asked about; an answer a person must confirm is shown and confirmed', () => {
+    expect(
+      actions(paymentPage(payment({ state: 'CAPTURE_PENDING', intents: [intent()] }))),
+    ).toEqual([`ask-${OPERATION_ID}`]);
+    const markup = paymentPage(
+      payment({
+        state: 'CAPTURE_PENDING',
+        intents: [
+          intent({
+            provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: true },
+          }),
+        ],
+      }),
+    );
+    expect(actions(markup)).toEqual([`confirm-${OPERATION_ID}`]);
+    expect(markup).toContain(
+      'The provider confirmed the request to charge the card $300.00, with the amount $300.00.',
+    );
+  });
+
+  it('an item is closed only when no request behind it is open', () => {
+    const open = [item()];
+    expect(
+      actions(paymentPage(payment({ state: 'DISPUTED', reconciliation_items: open }))),
+    ).toEqual([`close-${ITEM_ID}`]);
+    expect(
+      actions(
+        paymentPage(
+          payment({
+            state: 'CAPTURE_PENDING',
+            reconciliation_items: open,
+            intents: [intent({ reconciliation_item_id: ITEM_ID })],
+          }),
+        ),
+      ),
+    ).toEqual([`ask-${OPERATION_ID}`]);
+  });
+
+  it('a person without a key is offered nothing of it, and is told so', () => {
+    const markup = paymentPage(
+      payment({ state: 'CAPTURED', reconciliation_items: [item()], intents: [intent()] }),
+      { permissions: ['payment.staff-read'] },
+    );
+    expect(actions(markup)).toEqual([]);
+    expect(markup).toContain('data-testid="not-your-action"');
+    expect(markup).not.toContain('data-testid="no-action"');
+  });
+
+  it('an amount that cannot be read switches the charge off', () => {
+    const data = payment();
+    const hold = data.authorizations[0];
+    if (hold === undefined) throw new Error('fixture');
+    const markup = paymentPage({
+      ...data,
+      authorizations: [{ ...hold, amount: { amount_minor: 1.5, currency: 'USD' } }],
+    });
+    expect(actions(markup)).toEqual([]);
+    expect(markup).toContain('data-testid="capture-unreadable"');
+    expect(markup).toContain('An amount this screen cannot read');
+  });
+
+  it('the charge names the newest hold, whatever order the server sent', () => {
+    const data = payment();
+    const hold = data.authorizations[0];
+    if (hold === undefined) throw new Error('fixture');
+    expect(
+      paymentPage({
+        ...data,
+        authorizations: [{ ...hold, id: 'h2', sequence_number: 2, amount: usd(35000) }, hold],
+      }),
+    ).toContain('Charge $350.00</h3>');
+  });
+});
+
+describe('what a payout’s page offers (D-4, D-15)', () => {
+  it.each([
+    ['NOT_ELIGIBLE', ['payout-evaluate']],
+    ['ELIGIBLE', []],
+    ['HOLD', ['payout-release']],
+    ['RELEASED', []],
+    ['PAID', []],
+    ['FAILED', ['payout-retry']],
+  ] as const)('%s offers %j and nothing else', (state, offered) => {
+    expect(actions(payoutPage(payout({ state })))).toEqual([...offered]);
+  });
+
+  const HELD: HeldRelease = {
+    kind: 'release',
+    key: '55555555-5555-4555-8555-555555555555',
+    version: 3,
+    reason: 'Checked the work',
+  };
+  const pending = payout({
+    state: 'RELEASE_PENDING',
+    version: 4,
+    release_requests: [release()],
+  });
+
+  it('a pending release the provider was never asked about: ask again only with the kept request', () => {
+    const withKey = payoutPage(pending, { held: HELD });
+    expect(actions(withKey)).toEqual(['payout-ask-again']);
+    expect(withKey).toContain('Checked the work');
+    expect(withKey).not.toContain(HELD.key);
+    const without = payoutPage(pending);
+    expect(actions(without)).toEqual([]);
+    expect(without).toContain('data-testid="waiting-for-person"');
+    expect(without).not.toMatch(/<button/);
+    // another person, and a request of an earlier version, count as no kept request
+    expect(actions(payoutPage(pending, { held: HELD, userId: OPERATION_ID }))).toEqual([]);
+    expect(actions(payoutPage(pending, { held: { ...HELD, version: 1 } }))).toEqual([]);
+  });
+
+  it('while an earlier request may be unanswered, no new one can be made beside it', () => {
+    const markup = payoutPage(payout({ state: 'HOLD', version: 3 }), { held: HELD });
+    expect(actions(markup)).toEqual(['payout-ask-again']);
+  });
+
+  it('a release handed to a person has no button that pretends to fix it (G-COM-005-9)', () => {
+    const markup = payoutPage(
+      { ...pending, release_requests: [release({ resolution: 'RECONCILIATION' })] },
+      { held: HELD },
+    );
+    expect(actions(markup)).toEqual([]);
+    expect(markup).toContain('data-testid="handed-over"');
+  });
+
+  it('confirming what a read found names it, and asking again stays possible', () => {
+    const markup = payoutPage(
+      payout({
+        state: 'RELEASED',
+        release_requests: [
+          release({
+            resolution: 'APPLIED',
+            provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+            provider_read: { id: READ_ID, found: 'FAILED', read_at: '2026-12-22T10:00:00.000Z' },
+          }),
+        ],
+      }),
+    );
+    expect(actions(markup)).toEqual(['payout-confirm', 'payout-ask']);
+    expect(markup).toContain('the provider showed this payout as FAILED');
+  });
+});
+
+describe('unknown is never success (D-6)', () => {
+  it('RELEASED reads as sent and not reported paid; only PAID reads as paid', () => {
+    expect(PAYOUT_STATE.RELEASED).toBe('Sent, not yet reported paid');
+    for (const [state, text] of Object.entries(PAYOUT_STATE)) {
+      expect(/^Paid$/.test(text), state).toBe(state === 'PAID');
+    }
+    expect(payoutPage(payout({ state: 'RELEASED' }))).toContain('It has not reported it paid.');
+  });
+
+  it('an accepted request and a refused confirmation say that nothing is known or done', () => {
+    expect(ASKED).toContain('not known yet');
+    expect(ASKED).not.toMatch(/\b(charged|refunded|paid|sent|done|success)/i);
+    expect(confirmed('RECONCILIATION')).toMatch(/^Not applied/);
+    expect(confirmed(undefined)).toBe(ASKED);
+    expect(confirmed('WAITING')).toBe(ASKED);
+  });
+
+  it('an open request reads as not settled, with what the provider answered', () => {
+    const markup = paymentPage(payment({ state: 'CAPTURE_PENDING', intents: [intent()] }));
+    expect(markup).toContain('Asked, and nobody knows the outcome');
+    expect(markup).toContain('Not settled.');
+    expect(markup).toContain('Asked to charge, the outcome is not known yet');
+  });
+});
+
+describe('two people for a disputed payout: shown, never worked out (D-9)', () => {
+  const closedByMe = payment({
+    state: 'DISPUTED',
+    reconciliation_items: [
+      item({
+        status: 'RESOLVED',
+        resolved_by_user_id: PERSON_ID,
+        resolved_at: '2026-12-21T10:00:00.000Z',
+        version: 2,
+      }),
+    ],
+  });
+
+  it('says who closed the item and still offers the release to that person', () => {
+    const markup = show((context) => (
+      <PayoutBody
+        payout={payout()}
+        payment={{ state: { phase: 'ready', data: closedByMe } }}
+        context={context}
+        notice={null}
+        keys={createReleaseKeys(() => undefined)}
+      />
+    ));
+    expect(markup).toContain('Closed by you');
+    expect(actions(markup)).toEqual(['payout-release']);
+  });
+});
+
+describe('the lists and the notice', () => {
+  const row = {
+    id: ITEM_ID,
+    kind: 'DISPUTE_NOT_RECORDED',
+    status: 'OPEN' as const,
+    difference: usd(0),
+    detected_at: '2026-12-20T12:00:00.000Z',
+    version: 1,
+    payment_id: PAYMENT_ID as string | null,
+    payout_id: PAYOUT_ID as string | null,
+  };
+
+  it('links each item to its payment and payout, and says when it has neither', () => {
+    const markup = show(() => (
+      <ItemTable
+        data={{
+          items: [row, { ...row, id: READ_ID, kind: 'NEW', payment_id: null, payout_id: null }],
+          truncated: true,
+        }}
+      />
+    ));
+    expect(markup).toContain(`href="/ops/payments/${PAYMENT_ID}"`);
+    expect(markup).toContain(`href="/ops/payments/payouts/${PAYOUT_ID}"`);
+    expect(markup).toContain('Tied to no payment');
+    expect(markup).toContain('Another kind of item (NEW)');
+    expect(markup).toContain('data-testid="open-items-truncated"');
+  });
+
+  it('a refused payout lists each condition in words', () => {
+    const markup = show(() => (
+      <PaymentNotice
+        refusal={{
+          id: 'payout_not_eligible',
+          effect: 'refetch',
+          reference: 'corr-1',
+          reasons: ['CLAIM_OPEN', 'SIGNOFF_MISSING'],
+          settled: true,
+        }}
+      />
+    ));
+    expect(markup).toContain('A claim about this work is open.');
+    expect(markup).toContain('The customer has not signed off the work.');
+    expect(markup).toContain('corr-1');
+  });
+
+  it('shows no provider reference, and no whole identifier of a person or a company', () => {
+    const data = payment();
+    const text = paymentPage(data).replace(/<[^>]+>/g, ' ');
+    for (const id of [data.payer_user_id, data.payee_organization_id, data.work_order_id]) {
+      expect(text).not.toContain(id);
+    }
+  });
+});

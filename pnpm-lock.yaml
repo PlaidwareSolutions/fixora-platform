@@ -630,6 +630,9 @@ importers:
       '@fixora/auth-client':
         specifier: workspace:*
         version: link:../../packages/auth-client
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-auth':
         specifier: workspace:*
         version: link:../../platform/auth

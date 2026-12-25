@@ -86,13 +86,19 @@ describe('the answer (D-5, D-7)', () => {
     expect(markup).toContain('not a complete record');
   });
 
-  it('a work order without its request, and a customer or payment, open nothing', () => {
+  it('a work order without its request, and a customer, open nothing', () => {
     expect(
       resultLink({ kind: 'WORK_ORDER', id: WO, status: 'X', service_request_id: null }),
     ).toBeNull();
     expect(
-      resultLink({ kind: 'PAYMENT', id: WO, status: 'X', service_request_id: null }),
+      resultLink({ kind: 'CUSTOMER', id: WO, status: 'X', service_request_id: null }),
     ).toBeNull();
+  });
+
+  it('a payment opens its workbench (FIX-OPSW-008 D-1)', () => {
+    expect(resultLink({ kind: 'PAYMENT', id: WO, status: 'X', service_request_id: null })).toBe(
+      `/ops/payments/${WO}`,
+    );
   });
 });
 

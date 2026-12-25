@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { SessionNotice } from '../components/session-notice';
 import { ShellFrame } from '../components/shell-frame';
 import { loadAccess } from './load-access';
+import { releaseKeys } from './payments/release-keys';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
 
@@ -73,6 +74,14 @@ export function build(settings: ClientSettings): AppServices {
     if (state.status === 'signed_in' || state.status === 'signed_out') {
       services.notices.dismiss('recent_sign_in_required');
     }
+  });
+  // FIX-OPSW-008 D-15: a kept payout request ends with the person: at sign-out, when someone else signs
+  // in, and when the page finds nobody signed in
+  services.session.onSignOut(() => {
+    releaseKeys.clear();
+  });
+  services.session.subscribe((state) => {
+    if (state.status === 'signed_out') releaseKeys.clear();
   });
   return services;
 }

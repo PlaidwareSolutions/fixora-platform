@@ -6,6 +6,7 @@ import {
   CLAIM_READ_PERMISSION,
   COMPLAINT_READ_PERMISSION,
   INCIDENT_READ_PERMISSION,
+  PAYMENT_STAFF_READ_PERMISSION,
   MULTI_FACTOR_CODE,
   NAVIGATION,
   CREDENTIAL_REVIEW_PERMISSION,
@@ -255,7 +256,7 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
     expect(paths([])).toEqual([]);
   });
 
-  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions and (FIX-OPSW-011) the service exceptions and (FIX-OPSW-003) the search and (FIX-OPSW-009) the claims, complaints and incidents: no other queue or case entry', () => {
+  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions and (FIX-OPSW-011) the service exceptions and (FIX-OPSW-003) the search and (FIX-OPSW-009) the claims, complaints and incidents and (FIX-OPSW-008) the payments: no other queue or case entry', () => {
     expect(NAVIGATION.map((e) => e.path)).toEqual([
       '/ops',
       '/ops/ai-review',
@@ -266,6 +267,7 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
       '/ops/claims',
       '/ops/complaints',
       '/ops/incidents',
+      '/ops/payments',
     ]);
     expect(NAVIGATION.map((e) => e.permission)).toEqual([
       OPERATIONS_ENTRY_PERMISSIONS,
@@ -277,6 +279,20 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
       CLAIM_READ_PERMISSION,
       COMPLAINT_READ_PERMISSION,
       INCIDENT_READ_PERMISSION,
+      PAYMENT_STAFF_READ_PERMISSION,
+    ]);
+  });
+
+  it('shows the payments only on payment.staff-read (FIX-OPSW-008 D-1)', () => {
+    expect(PAYMENT_STAFF_READ_PERMISSION).toBe('payment.staff-read');
+    expect(paths([CREDENTIAL_REVIEW_PERMISSION, PAYMENT_STAFF_READ_PERMISSION])).toEqual([
+      '/ops',
+      '/ops/credentials',
+      '/ops/payments',
+    ]);
+    expect(paths([CREDENTIAL_REVIEW_PERMISSION, 'payment.capture', 'payout.release'])).toEqual([
+      '/ops',
+      '/ops/credentials',
     ]);
   });
 

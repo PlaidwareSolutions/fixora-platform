@@ -1,0 +1,463 @@
+'use client';
+
+import type {
+  PayoutCommandResponse,
+  StaffPaymentResponse,
+  StaffPayoutResponse,
+} from '@fixora/api-client';
+import Link from 'next/link';
+import { type ReactNode, useCallback } from 'react';
+
+import {
+  ANSWERED_AS,
+  PAYMENT_STATE,
+  PAYOUT_STATE,
+  PROVIDER_ANSWER,
+} from '../../lib/payments/labels';
+import { amountText, formatAmount, readAmount } from '../../lib/payments/money';
+import {
+  ACTION_KEY,
+  type ReleaseRequest,
+  latestRelease,
+  payoutOffer,
+  releaseOffer,
+  waitsForAsker,
+} from '../../lib/payments/offer';
+import {
+  type Asker,
+  askReleaseAgain,
+  evaluatePayout,
+  isUuid,
+  payoutScope,
+  reconcilePayout,
+  releasePayout,
+} from '../../lib/payments/payment-api';
+import { eligibilityReason } from '../../lib/payments/refusals';
+import {
+  type HeldRelease,
+  type ReleaseKind,
+  releaseKeys,
+  stillOpen,
+} from '../../lib/payments/release-keys';
+import { type PaymentRead, usePayment, usePayout } from '../../lib/payments/use-payment-data';
+import { useShell } from '../../lib/shell-context';
+import { shortRef, when } from '../review/labels';
+import {
+  ASKED,
+  MOVES_NO_MONEY,
+  NEEDS_SIGN_IN,
+  PaymentCommand,
+  type PaymentContext,
+  ReasonField,
+  confirmed,
+  useExceptionReport,
+  useReason,
+} from './payment-forms';
+import { RecordPage } from './payment-frame';
+import { PaymentNotice } from './payment-notice';
+import { ItemList } from './payment-workbench';
+
+/**
+ * One payout's workbench (FIX-OPSW-008 D-1, D-4 to D-6, D-9, D-15): its amounts, its requests to the
+ * provider, its payment's items, and the one command its state allows. The server decides each release,
+ * including who may make it after a dispute; this page only shows its answer.
+ */
+
+interface FormProps {
+  readonly context: PaymentContext;
+  readonly payout: StaffPayoutResponse;
+}
+
+function evaluated(data: PayoutCommandResponse): string {
+  const { eligibility } = data;
+  if (eligibility === undefined) return 'Checked. The payout was read again.';
+  if (eligibility.eligible) {
+    return 'Every condition holds. The payout now waits for a staff member to send it; nothing was sent.';
+  }
+  return `Not ready to be sent. ${eligibility.reasons.map(eligibilityReason).join(' ')}`;
+}
+
+function EvaluateForm({ context, payout }: FormProps) {
+  return (
+    <PaymentCommand
+      context={context}
+      id="payout-evaluate"
+      reportAs="evaluate"
+      title="Check whether this payout can be sent"
+      statement={`This asks the server to check every condition of the payout now. If all hold, the payout waits for a staff member to send it. ${MOVES_NO_MONEY} No reason is asked for this check. ${NEEDS_SIGN_IN}`}
+      send={() => evaluatePayout(context.deps, payout.id, payout.version)}
+      onOk={evaluated}
+    />
+  );
+}
+
+const sent = (data: PayoutCommandResponse): string =>
+  data.payout.state === 'PAID' ? 'The payout is reported paid.' : ASKED;
+
+function ReleaseForm({
+  context,
+  payout,
+  asker,
+  kind,
+}: FormProps & { readonly asker: Asker; readonly kind: ReleaseKind }) {
+  const id = `payout-${kind}`;
+  const reason = useReason(`${payoutScope(payout.id)}:${kind}`);
+  const amount = readAmount(payout.amount);
+  if (amount === undefined) {
+    return (
+      <p data-testid="payout-unreadable">
+        The amount of this payout cannot be read, so it cannot be sent from this page.
+      </p>
+    );
+  }
+  const shown = formatAmount(amount);
+  const company = shortRef(payout.payee_organization_id);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs={kind}
+      title={kind === 'release' ? `Send ${shown} to the company` : `Try again to send ${shown}`}
+      statement={`This asks the provider to send ${shown} to company ${company}. The server checks every condition again first and refuses if one does not hold. Money that was sent cannot be taken back from here. ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() =>
+        releasePayout(context.deps, asker, payout.id, kind, payout.version, reason.toSend)
+      }
+      onOk={(data) => {
+        reason.set('');
+        return sent(data);
+      }}
+    >
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+/** The same release again, with the code and the reason kept in this tab (D-15). */
+function AskAgainForm({
+  context,
+  payout,
+  asker,
+  held,
+}: FormProps & { readonly asker: Asker; readonly held: HeldRelease }) {
+  const shown = amountText(payout.amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id="payout-ask-again"
+      reportAs="ask_release_again"
+      title={`Ask again to send ${shown}`}
+      statement={`This sends your same request again: ${shown} to company ${shortRef(payout.payee_organization_id)}. The server knows it is the same request, so the payout is never sent twice. ${NEEDS_SIGN_IN}`}
+      valid={readAmount(payout.amount) !== undefined}
+      send={() => askReleaseAgain(context.deps, asker, payout.id, held)}
+      onOk={sent}
+    >
+      <p>
+        Your request to send this payout has no final answer. This tab kept it, so you can ask
+        again.
+      </p>
+      <p>
+        Your reason: <span data-testid="kept-reason">{held.reason}</span>
+      </p>
+    </PaymentCommand>
+  );
+}
+
+/** The provider's answer about a release, for the confirmation's statement. */
+function releaseInWords(request: ReleaseRequest, from: 'answer' | 'read'): string | undefined {
+  if (from === 'read') {
+    const { provider_read: read } = request;
+    if (read === null) return undefined;
+    if (read.found === 'PAID') {
+      return `Asked at ${when(read.read_at)}, the provider showed this payout as PAID.`;
+    }
+    return read.found === 'FAILED'
+      ? `Asked at ${when(read.read_at)}, the provider showed this payout as FAILED.`
+      : undefined;
+  }
+  const { provider_answer: answer } = request;
+  if (answer.status === 'DECLINED') return 'The provider DECLINED to send this payout.';
+  if (answer.status !== 'CONFIRMED') return undefined;
+  if (answer.amount !== null && readAmount(answer.amount) === undefined) return undefined;
+  const amount = answer.amount === null ? '' : ` of ${amountText(answer.amount)}`;
+  return `The provider took the payout${amount}. That is not a report that the money arrived.`;
+}
+
+function SettleForm({
+  context,
+  payout,
+  request,
+  confirm,
+}: FormProps & {
+  readonly request: ReleaseRequest;
+  /** What is confirmed; undefined asks the provider. */
+  readonly confirm: 'answer' | 'read' | undefined;
+}) {
+  const id = confirm === undefined ? 'payout-ask' : 'payout-confirm';
+  const reason = useReason(`${payoutScope(payout.id)}:${id}`);
+  const settled = useExceptionReport();
+  const found = confirm === undefined ? undefined : releaseInWords(request, confirm);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs={confirm === undefined ? 'ask_provider' : 'confirm_answer'}
+      title={
+        confirm === undefined
+          ? 'Ask the provider what happened to this payout'
+          : 'Confirm the provider’s answer about this payout'
+      }
+      statement={
+        confirm === undefined
+          ? `This asks the provider what happened to the request of ${when(request.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
+          : `${found ?? 'The provider’s answer cannot be read, so it cannot be confirmed here.'} Confirming records it on this payout under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
+      }
+      valid={reason.valid && (confirm === undefined || found !== undefined)}
+      send={() =>
+        reconcilePayout(
+          context.deps,
+          payout.id,
+          payout.version,
+          request.operation_id,
+          confirm === undefined ? 'READ' : 'CONFIRM',
+          reason.toSend,
+          confirm === 'read' ? request.provider_read?.id : undefined,
+        )
+      }
+      onOk={(data) => {
+        reason.set('');
+        if (confirm === undefined) return ASKED;
+        if (data.result === 'APPLIED') settled();
+        return confirmed(data.result);
+      }}
+    >
+      {found === undefined ? null : <p data-testid="provider-found">{found}</p>}
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+const READ_FOUND = {
+  PAID: 'the provider showed it paid',
+  FAILED: 'the provider showed it failed',
+  NOTHING: 'the provider showed nothing final',
+} as const;
+
+function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
+  return (
+    <>
+      <section aria-labelledby="payout-title" data-section="payout">
+        <h2 id="payout-title">The payout</h2>
+        <dl>
+          <dt>State</dt>
+          <dd data-testid="payout-state">{PAYOUT_STATE[payout.state]}</dd>
+          <dt>Last changed</dt>
+          <dd>{when(payout.state_changed_at)}</dd>
+          <dt>Company</dt>
+          <dd>
+            <code>{shortRef(payout.payee_organization_id)}</code>
+          </dd>
+          <dt>The company’s part of the charge</dt>
+          <dd>{amountText(payout.payee_share)}</dd>
+          <dt>Processing fee</dt>
+          <dd>{amountText(payout.processing_fee)}</dd>
+          <dt>Amount of the payout</dt>
+          <dd data-testid="payout-amount">{amountText(payout.amount)}</dd>
+          <dt>Payment</dt>
+          <dd>
+            <Link href={`/ops/payments/${encodeURIComponent(payout.payment_id)}`}>
+              Open payment {shortRef(payout.payment_id)}
+            </Link>
+          </dd>
+        </dl>
+      </section>
+      <section aria-labelledby="releases-title" data-section="releases">
+        <h2 id="releases-title">Requests to send it</h2>
+        {payout.release_requests.length === 0 ? (
+          <p>None.</p>
+        ) : (
+          <ol>
+            {payout.release_requests.map((request) => (
+              <li key={request.operation_id} data-request={request.operation_id}>
+                {when(request.asked_at)}. {PROVIDER_ANSWER[request.provider_answer.status]}.{' '}
+                {request.resolution === null
+                  ? 'Not settled.'
+                  : `The request ${ANSWERED_AS[request.resolution]}.`}
+                {request.provider_read === null
+                  ? ''
+                  : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </>
+  );
+}
+
+function PaymentPart({
+  read,
+}: {
+  readonly read: Pick<PaymentRead<StaffPaymentResponse>, 'state'>;
+}) {
+  const { state } = read;
+  return (
+    <section aria-labelledby="its-payment-title" data-section="its-payment">
+      <h2 id="its-payment-title">Its payment</h2>
+      {state.phase === 'loading' ? <p role="status">Reading the payment.</p> : null}
+      {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+      {state.phase === 'ready' ? (
+        <>
+          {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
+          <p>{PAYMENT_STATE[state.data.state]}.</p>
+          <h3>Its items for a person</h3>
+          <ItemList payment={state.data} />
+          <p className="hint">Items are closed on the payment’s page.</p>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+export function PayoutBody({
+  payout,
+  payment,
+  context,
+  notice,
+  keys = releaseKeys,
+}: {
+  readonly payout: StaffPayoutResponse;
+  readonly payment: Pick<PaymentRead<StaffPaymentResponse>, 'state'>;
+  readonly context: PaymentContext;
+  readonly notice: ReactNode;
+  readonly keys?: Asker['keys'];
+}) {
+  const { permissions = [], userId } = useShell();
+  const holds = (action: keyof typeof ACTION_KEY): boolean =>
+    permissions.includes(ACTION_KEY[action]);
+  const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
+  const kept = userId === undefined ? undefined : keys.read(userId, payout.id);
+  const held = kept !== undefined && stillOpen(kept, payout) ? kept : undefined;
+  const action = payoutOffer(payout.state);
+  const { ask, confirm } = releaseOffer(payout);
+  const request = latestRelease(payout);
+  const waiting = waitsForAsker(payout);
+  // an earlier request that may be unanswered comes first: no new one is made beside it (D-15)
+  const again = held !== undefined && (action === 'release' || action === 'retry' || waiting);
+  const handedOver = payout.state === 'RELEASE_PENDING' && request?.resolution === 'RECONCILIATION';
+  const allowed = [
+    ...(action === undefined ? [] : [action]),
+    ...(again && action === undefined ? (['release'] as const) : []),
+    ...(ask ? (['ask'] as const) : []),
+    ...(confirm === undefined ? [] : (['confirm'] as const)),
+  ];
+  const versioned = String(payout.version);
+  return (
+    <>
+      <Record payout={payout} />
+      <PaymentPart read={payment} />
+      <section aria-labelledby="actions-title" data-section="actions">
+        <h2 id="actions-title">Actions</h2>
+        {notice}
+        {allowed.some((a) => !holds(a)) ? (
+          <p className="hint" data-testid="not-your-action">
+            Some actions are not shown: your account cannot use them.
+          </p>
+        ) : null}
+        {waiting && !again ? (
+          <p data-testid="waiting-for-person">
+            This payout waits for a person. Someone asked to send it, and the provider was not
+            asked. Only the person who asked can ask again, in the browser tab where they did. If
+            that is not possible, tell the commerce lead: nothing on this page moves this payout.
+          </p>
+        ) : null}
+        {handedOver ? (
+          <p data-testid="handed-over">
+            The request to send this payout was held back or not applied, and it was handed to a
+            person. Nothing on this page moves this payout. Tell the commerce lead.
+          </p>
+        ) : null}
+        {payout.state === 'RELEASED' ? (
+          <p data-testid="not-reported">
+            The provider took this payout. It has not reported it paid.
+          </p>
+        ) : null}
+        {allowed.length === 0 && !waiting && !handedOver ? (
+          <p data-testid="no-action">There is nothing to do on this payout now.</p>
+        ) : null}
+        {again && asker !== undefined && holds('release') ? (
+          <AskAgainForm
+            key={`again:${versioned}`}
+            context={context}
+            payout={payout}
+            asker={asker}
+            held={held}
+          />
+        ) : null}
+        {confirm !== undefined && request !== undefined && holds('confirm') ? (
+          <SettleForm
+            key={`confirm:${versioned}:${request.provider_read?.id ?? ''}`}
+            context={context}
+            payout={payout}
+            request={request}
+            confirm={confirm}
+          />
+        ) : null}
+        {ask && request !== undefined && holds('ask') ? (
+          <SettleForm
+            key={`ask:${versioned}`}
+            context={context}
+            payout={payout}
+            request={request}
+            confirm={undefined}
+          />
+        ) : null}
+        {action === 'evaluate' && holds('evaluate') ? (
+          <EvaluateForm key={versioned} context={context} payout={payout} />
+        ) : null}
+        {(action === 'release' || action === 'retry') &&
+        !again &&
+        asker !== undefined &&
+        holds(action) ? (
+          <ReleaseForm
+            key={`${action}:${versioned}`}
+            context={context}
+            payout={payout}
+            asker={asker}
+            kind={action}
+          />
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+export function PayoutWorkbench({ payoutId }: { readonly payoutId: string }) {
+  const { userId } = useShell();
+  const onRead = useCallback(
+    (payout: StaffPayoutResponse) => {
+      if (userId !== undefined) releaseKeys.reconcile(userId, payout);
+    },
+    [userId],
+  );
+  const read = usePayout(isUuid(payoutId) ? payoutId : undefined, onRead);
+  const payment = usePayment(read.state.phase === 'ready' ? read.state.data.payment_id : undefined);
+  return (
+    <RecordPage
+      heading={`Payout ${shortRef(payoutId)}`}
+      recordId={payoutId}
+      noun="payout"
+      read={{
+        ...read,
+        refresh: () => {
+          read.refresh();
+          payment.refresh();
+        },
+      }}
+    >
+      {(payout, context, notice) => (
+        <PayoutBody payout={payout} payment={payment} context={context} notice={notice} />
+      )}
+    </RecordPage>
+  );
+}

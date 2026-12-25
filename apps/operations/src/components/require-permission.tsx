@@ -14,6 +14,7 @@ import {
   type EntryPermission,
   OPS_CASE_READ_PERMISSION,
   OPS_QUEUE_PERMISSION,
+  PAYMENT_STAFF_READ_PERMISSION,
   SERVICE_EXCEPTION_PERMISSIONS,
   holdsAny,
 } from '../lib/access';
@@ -94,4 +95,11 @@ export function ComplaintsOnly({ children }: { readonly children: ReactNode }) {
 /** The incident pages' gate: `risk.incident.read` (FIX-OPSW-009 Part 2 D-13). */
 export function IncidentsOnly({ children }: { readonly children: ReactNode }) {
   return <RequirePermission permission={INCIDENT_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The payment and payout pages' gate: `payment.staff-read` (FIX-OPSW-008 D-1). */
+export function PaymentsOnly({ children }: { readonly children: ReactNode }) {
+  return (
+    <RequirePermission permission={PAYMENT_STAFF_READ_PERMISSION}>{children}</RequirePermission>
+  );
 }

@@ -1,0 +1,219 @@
+'use client';
+
+import type { StaffPaymentResponse } from '@fixora/api-client';
+
+import { COMMAND_LABEL, DISPUTE_CLOSE_EFFECT, itemKind } from '../../lib/payments/labels';
+import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
+import type { CallAction, PaymentIntent, PaymentItem } from '../../lib/payments/offer';
+import {
+  capturePayment,
+  closeItem,
+  paymentScope,
+  reconcilePayment,
+  refundPayment,
+} from '../../lib/payments/payment-api';
+import { useDraft } from '../../lib/review/use-draft';
+import { when } from '../review/labels';
+import {
+  ASKED,
+  MOVES_NO_MONEY,
+  NEEDS_SIGN_IN,
+  PaymentCommand,
+  type PaymentContext,
+  PaymentField,
+  ReasonField,
+  confirmed,
+  useExceptionReport,
+  useReason,
+} from './payment-forms';
+
+/**
+ * The commands of a payment (FIX-OPSW-008 D-4 to D-6). Each is one server command; none names a state,
+ * and each says its amount and effect before it is confirmed.
+ */
+
+interface FormProps {
+  readonly context: PaymentContext;
+  readonly payment: StaffPaymentResponse;
+}
+
+export function CaptureForm({ context, payment }: FormProps) {
+  const reason = useReason(`${paymentScope(payment.id)}:capture`);
+  const latest = payment.authorizations.reduce<
+    StaffPaymentResponse['authorizations'][number] | undefined
+  >(
+    (last, hold) =>
+      last === undefined || hold.sequence_number > last.sequence_number ? hold : last,
+    undefined,
+  );
+  const amount = readAmount(latest?.amount);
+  if (amount === undefined) {
+    return (
+      <p data-testid="capture-unreadable">
+        The amount held on the card cannot be read, so the card cannot be charged from this page.
+      </p>
+    );
+  }
+  const shown = formatAmount(amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id="payment-capture"
+      reportAs="capture"
+      title={`Charge ${shown}`}
+      statement={`This asks the provider to charge the customer’s card ${shown}, exactly the amount of the latest hold. The server checks it against the approved price and refuses any difference. A charge is made once; giving money back is a separate refund. ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() => capturePayment(context.deps, payment.id, payment.version, reason.toSend)}
+      onOk={() => {
+        reason.set('');
+        return ASKED;
+      }}
+    >
+      <ReasonField id="payment-capture" reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+export function RefundForm({ context, payment }: FormProps) {
+  const scope = `${paymentScope(payment.id)}:refund`;
+  const reason = useReason(scope);
+  const [typed, setTyped] = useDraft(`${scope}:amount`);
+  const amount = readTypedAmount(typed, payment.currency);
+  const shown = amount === undefined ? undefined : formatAmount(amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id="payment-refund"
+      reportAs="refund"
+      title="Refund the customer"
+      statement={`This asks the provider to send ${shown ?? 'nothing'} back to the customer’s card. The server refuses more than can still be refunded. A refund cannot be taken back, and a payment with a refund stops its payout. ${NEEDS_SIGN_IN}`}
+      valid={amount !== undefined && reason.valid}
+      send={() =>
+        amount === undefined
+          ? Promise.resolve({
+              ok: false as const,
+              refusal: {
+                id: 'invalid',
+                effect: 'keep' as const,
+                reference: '',
+                settled: true,
+              },
+            })
+          : refundPayment(context.deps, payment.id, payment.version, amount, reason.toSend)
+      }
+      onOk={() => {
+        setTyped('');
+        reason.set('');
+        return ASKED;
+      }}
+    >
+      <PaymentField
+        id="payment-refund-amount"
+        label={`Amount to refund (${payment.currency})`}
+        value={typed}
+        error={
+          typed !== '' && amount === undefined
+            ? 'Write an amount above zero with digits and one point, for example 50.00. No comma and no currency sign.'
+            : undefined
+        }
+        hint={shown === undefined ? 'For example 50.00' : `You are asking to refund ${shown}.`}
+        onChange={setTyped}
+      />
+      <ReasonField id="payment-refund" reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+/** What the provider answered, for the statement of a confirmation; undefined when it is unreadable. */
+function answerInWords(intent: PaymentIntent): string | undefined {
+  const { provider_answer: answer, command } = intent;
+  const asked = `the request to ${COMMAND_LABEL[command]} ${amountText(intent.amount)}`;
+  if (answer.status === 'DECLINED') return `The provider DECLINED ${asked}.`;
+  if (answer.status !== 'CONFIRMED') return undefined;
+  if (answer.amount === null) return `The provider confirmed ${asked}, and stated no amount.`;
+  const amount = readAmount(answer.amount);
+  return amount === undefined
+    ? undefined
+    : `The provider confirmed ${asked}, with the amount ${formatAmount(amount)}.`;
+}
+
+export function CallForm({
+  context,
+  payment,
+  intent,
+  action,
+}: FormProps & { readonly intent: PaymentIntent; readonly action: CallAction }) {
+  const id = `${action}-${intent.operation_id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const settled = useExceptionReport();
+  const asked = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
+  const found = answerInWords(intent);
+  const confirm = action === 'confirm';
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs={confirm ? 'confirm_answer' : 'ask_provider'}
+      title={
+        confirm
+          ? `Confirm the provider’s answer: ${asked}`
+          : `Ask the provider what happened: ${asked}`
+      }
+      statement={
+        confirm
+          ? `${found ?? 'The provider’s answer cannot be read, so it cannot be confirmed here.'} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
+          : `This asks the provider what happened to the request of ${when(intent.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
+      }
+      valid={reason.valid && (!confirm || found !== undefined)}
+      send={() =>
+        reconcilePayment(
+          context.deps,
+          payment.id,
+          payment.version,
+          intent.operation_id,
+          confirm ? 'CONFIRM' : 'READ',
+          reason.toSend,
+        )
+      }
+      onOk={(data) => {
+        reason.set('');
+        if (confirm && data.result === 'APPLIED') settled();
+        return confirm ? confirmed(data.result) : ASKED;
+      }}
+    >
+      {confirm ? <p data-testid="provider-found">{found}</p> : null}
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+export function CloseItemForm({
+  context,
+  payment,
+  item,
+}: FormProps & { readonly item: PaymentItem }) {
+  const id = `close-${item.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const settled = useExceptionReport();
+  const text = itemKind(item.kind);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="close_item"
+      title={`Close the item: ${text.label}`}
+      statement={`${text.before} ${text.dispute ? `${DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
+      onOk={() => {
+        reason.set('');
+        settled();
+        return 'The item is closed.';
+      }}
+    >
+      <p>Opened {when(item.detected_at)}.</p>
+      <p>{text.before}</p>
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
