@@ -39,6 +39,31 @@ describe('fact detail (AC-04)', () => {
     expect(serial.value).toBe('Not stated');
   });
 
+  it('FIX-VS-008: a replaced identifier fact never shows the number that replaced it', () => {
+    const item = { ...equipment, identifiers: { model: 'M-NEW', serial: 'S-NEW' } };
+    for (const [attribute, current] of [
+      ['identifier.model', 'M-NEW'],
+      ['identifier.serial', 'S-NEW'],
+    ] as const) {
+      const history = historyView(
+        [
+          fact({ id: 1, attribute, value: null, status: 'SUPERSEDED' }),
+          fact({
+            id: 2,
+            attribute,
+            value: null,
+            category: 'CONFIRMED',
+            status: 'TECHNICIAN_CONFIRMED',
+            sourceType: 'TECHNICIAN_CONFIRMED',
+          }),
+        ],
+        null,
+        [item],
+      );
+      expect(history.map((entry) => entry.value)).toEqual(['Not stated', current]);
+    }
+  });
+
   it('humanizes an unknown attribute instead of hiding it', () => {
     expect(attributeLabel('install.year')).toBe('Install year');
     expect(attributeLabel('')).toBe('Detail');
