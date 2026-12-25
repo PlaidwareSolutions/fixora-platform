@@ -257,6 +257,8 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 | H5-6 | **Timed reads** | No new timer. D-11 of this plan already reads this page every 5 s while a provider request waits and every 60 s while the payment can move (Client Experience Standard section 20 names polling as the step before a stream, and no payment stream exists). OD-W8-20 A ("no polling interval") is the staff screens' decision. After a lost answer the page reads at once, then every 60 s | A 5 s timer after a lost raise (not in D-11) |
 | H5-7 | **Where nothing is offered** | No button where no card entry exists (production). Nothing at all for an equal or lower price (OD-COM-003-02), a price that cannot be read as approved, a cancelled job, or no provider | A button the server would refuse |
 
+**Old and new together.** The page and the API may be deployed in any order, and a phone may keep an old page open. A new page that gets an answer without `hold_raise` offers nothing. An old page reads only the names it knows, so it ignores the field and shows what it showed before.
+
 `CHECKING` covers every unclear request, also one that staff are sending again.
 
 ### 11.2 Open

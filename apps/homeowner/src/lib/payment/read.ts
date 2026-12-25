@@ -79,7 +79,8 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   const id = own(payment, 'id');
   const state = own(payment, 'state');
   const version = own(payment, 'version');
-  const raise = own(payment, 'hold_raise');
+  // absent: an API older than this page, which offers nothing then (H-5)
+  const raise = own(payment, 'hold_raise') ?? null;
   if (!isId(id) || !isState(state) || !isVersion(version)) return { kind: 'unreadable' };
   if (raise !== null && !isHoldRaise(raise)) return { kind: 'unreadable' };
   return Object.freeze({
