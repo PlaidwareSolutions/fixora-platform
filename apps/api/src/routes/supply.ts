@@ -941,6 +941,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [
         REQUEST_INVALID,
         NOT_FOUND.technician,
+        ...DECIDER,
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         VERSION_CONFLICT,
         ...WRITE,

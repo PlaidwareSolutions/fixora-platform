@@ -444,6 +444,32 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       expect(await recorded(holder)).toMatchObject({ providerReference: rec(1) });
     });
 
+    test('a record the caller holds itself is taken, also when it is stored after the search; it cannot write there', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = await lost(fake);
+      fake.scripts[find].script(found(rec(1)), found(rec(1)), found(rec(1)));
+      const isHeld = () => Promise.resolve(true);
+      expect(await findCreatedRecord(db(), fake.providers, call, CONTEXT, { isHeld })).toEqual({
+        kind: 'TAKEN',
+      });
+      const asked: string[] = [];
+      const afterTheSearch = (_: unknown, reference: string) =>
+        Promise.resolve(asked.push(reference) > 1);
+      expect(
+        await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT, {
+          isHeld: afterTheSearch,
+        }),
+      ).toEqual({ kind: 'NOT_CONFIRMED', search: { kind: 'TAKEN' } });
+      expect(asked).toEqual([rec(1), rec(1)]);
+      await expect(
+        findCreatedRecord(db(), fake.providers, call, CONTEXT, {
+          isHeld: async (tx) =>
+            (await tx.query('DELETE FROM platform.payment_provider_calls')).rows.length > 0,
+        }),
+      ).rejects.toThrow();
+      expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
+    });
+
     test('two calls confirmed with one record at the same moment: one gets it', async () => {
       for (let round = 1; round <= 8; round += 1) {
         const fake = createScriptedPaymentProvider();

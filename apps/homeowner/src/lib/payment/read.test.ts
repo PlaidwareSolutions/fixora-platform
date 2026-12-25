@@ -64,6 +64,18 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       kind: 'payment',
       id: PAY,
       state: 'AUTHORIZED',
+      raise: null,
+    });
+  });
+
+  it('H-5: an answer without `hold_raise` (an older API) offers nothing and stays readable', () => {
+    const older: Record<string, unknown> = { ...statusBody({ state: 'AUTHORIZED' }).payment };
+    delete older.hold_raise;
+    expect(parsePaymentStatus({ work_order_id: WO, payment: older }, WO)).toEqual({
+      kind: 'payment',
+      id: PAY,
+      state: 'AUTHORIZED',
+      raise: null,
     });
   });
 

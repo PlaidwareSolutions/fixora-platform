@@ -260,6 +260,7 @@ export const STUB_LABEL_READING: LabelReadingComposition = Object.freeze({
   }),
   maxPhotoBytes: 1024,
   maxPhotoPixels: 1024,
+  maxPhotoSidePixels: 1024,
   timeoutMs: 1000,
   maxReadsAtOnce: 1,
   callCostCeilingMicroUsd: 1,

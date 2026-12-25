@@ -58,7 +58,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-002-13: whether an operation ever had an item of a kind (one)
     // G-COM-002-20: the payout request whose report names a provider payout (one)
     // G-OPSW-008-8: what each item of a payment is about (one)
-    expect(entries).toHaveLength(99);
+    // G-COM-002-9: whoever a provider's customer record is stored for (one)
+    expect(entries).toHaveLength(100);
   });
 
   test.each(entries)('$name', async ({ call }) => {

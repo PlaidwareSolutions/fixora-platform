@@ -316,6 +316,6 @@ it('FIX-COM-004: a step that failed about a payout never says that nothing was s
 
 it('closing an item about two answers says that the payout can then be sent again', () => {
   expect(itemKind('PROVIDER_ANSWER_CONFLICT').before).toMatch(
-    /may already have been sent.*lets staff send that payout again/,
+    /may already have been sent.*lets staff send it again/,
   );
 });

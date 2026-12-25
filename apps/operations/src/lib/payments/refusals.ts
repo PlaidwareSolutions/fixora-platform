@@ -338,6 +338,16 @@ const BY_DETAIL: Readonly<
     field: 'reason',
     of: Object.freeze({
       WORK_ORDER_UNKNOWN: entry('refetch', 'The work order was not found', NOTHING),
+      ASSIGNMENT_TAKEN_BACK: entry(
+        'refetch',
+        'This company no longer has the job',
+        `The job was taken over or cancelled before the work was completed, so nothing new can be charged for this company. ${NOTHING}`,
+      ),
+      ASSIGNMENT_END_UNKNOWN: entry(
+        'refetch',
+        'It is not clear whether this company still has the job',
+        `Tell the commerce lead. ${NOTHING}`,
+      ),
       SCOPE_NOT_CONFIRMED: entry('refetch', 'The customer has not approved the work', NOTHING),
       PRICE_NOT_RECORDED: entry('refetch', 'The approved work has no price', NOTHING),
       CHANGE_PENDING: entry(

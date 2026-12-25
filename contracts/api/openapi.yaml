@@ -694,7 +694,7 @@ paths:
     post:
       operationId: recoverCustomerRecord
       summary: "Settle a homeowner's unclear customer record (staff)"
-      description: "RecoverCustomerRecord (G-COM-002-9; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a homeowner's customer record was lost, so the homeowner cannot enter a card. action LOOK reads the provider's records and answers when the one made for this request was created; CONFIRM looks again and stores it when provider_created_at still agrees; REPEAT sends the same request again, with the same request id, within 23 hours of the first try (afterwards COMMERCE_PRECONDITION_NOT_MET, precondition REPEAT_WINDOW_OVER). It moves no money. A stored record closes the item under the caller. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) for a settled item (RESOLVED) and for one about anything else (NOT_RECOVERABLE). expected_version is the item version. Every ask is audited with its reason. No Idempotency-Key: a second call answers from the record. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile."
+      description: "RecoverCustomerRecord (G-COM-002-9; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a homeowner's customer record was lost, so the homeowner cannot enter a card. action LOOK reads the provider's records and answers when the one made for this request was created; CONFIRM looks again and stores it when provider_created_at still agrees, or stores the answer that arrived meanwhile (ANSWERED), at any time; REPEAT sends the same request again, with the same request id, within 23 hours of the first try (afterwards COMMERCE_PRECONDITION_NOT_MET, precondition REPEAT_WINDOW_OVER). It moves no money. A stored record closes the item under the caller. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) for a settled item (RESOLVED) and for one about anything else (NOT_RECOVERABLE). expected_version is the item version. Every ask is audited with its reason. No Idempotency-Key: a second call answers from the record. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -784,7 +784,7 @@ paths:
     post:
       operationId: resolveReconciliationItem
       summary: 'Resolve a reconciliation item (staff)'
-      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -963,7 +963,7 @@ paths:
     post:
       operationId: resolveUnmatchedReconciliationItem
       summary: 'Resolve the reconciliation item of an unmatched provider report (staff)'
-      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended (G-COM-002-11 b), never by a member of that company; while the request is unclear it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
+      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -17018,7 +17018,7 @@ paths:
     post:
       operationId: overrideTechnicianAvailability
       summary: 'Set the availability of a technician'
-      description: 'SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Permission technician.availability.override, a staff route.'
+      description: "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission technician.availability.override, a staff route."
       security:
         - bearerAuth: []
       parameters:
@@ -17096,8 +17096,10 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+        - SUPPLY_DECIDER_SCOPE_UNKNOWN
         - SUPPLY_IDEMPOTENCY_MISMATCH
         - SUPPLY_REQUEST_INVALID
+        - SUPPLY_SELF_APPROVAL_REFUSED
         - SUPPLY_TECHNICIAN_NOT_FOUND
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
@@ -40850,7 +40852,7 @@ components:
             payment_capture_id: { type: string, format: uuid }
             status: { type: string, enum: [WAITING] }
     RecoverCustomerRecordRequest:
-      description: 'RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it.'
+      description: 'RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; the other actions ignore it. CONFIRM needs it, except after ANSWERED or NOT_TAKEN, which name no time: without it, CONFIRM only applies the answer the request already has, and is refused (COMMERCE_REQUEST_INVALID) while the request is unclear.'
       type: object
       required: [expected_version, action, reason]
       additionalProperties: false
@@ -40860,7 +40862,7 @@ components:
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_created_at: { type: string, format: date-time }
     RecoverCustomerRecordResponse:
-      description: "What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but it is already recorded for another request. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that another request holds, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference."
+      description: "What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. A REPEAT answers TAKEN, and sends nothing, when Fixora already holds one for this homeowner. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; REPEAT may send it again within 23 hours of the first try; afterwards, or at once when the provider refused it, the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference."
       type: object
       required: [payment_id, reconciliation_item_id, result, provider_created_at]
       additionalProperties: false
@@ -40887,7 +40889,7 @@ components:
             ]
         provider_created_at: { type: [string, 'null'], format: date-time }
     RecoverPayeeAccountRequest:
-      description: 'RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it.'
+      description: 'RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it.'
       type: object
       required: [expected_version, action, reason]
       additionalProperties: false
@@ -40897,7 +40899,7 @@ components:
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_created_at: { type: string, format: date-time }
     RecoverPayeeAccountResponse:
-      description: 'What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference.'
+      description: 'What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference.'
       type: object
       required:
         [payee_organization_id, reconciliation_item_id, result, provider_created_at, onboarding]
@@ -41287,7 +41289,7 @@ components:
         work_order_id: { type: string, format: uuid }
         payment:
           type: [object, 'null']
-          required: [id, state, version, state_changed_at]
+          required: [id, state, version, state_changed_at, hold_raise]
           additionalProperties: false
           properties:
             id: { type: string, format: uuid }
@@ -41307,6 +41309,10 @@ components:
                 ]
             version: { type: integer, minimum: 1 }
             state_changed_at: { type: string, format: date-time }
+            hold_raise:
+              description: 'Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.'
+              type: [string, 'null']
+              enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object

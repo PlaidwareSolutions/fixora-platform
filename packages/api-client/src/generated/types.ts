@@ -2985,7 +2985,7 @@ export type CheckCaptureAgainResponse = {
   };
 };
 
-/** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it. */
+/** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; the other actions ignore it. CONFIRM needs it, except after ANSWERED or NOT_TAKEN, which name no time: without it, CONFIRM only applies the answer the request already has, and is refused (COMMERCE_REQUEST_INVALID) while the request is unclear. */
 export type RecoverCustomerRecordRequest = {
   readonly expected_version: number;
   readonly action: "LOOK" | "CONFIRM" | "REPEAT";
@@ -2993,7 +2993,7 @@ export type RecoverCustomerRecordRequest = {
   readonly provider_created_at?: string;
 };
 
-/** What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but it is already recorded for another request. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that another request holds, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference. */
+/** What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. A REPEAT answers TAKEN, and sends nothing, when Fixora already holds one for this homeowner. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; REPEAT may send it again within 23 hours of the first try; afterwards, or at once when the provider refused it, the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference. */
 export type RecoverCustomerRecordResponse = {
   readonly payment_id: string;
   readonly reconciliation_item_id: string;
@@ -3001,7 +3001,7 @@ export type RecoverCustomerRecordResponse = {
   readonly provider_created_at: string | null;
 };
 
-/** RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it. */
+/** RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it. */
 export type RecoverPayeeAccountRequest = {
   readonly expected_version: number;
   readonly action: "LOOK" | "CONFIRM" | "REPEAT";
@@ -3009,7 +3009,7 @@ export type RecoverPayeeAccountRequest = {
   readonly provider_created_at?: string;
 };
 
-/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
+/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
 export type RecoverPayeeAccountResponse = {
   readonly payee_organization_id: string;
   readonly reconciliation_item_id: string;
@@ -3195,6 +3195,7 @@ export type PaymentStatusResponse = {
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
     readonly version: number;
     readonly state_changed_at: string;
+    readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
   } | null;
 };
 

@@ -52,6 +52,7 @@ describe('createPaymentPartiesAdapter', () => {
     endedAt: Date | null,
     endReason: string | null,
     serviceRequestId = 'request',
+    workCompleted = false,
   ) => {
     const asked: string[] = [];
     const adapter = createPaymentPartiesAdapter({
@@ -65,43 +66,62 @@ describe('createPaymentPartiesAdapter', () => {
           Promise.resolve(id === 'tech' ? { contractorId: 'company', userId: null } : null),
       },
     });
-    return { asked, read: () => adapter.partiesOfRequest('request', 'assignment') };
+    return { asked, read: () => adapter.partiesOfRequest('request', 'assignment', workCompleted) };
   };
 
   test.each([
-    ['a live assignment', null, null],
-    ['one ended by the completion', ended, 'WORK_COMPLETED'],
-  ])('%s names its company', async (_, endedAt, reason) => {
+    ['a live assignment', null, null, 'LIVE'],
+    ['one ended by the completion', ended, 'WORK_COMPLETED', 'COMPLETED'],
+  ])('%s names its company', async (_, endedAt, reason, assignmentStanding) => {
     const { asked, read } = partiesWith(endedAt, reason);
     expect(await read()).toEqual({
       serviceRequestId: 'request',
       payerUserId: 'payer',
       payeeOrganizationId: 'company',
+      assignmentStanding,
     });
     expect(asked).toEqual(['assignment']);
   });
 
-  test.each(['STAFF_TAKEOVER', 'REQUEST_CANCELLED', 'UNRECORDED', null])(
+  test.each([
+    ['STAFF_TAKEOVER', 'TAKEN_BACK'],
+    ['REQUEST_CANCELLED', 'TAKEN_BACK'],
+    ['UNRECORDED', 'UNKNOWN'],
+    [null, 'UNKNOWN'],
+  ])(
     'one ended by %s names nobody, and the payer is still known',
-    async (reason) => {
+    async (reason, assignmentStanding) => {
       expect(await partiesWith(ended, reason).read()).toMatchObject({
         payerUserId: 'payer',
         payeeOrganizationId: null,
+        assignmentStanding,
+      });
+    },
+  );
+
+  test.each(['STAFF_TAKEOVER', 'REQUEST_CANCELLED'])(
+    'G-COM-002-22: one ended by %s after the work was completed names its company',
+    async (reason) => {
+      expect(await partiesWith(ended, reason, 'request', true).read()).toMatchObject({
+        payeeOrganizationId: 'company',
+        assignmentStanding: 'COMPLETED',
       });
     },
   );
 
   test('an assignment of another request, and an unknown one, name nobody', async () => {
-    expect(await partiesWith(null, null, 'another').read()).toMatchObject({
+    expect(await partiesWith(null, null, 'another', true).read()).toMatchObject({
       payeeOrganizationId: null,
+      assignmentStanding: 'UNKNOWN',
     });
     const unknown = createPaymentPartiesAdapter({
       requestFacts: () => Promise.resolve({ requesterUserId: 'payer' }),
       assignmentContext: () => Promise.resolve(undefined),
       supply: { technicianAffiliation: () => Promise.reject(new Error('never asked')) },
     });
-    expect(await unknown.partiesOfRequest('request', 'gone')).toMatchObject({
+    expect(await unknown.partiesOfRequest('request', 'gone', true)).toMatchObject({
       payeeOrganizationId: null,
+      assignmentStanding: 'UNKNOWN',
     });
   });
 });
