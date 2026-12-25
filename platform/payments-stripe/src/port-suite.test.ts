@@ -89,6 +89,7 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
   },
   releaseAuthorization: {
     SUCCEEDED: ok(released),
+    OTHER_AMOUNT: ok({ ...released, amount: OTHER }),
     ALREADY_ENDED: notReleased(released),
     DECLINED: notReleased(object('payment_intent_captured')),
     PROVIDER_INVALID_RESPONSE: ok(object(PI)),

@@ -203,6 +203,7 @@ describe('the suite finds what it is for', () => {
       [
         'authorize',
         'adjustAuthorization',
+        'releaseAuthorization',
         'capture',
         'refund',
         'getPaymentStatus',

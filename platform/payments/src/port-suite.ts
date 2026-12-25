@@ -167,16 +167,20 @@ function readAnswers(
  * before. It has no pending answer: a hold is there or it is not.
  */
 function releaseAnswers(asked: Money): MethodCases['answers'] {
-  const ended = (already: boolean) => (answer: unknown, references: References) => {
-    const valid = readReleaseAuthorizationAnswer(answer);
-    assert.equal(valid.status, 'SUCCEEDED');
-    assertAmount(valid.amount, asked);
-    assert.equal(valid.providerReference, references.authorization, 'the hold asked for');
-    assert.equal(valid.holdAlreadyEnded, already);
-  };
+  const ended =
+    (already: boolean, stated = asked) =>
+    (answer: unknown, references: References) => {
+      const valid = readReleaseAuthorizationAnswer(answer);
+      assert.equal(valid.status, 'SUCCEEDED');
+      assertAmount(valid.amount, stated);
+      assert.equal(valid.providerReference, references.authorization, 'the hold asked for');
+      assert.equal(valid.holdAlreadyEnded, already);
+    };
   return {
     SUCCEEDED: ended(false),
     ALREADY_ENDED: ended(true),
+    // the hold that ended was of another amount: said as it is, never as the hold Fixora recorded
+    OTHER_AMOUNT: ended(false, PORT_SUITE_OTHER_AMOUNT),
     DECLINED: (answer, references) => {
       const valid = readReleaseAuthorizationAnswer(answer);
       assert.equal(valid.status, 'DECLINED');

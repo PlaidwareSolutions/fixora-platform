@@ -928,6 +928,47 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       }
     });
 
+    test('a release whose answer was lost is never sent again, also when a repeat is asked for (G-COM-002-9)', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+        ended(),
+      );
+      const call = release();
+      const again = () =>
+        callPaymentProvider(db(), fake.providers, call, CONTEXT, { repeatUnclear: true });
+      expect((await run(fake, call)).status).toBe('UNKNOWN');
+      expect(await again()).toMatchObject({ kind: 'RECONCILE', result: { status: 'UNKNOWN' } });
+      // the hold ended with another amount than the recorded one: a person looks, and still no send
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'AUTHORIZATION_RELEASE',
+          status: 'SUCCEEDED',
+          providerReference: HOLD,
+          amount: USD(29_999n),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      const { operationId } = call.input;
+      expect(
+        await resolvePaymentCall(db(), fake.providers, operationId, CONTEXT, {
+          accountReference: 'acct_1',
+          paymentReference: HOLD,
+        }),
+      ).toEqual({ kind: 'UNRESOLVED' });
+      expect(await again()).toMatchObject({ kind: 'RECONCILE' });
+
+      // the process stopped after the claim: it may have been sent, so the lapsed claim is not taken up
+      const stopped = release();
+      expect((await claimInTx(fake, stopped)).kind).toBe('DISPATCH');
+      await lapse(stopped.input.operationId);
+      expect(
+        await callPaymentProvider(db(), fake.providers, stopped, CONTEXT, { repeatUnclear: true }),
+      ).toMatchObject({ kind: 'RECONCILE' });
+      expect(fake.sentOperationIds('releaseAuthorization')).toEqual([operationId]);
+    });
+
     test('its own webhook settles a lost answer as this call; a report with no key never joins it', async () => {
       const fake = createScriptedPaymentProvider();
       fake.scripts.releaseAuthorization.script(
