@@ -252,6 +252,8 @@ export function createCommerceWorker(deps: {
         const failed = [
           summary.outcomes.failed,
           summary.outcomes.handoff_failed,
+          // G-COM-002-13: an answer nobody could compare is not a succeeded run
+          summary.outcomes.answer_failed,
           summary.outcomes.payout_failed,
           summary.outcomes.payout_handoff_failed,
           evaluated.outcomes.evaluation_failed,

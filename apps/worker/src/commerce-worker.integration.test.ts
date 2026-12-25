@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type * as CommerceApplicationModule from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
-import { type Database, createDatabase } from '@fixora/platform-database';
+import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -355,6 +355,38 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     });
     // FIX-COM-002 Part 9: the same run then evaluates the payouts still NOT_ELIGIBLE (none here)
     expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+  });
+
+  test('G-COM-002-13: saved answers that cannot be read make the run partial; the rest of it still runs', async () => {
+    const failing = Object.freeze({
+      ...db(),
+      transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+        db().transaction((tx) =>
+          work({
+            ...tx,
+            query: (sql: string, params?: readonly unknown[]) =>
+              sql.includes('platform.payment_call_answers')
+                ? Promise.reject(new Error('the database failed'))
+                : tx.query(sql, params as never),
+          } as Transaction),
+        ),
+    });
+    const job = createCommerceWorker({
+      database: failing,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+    }).reconcilePaymentsJob;
+    const ran = await job.run({
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: job.runBoundMs,
+      boundReached: () => false,
+    });
+    expect(ran).toMatchObject({
+      outcome: 'partial',
+      summary: { answer_failed: 2, evaluation_examined: 0 },
+    });
   });
 
   test('FIX-COM-002 Part 9: with the Trust & Risk reads composed on the decision pool the job still runs and releases nothing', async () => {
