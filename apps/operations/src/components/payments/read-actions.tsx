@@ -44,7 +44,7 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
           {...same}
           id={`charge-check-${id}`}
           testId={`charge-read-${id}`}
-          reportAs="check_charge"
+          reportAs="check_charge_request"
           title={`Check with the provider: charge of ${shown}`}
           about="whether the card was charged"
           next="If the provider shows the charge as made, a person confirms that next."
@@ -71,8 +71,8 @@ function HoldActions({ context, payment, offer: { request, check, confirm } }: R
           reportAs="confirm_hold_gone"
           title={`Confirm that the hold is gone: asked for as ${shown}`}
           found={`Asked ${when(confirm.read_at)}, the provider showed that the hold is gone. Fixora had asked for ${shown}, and the provider held another amount.`}
-          effect="Confirming ends this payment, under your name, and closes the open items about the hold. The customer can then enter a card again."
-          applied="The payment has ended. The customer can enter a card again."
+          effect="Confirming ends this payment, under your name, and closes the open items about the hold. The customer can then enter a card again, unless earlier holds of this job still have open items."
+          applied="The payment has ended. The customer can enter a card again, unless earlier holds of this job still have open items."
         />
       )}
       {check ? (

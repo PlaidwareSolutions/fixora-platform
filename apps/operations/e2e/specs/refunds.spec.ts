@@ -193,6 +193,10 @@ test('a refund the provider shows as paid: checked, then confirmed by naming exa
   await expect(panel(page, 'confirm')).toHaveCount(0);
   await expect(await review(page, 'check')).toContainText('nothing is sent again');
   await confirm(page, 'check');
+  await expect(page.getByTestId('done')).toContainText('The result is not known yet');
+  await expect(panel(page, 'check')).toContainText('its new answer is not here yet');
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(panel(page, 'confirm')).toContainText(
     'showed this refund as paid, with exactly $50.00',
   );

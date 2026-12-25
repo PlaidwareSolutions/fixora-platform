@@ -2,6 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { useServices } from '../../lib/app-context';
 import type { PaymentIntent } from '../../lib/payments/offer';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
@@ -53,7 +54,11 @@ export function CheckAtProviderForm({
   readonly found: string | undefined;
 }) {
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const { drafts } = useServices();
+  const waits = useWaitsForRead(payment, request);
   const read = request.provider_read;
+  const older =
+    read === null || found === undefined ? undefined : `${when(read.read_at)}. ${found}.`;
   return (
     <PaymentCommand
       context={context}
@@ -74,22 +79,47 @@ export function CheckAtProviderForm({
       }
       onOk={() => {
         reason.set('');
-        return 'The provider was asked. This page shows what it said, with the time.';
+        drafts.set(askedScope(payment, request), shownRead(request));
+        return READ_ASKED;
       }}
     >
       <p data-testid={testId}>
-        {read === null || found === undefined
-          ? 'No staff member has asked the provider about it yet.'
-          : `Asked ${when(read.read_at)}. ${found}.`}
+        {waits
+          ? `You asked the provider, and its new answer is not here yet. Press Refresh.${older === undefined ? '' : ` This is the older answer, from ${older}`}`
+          : older === undefined
+            ? 'No staff member has asked the provider about it yet.'
+            : `Asked ${older}`}
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
 }
 
-/** Said before the click: the server refuses this person, whatever the read shows. */
+/** The answer to the request says nothing of the finding: the provider is read after it. */
+export const READ_ASKED =
+  'Asked. The result is not known yet: press Refresh in a moment. No answer still? Look again, or ask again.';
+
+/**
+ * What was on the page when this person asked: a read's id, `none`, or `undefined` when they did not
+ * ask. Until another read is shown, the older one is said to be older and is not confirmed. There is no
+ * timer (OD-W8-20): Refresh brings the new one. Kept in memory only, like what is typed.
+ */
+const NO_READ = 'none';
+const askedScope = (payment: StaffPaymentResponse, request: PaymentIntent): string =>
+  `${paymentScope(payment.id)}:read-asked:${request.operation_id}`;
+const shownRead = (request: PaymentIntent): string => request.provider_read?.id ?? NO_READ;
+
+function useWaitsForRead(payment: StaffPaymentResponse, request: PaymentIntent): boolean {
+  const { drafts } = useServices();
+  return drafts.get(askedScope(payment, request)) === shownRead(request);
+}
+
+/**
+ * Said before the click: the server refuses this person, whatever the read shows. For a charge it looks
+ * at every request to charge the payment.
+ */
 const SECOND_PERSON =
-  'If you closed an item about two answers that disagree on this request, another staff member must confirm it.';
+  'If you closed an item about two answers that disagree on this refund, this hold or any charge of this payment, another staff member must confirm it.';
 
 /** Confirms the read that is shown, by naming it: a read made since is never confirmed unseen. */
 export function ConfirmReadForm({
@@ -116,6 +146,8 @@ export function ConfirmReadForm({
 }) {
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
+  // a newer read was asked for: this one is not confirmed any more
+  if (useWaitsForRead(payment, request)) return null;
   return (
     <PaymentCommand
       context={context}

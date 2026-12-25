@@ -10,7 +10,7 @@ import {
   usd,
 } from '../../lib/payments/fixtures';
 import type { PaymentIntent } from '../../lib/payments/offer';
-import type { PaymentDeps } from '../../lib/payments/payment-api';
+import { type PaymentDeps, paymentScope } from '../../lib/payments/payment-api';
 import { createReleaseKeys } from '../../lib/payments/release-keys';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
@@ -27,8 +27,13 @@ const noop = (): void => undefined;
 function page(
   data: StaffPaymentResponse,
   permissions: readonly string[] = ['payment.reconcile'],
+  /** The read that was shown when this person asked for a new one; `none` when there was none. */
+  asked?: string,
 ): string {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
+  if (asked !== undefined) {
+    services.drafts.set(`${paymentScope(data.id)}:read-asked:${OPERATION_ID}`, asked);
+  }
   const context: PaymentContext = {
     deps: { drafts: services.drafts } as unknown as PaymentDeps,
     onDone: noop,
@@ -91,6 +96,46 @@ describe('reading a charge and a hold at the provider', () => {
     const shown = page(closed(kind, yes));
     expect(actions(shown)).toEqual([`${kind}-confirm-${OPERATION_ID}`, check]);
     expect(textOf(shown, `${kind}-found-${OPERATION_ID}`)).toMatch(/^Asked .*2026/);
+  });
+
+  it('the card is not charged again beside a read that shows the charge as made', () => {
+    const everything = ['payment.reconcile', 'payment.refund', 'payment.capture'];
+    const check = `charge-check-${OPERATION_ID}`;
+    for (const found of [null, 'DECLINED', 'NOTHING'] as const) {
+      expect(actions(page(closed('charge', found), everything))).toEqual([
+        check,
+        'payment-charge-again',
+      ]);
+    }
+    const made = closed('charge', 'SUCCEEDED');
+    expect(actions(page(made, everything))).toEqual([`charge-confirm-${OPERATION_ID}`, check]);
+    // hidden from a person who may charge and not confirm, too: the page says that something is missing
+    const charger = page(made, ['payment.capture']);
+    expect(actions(charger)).toEqual([]);
+    expect(charger).toContain('not-your-action');
+    // and a person who may ask and not charge is told so while the card could be charged again
+    const asker = page(closed('charge', null));
+    expect(actions(asker)).toEqual([check]);
+    expect(asker).toContain('not-your-action');
+  });
+
+  it.each([
+    ['charge', 'SUCCEEDED'],
+    ['hold', 'DECLINED'],
+  ] as const)('a %s: once asked again, the older read is not confirmed', (kind, yes) => {
+    const check = `${kind}-check-${OPERATION_ID}`;
+    const line = `${kind}-read-${OPERATION_ID}`;
+    const held = page(closed(kind, yes), undefined, READ_ID);
+    expect(actions(held)).toEqual([check]);
+    expect(textOf(held, line)).toMatch(/not here yet.*older answer, from .*2026/);
+    // the first question: there is no older one to name
+    const first = textOf(page(closed(kind, null), undefined, 'none'), line);
+    expect(first).toContain('not here yet');
+    expect(first).not.toContain('older');
+    // another read than the one shown then: it is the answer
+    const newer = page(closed(kind, yes), undefined, 'none');
+    expect(actions(newer)).toEqual([`${kind}-confirm-${OPERATION_ID}`, check]);
+    expect(textOf(newer, line)).toMatch(/^Asked /);
   });
 
   it('a read that settles nothing says so, and is never written as done', () => {

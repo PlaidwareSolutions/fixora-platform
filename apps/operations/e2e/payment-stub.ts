@@ -231,6 +231,12 @@ export class PaymentStub {
   chargeShown: 'equal' | 'other' = 'other';
   /** The fee of the charge is recorded: its amounts agreed, whatever an item shows. */
   feeRecorded = false;
+  /**
+   * The server answers first and reads the provider later: the page's own re-read still shows the older
+   * read, the next one shows the new. With `readsWait` it takes until the test says so.
+   */
+  readsWait = false;
+  private readonly waitingReads: (() => void)[] = [];
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
@@ -334,7 +340,10 @@ export class PaymentStub {
     if (id === null) return undefined;
     if (id[1] === 'payments') {
       const found = this.payments.find((p) => p.id === id[2]);
-      return found === undefined ? err(404, 'COMMERCE_PAYMENT_NOT_FOUND') : ok(found);
+      if (found === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
+      const answer = ok({ ...found });
+      if (!this.readsWait) this.finishReads();
+      return answer;
     }
     const found = this.payouts.find((p) => p.id === id[2]);
     return found === undefined ? err(404, 'COMMERCE_PAYOUT_NOT_FOUND') : ok(found);
@@ -643,6 +652,25 @@ export class PaymentStub {
     return this.waiting({ payment, refund_id: next });
   }
 
+  /** Stored after the page read the payment once more (`readsWait`). */
+  private readProvider(
+    payment: StubPayment,
+    operation: string,
+    found: NonNullable<StubIntent['provider_read']>['found'],
+  ): void {
+    const provider_read = { id: uuid(9950 + this.counter), found, read_at: AT };
+    const store = (): void => {
+      payment.intents = payment.intents.map((i) =>
+        i.operation_id === operation ? { ...i, provider_read } : i,
+      );
+    };
+    this.waitingReads.push(store);
+  }
+
+  finishReads(): void {
+    for (const store of this.waitingReads.splice(0)) store();
+  }
+
   /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
   private reconcileClosedRefund(
     payment: StubPayment,
@@ -651,8 +679,7 @@ export class PaymentStub {
     fields: Record<string, unknown>,
   ): ApiAnswer {
     if (fields.action === 'READ') {
-      const provider_read = { id: uuid(9950 + this.counter), found: this.refundRead, read_at: AT };
-      payment.intents = payment.intents.map((i) => (i === intent ? { ...i, provider_read } : i));
+      this.readProvider(payment, intent.operation_id, this.refundRead);
       return this.waiting({ payment });
     }
     if (fields.provider_read_id !== intent.provider_read?.id) {
@@ -686,8 +713,7 @@ export class PaymentStub {
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
     if (fields.action === 'READ') {
-      const provider_read = { id: uuid(9950 + this.counter), found: this.requestRead, read_at: AT };
-      payment.intents = payment.intents.map((i) => (i === intent ? { ...i, provider_read } : i));
+      this.readProvider(payment, intent.operation_id, this.requestRead);
       return this.waiting({ payment });
     }
     const read = intent.provider_read;

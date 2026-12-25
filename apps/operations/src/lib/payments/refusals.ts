@@ -436,7 +436,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You closed an item about two answers that disagree on this same request. Ask a staff member who closed no such item. ${NOTHING}`,
+        `You closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who closed no such item. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',

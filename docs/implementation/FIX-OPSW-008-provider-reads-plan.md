@@ -34,6 +34,8 @@ A request that is still open keeps the one question it had ("Ask the provider wh
 | P-6 | Whether this person may confirm is the server's answer, shown in words | The page cannot know all of it (D-9) |
 | P-7 | The page says that it does not cancel a hold | Staff do that at the provider first |
 | P-8 | "Already settled" now reads "or it cannot be settled here", and tells who to ask | The server gives the same code (`RESOLVED`) when a request got two holds |
+| P-9 | After "Check with the provider" the page says that the result is not known yet and to press Refresh. Until another read is there, the older one is named as older and cannot be confirmed. Shared, so a refund has it too | The server reads the provider after it answers (review of #863, F1). No repeated reading: OD-W8-20 A allows no polling interval on these screens |
+| P-10 | "Charge the card again" is hidden while a read shows the charge as made | The server refuses it then (`CONFIRMATION_WAITING`) |
 
 ## 4. Tests
 
@@ -49,8 +51,9 @@ On the join with the corrected #858: 1,100 unit tests of the Operations app and 
 - in `read-offer.ts`: the finding that confirms a charge and the one that confirms a hold; the offer beside another open charge request, for a request that was never sent, for the first request instead of the last, for a hold of the asked amount, for an applied request, for a running call, for an open request that already has an answer, and in any state of the payment;
 - in `payment-workbench.tsx`: the permission ignored, and the new buttons not counted among the page's actions.
 
+After the first review (#863) and the join with `main` (#859): 1,129 unit tests of the app and 74 browser tests (the three above, `charge-again` and `charge-check`) passed. The browser stub now answers first and shows the read later, as the server does. 9 more rules were broken by hand and a named unit test failed each time: the older read stays confirmable, the waiting is not said, the page waits for ever, "charge the card again" beside a charge that was made, a missing permission ignored, and four counts of the actions an account may lack. With the note that a read was asked for taken away, 9 browser tests failed.
+
 ## 5. Not here
 
 - A charge whose hold is gone has no ending yet (G-COM-005-14): the page says to tell the commerce lead.
-- "Charge the card again" (#844) can be shown beside "Confirm that the card was charged". The server refuses it then (`CONFIRMATION_WAITING`). Whoever joins the two branches second hides it while a read waits for its confirmation.
 - A screen against the real server. Rule R-1: stubs only.

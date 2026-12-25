@@ -78,6 +78,14 @@ const press = (page: Page, step: string): Promise<void> =>
     .getByRole('button', { name: /^Confirm: / })
     .click();
 
+/** The new answer comes with Refresh, never with the answer to the request. */
+async function askAndRefresh(page: Page, step: string): Promise<void> {
+  await press(page, step);
+  await expect(page.getByTestId('done')).toContainText('The result is not known yet');
+  await expect(panel(page, step)).toContainText('its new answer is not here yet');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+}
+
 async function axe(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -118,7 +126,7 @@ for (const [kind, found, shown, effect, after, state] of [
     const question = await review(page, `${kind}-check`);
     await expect(question).toContainText('nothing is sent again');
     await expect(question).toContainText('This moves no money');
-    await press(page, `${kind}-check`);
+    await askAndRefresh(page, `${kind}-check`);
     await expect(panel(page, `${kind}-confirm`)).toContainText(shown);
     const statement = await review(page, `${kind}-confirm`);
     await expect(statement).toContainText(effect);
@@ -160,7 +168,7 @@ for (const [kind, found, shown, effect, after, state] of [
     ];
     await open(page, ps);
     await review(page, `${kind}-check`);
-    await press(page, `${kind}-check`);
+    await askAndRefresh(page, `${kind}-check`);
     await review(page, `${kind}-confirm`);
     await press(page, `${kind}-confirm`);
     await expect(refusal(page)).toContainText('Another staff member must confirm this');
@@ -177,9 +185,44 @@ test('a read that settles nothing offers no confirmation, only the question agai
   const ps = waiting('hold');
   await open(page, ps);
   await review(page, 'hold-check');
-  await press(page, 'hold-check');
+  await askAndRefresh(page, 'hold-check');
   await expect(panel(page, 'hold-check')).toContainText('did not show that the hold is gone');
   await expect(panel(page, 'hold-confirm')).toHaveCount(0);
+  expect(ps.violations).toEqual([]);
+});
+
+test('an older finding is not the new answer: it is named as older, and nobody confirms it', async ({
+  page,
+}) => {
+  const ps = waiting('charge');
+  ps.readsWait = true;
+  const older = ps.payment(1);
+  older.intents = older.intents.map((i) => ({
+    ...i,
+    provider_read: {
+      id: operationId(80),
+      found: 'SUCCEEDED' as const,
+      read_at: '2026-12-19T08:00:00.000Z',
+    },
+  }));
+  await open(page, ps);
+  await expect(panel(page, 'charge-confirm')).toHaveCount(1);
+  await review(page, 'charge-check');
+  await press(page, 'charge-check');
+  await expect(page.getByTestId('done')).toContainText('press Refresh in a moment');
+  const line = page.getByTestId(`charge-read-${operationId(1)}`);
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await expect(line).toContainText('This is the older answer, from');
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  // looked too early: still nothing to confirm
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(line).toContainText('its new answer is not here yet');
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  ps.finishReads();
+  await refresh.click();
+  await expect(line).toHaveText(/^Asked .*no proof/);
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
   expect(ps.violations).toEqual([]);
 });
 
@@ -189,7 +232,7 @@ test('a read made since is never confirmed unseen', async ({ page }) => {
   ps.requestRead = 'SUCCEEDED';
   await open(page, ps);
   await review(page, 'charge-check');
-  await press(page, 'charge-check');
+  await askAndRefresh(page, 'charge-check');
   await review(page, 'charge-confirm');
   // a colleague asks again meanwhile
   const now = ps.payment(1);
@@ -219,7 +262,7 @@ test('a confirmation whose answer is lost is sent again with one key, and record
   ps.requestRead = 'SUCCEEDED';
   await open(page, ps);
   await review(page, 'charge-check');
-  await press(page, 'charge-check');
+  await askAndRefresh(page, 'charge-check');
   await review(page, 'charge-confirm');
   const before = ps.requestsTo(/\/reconcile$/).length;
   ps.loseAnswers = 1;
