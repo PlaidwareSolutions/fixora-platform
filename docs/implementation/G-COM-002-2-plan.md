@@ -40,7 +40,13 @@ No migration, no published contract change, no new item kind, no new homeowner w
 
 The two network errors are tested with the errors Node reports, not with a real broken connection.
 
-## 4. Limits
+## 4. Why this need not wait for the block of G-COM-002-14
+
+G-COM-002-14 is a second hold sent while the first request has not answered for itself, for example after an early "declined" report. That path is on `main` with or without this change, and its block is a pull request of its own. **This change adds no such path:** it ends a payment only when Stripe's own answer to the latest attempt says "not taken" or "refused", or when no call was ever claimed and the closed request stops any later one. A call in flight, an unclear answer or any report leaves the payment waiting. What remains is Fixora being wrong about "not taken", which the part-owner accepted, and D-9 limits it to two holds. It uses the count of attempts that #785 adds.
+
+The block must let a new hold through while the first one's `PROVIDER_NOT_APPLIED` or `PROVIDER_CALL_NOT_SENT` item is open, or it would undo question I. `untaken-hold.integration.test.ts` shows it if it does not.
+
+## 5. Limits
 
 - **Two holds are possible** if Fixora is wrong. The first one ends when the bank drops it, about 7 days. Fixora does not release it.
 - **More than two are possible, but only after staff looked (D-9).** Without this limit it was one more hold for each further try. Closing the items says "I looked at the provider"; nothing checks it. The part-owner accepted two holds; the limit is the recommended option, taken under their standing instruction of 2026-12-24, not a separate answer. Test money only.

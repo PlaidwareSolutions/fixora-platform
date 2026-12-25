@@ -522,7 +522,7 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     expect((await view(paymentId)).state).toBe('AUTH_FAILED');
   });
 
-  test('the rule is about a hold only: a late report of a charge that was not taken stays with its one item', async () => {
+  test('the rule is about a hold only: repeated reports of a charge that was not taken stay with the item of the charge', async () => {
     const job = await firstJob();
     const { paymentId, followUp } = await asked(job);
     fake.scripts.authorize.script(answer('pi_1', job.price.amountMinor));
@@ -535,25 +535,33 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
     await app.providerCalls.advance(asking);
     expect((await itemsOf(paymentId)).map((item) => item.kind)).toEqual(['PROVIDER_NOT_APPLIED']);
-    const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
-      paymentWebhookData({
-        subject: 'CAPTURE',
-        outcome: 'CONFIRMED',
-        providerReference: 'ch_1',
-        amount: job.price,
-        operationId: asking.operationId,
-        occurredAt: ANSWER_TIME,
-      }),
-    );
-    const kept = await inTx(async (tx) =>
-      app.providerWebhooks.record(
-        tx,
-        await readPaymentWebhook(tx, verified, fake.providers.provider),
-      ),
-    );
-    expect(kept).toMatchObject({ disposition: 'KEPT' });
-    expect(await itemsOf(paymentId)).toHaveLength(1);
+    const [untakenItem] = await itemsOf(paymentId);
+    const charged = async () => {
+      const verified = await verifiedPaymentWebhook(
+        `evt_${randomUUID()}`,
+        paymentWebhookData({
+          subject: 'CAPTURE',
+          outcome: 'CONFIRMED',
+          providerReference: 'ch_1',
+          amount: job.price,
+          operationId: asking.operationId,
+          occurredAt: ANSWER_TIME,
+        }),
+      );
+      return inTx(async (tx) =>
+        app.providerWebhooks.record(
+          tx,
+          await readPaymentWebhook(tx, verified, fake.providers.provider),
+        ),
+      );
+    };
+    // the first report contradicts the charge's own answer, as for every call
+    expect(await charged()).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await charged()).toMatchObject({
+      disposition: 'KEPT',
+      reconciliationItemId: untakenItem?.id,
+    });
+    expect(await itemsOf(paymentId)).toHaveLength(2);
   });
 
   test('a request that already has an item about something unclear: a person looks first', async () => {
