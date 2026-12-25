@@ -29,7 +29,7 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
 import { isRecord } from '@fixora/shared-types';
 
 import type { ConsumerRouter, RedeliveryResult } from './consumers.js';
-import { EVENT_REDISPATCH_JOB_NAME } from './redispatch.js';
+import { EVENT_REDISPATCH_JOB_NAME, type RemoteDelivery } from './redispatch.js';
 
 /**
  * The operator's redelivery job (G-PLAT-EVT-REDELIVER-1, plan decisions D-4 to D-7). PostgreSQL
@@ -120,6 +120,8 @@ export interface RedeliveryJobOptions {
   readonly router: Pick<ConsumerRouter, 'redeliver'>;
   /** The registered consumers, to decide whether every reader of the event has applied it. */
   readonly consumers: readonly EventConsumer[];
+  /** The other deployables' deliveries, which an expiry record also stands for (G-OPS-004-7). */
+  readonly remoteDeliveries: readonly RemoteDelivery[];
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   readonly settings: RedeliverySettings;
@@ -175,12 +177,19 @@ export function createRedeliveryJob(options: RedeliveryJobOptions): ScheduledJob
       // re-review m-b: only when the requested consumer reads the version (so `readers` is never
       // empty): an ALREADY_APPLIED of a version it no longer reads says nothing about the others
       if (readers.includes(request.consumer)) {
+        // G-OPS-004-7: the record also stands for the AI worker's half, so that half must be done too
+        const every = [
+          ...readers,
+          ...options.remoteDeliveries
+            .filter((d) => d.eventType === stored.envelope.event_type)
+            .map((d) => d.name),
+        ];
         await database.transaction(async (tx) => {
           const processed = await readProcessedEvents(tx, {
-            consumers: readers,
+            consumers: every,
             eventIds: [request.eventId],
           });
-          if (readers.every((name) => processed.has(`${name}|${request.eventId}`))) {
+          if (every.every((name) => processed.has(`${name}|${request.eventId}`))) {
             await resolveJobFailure(tx, EVENT_REDISPATCH_JOB_NAME, request.eventId);
           }
         });

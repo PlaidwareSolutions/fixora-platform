@@ -113,6 +113,7 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
       database: db(),
       router,
       consumers,
+      remoteDeliveries: [],
       logger,
       telemetry: NOOP_TELEMETRY,
       settings: EVENT_REDELIVERY_SETTINGS,
