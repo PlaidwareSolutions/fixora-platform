@@ -10,7 +10,11 @@ import {
 } from '@fixora/platform-payments';
 import { describe, expect, test } from 'vitest';
 
-import { type StripePayeeOnboarding, createStripePaymentProviders } from './adapter.js';
+import {
+  RECORD_LIST_PAGES,
+  type StripePayeeOnboarding,
+  createStripePaymentProviders,
+} from './adapter.js';
 import {
   type Reply,
   type SentRequest,
@@ -1069,5 +1073,98 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       amount: null,
       occurredAt: NOW,
     });
+  });
+});
+
+describe('the search for a record whose answer was lost (SC-7, amendment 2026-12-24, part B)', () => {
+  const claimed = new Date('2026-12-01T12:00:00.000Z');
+  const since = String(Math.floor(claimed.getTime() / 1000) - 300);
+  const CREATED = new Date(1764583200 * 1000);
+  const list = (data: unknown, has_more: unknown = false) => ok({ object: 'list', data, has_more });
+  const mine = { metadata: { fixora_operation_id: OP } };
+  const customer = (n: number, changes = {}) =>
+    object('customer', { id: `cus_Fx000000000${String(n)}`, ...changes });
+  const account = (n: number, changes = {}) =>
+    object('account', { id: `acct_Fx000000000${String(n)}`, created: 1764583200, ...changes });
+  const customers = (replies: Reply[], query = {}) => {
+    const p = ports(replies);
+    return {
+      p,
+      found: () =>
+        p.gateway.findCustomerReferences(
+          { operationId: OP, payeeReference: ACCOUNT, notBefore: claimed, ...query },
+          CONTEXT,
+        ),
+    };
+  };
+
+  test('customers are listed on the connected account to the last page, and matched by operation id', async () => {
+    const { p, found } = customers([
+      list([customer(1), customer(2)], true),
+      list([customer(3, mine), customer(4, { metadata: {} })]),
+    ]);
+    expect(await found()).toEqual([
+      { reference: `${ACCOUNT}/cus_Fx0000000003`, occurredAt: CREATED },
+    ]);
+    expect(p.sent).toMatchObject([
+      { method: 'GET', path: '/v1/customers', account: ACCOUNT },
+      { method: 'GET', path: '/v1/customers', account: ACCOUNT },
+    ]);
+    expect(p.sent.map((sent) => sent.query)).toEqual([
+      { limit: '100', 'created[gte]': since },
+      { limit: '100', 'created[gte]': since, starting_after: 'cus_Fx0000000002' },
+    ]);
+    expect(p.sent.every((sent) => sent.idempotencyKey === null)).toBe(true);
+  });
+
+  test('two customers with the id are both answered; one shown on two pages is one', async () => {
+    const two = customers([list([customer(1, mine)], true), list([customer(2, mine)])]);
+    expect(await two.found()).toHaveLength(2);
+    const twice = customers([list([customer(1, mine)], true), list([customer(1, mine)])]);
+    expect(await twice.found()).toHaveLength(1);
+    expect(await customers([list([])]).found()).toEqual([]);
+  });
+
+  test('payee accounts are listed on the platform, also while onboarding is withheld', async () => {
+    const p = ports([list([account(1), account(2, mine)])]);
+    expect(await p.payouts.findPayees({ operationId: OP, notBefore: claimed }, CONTEXT)).toEqual([
+      { reference: 'acct_Fx0000000002', occurredAt: CREATED },
+    ]);
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/accounts',
+      account: null,
+      query: { limit: '100', 'created[gte]': since },
+    });
+  });
+
+  test.each([
+    ['a second page that fails', [list([customer(1, mine)], true), error('server_error')]],
+    ['no word on whether more follow', [list([customer(1, mine)], null)]],
+    ['more to follow after an empty page', [list([], true)]],
+    ['no list', [list(null)]],
+    ['an entry without an id', [list([{ ...mine }])]],
+  ])('%s is a failure, never "none" or "one"', async (_name, replies) => {
+    await expect(customers(replies).found()).rejects.toSatisfy(isProviderFailure);
+  });
+
+  test('a list that does not end is unclear', async () => {
+    const { p, found } = customers(
+      Array.from({ length: RECORD_LIST_PAGES + 1 }, () => list([customer(1)], true)),
+    );
+    expect(await failureCode(found())).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    expect(p.sent).toHaveLength(RECORD_LIST_PAGES);
+  });
+
+  test('a search without the account, the claim time or a proper operation id sends nothing', async () => {
+    for (const query of [
+      { payeeReference: 'not-an-account' },
+      { notBefore: undefined },
+      { operationId: 'x' },
+    ]) {
+      const { p, found } = customers([], query);
+      expect(await failureCode(found())).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
   });
 });

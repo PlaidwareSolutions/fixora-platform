@@ -150,7 +150,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - With an operation id only: PaymentIntents and charges are found with Stripe Search on `metadata['fixora_operation_id']`; refunds and payouts with a list call on the account, filtered by metadata.
   - Search is eventually consistent, so `found: false` is never proof of absence, as ADR-0019 PC-5 already requires.
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
-- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's organization id only, and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
   - `RESTRICTED` when Stripe gives a disabled reason;
@@ -206,15 +206,15 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - The adapter has **no method that submits, updates or closes a dispute**. Neither the port nor the adapter can send evidence. A source scan in Part 2 holds that the adapter calls no dispute-writing endpoint.
 - Who responds to a dispute, and whether any evidence may be sent, stays with counsel (OD-W6-13).
 
-## Amendment, 2026-12-24 (accepted for test money; part A built, part B not): what Stripe's memory of a key and its lists may be used for
+## Amendment, 2026-12-24 (accepted for test money; part A built, part B in parts): what Stripe's memory of a key and its lists may be used for
 
-**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); part A built, part B not.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
+**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); part A built, part B in the payments package and the adapter only.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
 
 - **SC-4, with A or B.** Inside the window of that amendment (it ends an hour before 24 hours have passed since the first claim), a named person may repeat a payout that was not taken (A), or a customer-record or account call whose answer was lost (B), under the same key and with the same parameters. For A the key is a second guard: the failure already means, as far as the adapter can tell, that nothing was done. For B it is the main guard. "Key expiry alone is never the condition" for starting again stays true: after the window nothing is repeated. For the two calls of B, starting again needs Stripe's written confirmation; the 30-day event list is no longer enough for them, and stays as it is for every other call.
 - **SC-7, with B.** Two reads are added, for a person's use only: customers of one connected account, and connected accounts of the platform, both listed by creation time and compared with `metadata.fixora_operation_id`. Stripe's lists have no metadata filter, so Fixora reads every page of the time range; a list it could not read to the end counts as unclear. Finding none is still never proof.
 - **SC-8, one tightening with A.** Only a `429`, a connection that failed before the request was written, and a call Fixora cancelled before sending are `PROVIDER_UNAVAILABLE`. `EHOSTUNREACH` and `ENETUNREACH` count only when the failing step was the connect itself; otherwise they are unclear (pull request #787). A `409`, a `5xx` and a timeout stay unclear, and a payout with an unclear outcome is never repeated.
 
-**A correction to make with B's build.** SC-7 says that a new connected account carries "metadata of Fixora's organization id only". The adapter writes the operation id only, as SC-4 says for every object. B depends on what the adapter does; the sentence in SC-7 is corrected to match in that build.
+**Built 2026-12-24 (`docs/implementation/G-COM-002-9-plan.md`): the two reads and the repeat, in the payments package and the adapter. No command uses them yet.** A list that does not end within 50 pages (5,000 objects) counts as unclear. SC-7 said that a new connected account carries the organization id; the adapter writes the operation id only, as SC-4 says for every object, and SC-7 is corrected.
 
 ## Consequences
 
