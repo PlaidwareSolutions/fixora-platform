@@ -35,8 +35,9 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * asked over HTTP. No payout row is written by the test. A second payout is disputed, won, held for a
  * second person, fails and is sent again.
  *
- * The API composes no payout job, fee version or risk port in this harness, so those run on a second
- * Commerce composition over the same database, with the scripted provider. The fee rate, the release
+ * This suite activates no fee or release version in Trust & Risk, so the capture, the jobs and the
+ * release run on a second Commerce composition over the same database, with the scripted provider
+ * and test values for the policies. The fee rate, the release
  * rule and every amount are test values.
  */
 const AT = new Date();
