@@ -134,7 +134,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | G-7 | The twelve incident guides | Engineering | blocking | Eleven are indexed in `docs/runbooks/README.md`; the payment provider outage guide is not written |
 | G-8 | Named people for incidents | Owner | blocking | "Not named" in every guide; FD-15, OD-W11-09 |
 | G-9 | Somewhere for alerts to go | Owner (vendor) | blocking | No monitoring vendor is chosen; OD-W11-06 |
-| G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is READY, not started; the volume is OD-W11-10 |
+| G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is IN PROGRESS: the scenarios run on a developer machine and in CI, not on Staging; the volume is OD-W11-10 |
 | G-11 | Threat model and open security reviews | Engineering; owner | blocking | The infrastructure half is written; the application half is not |
 | G-12 | No requirement names the beta | Owner | blocking | OD-W11-10 open |
 
@@ -313,7 +313,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-DEP-008 | Release and rollback | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | READY |
 | FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3 |
-| FIX-PROD-003 | Load test | Engineering | blocking | READY |
+| FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
 | FIX-PROD-005 | Export and erasure test | Engineering | blocking | READY |
 | FIX-PROD-006 | Incident guides | Engineering | blocking | IN PROGRESS, Part 1 of 2 |
@@ -340,7 +340,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | X-2 | A release approved by the owner, with its own database login and a rehearsed rollback | Owner; engineering | blocking | RG-08 |
 | X-3 | A timed restore from a real Production backup; recovery targets recorded | Owner; engineering | blocking | FIX-PROD-001 not started |
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
-| X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | FIX-PROD-003 not started |
+| X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
 | X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | FIX-PROD-005 not started |
 | X-8 | Every incident guide exists with a named person | Engineering; owner | blocking | One guide missing; no person named |

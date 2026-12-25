@@ -1618,6 +1618,40 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       ).rejects.toMatchObject({ code: 'DATABASE_CONSTRAINT_VIOLATION' });
     });
 
+    test('the table refuses a payout reference that is not one word of 1 to 255 plain characters without an at sign (G-COM-005-9)', async () => {
+      const { operationId } = await pendingPayout(createScriptedPaymentProvider());
+      const insert = (references: readonly string[], shown: string | null) =>
+        db().transaction((tx) =>
+          tx.query(
+            `INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at,
+               started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed)
+             VALUES ($1, $2, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, now(), $3::text[], 0, 0, $4, $5)`,
+            [operationId, shown === null ? 'NOTHING' : 'PAID', references, shown, shown !== null],
+          ),
+        );
+      const refused = { code: 'DATABASE_CONSTRAINT_VIOLATION' };
+      for (const wrong of [
+        '',
+        ' ',
+        'Ana called us',
+        'po_a ',
+        'po\na',
+        'po_\u00e9',
+        'ana@example.test',
+        'x'.repeat(256),
+      ]) {
+        for (const references of [[wrong], ['po_a', wrong], [wrong, 'po_a']]) {
+          await expect(insert(references, null), JSON.stringify(references)).rejects.toMatchObject(
+            refused,
+          );
+        }
+        await expect(insert([wrong], wrong), JSON.stringify(wrong)).rejects.toMatchObject(refused);
+      }
+      const longest = 'x'.repeat(255);
+      await insert(['acct_1/po_a', longest], null);
+      await insert([longest, 'acct_1/po_a'], 'acct_1/po_a');
+    });
+
     test('the finding that every payout failed (G-COM-005-9) outlives a later read that found nothing, and is contradicted by one that showed a payout pending or paid', async () => {
       const refused = async () => {
         const fake = createScriptedPaymentProvider();
