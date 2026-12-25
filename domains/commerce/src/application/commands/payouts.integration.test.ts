@@ -4060,5 +4060,277 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(moved).toHaveLength(1);
       expect(fake.scripts.createPayout.callCount).toBe(0);
     });
+
+    describe('FIX-COM-004: an evaluation that keeps failing reaches a person', () => {
+      const start = Date.parse('2026-11-27T10:00:00.000Z');
+      // the payouts earlier tests left waiting have a known reason, so only this test's can fail
+      beforeEach(async () => {
+        const left = await rows<{ work_order_id: string }>(
+          `SELECT p.work_order_id FROM commerce.payouts o JOIN commerce.payments p ON p.id = o.payment_id
+            WHERE o.state = 'NOT_ELIGIBLE'`,
+        );
+        for (const row of left) world.claims.set(row.work_order_id, 'OPEN');
+      });
+      const lookAt = (minutes: number, application: CommerceApplication = app) => {
+        world.now = new Date(start + minutes * 60_000);
+        return application.jobs.evaluatePayouts({ batch: 500 });
+      };
+      /** Looks half an hour apart, the first one `from` minutes after the start. */
+      const looks = async (n: number, from = 0, application: CommerceApplication = app) => {
+        for (let i = 0; i < n; i += 1) await lookAt(from + i * 30, application);
+      };
+      const alertsOf = (payoutId: string) =>
+        rows<{
+          id: string;
+          kind: string;
+          status: string;
+          version: number;
+          payment_id: string;
+          difference_minor: string;
+        }>(
+          `SELECT id, kind, status, version, payment_id, difference_minor::text AS difference_minor
+             FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id`,
+          [payoutId],
+        );
+      /** Trust & Risk's answer about the rule cannot be used, so the evaluation throws. */
+      const breakRule = () => world.decisionOverrides.set(RULE_POLICY, { policyName: 'other' });
+      const mendRule = () => world.decisionOverrides.delete(RULE_POLICY);
+      const close = async (s: Seeded, actor = STAFF) => {
+        const open = (await alertsOf(s.payout.id)).find((item) => item.status === 'OPEN');
+        if (open === undefined) throw new Error('no open item');
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(actor),
+            paymentId: s.payout.paymentId,
+            reconciliationItemId: open.id,
+            expectedVersion: open.version,
+            reason: 'looked at it',
+          }),
+        );
+      };
+
+      test('the fifth counted failure in a row opens one item naming the payout; nothing moves and nothing is sent', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        world.recorded.length = 0;
+        const summary = await lookAt(120);
+        expect(summary.outcomes).toMatchObject({ evaluation_failed: 1, evaluation_item_opened: 1 });
+        const [item, ...others] = await alertsOf(s.payout.id);
+        expect(others).toEqual([]);
+        expect(item).toMatchObject({
+          kind: 'SWEEP_ADVANCE_FAILED',
+          status: 'OPEN',
+          payment_id: s.payout.paymentId,
+          difference_minor: '0',
+        });
+        expect(world.recorded.map((entry) => [entry.records, entry.facts, entry.actor.id])).toEqual(
+          [
+            [
+              [],
+              [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item?.id }],
+              JOB_ACTOR,
+            ],
+          ],
+        );
+        expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'NOT_ELIGIBLE', version: 1 });
+        expect(await intents(s.payout.id)).toEqual([]);
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+
+        // the next runs still try, and open no second item
+        expect((await lookAt(150)).outcomes).toMatchObject({
+          evaluation_failed: 1,
+          evaluation_already_with_person: 1,
+        });
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('a short outage: many failures inside half an hour count once', async () => {
+        const s = await favourable();
+        breakRule();
+        for (let minutes = 0; minutes < 30; minutes += 5) await lookAt(minutes);
+        await looks(3, 30);
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        await lookAt(120);
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('one look that gets its answer starts the count again', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        // an answer that is "no": the payee is blocked
+        mendRule();
+        world.risk.set(s.payeeOrganizationId, 'BLOCKED');
+        await lookAt(120);
+        world.risk.set(s.payeeOrganizationId, 'CLEAR');
+        breakRule();
+        await looks(4, 150);
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        await lookAt(270);
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('a good evaluation later holds the payout and leaves the item open for a person', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(5);
+        mendRule();
+        expect((await lookAt(150)).outcomes.evaluation_held).toBe(1);
+        expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+        expect(await alertsOf(s.payout.id)).toMatchObject([{ status: 'OPEN' }]);
+        // it is no dispute: it stops no release, and closing it needs no second person
+        await close(s);
+        await release(s.payout.id, STAFF);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      });
+
+      test('closed while it still fails: the next look opens one again', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(5);
+        await close(s);
+        await lookAt(125);
+        expect((await alertsOf(s.payout.id)).map((item) => item.status).sort()).toEqual([
+          'OPEN',
+          'RESOLVED',
+        ]);
+        expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+      });
+
+      test.each(['the claims', 'the risk hold'])(
+        'only an answer about %s is missing, on every look: one item',
+        async (what) => {
+          const s = await favourable();
+          if (what === 'the claims') world.claims.set(s.workOrderId, 'UNKNOWN');
+          else world.risk.delete(s.payeeOrganizationId);
+          await looks(4);
+          expect(await alertsOf(s.payout.id)).toEqual([]);
+          await lookAt(120);
+          expect(await alertsOf(s.payout.id)).toHaveLength(1);
+        },
+      );
+
+      test('a payout that waits for a known reason never opens one: the work, or the rule', async () => {
+        const working = await seedPayout();
+        await recordPayee(working);
+        const noRule = await favourable();
+        world.policies.delete(RULE_POLICY);
+        // the risk answer is missing too, but the unfinished work already explains the wait
+        await looks(8);
+        expect(await alertsOf(working.payout.id)).toEqual([]);
+        expect(await alertsOf(noRule.payout.id)).toEqual([]);
+      });
+
+      test('two replicas that both counted enough open one item', async () => {
+        const s = await favourable();
+        const replica = composeFor(db(), world, fake.providers);
+        breakRule();
+        await looks(4);
+        await looks(4, 0, replica);
+        const both = await Promise.all([lookAt(120), lookAt(120, replica)]);
+        const total = (key: string) =>
+          both.reduce((sum, { outcomes }) => sum + (outcomes[key] ?? 0), 0);
+        expect(total('evaluation_failed')).toBe(2);
+        expect(total('evaluation_item_opened')).toBe(1);
+        expect(total('evaluation_already_with_person')).toBe(1);
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      /**
+       * `write` runs while the payment is locked, and is committed only once the look waits for that
+       * lock: seen in the database, never assumed after some time (review of #818).
+       */
+      const lookDuring = async (s: Seeded, write: (tx: Transaction) => Promise<unknown>) => {
+        let written: () => void = () => undefined;
+        const isWritten = new Promise<void>((resolve) => {
+          written = resolve;
+        });
+        let commit: () => void = () => undefined;
+        const mayCommit = new Promise<void>((resolve) => {
+          commit = resolve;
+        });
+        const other = inTx(async (tx) => {
+          await paymentRepository.lockPayment(tx, s.payout.paymentId);
+          await write(tx);
+          written();
+          await mayCommit;
+        });
+        await isWritten;
+        breakRule();
+        const looking = lookAt(120);
+        try {
+          await vi.waitFor(
+            async () => {
+              const { rows } = await inTx((tx) =>
+                tx.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                ),
+              );
+              expect(rows[0]?.n).toBe(1);
+            },
+            { timeout: 10_000 },
+          );
+        } finally {
+          commit();
+        }
+        await other;
+        return (await looking).outcomes;
+      };
+
+      test('another replica is just writing the item: the look waits for it and opens no second one', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        const outcomes = await lookDuring(s, (tx) =>
+          reconciliationRepository.createReconciliationItem(tx, {
+            kind: 'SWEEP_ADVANCE_FAILED',
+            paymentId: s.payout.paymentId,
+            payoutId: s.payout.id,
+            difference: usd(0n),
+            detectedAt: world.now,
+          }),
+        );
+        expect(outcomes).toMatchObject({ evaluation_failed: 1, evaluation_already_with_person: 1 });
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('the payout is held just as the look gives up on it: no item', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        mendRule();
+        const outcomes = await lookDuring(s, (tx) =>
+          app.commands.evaluatePayoutEligibility(tx, {
+            actor: person(STAFF),
+            payoutId: s.payout.id,
+            expectedVersion: 1,
+          }),
+        );
+        expect(outcomes).toMatchObject({ evaluation_failed: 1, evaluation_already_evaluated: 1 });
+        expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+      });
+
+      test('an item that could not be written is counted, leaves nothing, and is tried on the next look', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        const push = world.recorded.push.bind(world.recorded);
+        world.recorded.push = () => {
+          throw new Error('the outbox is down');
+        };
+        expect((await lookAt(120)).outcomes).toMatchObject({
+          evaluation_failed: 1,
+          evaluation_handoff_failed: 1,
+        });
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        world.recorded.push = push;
+        await lookAt(125);
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+    });
   });
 });
