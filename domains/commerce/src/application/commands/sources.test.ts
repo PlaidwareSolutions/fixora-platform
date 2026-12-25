@@ -202,8 +202,8 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       advance.text.indexOf('export interface AdvanceOptions'),
     );
     expect(check).toMatch(/readPaymentCall\(tx, operationId\)/);
-    expect(check).toMatch(/approvedScopeOf\(runtime, workOrderId\)/);
-    expect(check).toMatch(/WORK_ORDER_STATES_REFUSING_CHARGE\.has/);
+    // G-COM-002-22: the work order's state and the job's assignment, in the one place that knows both
+    expect(check).toMatch(/await mayStillAskFor\(runtime, workOrderId\)/);
     // PR #579 HIGH review, finding 1: the payout send re-reads the rule and the facts right before it
     const payout = sources.find((s) => s.name === 'commands/payout-advance.ts');
     if (payout === undefined) throw new Error('scan missed payout-advance.ts');
