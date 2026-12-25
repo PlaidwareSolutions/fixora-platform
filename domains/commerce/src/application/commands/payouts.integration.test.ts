@@ -3903,6 +3903,23 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(fake.sentInputs('getPayoutStatus').slice(-2)).toEqual(
             asked.map((providerReference) => ({ providerReference })),
           );
+          // a report without the request id about the payout only that answer named counts as well
+          await deliver({ subject: 'PAYOUT_PAID', outcome: 'CONFIRMED', providerReference: late });
+          await expect(
+            reconcile(two.s.payout.id, two.operationId, 'CONFIRM', OTHER_STAFF),
+          ).rejects.toMatchObject({ details: { reason: 'REPORT_SINCE_READ' } });
+        });
+
+        test('the request was refused, two payouts were reported and both confirmed failed: another person may send again, once', async () => {
+          const named = [newReference(), newReference()].sort();
+          const { s, operationId } = await refusedButReported(...named);
+          await readAs(s, operationId, ...named.map((one) => shows('DECLINED', one)));
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          const again = followUpOf(await retry(s.payout.id, STAFF));
+          const before = fake.scripts.createPayout.callCount;
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+          expect(fake.scripts.createPayout.callCount).toBe(before + 1);
         });
 
         test('confirmed failed, then a report says it was paid: a person is told and nothing is sent again', async () => {

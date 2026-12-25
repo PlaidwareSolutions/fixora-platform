@@ -79,9 +79,9 @@ Also without a command: after a confirmed failure, a late "created" report holds
 
 ## 8. Acceptance mapped to tests
 
-- `payouts.integration.test.ts`, "G-COM-005-9: a person asks about a stuck payout whose answers disagree": paid and failed, with the reports that follow; ten combinations of two references; a report since the read; every request that cannot be read; who may ask and confirm; an unconfirmed finding does not count; a paid report after a confirmed failure holds the retry, also with its item closed; two people, or a person and a report, at once.
+- `payouts.integration.test.ts`, "G-COM-005-9: a person asks about a stuck payout whose answers disagree": paid and failed, with the reports that follow; ten combinations of two references; a report since the read; every request that cannot be read; who may ask and confirm; an unconfirmed finding does not count; a paid report after a confirmed failure holds the retry, also with its item closed; two people, or a person and a report, at once. From the review of #823: a paid report without the request id, before and after the confirmation; a second read that ends after the confirmation, with five answers; a call sent twice; a late answer that names another payout; a retry after two payouts were confirmed failed, sent once.
 - `calls.integration.test.ts` (payments): the read, what is kept, and what the table refuses.
 
-**Broken by hand:** 20 rules, one at a time; at least one test failed for each. A first round of 17 missed four (the call's own reference, a confirmed "paid", closing every item, a report about a replaced request); tests were added for them.
+**Broken by hand:** 20 rules, one at a time; at least one test failed for each. A first round of 17 missed four (the call's own reference, a confirmed "paid", closing every item, a report about a replaced request); tests were added for them. After the review nine more: the first round missed two (the guard's own use of the confirmation, and a report about a payout only a late answer named); both have a test now.
 
 **What tests cannot show:** nothing was run against Stripe. That a payout read by its reference shows its present state is Stripe's documentation.
