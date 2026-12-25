@@ -64,11 +64,17 @@ every signed-in request). No verdict, answer, error or right changes; only what 
 - **Where.** The API's session check and the staff applications' server sign-in. The API's composition
   requires the logger and the telemetry, so leaving them out does not compile.
 - **A refusal is counted, not logged.** A wrong code or an ended session is ordinary, and a line for
-  each would bury the outage.
+  each would bury the outage. Which names are such a refusal is a closed list per operation; any other
+  refusal is a provider failure, counted and logged, whatever the person is told.
 - **Never reported:** credential, code, address, user id, request path, provider text. A test searches
   both outputs for each of them.
 - **Broken by hand, each failed a test and was restored:** an unreadable answer not reported; refusals
-  logged; a timeout named "unreachable"; a request path in the log.
+  logged; a timeout named "unreachable"; a request path in the log; and after the independent review: the
+  observers left out of the staff applications; the API's body timeout renamed; the send-code answer
+  not checked; a nameless 404, an unknown name, or a session name at enrolment counted as refused; the
+  unknown-address names removed; reporting unguarded; a stalled answer's status lost.
+- **Not visible today:** the staff applications' counts. The exporter writes at `debug` and they log from
+  `info`; the level is not raised for this, and the runbook says to read their log lines.
 - **Left open.** The browser sign-in of homeowners, contractors and technicians goes straight to the
   provider and leaves no signal here. No alert threshold is set (OD-W11-22). Not seen against a real
   provider: none answers the tests.

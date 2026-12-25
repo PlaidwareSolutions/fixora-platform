@@ -35,8 +35,8 @@ import { EXPIRED_ERROR_TYPES, INVALID_ERROR_TYPES, STYTCH_PROVIDER_NAME } from '
  * - An enrolment is refused when the person already has a verified authenticator (FIX-SEC-004 D13a).
  * - The authenticator step sends no duration either: a factor joins the session, never extends it.
  *
- * Reports each call by a closed outcome only (`observe.ts`). A failure carries a stable reason only: never the secret, a token, a code, an address
- * or the vendor's answer.
+ * Reports each call by a closed outcome only (`observe.ts`). A failure carries a stable reason only:
+ * never the secret, a token, a code, an address or the vendor's answer.
  */
 
 /** The vendor's API host per environment (vendor documentation; not configuration). */
@@ -174,12 +174,44 @@ function enrolmentOf(body: Record<string, unknown>): StartEnrolmentServerOutcome
   return { kind: 'started', enrolment };
 }
 
+const SESSION_REFUSALS = [...INVALID_ERROR_TYPES, ...EXPIRED_ERROR_TYPES];
+const CODE_REFUSALS = ['otp_code_not_found', 'otp_expired', 'totp_code_expired'];
+
+/**
+ * The provider's names for a refusal of what the person presented, per operation; used for the report
+ * only, never for what the person is told. A read and an enrolment present nothing of the person's, so
+ * neither has one. Unverified against a live project, as the names above: a name missing here is
+ * reported as a provider failure, never hidden.
+ */
+const REFUSALS: Readonly<
+  Record<Exclude<AuthProviderOperation, 'session_check'>, ReadonlySet<string>>
+> = {
+  session_refresh: new Set(SESSION_REFUSALS),
+  session_revoke: new Set(SESSION_REFUSALS),
+  email_code_send: new Set(['email_not_found', 'user_not_found']),
+  email_code_confirm: new Set(CODE_REFUSALS),
+  authenticator_read: new Set(),
+  authenticator_enrol: new Set(),
+  authenticator_confirm: new Set([...CODE_REFUSALS, ...SESSION_REFUSALS]),
+};
+
 /** How a `4xx` answer is reported: the person's own refusal, or a fault of the provider or the project. */
-function refusalOutcome(status: number, type: string | undefined): AuthProviderOutcome {
+function refusalOutcome(
+  operation: keyof typeof REFUSALS,
+  status: number,
+  type: string | undefined,
+): AuthProviderOutcome {
   if (status === 429) return 'throttled';
-  if (type !== undefined && CONFIGURATION_ERROR_TYPES.has(type)) return 'credentials_rejected';
-  // the provider names its refusals; only "not found" is one without a name
-  return type === undefined && status !== 404 ? 'unreadable' : 'refused';
+  if (type === undefined) return 'unreadable';
+  if (CONFIGURATION_ERROR_TYPES.has(type)) return 'credentials_rejected';
+  return REFUSALS[operation].has(type) ? 'refused' : 'unreadable';
+}
+
+/** How a call that broke off is reported: by the status that did arrive when that says it, else by the loss. */
+function brokenOffOutcome(status: number | undefined, timedOut: boolean): AuthProviderOutcome {
+  if (status === 429) return 'throttled';
+  if (status !== undefined && status >= 500) return 'provider_error';
+  return timedOut ? 'timeout' : 'unreachable';
 }
 
 export function createStytchServerSignInProvider(
@@ -206,7 +238,7 @@ export function createStytchServerSignInProvider(
 
   /** `usable` tells the report whether a `200` answer holds what the caller needs from it. */
   async function call(
-    operation: AuthProviderOperation,
+    operation: keyof typeof REFUSALS,
     method: 'GET' | 'POST',
     path: string,
     body?: unknown,
@@ -217,6 +249,7 @@ export function createStytchServerSignInProvider(
     const timer = setTimeout(() => {
       controller.abort();
     }, timeoutMs);
+    let status: number | undefined;
     try {
       const response = await http(`${host}${path}`, {
         method,
@@ -229,6 +262,7 @@ export function createStytchServerSignInProvider(
         redirect: 'error',
         signal: controller.signal,
       });
+      status = response.status;
       const text = await response.text();
       let parsed: unknown;
       try {
@@ -248,13 +282,13 @@ export function createStytchServerSignInProvider(
       if (response.status >= 400 && response.status < 500) {
         const named = isRecord(parsed) ? parsed.error_type : undefined;
         const type = typeof named === 'string' ? named : undefined;
-        report(refusalOutcome(response.status, type), response.status);
+        report(refusalOutcome(operation, response.status, type), response.status);
         return { kind: 'refused', status: response.status, type };
       }
       report(response.status >= 500 ? 'provider_error' : 'unreadable', response.status);
       return { kind: 'unavailable' };
     } catch {
-      report(controller.signal.aborted ? 'timeout' : 'unreachable');
+      report(brokenOffOutcome(status, controller.signal.aborted), status);
       return { kind: 'unavailable' };
     } finally {
       clearTimeout(timer);

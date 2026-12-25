@@ -247,6 +247,7 @@ export function createStytchAuthenticationProvider(
     }, timeoutMs);
     let status: number;
     let text: string | undefined;
+    let bodyLost: 'timeout' | 'unreachable' | undefined;
     try {
       let response: Response;
       try {
@@ -274,10 +275,8 @@ export function createStytchAuthenticationProvider(
       try {
         text = await response.text();
       } catch {
-        if (status === 200) {
-          const outcome = controller.signal.aborted ? 'timeout' : 'unreachable';
-          throw failed(PROVIDER_OUTCOME_UNKNOWN, outcome, status);
-        }
+        bodyLost = controller.signal.aborted ? 'timeout' : 'unreachable';
+        if (status === 200) throw failed(PROVIDER_OUTCOME_UNKNOWN, bodyLost, status);
         text = undefined; // a refusal whose body cannot be read is still a refusal
       }
     } finally {
@@ -323,7 +322,7 @@ export function createStytchAuthenticationProvider(
         }
       }
     }
-    throw failed(PROVIDER_INVALID_RESPONSE, 'unreadable', status);
+    throw failed(PROVIDER_INVALID_RESPONSE, bodyLost ?? 'unreadable', status);
   }
 
   return Object.freeze({ name: STYTCH_PROVIDER_NAME, verify });

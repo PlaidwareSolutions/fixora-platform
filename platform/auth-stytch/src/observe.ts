@@ -1,4 +1,5 @@
 import {
+  type Counter,
   type Logger,
   NOOP_TELEMETRY,
   type Telemetry,
@@ -11,7 +12,7 @@ import {
  * presented (a wrong code, an ended session) is ordinary: it is counted and not logged. Both carry the
  * closed sets below, the HTTP status number and the duration, and nothing else: never the credential,
  * an address, a subject, the request path or anything the provider wrote. No threshold is set here
- * (OD-W11-22).
+ * (OD-W11-22). Reporting never fails the call it describes: a logger or a meter that throws is ignored.
  */
 const PROVIDER = 'stytch';
 
@@ -26,7 +27,8 @@ export type AuthProviderOperation =
   | 'authenticator_confirm';
 
 /**
- * `refused`: the provider refused what the person presented. The others are operational: `throttled`
+ * `refused`: the provider refused what the person presented, by a name that operation lists; any other
+ * refusal is `unreadable`, so an unknown one is seen. The others are operational: `throttled`
  * (429), `provider_error` (5xx), `timeout`, `unreachable` (no answer), `credentials_rejected` (this
  * deployment's own project credentials) and `unreadable` (an answer this adapter cannot use).
  */
@@ -52,27 +54,40 @@ export interface AuthProviderObservers {
   readonly telemetry?: Telemetry;
 }
 
-/** Reports how one call ended; called once per call. */
+/** Reports how one call ended; called once per call. Never throws. */
 export type ReportCall = (outcome: AuthProviderOutcome, httpStatus?: number) => void;
+
+function quietly(report: () => void): void {
+  try {
+    report();
+  } catch {
+    // telemetry never fails the work it observes
+  }
+}
 
 /** `watch(operation)` starts one call's clock and returns its report. */
 export function createCallWatch(
   observers: AuthProviderObservers,
 ): (operation: AuthProviderOperation) => ReportCall {
-  const calls = (observers.telemetry ?? NOOP_TELEMETRY).counter(AUTH_PROVIDER_CALLS);
+  let calls: Counter | undefined;
+  quietly(() => {
+    calls = (observers.telemetry ?? NOOP_TELEMETRY).counter(AUTH_PROVIDER_CALLS);
+  });
   return (operation) => {
     const startedAt = performance.now();
     return (outcome, httpStatus) => {
-      calls.add(1, { operation, outcome });
+      quietly(() => calls?.add(1, { operation, outcome }));
       if (outcome === 'ok' || outcome === 'refused') return;
       const level = outcome === 'credentials_rejected' ? 'error' : 'warn';
-      observers.logger?.[level]('authentication provider call failed', {
-        provider: PROVIDER,
-        operation,
-        outcome,
-        ...(httpStatus === undefined ? {} : { http_status: httpStatus }),
-        duration_ms: Math.round(performance.now() - startedAt),
-      });
+      quietly(() =>
+        observers.logger?.[level]('authentication provider call failed', {
+          provider: PROVIDER,
+          operation,
+          outcome,
+          ...(httpStatus === undefined ? {} : { http_status: httpStatus }),
+          duration_ms: Math.round(performance.now() - startedAt),
+        }),
+      );
     };
   };
 }

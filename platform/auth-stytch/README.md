@@ -68,9 +68,17 @@ Both adapters take an optional `logger` and `telemetry`; the API and the staff a
   `email_code_send`, `email_code_confirm`, `authenticator_read`, `authenticator_enrol`,
   `authenticator_confirm` (the staff applications). `outcome` is one of `ok`, `refused`, `throttled`,
   `provider_error`, `timeout`, `unreachable`, `credentials_rejected`, `unreadable`.
+- **`refused` is a closed list per operation**: the provider's names for a wrong code, an ended session or
+  an address it does not know (`REFUSALS` in `sign-in.ts`; `INVALID_ERROR_TYPES` and
+  `EXPIRED_ERROR_TYPES` for a session). Any other `4xx` is `unreadable`, or `throttled` or
+  `credentials_rejected`, and is logged, whatever the person is told. The names are unverified against a
+  live project: if a plain wrong code is logged as `unreadable`, its name is missing from the list.
 - **Log line** `authentication provider call failed` for every outcome but `ok` and `refused`:
   `provider`, `operation`, `outcome`, `http_status` when there was an answer, `duration_ms`. Level
   `warn`; `error` for `credentials_rejected`, which is this deployment's own project id or secret.
+- **Reporting never changes a result:** a logger or a meter that throws is ignored.
+- **Visible today:** the log lines. The counts are written at `debug`; the staff applications log from
+  `info` and have no setting for it, so their counts appear nowhere until a metrics vendor is chosen.
 - **Never:** the credential, a code, an address, a user id, the request path or the provider's text.
 - **Not covered:** homeowners, contractors and technicians sign in from the browser straight at the
   provider, so a failure there shows only in the API's `session_check` of those who still hold a
