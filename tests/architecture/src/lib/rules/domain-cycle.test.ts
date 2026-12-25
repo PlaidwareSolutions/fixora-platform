@@ -140,6 +140,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
     // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply;
     // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence;
     // FIX-COM-002 adds Commerce's six (plan D-25): none points back at Commerce
+    // G-COM-004-3 declares its two payout reads of Trust & Risk (the risk hold, the open claims)
     expect(declared).toEqual([
       'domains/commerce ApprovedScope service-execution',
       'domains/commerce PaymentPayer marketplace-fulfillment',
@@ -147,6 +148,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/commerce ConfirmerMemberships customer-identity',
       'domains/commerce CommercePolicy trust-risk',
       'domains/commerce DecidedPolicyValues trust-risk',
+      'domains/commerce PayoutRisk trust-risk',
+      'domains/commerce WorkOrderClaims trust-risk',
       'domains/customer-identity RetentionHolds trust-risk',
       'domains/diagnosis-ai MediaConsent customer-identity',
       'domains/diagnosis-ai SafetyPolicy trust-risk',

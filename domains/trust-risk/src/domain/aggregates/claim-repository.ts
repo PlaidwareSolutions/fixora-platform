@@ -41,6 +41,8 @@ export interface ClaimRepository {
     workOrderId: string,
     limit: number,
   ): Promise<readonly ClaimAggregate[]>;
+  /** Whether the work order has a claim that is not `CLOSED` (G-COM-004-3). */
+  hasOpenClaim(tx: Transaction, workOrderId: string): Promise<boolean>;
   /** The claims in one state, oldest first, at most `limit` (the staff queue). */
   listByStatus(
     tx: Transaction,

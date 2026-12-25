@@ -37,6 +37,13 @@ Each step is its own pull request.
 
 Step 3 is deployed after step 1 is live, and every screen that reads the payment status must accept the two new values before Commerce publishes them.
 
+**Hard condition of step 3 (lead, 2026-12-24).** In each environment, in this order:
+
+1. The `fixora-worker` that holds Commerce's consumer of `WORK_ORDER_CANCELLED` is live.
+2. Then the one-time read of section 2 runs: every payment still `AUTHORIZED` on a cancelled work order.
+
+A worker without that consumer marks the event finished, and it never reaches Commerce by itself. Without the read afterwards, a card hold from such a job would stay on the homeowner's card. Step 3 is not complete in an environment until the read has run there and each payment it found is released or with a person.
+
 ## 4. What the tests must prove
 
 1. Each of the three paths into `CANCELLED` publishes one event. A repeated delivery changes nothing.
