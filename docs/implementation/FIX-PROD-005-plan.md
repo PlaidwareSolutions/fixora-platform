@@ -96,7 +96,7 @@ The run works end to end: the export arrives and expires, a hold stops everythin
 | Home history, "do not contact" entries, erasure records | `home`, `engagement` | Open: OD-W7-14 |
 | Erasure records of marketing and analytics | `growth`, `intelligence` | Open: OD-W9-21 |
 | Incidents, complaints, holds and other risk records | 7 `risk` tables | Open: OD-RISK-007-01, OD-RISK-008-03, G-RISK-RET-1 |
-| Finished queue jobs with the account id | Redis | Open: **G-PROD-005-1 (new)** |
+| Finished queue jobs with the account id | Redis | At most 30 days: **G-PROD-005-1 (new)**, the recommended option, taken under the part-owner's standing instruction of 2026-12-24 |
 
 **Three things matter most:**
 

@@ -324,7 +324,9 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Question.** A finished job stays in Redis with its whole event, account id included, for as long as a worker setting says (`EVENT_CONSUMER_JOB_RETENTION_MS`, one minute to 30 days, no default; one day, fixed, for Commerce's own queue). An erasure does not touch it. FD-14 statement 8 names the outbox, the duplicate-check markers, failure records and stored keys, not queue jobs. Which limit applies?
 - **Options.** (A) The owner confirms that statement 8's 30 days covers queue jobs too, and the setting stays below it. (B) Finished jobs are removed at once.
 - **Engineering recommendation.** A: the outbox keeps the same event for 30 days already.
-- **Placeholder.** Nothing changes. The drill lists the finding as open, and erasure stays switched off for real people.
+- **Adopted (2026-12-24): A.** This is the recommended option, taken under the part-owner's standing instruction of 2026-12-24 to take the recommended option. It was not put to him as a question, and he did not answer it separately. Finished queue jobs are kept at most 30 days, the same as sent events.
+- **In force today.** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) refuse a value above 30 days, and Commerce's own queue keeps one day. No code changes.
+- **Limits.** The queue removes old jobs only when another job on it finishes, so on a queue with no traffic a job can stay longer. A job that is still waiting has no limit. Erasure stays switched off for real people for the other open reasons.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
