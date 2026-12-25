@@ -561,7 +561,7 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 
 1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
 2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Built** (FIX-COM-002 plan, Part 17), with the limits below.
-3. The same check for a payout retry (**G-COM-002-19**). **Not built.**
+3. The same check for a payout retry (**G-COM-002-19**). **Built** (FIX-COM-002 plan, Part 18).
 
 **Limits of item 2:**
 
@@ -603,9 +603,19 @@ Not a founder decision, and it does not block live keys. Measured by the reviewe
 Not a founder decision. Example: Ali is owed $400 and staff press Pay. Before Stripe answers, a report says the payout failed. Staff retry, and a second $400 is sent. Then Stripe answers the first call: that $400 went out too. Ali was paid $800.
 
 - **Proven** with the payout code of `main` at 4b99c112e, a scripted provider and a real test database. The second payout was sent in both orders: with the first call's record settled before the retry, and after it. The payout ends as released, and the `PROVIDER_ANSWER_CONFLICT` item opens only afterwards.
-- **Now:** acceptable only while test money moves.
-- **Remedy (owed before any live provider key is composed).** The payout-retry guard: every retry waits until each earlier call has answered for itself, or until a person has checked it with Stripe. It is asked when staff press retry and again just before the send. **Not built;** the proof becomes its first test.
+- **Built 2026-12-25 (FIX-COM-002 plan, Part 18).** A retry waits until each earlier call has answered for itself. It is checked when staff press retry and again just before the send. The proof is now its first test.
+- **When the call never answers** (lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, test money only): once no answer can come any more, about two minutes after the send, Stripe's own report that the payout failed is enough, if the payout was sent once. A lookup by Fixora that finds nothing is not.
+- **Refused and not solved here:** a failed payout that was sent twice and never confirmed; one reported as paid after its last failure; one whose call was declined and that a report says was made; and one for which the reports name a second payout that did not fail. No second payout is sent, but no command moves that payout either; it belongs to G-COM-005-9.
+- News that arrives between the last check and the send itself is not seen.
 - **Not known:** whether real Stripe ever sends a failure report before its answer.
+
+### G-COM-002-20 Nobody is told when a report names a second payout of the same request (lead item; raised by the review of pull request #811). **Blocks live keys.**
+
+Not a founder decision. Example: staff send Ali $400. Stripe's report says that payout failed. Another report, about the same request, says that a different payout of $400 was paid. The two do not fit: Ali may have the money.
+
+- **Now:** no second payout is sent (G-COM-002-19). But the report about the second payout can be kept without an item, so staff see a refused retry and not why.
+- **Not counted at all:** a "paid" report that carries no request id and names a payout only another report named. Fixora cannot join it to the request, so it does not hold the retry back either. Read in the code, not tested.
+- **Remedy (owed before any live provider key is composed).** Open one `PROVIDER_ANSWER_CONFLICT` item for such a report, at the receipt or in the sweep. **Not built.**
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
@@ -630,8 +640,8 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 - **Why.** If the first person is wrong, the contractor is paid twice. The two-person rule decided on 2026-12-24 covers disputes only.
 - **Options.** (A) One person may do both (today). (B) The person who closed the conflict may not retry that payout; another staff member must.
 - **Recommendation.** B, the same rule as for disputes.
-- **Settled 2026-12-24 for test money: B. Not built, so A still applies.** Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
-- **Placeholder until decided.** A, as built: staff with two factors within 15 minutes and a reason, never a member of the payee company, audited.
+- **Settled 2026-12-24 for test money: B. Built 2026-12-25** (FIX-COM-002 plan, Part 18). Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
+- **As before:** staff with two factors within 15 minutes and a reason, never a member of the payee company, audited.
 
 ### OD-COM-002-05 May the person who closed a refund or charge conflict then refund or charge again alone (beside OD-COM-002-04)
 
