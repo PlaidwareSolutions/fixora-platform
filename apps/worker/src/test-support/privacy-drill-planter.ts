@@ -25,18 +25,32 @@ export interface Column {
   readonly checks: readonly string[];
   /** The table a foreign key on this column alone points to. */
   readonly references: string | null;
-  /** Whether those checks let the column hold a sentence. */
+  /** Whether those checks let a text column hold a sentence. */
   readonly admitsSentence: boolean;
+  /** Whether they let it hold an e-mail address: a column can refuse a sentence and still hold one. */
+  readonly admitsEmail: boolean;
 }
 
 /** A column that holds a person's id by its name, wherever it is. */
 const PERSON_ID = /(^|_)(user_id|actor_id|by|by_id)$/;
 /**
  * The text columns the database would let hold a sentence although only the program writes them: a
- * code, a key, a version, the name of a thing. Every other text column that admits a sentence is
- * taken to hold a person's words, so a new one is planted until it is named here.
+ * code, a key, a version, the name of a thing. Every other text column that admits a sentence
+ * or an e-mail address is taken to hold a person's words, so a new one is planted until it is named here.
  */
 const PROGRAM_TEXT: ReadonlySet<string> = new Set([
+  'commerce.customer_payment_profile_references.provider_customer_reference',
+  'commerce.disputes.provider_reference',
+  'commerce.payee_provider_references.provider_payee_reference',
+  'commerce.payment_authorizations.provider_reference',
+  'commerce.payment_captures.provider_reference',
+  'commerce.payments.provider_payment_reference',
+  'commerce.payouts.provider_payout_reference',
+  'commerce.processing_fees.provider_reference',
+  'commerce.provider_event_facts.disputed_reference',
+  'commerce.provider_events.provider_event_id',
+  'commerce.provider_events.provider_object_reference',
+  'commerce.refunds.provider_reference',
   'diagnosis.human_reviews.safety_guidance_id',
   'diagnosis.media_assets.checksum',
   'diagnosis.media_assets.object_key',
@@ -49,6 +63,7 @@ const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'ecosystem.partners.display_name',
   'ecosystem.sync_checkpoints.cursor_position',
   'engagement.delivery_attempts.provider_reference',
+  'engagement.email_send_claims.idempotency_key',
   'engagement.template_versions.body_text',
   'engagement.template_versions.subject_text',
   'fulfillment.fulfillment_decisions.policy_name',
@@ -86,6 +101,8 @@ const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'platform.outbox_events.aggregate_type',
   'platform.outbox_events.event_type',
   'platform.outbox_events.last_error',
+  'platform.payment_provider_calls.provider_reference',
+  'platform.payment_provider_calls.settled_event_id',
   'risk.complaint_transitions.from_status',
   'risk.complaint_transitions.to_status',
   'risk.fraud_signals.source_fact_kind',
@@ -113,12 +130,12 @@ const SENTENCE = 'Planted by the privacy drill';
 
 export const holdsPersonId = (column: Column): boolean =>
   PERSON_ID.test(column.name) && (column.type === 'uuid' || column.name.endsWith('_id'));
-/** Whether a person's words can be in the column: it is JSON, or it is text that admits a sentence. */
+/** Whether a person's words can be in the column: it is JSON, or it is text that admits a sentence or an e-mail address. */
 export const holdsWords = (column: Column): boolean =>
   !holdsPersonId(column) &&
   (column.type === 'jsonb' ||
     (column.type === 'text' &&
-      column.admitsSentence &&
+      (column.admitsSentence || column.admitsEmail) &&
       !PROGRAM_TEXT.has(`${column.table}.${column.name}`)));
 
 async function passes(
@@ -163,10 +180,11 @@ export async function readColumns(rows: Rows): Promise<ReadonlyMap<string, reado
   const tables = new Map<string, Column[]>();
   for (const row of found) {
     const columns = tables.get(row.table) ?? [];
-    const column = { ...row, checks: row.checks ?? [], admitsSentence: false };
+    const column = { ...row, checks: row.checks ?? [] };
     columns.push({
       ...column,
       admitsSentence: row.type === 'text' && (await passes(rows, column, SENTENCE)),
+      admitsEmail: row.type === 'text' && (await passes(rows, column, 'drill@example.test')),
     });
     tables.set(row.table, columns);
   }
@@ -211,7 +229,8 @@ const PROGRAM_VALUES = [
 export interface PlantOverride {
   /**
    * Values that differ from the generated ones; `null` leaves the column empty. In a text, `{person}`,
-   * `{subject}`, `{email}` and `{street}` are the person's own, `{id:<table>}` a planted row's id.
+   * `{subject}`, `{email}`, `{street}` and `{marker}` are the person's own, `{id:<table>}` a planted
+   * row's id, `{hash}` and `{code}` a text of 64 or 27 characters no other person has.
    */
   readonly set?: Readonly<Record<string, Value>>;
   /** Columns that hold somebody else's id, or no person's words. */
@@ -220,14 +239,18 @@ export interface PlantOverride {
 
 function filled(person: SyntheticPerson, value: Value): Value {
   if (typeof value !== 'string') return value;
-  return value.replace(
-    /\{(person|subject|email|street|id:([a-z_.]+))\}/g,
-    (_, name: string, table: string) =>
-      table !== undefined
-        ? plantedId(person, table)
-        : name === 'person'
-          ? person.userId
-          : person[name as 'subject' | 'email' | 'street'],
+  const hash = createHash('sha256').update(`drill code ${person.marker}`).digest('hex');
+  const own: Readonly<Record<string, string>> = {
+    person: person.userId,
+    subject: person.subject,
+    email: person.email,
+    street: person.street,
+    marker: person.marker,
+    hash,
+    code: hash.slice(0, 27),
+  };
+  return value.replace(/\{(?:id:([a-z_.]+)|([a-z]+))\}/g, (text, table?: string, name = '') =>
+    table !== undefined ? plantedId(person, table) : (own[name] ?? text),
   );
 }
 
@@ -263,7 +286,7 @@ export function createPlanter(rows: Rows, tables: ReadonlyMap<string, readonly C
     const sentence = `${SENTENCE} ${person.marker}`;
     if (holdsPersonId(column)) return person.userId;
     if (holdsWords(column)) {
-      if (column.type !== 'jsonb') return sentence;
+      if (column.type !== 'jsonb') return column.admitsSentence ? sentence : person.email;
       const object = JSON.stringify({ planted: sentence });
       return (await passes(rows, column, object))
         ? object

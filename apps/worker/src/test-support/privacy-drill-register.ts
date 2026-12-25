@@ -34,6 +34,7 @@ export interface OtherTable {
 }
 export type RegisterLine = PersonTable | OtherTable;
 
+export const DRILL_BUCKET = 'privacy-drill';
 const STAFF = 'a staff member';
 const SYSTEM = 'the program that recorded the row';
 const SETTING = 'a setting, written by staff or a release';
@@ -58,6 +59,12 @@ const none = (why: string, exempt?: Readonly<Record<string, string>>): OtherTabl
   why,
   ...(exempt === undefined ? {} : { exempt }),
 });
+
+const ACCEPTED = {
+  status: 'ACCEPTED',
+  sent_at: '2026-01-01T00:00:00Z',
+  accepted_at: '2026-01-02T00:00:00Z',
+};
 
 // why a table cannot hold the person
 const CATALOGUE = 'a list of kinds or settings';
@@ -86,11 +93,14 @@ const OPERATIONS = 'OD-W8-12 (G-OPS-001-1)';
 const SUPPLY = 'OD-SUP-RET-01 (G-SUP-DEL-1)';
 const SUPPLY_DOCUMENTS = 'OD-W3-09 (G-SUP-DEL-1)';
 const COMMERCE = 'OD-W6-14 (G-COM-DEL-1)';
+const QUEUE_JOBS = 'G-PROD-005-1';
 
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
   'commerce.aggregate_operations': none(MESSAGE_KEYS),
-  'commerce.customer_payment_profile_references': leaves([id({ open: COMMERCE })]),
+  'commerce.customer_payment_profile_references': leaves([id({ open: COMMERCE })], {
+    set: { provider_customer_reference: 'cus_{code}' },
+  }),
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
   'commerce.disputes': none(JOB_RECORD),
   'commerce.payee_amounts': none(JOB_RECORD),
@@ -136,6 +146,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     set: {
       object_key:
         'diagnostics/{id:diagnosis.diagnostic_cases}/original/{id:diagnosis.media_assets}',
+      bucket: DRILL_BUCKET,
       owner_entity_id: '{id:diagnosis.diagnostic_cases}',
       retention_policy: 'DIAGNOSTIC_RAW_MEDIA',
     },
@@ -148,7 +159,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.rule_versions': none(CATALOGUE),
   'diagnosis.safety_checks': none(JOB_RECORD),
   'diagnosis.safety_findings': none(JOB_RECORD),
-  'diagnosis.transcripts': erased(),
+  'diagnosis.transcripts': erased({ set: { source_type: 'HUMAN_REVIEWED' } }),
 
   // Ecosystem: partner companies and staff ids only (G-ECO-DEL-1)
   'ecosystem.aggregate_operations': none(MESSAGE_KEYS),
@@ -180,7 +191,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'engagement.preference_projections': erased(),
   'engagement.promotional_sends': erased(),
   'engagement.referral_attributions': erased(),
-  'engagement.referrals': erased(),
+  'engagement.referrals': erased({ set: { reference: '{code}', state: 'CREATED' } }),
   'engagement.reviews': erased(),
   'engagement.suppressions': leaves([id({ open: ENGAGEMENT })]),
   'engagement.template_versions': none(CATALOGUE),
@@ -197,6 +208,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'fulfillment.match_candidates': none(JOB_RECORD),
   'fulfillment.request_availability_windows': none(JOB_RECORD),
   'fulfillment.service_requests': leaves([id({ open: FULFILLMENT })], {
+    set: { postal_code: '77406' },
     exempt: { geography_scope: 'market, region and trade ids' },
   }),
   'fulfillment.technician_operational_locations': none(
@@ -228,8 +240,17 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'home.equipment_categories': none(CATALOGUE),
   'home.equipment_identifiers': leaves([words({ kept: `${FD14_2} (serial numbers)` })]),
   'home.fact_disputes': leaves([id({ open: HOME })]),
-  'home.fact_provenance': leaves([id({ open: HOME })]),
-  'home.facts': leaves([words({ kept: `${FD14_2} (equipment)` })]),
+  'home.fact_provenance': leaves([id({ open: HOME })], {
+    set: {
+      source_type: 'USER_PROVIDED',
+      status: 'REPORTED',
+      created_by_type: 'user',
+      fact_id: '{id:home.facts}',
+    },
+  }),
+  'home.facts': leaves([words({ kept: `${FD14_2} (equipment)` })], {
+    set: { subject_type: 'property', attribute: 'drill.note', value: '"Planted {marker}"' },
+  }),
   'home.installed_part_projections': leaves([id({ open: HOME_HISTORY })], {
     exempt: { recorded_by: SYSTEM },
   }),
@@ -240,7 +261,14 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'home.part_equipment_fact_records': none(JOB_RECORD, { recorded_by: SYSTEM }),
   'home.properties': none('the home, not the person'),
   'home.property_addresses': leaves([{ kind: 'street address', open: HOME }], {
-    set: { line1: '{street}', line2: null, city: 'Drill City' },
+    set: {
+      line1: '{street}',
+      line2: null,
+      city: 'Drill City',
+      region_code: 'TX',
+      country_code: 'US',
+      postal_code: '77406',
+    },
   }),
   'home.property_systems': none('the home, not the person'),
   'home.service_history_entries': leaves([id({ open: HOME_HISTORY })], {
@@ -260,7 +288,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   }),
   'home.system_categories': none(CATALOGUE),
   'home.waitlist_deletion_intents': erased({ writtenByRun: true }),
-  'home.waitlist_entries': erased(),
+  'home.waitlist_entries': erased({ set: { created_at: '2026-01-01T00:00:00Z' } }),
   'home.warranties': leaves(
     [id({ open: HOME_HISTORY }), words({ kept: `${FD14_2} (warranties)` })],
     {
@@ -272,17 +300,21 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'identity.auth_identity_references': erased({ set: { provider: 'drill', subject: '{subject}' } }),
   'identity.communication_preferences': erased(),
   'identity.consent_types': none(CATALOGUE),
-  'identity.consents': leaves([id({ open: IDENTITY })]),
+  'identity.consents': leaves([id({ open: IDENTITY })], { set: { consent_type: 'marketing' } }),
   'identity.contact_addresses': erased({ set: { address: '{email}' } }),
   'identity.deletion_intents': leaves([id({ open: IDENTITY })], { writtenByRun: true }),
   'identity.deletion_requests': leaves([id({ open: IDENTITY })], { writtenByRun: true }),
   'identity.export_requests': leaves([id({ open: IDENTITY })], { writtenByRun: true }),
-  'identity.household_invitations': leaves([id({ open: IDENTITY })]),
-  'identity.household_members': leaves([id({ open: IDENTITY })]),
+  'identity.household_invitations': leaves([id({ open: IDENTITY })], { set: ACCEPTED }),
+  'identity.household_members': leaves([id({ open: IDENTITY })], {
+    set: { household_role: 'owner' },
+  }),
   'identity.household_role_permissions': none(CATALOGUE),
   'identity.household_roles': none(CATALOGUE),
   'identity.households': none('a household number and nothing else'),
-  'identity.organization_invitations': leaves([id({ open: IDENTITY })]),
+  'identity.organization_invitations': leaves([id({ open: IDENTITY })], {
+    set: { ...ACCEPTED, secret_hash: '{hash}' },
+  }),
   'identity.organization_memberships': leaves([id({ open: IDENTITY })]),
   'identity.permissions': none(CATALOGUE),
   'identity.property_access_grants': leaves([id({ open: IDENTITY })], {
@@ -304,7 +336,9 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'intelligence.aggregate_operations': none(MESSAGE_KEYS),
   'intelligence.analytics_facts': none(COUNTS),
   'intelligence.erasure_intents': leaves([id({ open: MARKETING })], { writtenByRun: true }),
-  'intelligence.evaluation_links': erased(),
+  'intelligence.evaluation_links': erased({
+    set: { link_kind: 'DIAGNOSTIC_CASE', reference_id: '{id:diagnosis.diagnostic_cases}' },
+  }),
   'intelligence.event_projections': none(TECHNICAL),
   'intelligence.experiment_assignments': erased(),
   'intelligence.experiments': none(CATALOGUE),
@@ -345,23 +379,34 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   }),
   'platform.feature_flags': none(CATALOGUE, { rules: SETTING }),
   'platform.idempotency_records': erased({
-    set: { operation: 'http:drill', actor_id: 'drill:{subject}' },
+    set: { operation: 'http:drill', actor_id: 'drill:{subject}', idempotency_key: '{code}' },
   }),
   'platform.job_failures': leaves([id({ expires: FD14_8_YEAR })], {
-    set: { entity_type: 'user', entity_id: '{person}', status: 'resolved' },
+    set: {
+      entity_type: 'user',
+      entity_id: '{person}',
+      status: 'resolved',
+      resolved_at: '2026-01-02T00:00:00Z',
+      job_id: '{code}',
+    },
   }),
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
   'platform.payment_payout_reads': none(JOB_RECORD),
   'platform.payment_provider_call_amounts': none(JOB_RECORD),
   'platform.payment_provider_calls': none(JOB_RECORD),
   'platform.scheduled_jobs': none(TECHNICAL, { last_summary: 'counts of the last run' }),
-  'platform.schema_versions': none(TECHNICAL),
+  'platform.schema_versions': none(TECHNICAL, {
+    name: 'the name of a migration file',
+    checksum: 'the checksum of a migration file',
+  }),
 
   // Trust & Risk
   'risk.claim_evidence': leaves([id({ kept: `${FD14_2} (claims)` })]),
   'risk.claim_transitions': leaves([id({ kept: `${FD14_2} (claims)` })]),
   'risk.claims': leaves([id({ kept: `${FD14_2} (claims)` })]),
-  'risk.complaint_transitions': leaves([id({ open: 'OD-RISK-008-03' })]),
+  'risk.complaint_transitions': leaves([id({ open: 'OD-RISK-008-03' })], {
+    set: { from_status: 'OPEN', to_status: 'TRIAGED' },
+  }),
   'risk.complaints': leaves([id({ open: 'OD-RISK-008-03' })]),
   'risk.deletion_decisions': leaves([id({ open: RISK })], { writtenByRun: true }),
   'risk.eligibility_blocks': none(JOB_RECORD, {
@@ -456,4 +501,19 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'supply.technicians': leaves([id({ open: SUPPLY })]),
   'supply.trades': none(CATALOGUE),
   'supply.training_records': none('a technician by technician id', { recorded_by_user_id: STAFF }),
+});
+
+/** Rows without the person that a command of the run needs: the planted rows point at them. */
+export const SUPPORTING_TABLES = [
+  'growth.campaign_runs',
+  'home.properties',
+  'identity.households',
+] as const;
+
+/** What is left outside PostgreSQL: the stored files by their first folder, and Redis by its purpose. */
+export const PLACES: Readonly<Record<string, readonly Leftover[]>> = Object.freeze({
+  'files:credentials': [words({ open: SUPPLY_DOCUMENTS })],
+  'files:work-orders': [words({ open: SERVICE })],
+  // a finished queue job keeps its event, with the account id, for the worker's one-day setting
+  'redis:queue': [id({ open: QUEUE_JOBS })],
 });
