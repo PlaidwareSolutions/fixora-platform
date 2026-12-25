@@ -26,6 +26,11 @@ export interface ClientSettings {
    * browser. Added to `img-src` and `media-src` only.
    */
   readonly evidenceOrigin?: string;
+  /**
+   * The contractor app's origin, for the invitation link staff hand over (FIX-OPSW-007 Part 2);
+   * absent when it is not set or not usable, and the screen then shows the path alone.
+   */
+  readonly contractorAppOrigin?: string;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
 }
 
@@ -34,6 +39,7 @@ export interface SettingsInput {
   readonly PUBLIC_API_BASE_URL?: string | undefined;
   readonly PUBLIC_AUTH_PROVIDER?: AuthProviderSetting | undefined;
   readonly PUBLIC_EVIDENCE_ORIGIN?: string | undefined;
+  readonly PUBLIC_CONTRACTOR_APP_ORIGIN?: string | undefined;
   /** The exact public origin of this application (FIX-SEC-005 D7); required with the provider. */
   readonly STAFF_APP_ORIGIN?: string | undefined;
   readonly SERVICE_VERSION: string;
@@ -64,6 +70,22 @@ function originOf(
     throw new Error(`${key} must be an origin without credentials, query or fragment`);
   }
   return url.origin;
+}
+
+/**
+ * The contractor app's origin, or nothing. Optional, so a value that is not exactly an https origin
+ * (http on loopback in development) stops no screen: it is dropped, never corrected or guessed.
+ */
+function contractorAppOriginOf(
+  value: string | undefined,
+  development: boolean,
+): string | undefined {
+  try {
+    const origin = originOf('PUBLIC_CONTRACTOR_APP_ORIGIN', value, development);
+    return origin === value ? origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
@@ -100,6 +122,10 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     input.PUBLIC_EVIDENCE_ORIGIN,
     development,
   );
+  const contractorAppOrigin = contractorAppOriginOf(
+    input.PUBLIC_CONTRACTOR_APP_ORIGIN,
+    development,
+  );
   if (provider === 'fixture' && !development) {
     throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');
   }
@@ -118,6 +144,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     sameOriginApi: appOrigin !== undefined,
     authProvider: provider,
     ...(evidenceOrigin === undefined ? {} : { evidenceOrigin }),
+    ...(contractorAppOrigin === undefined ? {} : { contractorAppOrigin }),
     client,
   });
 }
