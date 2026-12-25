@@ -1,9 +1,13 @@
+import { type Money, money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
+  FIND_CALL_OF_ANSWER_SQL,
+  INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CALL_ANSWER_SQL,
+  LIST_CALL_ANSWERS_SQL,
   LIST_UNCOMPARED_ANSWERS_SQL,
   MARK_ANSWER_COMPARED_SQL,
   READ_CALL_ANSWER_SQL,
@@ -47,7 +51,11 @@ function checkOperationId(operationId: unknown, where: string): void {
 export async function keepOwnAnswer(
   tx: Transaction,
   call: { readonly operationId: string; readonly attempt: number; readonly operation: string },
-  answer: { readonly state: PaymentCallState; readonly reference: string | null },
+  answer: {
+    readonly state: PaymentCallState;
+    readonly reference: string | null;
+    readonly answered: Money | null;
+  },
   conflict: boolean,
 ): Promise<void> {
   if (!isMoneyOperation(call.operation) || answer.state === 'UNKNOWN') return;
@@ -57,6 +65,13 @@ export async function keepOwnAnswer(
     answer.state,
     conflict,
     answer.reference,
+  ]);
+  if (answer.answered === null) return;
+  await tx.query(INSERT_CALL_ANSWER_AMOUNT_SQL, [
+    call.operationId,
+    call.attempt,
+    answer.answered.currency,
+    answer.answered.amountMinor.toString(),
   ]);
 }
 
@@ -126,6 +141,73 @@ export async function markAnswerCompared(
   ]);
   if (marked.rowCount === 1) return 'MARKED';
   return (await latest(tx, operationId))?.compared === true ? 'SEEN' : 'NONE';
+}
+
+/** What the call itself answered to one attempt, and the provider object and amount it named. */
+export interface OwnAnswer {
+  readonly state: PaymentCallState;
+  /** The answer contradicts what had settled the call. */
+  readonly conflict: boolean;
+  readonly providerReference: string | null;
+  /** `null` when it named none, or was saved before amounts were kept. */
+  readonly amount: Money | null;
+}
+
+/**
+ * Every own answer of the call that was kept, by attempt, compared or not, and also one that
+ * contradicts what settled the call (G-COM-002-19): the call's record does not show that one.
+ */
+export async function listOwnAnswers(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly OwnAnswer[]> {
+  checkTransaction(tx, 'listOwnAnswers');
+  checkOperationId(operationId, 'listOwnAnswers');
+  const { rows } = await tx.query<{
+    readonly state: PaymentCallState;
+    readonly conflict: boolean;
+    readonly provider_reference: string | null;
+    readonly amount_minor: string | null;
+    readonly currency: string | null;
+    readonly [column: string]: unknown;
+  }>(LIST_CALL_ANSWERS_SQL, [operationId]);
+  return Object.freeze(
+    rows.map((row) =>
+      Object.freeze({
+        state: row.state,
+        conflict: row.conflict,
+        providerReference: row.provider_reference,
+        amount:
+          row.amount_minor === null || row.currency === null
+            ? null
+            : money(BigInt(row.amount_minor), row.currency),
+      }),
+    ),
+  );
+}
+
+/**
+ * The money call one of whose own answers named this provider object, the earliest; `undefined` when
+ * none did. It also finds an answer that contradicts what settled the call (G-COM-002-20).
+ */
+export async function findCallOfAnswer(
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly operation: MoneyOperation;
+    readonly providerReference: string;
+  },
+): Promise<string | undefined> {
+  const where = 'findCallOfAnswer';
+  checkTransaction(tx, where);
+  if (!isMoneyOperation(input.operation)) {
+    throw new TypeError(`${where}: operation must name a money call`);
+  }
+  const { rows } = await tx.query<{
+    readonly operation_id: string;
+    readonly [column: string]: unknown;
+  }>(FIND_CALL_OF_ANSWER_SQL, [input.provider, input.operation, input.providerReference]);
+  return rows[0]?.operation_id;
 }
 
 /** Where a page of `listUncomparedAnswers` ended. */

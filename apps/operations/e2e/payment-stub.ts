@@ -104,6 +104,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   state_changed_at: AT,
   created_at: AT,
   release_requests: [],
+  unmatched_dispute_open: false,
   ...overrides,
 });
 
@@ -167,18 +168,24 @@ const ok = (data: unknown, status = 200): ApiAnswer => ({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FIELDS: Readonly<Record<string, readonly string[]>> = {
   capture: ['expected_version', 'reason'],
+  'capture-retry': ['expected_version', 'reason'],
+  'capture-check': ['expected_version', 'reason'],
   refund: ['amount', 'expected_version', 'reason'],
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
   'refund-retry': ['expected_version', 'reason'],
   'refund-withdraw': ['expected_version', 'reason'],
+  'resolve-loose': ['expected_version', 'reason'],
   evaluate: ['expected_version'],
   release: ['expected_version', 'reason'],
   retry: ['expected_version', 'reason'],
   'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
+  ['resolve-loose', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/],
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
+  ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
+  ['capture-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/check-again$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
   [
     'refund-retry',
@@ -211,11 +218,23 @@ export class PaymentStub {
   providerAnswers = false;
   /** What the provider's own record shows about a refund whose request was closed. */
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /**
+   * The server answers first and reads the provider later: the page's own re-read still shows the older
+   * read, the next one shows the new. With `readsWait` it takes until the test says so.
+   */
+  readsWait = false;
+  private readonly waitingReads: (() => void)[] = [];
   /** Something reported the refund as paid: it is not sent again. */
   refundReportedPaid = false;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   ineligible: string[] = [];
+  /** The server refuses to charge again, for this precondition. */
+  captureRetryRefused: string | undefined;
+  /** What the provider shows for a charge whose amount differed, when it is read again. */
+  chargeShown: 'equal' | 'other' = 'other';
+  /** The fee of the charge is recorded: its amounts agreed, whatever an item shows. */
+  feeRecorded = false;
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
@@ -281,7 +300,7 @@ export class PaymentStub {
               .filter((i) => i.status === 'OPEN')
               .map((i) => view(i, p.id, null)),
           ),
-          ...this.looseItems.map((i) => view(i, null, null)),
+          ...this.looseItems.filter((i) => i.status === 'OPEN').map((i) => view(i, null, null)),
         ],
         truncated: this.truncated,
       });
@@ -319,7 +338,10 @@ export class PaymentStub {
     if (id === null) return undefined;
     if (id[1] === 'payments') {
       const found = this.payments.find((p) => p.id === id[2]);
-      return found === undefined ? err(404, 'COMMERCE_PAYMENT_NOT_FOUND') : ok(found);
+      if (found === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
+      const answer = ok({ ...found });
+      if (!this.readsWait) this.finishReads();
+      return answer;
     }
     const found = this.payouts.find((p) => p.id === id[2]);
     return found === undefined ? err(404, 'COMMERCE_PAYOUT_NOT_FOUND') : ok(found);
@@ -402,6 +424,7 @@ export class PaymentStub {
     if (['evaluate', 'release', 'retry', 'payout-reconcile'].includes(name)) {
       return this.runPayout(name, id, fields);
     }
+    if (name === 'resolve-loose') return this.resolveLoose(id, fields);
     const payment = this.payments.find((p) => p.id === id);
     if (payment === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
     if (name === 'resolve') return this.resolve(payment, inner, fields);
@@ -433,6 +456,42 @@ export class PaymentStub {
         }),
       ];
       return this.waiting({ payment });
+    }
+    if (name === 'capture-retry') {
+      if (payment.state !== 'CAPTURE_PENDING') {
+        return err(409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
+      }
+      const proven = payment.intents
+        .filter((i) => i.command === 'CapturePayment')
+        .every((i) => i.resolution === 'RECONCILIATION' && i.provider_answer.status === 'DECLINED');
+      const precondition = this.captureRetryRefused ?? (proven ? undefined : 'DECLINE_NOT_PROVEN');
+      if (precondition !== undefined) {
+        return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+      }
+      payment.version += 1;
+      payment.reconciliation_items = payment.reconciliation_items.map((i) =>
+        i.status === 'OPEN'
+          ? { ...i, status: 'RESOLVED' as const, resolved_by_user_id: ME_ID, resolved_at: AT }
+          : i,
+      );
+      payment.intents = [
+        ...payment.intents,
+        stubIntent(this.counter, {
+          amount: payment.authorizations.at(-1)?.amount ?? usd(0),
+          asked_at: '2026-12-21T12:00:00.000Z',
+        }),
+      ];
+      return this.waiting({ payment });
+    }
+    if (name === 'capture-check') {
+      if (!this.amountDiffers(payment)) {
+        return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOTHING_TO_CHECK' });
+      }
+      const request = { payment_capture_id: payment.capture?.id ?? NIL, status: 'WAITING' };
+      const answer = ok({ payment: { ...payment }, request }, 202);
+      // the read follows the answer
+      if (this.chargeShown === 'equal') this.setUpPayout(payment);
+      return answer;
     }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
@@ -533,6 +592,24 @@ export class PaymentStub {
     return this.waiting({ payment, refund_id: next });
   }
 
+  /** Stored after the page read the payment once more (`readsWait`). */
+  private readProvider(
+    payment: StubPayment,
+    operation: string,
+    found: NonNullable<StubIntent['provider_read']>['found'],
+  ): void {
+    const provider_read = { id: uuid(9950 + this.counter), found, read_at: AT };
+    this.waitingReads.push(() => {
+      payment.intents = payment.intents.map((i) =>
+        i.operation_id === operation ? { ...i, provider_read } : i,
+      );
+    });
+  }
+
+  finishReads(): void {
+    for (const store of this.waitingReads.splice(0)) store();
+  }
+
   /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
   private reconcileClosedRefund(
     payment: StubPayment,
@@ -541,8 +618,7 @@ export class PaymentStub {
     fields: Record<string, unknown>,
   ): ApiAnswer {
     if (fields.action === 'READ') {
-      const provider_read = { id: uuid(9950 + this.counter), found: this.refundRead, read_at: AT };
-      payment.intents = payment.intents.map((i) => (i === intent ? { ...i, provider_read } : i));
+      this.readProvider(payment, intent.operation_id, this.refundRead);
       return this.waiting({ payment });
     }
     if (fields.provider_read_id !== intent.provider_read?.id) {
@@ -581,11 +657,66 @@ export class PaymentStub {
     );
   }
 
+  private readonly amountDiffers = (payment: StubPayment): boolean =>
+    !this.feeRecorded &&
+    payment.payouts.length === 0 &&
+    payment.reconciliation_items.some(
+      (i) => i.kind === 'PAYOUT_NOT_CREATED' && i.difference.amount_minor !== 0,
+    );
+
+  private setUpPayout(payment: StubPayment): void {
+    const { id, amount, version, state_changed_at } = stubPayout(1);
+    payment.payouts = [{ id, amount, version, state: 'NOT_ELIGIBLE', state_changed_at }];
+    payment.reconciliation_items = payment.reconciliation_items.map((i) =>
+      i.kind === 'PAYOUT_NOT_CREATED' && i.status === 'OPEN'
+        ? { ...i, status: 'RESOLVED' as const, resolved_by_user_id: ME_ID, resolved_at: AT }
+        : i,
+    );
+  }
+
+  /** `ResolveUnmatchedReconciliationItem`: the version is checked before the status, as the server does. */
+  private resolveLoose(id: string, fields: Record<string, unknown>): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (this.payments.some((p) => p.reconciliation_items.some((i) => i.id === id))) {
+      return refused('NOT_UNMATCHED');
+    }
+    const item = this.looseItems.find((i) => i.id === id);
+    if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
+    if (!item.kind.startsWith('UNMATCHED_')) return refused('NOT_UNMATCHED');
+    if (fields.expected_version !== item.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    if (item.status !== 'OPEN') return refused('RESOLVED');
+    const closed: StubItem = {
+      ...item,
+      status: 'RESOLVED',
+      resolved_by_user_id: ME_ID,
+      resolved_at: AT,
+      version: item.version + 1,
+    };
+    this.looseItems = this.looseItems.map((i) => (i === item ? closed : i));
+    const { id: closedId, kind, status, resolved_by_user_id, resolved_at, version } = closed;
+    return ok({
+      reconciliation_item: {
+        id: closedId,
+        kind,
+        status,
+        resolved_by_user_id,
+        resolved_at,
+        version,
+      },
+    });
+  }
+
   private resolve(payment: StubPayment, id: string, fields: Record<string, unknown>): ApiAnswer {
     const item = payment.reconciliation_items.find((i) => i.id === id);
     if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
     if (fields.expected_version !== item.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    if (item.difference.amount_minor !== 0 && this.amountDiffers(payment)) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'AMOUNT_DIFFERS' });
     }
     const closed: StubItem = {
       ...item,

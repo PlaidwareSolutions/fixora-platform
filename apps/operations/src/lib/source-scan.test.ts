@@ -47,7 +47,7 @@ const notFixture = (path: string): boolean => !/(^|\/)fixtures\.ts$/.test(path);
 describe('source scans', () => {
   it.each([
     ['ops/ai-review', 'DiagnosisReviewOnly', 2],
-    ['ops/credentials', 'CredentialReviewOnly', 2],
+    ['ops/credentials', 'CredentialReviewOnly', 3],
     ['ops/dispatch', 'DispatchExceptionsOnly', 2],
     // FIX-OPSW-002 D-8: one page so far (the case page is FIX-OPSW-010's)
     ['ops/queues', 'QueuesOnly', 1],
@@ -131,6 +131,16 @@ describe('source scans', () => {
       'approveTechnician',
       'confirmOnboardingStep',
       'confirmPaymentReadiness',
+      // Part 2: the onboarding legs around the review
+      'createContractor',
+      'createEligibilityBlock',
+      'getContractor',
+      'getTechnicianSkills',
+      'inviteToOrganization',
+      'listTechnicians',
+      'listTradesWithSkills',
+      'reviseTechnicianSkills',
+      'revokeOrganizationInvitation',
       'getCredentialEvidence',
       'getEligibilityBlocks',
       'getOverrideHistory',
@@ -167,6 +177,7 @@ describe('source scans', () => {
       'assignTechnician',
       'escalateManualDispatch',
       'generateMatchCandidates',
+      'getDispatchRequest',
       'getMatchCandidates',
       'listOpenDispatchExceptions',
       'listWorkOrdersForServiceRequestAsStaff',
@@ -208,10 +219,11 @@ describe('source scans', () => {
     const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
       (operation) => `lib/incidents/incident-api.ts:${operation}`,
     );
-    // FIX-OPSW-008: three reads and ten commands of Commerce, one literal call each (the retired
+    // FIX-OPSW-008: three reads and thirteen commands of Commerce, one literal call each (the retired
     // `capturePayment` is not among them)
     const payments = [
       'capturePaymentV2',
+      'checkCaptureAgain',
       'evaluatePayoutEligibility',
       'getPaymentAsStaff',
       'getPayoutAsStaff',
@@ -221,6 +233,8 @@ describe('source scans', () => {
       'refundPayment',
       'releasePayout',
       'resolveReconciliationItem',
+      'resolveUnmatchedReconciliationItem',
+      'retryDeclinedCapture',
       'retryDeclinedRefund',
       'retryFailedPayout',
       'withdrawUnsentRefund',
@@ -240,6 +254,8 @@ describe('source scans', () => {
         'lib/review/review-api.ts:routeHeldCaseToReview',
         'lib/review/review-api.ts:startHumanReview',
         ...credentials,
+        // FIX-OPSW-007 Part 2: the credential case link, one command
+        'lib/credentials/case-link.ts:createOpsCase',
         // FIX-OPSW-006 Part 2: the dispatch case link, one command
         'lib/dispatch/case-link.ts:createOpsCase',
         ...dispatch,
@@ -280,6 +296,25 @@ describe('source scans', () => {
       expect(text, holder).toBeDefined();
       expect(
         /reporter|report\(|history\.|location\.|navigator\.|Storage/.test(text ?? ''),
+        holder,
+      ).toBe(false);
+    }
+  });
+
+  it('keeps the one-time invitation link in the module that splits it off and the panel that shows it (FIX-OPSW-007 Part 2)', () => {
+    expect(hits(/acceptance_link/)).toEqual(['lib/credentials/invitation.ts']);
+    expect(hits(/linkToShow/).sort()).toEqual([
+      'components/credentials/invitation-panel.tsx',
+      'lib/credentials/invitation.ts',
+    ]);
+    for (const holder of [
+      'components/credentials/invitation-panel.tsx',
+      'lib/credentials/invitation.ts',
+    ]) {
+      const text = SOURCES.find(({ path }) => path === holder)?.text ?? '';
+      expect(text, holder).not.toBe('');
+      expect(
+        /reporter|report\(|history\.|location\b|Storage|useDraft|drafts\b|<a |href/.test(text),
         holder,
       ).toBe(false);
     }

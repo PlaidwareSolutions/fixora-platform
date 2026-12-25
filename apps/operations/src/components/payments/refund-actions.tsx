@@ -2,6 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { useServices } from '../../lib/app-context';
 import { amountText, readAmount } from '../../lib/payments/money';
 import type { PaymentIntent } from '../../lib/payments/offer';
 import {
@@ -99,6 +100,25 @@ const FOUND: Readonly<Record<NonNullable<PaymentIntent['provider_read']>['found'
     NOTHING: 'The provider gave no clear answer about it',
   });
 
+/** The answer to the request says nothing of the finding: the provider is read after it. */
+export const READ_ASKED =
+  'Asked. The result is not known yet: press Refresh in a moment. No answer still? Look again, or ask again.';
+
+/**
+ * What was on the page when this person asked: a read's id, `none`, or `undefined` when they did not
+ * ask. Until another read is shown, the older one is said to be older and is not confirmed. There is no
+ * timer (OD-W8-20): Refresh brings the new one. Kept in memory only, like what is typed.
+ */
+const NO_READ = 'none';
+const askedScope = (payment: StaffPaymentResponse, request: PaymentIntent): string =>
+  `${paymentScope(payment.id)}:read-asked:${request.operation_id}`;
+const shownRead = (request: PaymentIntent): string => request.provider_read?.id ?? NO_READ;
+
+function useWaitsForRead(payment: StaffPaymentResponse, request: PaymentIntent): boolean {
+  const { drafts } = useServices();
+  return drafts.get(askedScope(payment, request)) === shownRead(request);
+}
+
 function CheckForm({
   context,
   payment,
@@ -107,7 +127,10 @@ function CheckForm({
 }: RefundProps & { readonly request: PaymentIntent }) {
   const id = `refund-check-${refund.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const { drafts } = useServices();
+  const waits = useWaitsForRead(payment, request);
   const read = request.provider_read;
+  const older = read === null ? undefined : `${when(read.read_at)}. ${FOUND[read.found]}.`;
   return (
     <PaymentCommand
       context={context}
@@ -128,13 +151,16 @@ function CheckForm({
       }
       onOk={() => {
         reason.set('');
-        return 'The provider was asked. This page shows what it said, with the time.';
+        drafts.set(askedScope(payment, request), shownRead(request));
+        return READ_ASKED;
       }}
     >
       <p data-testid={`refund-read-${refund.id}`}>
-        {read === null
-          ? 'No staff member has asked the provider about it yet.'
-          : `${FOUND[read.found]}, ${when(read.read_at)}.`}
+        {waits
+          ? `You asked the provider, and its new answer is not here yet. Press Refresh.${older === undefined ? '' : ` This is the older answer, from ${older}`}`
+          : older === undefined
+            ? 'No staff member has asked the provider about it yet.'
+            : `Asked ${older}`}
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
@@ -158,6 +184,8 @@ function ConfirmPaidForm({
   const id = `refund-confirm-${refund.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
+  // a newer read was asked for: this one is not confirmed any more
+  if (useWaitsForRead(payment, request)) return null;
   const shown = amountText(request.amount);
   const found = `Asked ${when(read.read_at)}, the provider showed this refund as paid, with exactly ${shown}.`;
   return (

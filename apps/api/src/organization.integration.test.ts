@@ -102,6 +102,13 @@ describe('FIX-ID-007 organization routes through the API', () => {
           emailVerified: true,
           sessionStartedAt: new Date().toISOString(),
         },
+        // signed in 20 minutes ago, with both factors
+        'twenty-minutes': {
+          authenticatedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+          factors: ['email_code', 'totp'],
+          emailVerified: false,
+          sessionStartedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+        },
       },
     });
     a().authorizer.useReal();
@@ -225,6 +232,39 @@ describe('FIX-ID-007 organization routes through the API', () => {
     expect(replay.headers.get('idempotency-replayed')).toBe('true');
   });
 
+  test('G-OPSW-007-6: inviting an administrator needs a sign-in within 15 minutes, for staff and for the company; a technician does not', async () => {
+    const mine = await company();
+    const stored = async () =>
+      (
+        await sql<{ n: string }>(
+          `SELECT (SELECT count(*) FROM identity.organization_invitations)
+                + (SELECT count(*) FROM platform.idempotency_records) AS n`,
+        )
+      )[0]?.n;
+    for (const who of [mine.staff, mine.administrator]) {
+      const earlier: Account = { ...who, principal: sessionAs(who.principal, 'twenty-minutes') };
+      const before = await stored();
+      for (const roles of [['contractor_admin'], ['technician', 'contractor_admin']]) {
+        // the same answer for a company nobody knows: nothing was looked at
+        for (const organizationId of [mine.organizationId, randomUUID()]) {
+          const refused = await invite(earlier, organizationId, roles);
+          expect([refused.status, refused.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+        }
+      }
+      expect(await stored()).toEqual(before);
+      expect((await invite(earlier, mine.organizationId, ['technician'])).status).toBe(201);
+      // signed in again, the same key goes through, and its stored answer is not shown to an old session
+      const key = randomUUID();
+      expect((await invite(earlier, mine.organizationId, ['contractor_admin'], key)).code).toBe(
+        'AUTH_RECENT_SIGN_IN_REQUIRED',
+      );
+      expect((await invite(who, mine.organizationId, ['contractor_admin'], key)).status).toBe(201);
+      expect((await invite(earlier, mine.organizationId, ['contractor_admin'], key)).code).toBe(
+        'AUTH_RECENT_SIGN_IN_REQUIRED',
+      );
+    }
+  });
+
   test('the journey: invite, copy the link, accept, act inside the company, be refused in another, be removed', async () => {
     const mine = await company();
     const other = await company();
@@ -333,6 +373,44 @@ describe('FIX-ID-007 organization routes through the API', () => {
       body,
       ...(key === undefined ? {} : { key }),
     });
+
+  test('G-OPSW-007-8: making a member an administrator needs a sign-in within 15 minutes; making one a technician does not', async () => {
+    const mine = await company();
+    const technician = await activeUser(a());
+    const joined = await accept(
+      technician,
+      tokenOf(await invite(mine.administrator, mine.organizationId, ['technician'])),
+    );
+    const membershipId = joined.data.organization_membership_id as string;
+    const promotion = { role_keys: ['technician', 'contractor_admin'] };
+    const refusal = [401, 'AUTH_RECENT_SIGN_IN_REQUIRED'];
+    for (const who of [mine.staff, mine.administrator]) {
+      const earlier: Account = { ...who, principal: sessionAs(who.principal, 'twenty-minutes') };
+      // the same answer for a company or a member nobody knows: nothing was looked at
+      for (const [organizationId, member] of [
+        [mine.organizationId, membershipId],
+        [mine.organizationId, randomUUID()],
+        [randomUUID(), membershipId],
+      ] as const) {
+        const refused = await changeRoles(earlier, organizationId, member, promotion);
+        expect([refused.status, refused.code]).toEqual(refusal);
+      }
+      expect((await members(technician, mine.organizationId)).code).toBe('AUTH_FORBIDDEN');
+      // signed in again, the same request goes through; its stored answer is not for an old session
+      const key = randomUUID();
+      await changeRoles(earlier, mine.organizationId, membershipId, promotion, key);
+      const made = await changeRoles(who, mine.organizationId, membershipId, promotion, key);
+      expect(made.data).toMatchObject({ granted_role_keys: ['contractor_admin'] });
+      expect((await members(technician, mine.organizationId)).status).toBe(200);
+      const again = await changeRoles(earlier, mine.organizationId, membershipId, promotion, key);
+      expect([again.status, again.code]).toEqual(refusal);
+      // the older session may still take the role away
+      const back = await changeRoles(earlier, mine.organizationId, membershipId, {
+        role_keys: ['technician'],
+      });
+      expect([back.status, back.data.revoked_role_keys]).toEqual([200, ['contractor_admin']]);
+    }
+  });
 
   test('FIX-CON-011: an administrator changes a member role and it applies on the very next request; a technician and another company are refused', async () => {
     const mine = await company();

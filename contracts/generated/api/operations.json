@@ -3071,8 +3071,11 @@
         "INTERNAL_UNEXPECTED",
         "SUPPLY_CREDENTIAL_NOT_FOUND",
         "SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW",
+        "SUPPLY_DECIDER_SCOPE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
-        "SUPPLY_STORAGE_UNAVAILABLE"
+        "SUPPLY_SELF_APPROVAL_REFUSED",
+        "SUPPLY_STORAGE_UNAVAILABLE",
+        "SUPPLY_TECHNICIAN_NOT_FOUND"
       ]
     },
     {
@@ -3158,9 +3161,12 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "SUPPLY_CREDENTIAL_NOT_FOUND",
+        "SUPPLY_DECIDER_SCOPE_UNKNOWN",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
         "SUPPLY_INVALID_STATE_TRANSITION",
         "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_SELF_APPROVAL_REFUSED",
+        "SUPPLY_TECHNICIAN_NOT_FOUND",
         "SUPPLY_WRITE_CONFLICT",
         "SUPPLY_WRITE_REJECTED",
         "VERSION_CONFLICT"
@@ -6926,6 +6932,50 @@
       ]
     },
     {
+      "operationId": "checkCaptureAgain",
+      "method": "POST",
+      "path": "/api/v1/manage/payments/{paymentId}/capture/check-again",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": true,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "COMMERCE_PAYMENT_NOT_FOUND",
+        "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_PROVIDER_NOT_CONFIGURED",
+        "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
+        "COMMERCE_REQUEST_INVALID",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "EXPECTED_VERSION_INVALID",
+        "EXPECTED_VERSION_REQUIRED",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "VERSION_CONFLICT"
+      ]
+    },
+    {
       "operationId": "retryDeclinedCapture",
       "method": "POST",
       "path": "/api/v1/manage/payments/{paymentId}/capture/retry",
@@ -8720,6 +8770,36 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "VERSION_CONFLICT"
+      ]
+    },
+    {
+      "operationId": "getDispatchRequest",
+      "method": "GET",
+      "path": "/api/v1/manage/service-requests/{requestId}",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "FULFILLMENT_REQUEST_INVALID",
+        "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+        "INTERNAL_UNEXPECTED"
       ]
     },
     {
@@ -11265,6 +11345,7 @@
         "AUTH_FORBIDDEN",
         "AUTH_MULTI_FACTOR_REQUIRED",
         "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
         "AUTH_REQUIRED",
         "AUTH_SESSION_TOO_OLD",
         "DATABASE_COMMIT_UNKNOWN",
@@ -11424,6 +11505,7 @@
         "AUTH_FORBIDDEN",
         "AUTH_MULTI_FACTOR_REQUIRED",
         "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
         "AUTH_REQUIRED",
         "AUTH_SESSION_TOO_OLD",
         "DATABASE_COMMIT_UNKNOWN",

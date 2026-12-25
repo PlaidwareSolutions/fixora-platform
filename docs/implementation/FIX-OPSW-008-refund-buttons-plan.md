@@ -32,6 +32,7 @@ Each needs two sign-in steps, a sign-in from the last 15 minutes and a reason.
 | B-5 | "Send again" is not kept over a reload, unlike a new refund (D-15) | The first press ends the declined refund in the same step that asks for the new one, so a second press is refused. It can never make a second refund |
 | B-6 | While a new refund of this person waits for its answer, "Send again" is not offered | D-15: no refund beside one that may be unanswered |
 | B-7 | A refund that was given up reads "given up", not "asked for" | It is not waited for any more |
+| B-8 | The answer to "Check" says that the result is not known yet. Until Refresh brings a newer read, the older one is named as older and cannot be confirmed | The server reads the provider after it answers. An older read must never look like the new one. No timer (OD-W8-20) |
 
 ## 4. Tests
 
@@ -39,7 +40,7 @@ Each needs two sign-in steps, a sign-in from the last 15 minutes and a reason.
 | --- | --- |
 | Which button in which case | `refund-offer.test.ts` |
 | The buttons per permission, beside an unanswered refund, and the words | `refunds.test.tsx` |
-| Each button's request, a refusal in words, a lost answer and a reload, an old sign-in, a read replaced meanwhile, accessibility | `e2e/specs/refunds.spec.ts` |
+| Each button's request, a refusal in words, a lost answer and a reload, an old sign-in, an older read, a read replaced meanwhile, accessibility | `e2e/specs/refunds.spec.ts` |
 | Permissions and forwarded operations | `seed.contract.test.ts`, `source-scan.test.ts` |
 
 ## 5. Not here

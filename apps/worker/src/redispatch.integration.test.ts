@@ -39,6 +39,7 @@ import {
   type QueueConnection,
   createBullmqEventPublisher,
   createEventJobWorker,
+  createFinishedJobCleaner,
   createQueueConnection,
 } from '@fixora/platform-queues';
 import { type TestQueueHarness, createTestQueueHarness } from '@fixora/platform-queues/testing';
@@ -630,6 +631,61 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       expect(run.published).toEqual([created.eventId]);
       expect((await settledAt(created.eventId))?.redispatch_settled_at).not.toBeNull();
     } finally {
+      await run.stop();
+    }
+  });
+
+  test('G-PROD-005-1: a finished job removed for its age is not sent again, applied or failed, and the failure record stays open', async () => {
+    const failing = defineEventConsumer({
+      name: 'operations.always-fails',
+      eventType: 'fixora.home_intelligence.property_created',
+      versions: [1],
+      handle: () => Promise.reject(new Error('consumer failure')),
+    });
+    const applying = defineEventConsumer({
+      name: 'operations.always-applies',
+      eventType: 'fixora.home_intelligence.property_created',
+      versions: [1],
+      handle: () => Promise.resolve('applied'),
+    });
+    const run = parts([applying, failing]);
+    const cleaner = createFinishedJobCleaner({
+      connection: conn(),
+      environment: 'development',
+      logger,
+      ...(harness === undefined ? {} : { prefix: harness.prefix }),
+    });
+    const openRecords = (eventId: string) =>
+      ta().rows<{ job_type: string }>(
+        "SELECT job_type FROM platform.job_failures WHERE job_id = $1 AND status = 'open'",
+        [eventId],
+      );
+    try {
+      const owner = await householdOwner();
+      const created = await appendPropertyCreated(owner.householdId, owner.userId);
+      const envelope = {
+        event_id: created.eventId,
+        event_type: 'fixora.home_intelligence.property_created',
+      } as never;
+      run.start();
+      await run.dispatch();
+      await until(async () => (await openRecords(created.eventId)).length === 1);
+      await until(async () => ((await harness?.counts('core-jobs'))?.completed ?? 0) >= 1);
+      await until(async () => {
+        await cleaner.clean(1, new AbortController().signal);
+        return !(await run.bull.hasJob(envelope, 'core-jobs'));
+      });
+      for (let sweeps = 0; sweeps < 2; sweeps += 1) {
+        expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
+      }
+      expect(run.published).toEqual([]);
+      expect(await run.bull.hasJob(envelope, 'core-jobs')).toBe(false);
+      expect((await markers(created.eventId)).map((m) => m.operation)).toHaveLength(1);
+      expect(await openRecords(created.eventId)).toEqual([
+        { job_type: 'event-consumer:operations.always-fails' },
+      ]);
+    } finally {
+      await cleaner.close();
       await run.stop();
     }
   });

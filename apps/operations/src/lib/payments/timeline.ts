@@ -2,6 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText } from './money';
 import { ANSWERED_AS, COMMAND_LABEL, disputeText, itemKind } from './labels';
+import { isAboutPayout } from './offer';
 
 /**
  * What happened to a payment, from the times in its own record (FIX-OPSW-008 D-11). Each line says what
@@ -81,16 +82,17 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
     }
   }
   for (const item of payment.reconciliation_items) {
+    const { label } = itemKind(item.kind, isAboutPayout(payment, item));
     entries.push({
       id: `item-${item.id}`,
       at: item.detected_at,
-      text: `An item was opened: ${itemKind(item.kind).label}.`,
+      text: `An item was opened: ${label}.`,
     });
     if (item.resolved_at !== null) {
       entries.push({
         id: `item-closed-${item.id}`,
         at: item.resolved_at,
-        text: `The item was closed: ${itemKind(item.kind).label}.`,
+        text: `The item was closed: ${label}.`,
       });
     }
   }

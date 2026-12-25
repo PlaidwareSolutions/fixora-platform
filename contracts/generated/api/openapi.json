@@ -380,7 +380,7 @@
       "post": {
         "operationId": "retryDeclinedCapture",
         "summary": "Try a declined charge again (staff)",
-        "description": "RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline (DECLINE_NOT_PROVEN, also after an unclear answer or a rejection for another reason), once any report said that an attempt charged the card (CHARGE_REPORTED), while another alert about the payment is open (RECONCILIATION_ITEM_OPEN), for a person who closed an alert that an earlier charge of this payment was in doubt (SECOND_PERSON_NEEDED), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
+        "description": "RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline, or with its own rejection of a request sent exactly once (DECLINE_NOT_PROVEN, also after an unclear answer or while the provider was unavailable), once any report said that an attempt charged the card (CHARGE_REPORTED), while an alert about anything but such a decline or rejection is open (RECONCILIATION_ITEM_OPEN), for a person who closed an alert that an earlier charge of this payment was in doubt (SECOND_PERSON_NEEDED), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
         "security": [
           {
             "bearerAuth": []
@@ -636,6 +636,128 @@
         ]
       }
     },
+    "/api/v1/manage/payments/{paymentId}/capture/check-again": {
+      "post": {
+        "operationId": "checkCaptureAgain",
+        "summary": "Read a charge again whose amount differs (staff)",
+        "description": "CheckCaptureAgain (FIX-COM-002, G-COM-005-9; test money only): for a payment whose payout was never set up because the provider showed another captured amount than Fixora recorded, the provider record is read once more after the commit. The payout is set up (NOT_ELIGIBLE) only when the two amounts are equal; a person still releases it. The open items about it are then closed under the caller. Nothing is sent and no amount is taken in the body. While the amounts differ, resolveReconciliationItem refuses the item (AMOUNT_DIFFERS). Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOTHING_TO_CHECK) when no such difference is left. expected_version is the payment version. A reason is required and audited. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; the check runs again and changes nothing once it is settled; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCaptureAgainRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the read follows the commit (see the result with getPaymentAsStaff).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CheckCaptureAgainResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYMENT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/payments/{paymentId}/reconcile": {
       "post": {
         "operationId": "reconcilePayment",
@@ -796,7 +918,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -5603,7 +5725,7 @@
       "post": {
         "operationId": "inviteToOrganization",
         "summary": "Invite a person to an organization",
-        "description": "InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Permission organization-invitation.create.",
+        "description": "InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Inviting a contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks; inviting a technician does not. Permission organization-invitation.create.",
         "security": [
           {
             "bearerAuth": []
@@ -5701,6 +5823,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "DATABASE_COMMIT_UNKNOWN",
@@ -6068,7 +6191,7 @@
       "post": {
         "operationId": "changeOrganizationMemberRoles",
         "summary": "Change the roles of an organization member",
-        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Setting the roles the member already holds answers 200 and changes nothing. Permission organization-member.roles.change.",
+        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Setting the roles the member already holds answers 200 and changes nothing. A set that names contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks, also when the member already holds it. Permission organization-member.roles.change.",
         "security": [
           {
             "bearerAuth": []
@@ -6176,6 +6299,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "DATABASE_COMMIT_UNKNOWN",
@@ -22120,7 +22244,7 @@
       "post": {
         "operationId": "startCredentialVerification",
         "summary": "Start the verification of a credential",
-        "description": "StartCredentialVerification (staff): SUBMITTED to VERIFYING. Permission credential.verify, a staff route.",
+        "description": "StartCredentialVerification (staff): SUBMITTED to VERIFYING. Refused for a member or technician of the company the credential belongs to (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission credential.verify, a staff route.",
         "security": [
           {
             "bearerAuth": []
@@ -22229,9 +22353,12 @@
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
           "SUPPLY_CREDENTIAL_NOT_FOUND",
+          "SUPPLY_DECIDER_SCOPE_UNKNOWN",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
           "SUPPLY_INVALID_STATE_TRANSITION",
           "SUPPLY_REQUEST_INVALID",
+          "SUPPLY_SELF_APPROVAL_REFUSED",
+          "SUPPLY_TECHNICIAN_NOT_FOUND",
           "SUPPLY_WRITE_CONFLICT",
           "SUPPLY_WRITE_REJECTED",
           "VERSION_CONFLICT"
@@ -23006,7 +23133,7 @@
       "get": {
         "operationId": "getCredentialEvidence",
         "summary": "The evidence of a credential under review (staff)",
-        "description": "GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.",
+        "description": "GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Refused for a member or technician of the company the credential belongs to (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN): no link and no audit row. Permission credential.review.read, a staff route.",
         "security": [
           {
             "bearerAuth": []
@@ -23088,8 +23215,11 @@
           "INTERNAL_UNEXPECTED",
           "SUPPLY_CREDENTIAL_NOT_FOUND",
           "SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW",
+          "SUPPLY_DECIDER_SCOPE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
-          "SUPPLY_STORAGE_UNAVAILABLE"
+          "SUPPLY_SELF_APPROVAL_REFUSED",
+          "SUPPLY_STORAGE_UNAVAILABLE",
+          "SUPPLY_TECHNICIAN_NOT_FOUND"
         ]
       }
     },
@@ -25968,6 +26098,92 @@
           "DATABASE_STATEMENT_FAILED",
           "DATABASE_UNAVAILABLE",
           "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}": {
+      "get": {
+        "operationId": "getDispatchRequest",
+        "summary": "One request for dispatch staff",
+        "description": "GetDispatchRequest (FIX-OPSW-006): one service request in any state, with the fields of an open dispatch exception, so staff can act on a request the exceptions do not list. No address, name, contact, requester, property or case. Staff only. Permission dispatch.exception.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The service request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DispatchRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
           "INTERNAL_UNEXPECTED"
         ]
       }
@@ -55254,49 +55470,53 @@
           "exceptions": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "service_request_id",
-                "state",
-                "state_changed_at",
-                "trade_code",
-                "postal_code",
-                "reason",
-                "version"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "service_request_id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "state": {
-                  "type": "string"
-                },
-                "state_changed_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "trade_code": {
-                  "type": "string"
-                },
-                "postal_code": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "reason": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "version": {
-                  "type": "integer"
-                }
-              }
+              "$ref": "#/components/schemas/DispatchRequestResponse"
             }
+          }
+        }
+      },
+      "DispatchRequestResponse": {
+        "description": "One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest.",
+        "type": "object",
+        "required": [
+          "service_request_id",
+          "state",
+          "state_changed_at",
+          "trade_code",
+          "postal_code",
+          "reason",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "trade_code": {
+            "type": "string"
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer"
           }
         }
       },
@@ -56925,6 +57145,60 @@
           }
         }
       },
+      "CheckCaptureAgainRequest": {
+        "description": "A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "CheckCaptureAgainResponse": {
+        "description": "The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference.",
+        "type": "object",
+        "required": [
+          "payment",
+          "request"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/PaymentResponse"
+          },
+          "request": {
+            "type": "object",
+            "required": [
+              "payment_capture_id",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "payment_capture_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "WAITING"
+                ]
+              }
+            }
+          }
+        }
+      },
       "ResolveReconciliationItemRequest": {
         "description": "A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit.",
         "type": "object",
@@ -57592,7 +57866,7 @@
         }
       },
       "StaffPayoutResponse": {
-        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference.",
+        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release.",
         "type": "object",
         "required": [
           "id",
@@ -57606,7 +57880,8 @@
           "version",
           "state_changed_at",
           "created_at",
-          "release_requests"
+          "release_requests",
+          "unmatched_dispute_open"
         ],
         "additionalProperties": false,
         "properties": {
@@ -57664,6 +57939,9 @@
             "items": {
               "$ref": "#/components/schemas/PayoutReleaseRequestStatus"
             }
+          },
+          "unmatched_dispute_open": {
+            "type": "boolean"
           }
         }
       },

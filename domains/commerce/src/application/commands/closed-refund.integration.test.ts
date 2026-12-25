@@ -10,10 +10,15 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  readPaymentWebhook,
+  registerPaymentProviders,
+  settleCallFromWebhook,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  forgetAnswerAmounts,
   lapseTestPaymentCall,
   paymentWebhookData,
   recordTestWebhookReceipt,
@@ -254,7 +259,11 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   async function report(
     of: Asked,
     outcome: 'CONFIRMED' | 'DECLINED',
-    over: { readonly reference?: string; readonly amount?: Money } = {},
+    over: {
+      readonly reference?: string;
+      readonly amount?: Money;
+      readonly settles?: boolean;
+    } = {},
   ) {
     const eventId = `evt_${randomUUID().slice(0, 12)}`;
     const verified = await verifiedPaymentWebhook(
@@ -268,12 +277,13 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         operationId: of.ask.operationId,
       }),
     );
+    const delivery = await inTx((tx) => readPaymentWebhook(tx, verified, fake.providers.provider));
+    if (over.settles === true) {
+      expect(await settleCallFromWebhook(db(), delivery)).toBe('SETTLED');
+    }
     return inTx(async (tx) => {
       await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
-      return app.providerWebhooks.record(
-        tx,
-        await readPaymentWebhook(tx, verified, fake.providers.provider),
-      );
+      return app.providerWebhooks.record(tx, delivery);
     });
   }
 
@@ -624,6 +634,137 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       expect(await refused(of, step)).toMatchObject({ code: 'VERSION_CONFLICT' });
       expect(moved).toBe(true);
     });
+  });
+
+  describe("the call's own answer said something else than the read", () => {
+    /** A report says "not paid" and closes the request, and perhaps the call, first; then the call answers. */
+    async function answeredLate(
+      own: (of: Asked) => ReturnType<typeof answer>,
+      { stops = false, settles = false }: { stops?: boolean; settles?: boolean } = {},
+    ) {
+      const of = await asked();
+      const failing = failingDatabase(db(), 'STOP');
+      let answerNow: () => void = () => undefined;
+      let started: () => void = () => undefined;
+      const gate = new Promise<void>((done) => (answerNow = done));
+      const sending = new Promise<void>((done) => (started = done));
+      const { gateway, payouts } = fake.providers;
+      const slow = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          refund: async (...args: Parameters<typeof gateway.refund>) => {
+            started();
+            await gate;
+            return gateway.refund(...args);
+          },
+        }),
+        payouts,
+      });
+      fake.scripts.refund.script(own(of));
+      const sent = composeFor(failing.database, world, slow, { outbox })
+        .providerCalls.advance(of.ask)
+        .catch(() => undefined);
+      await sending;
+      await report(of, 'DECLINED', { settles });
+      if (stops) failing.arm();
+      answerNow();
+      await sent;
+      return of;
+    }
+    const FORTY = usd(4_000n);
+
+    test.each([
+      [
+        'the only answer',
+        async () => {
+          const of = await asked();
+          fake.scripts.refund.script(answer('SUCCEEDED', of.reference, FORTY));
+          await app.providerCalls.advance(of.ask);
+          expect(await kindsOf(of)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
+          return of;
+        },
+      ],
+      ['after a report', () => answeredLate((of) => answer('SUCCEEDED', of.reference, FORTY))],
+      [
+        'after a report, and nobody compared it yet',
+        () => answeredLate((of) => answer('SUCCEEDED', of.reference, FORTY), { stops: true }),
+      ],
+      [
+        'after a report that settled the call',
+        () => answeredLate((of) => answer('SUCCEEDED', of.reference, FORTY), { settles: true }),
+      ],
+      [
+        'after a report that settled the call, for another refund',
+        () =>
+          answeredLate(() => answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, FIFTY), {
+            settles: true,
+          }),
+      ],
+      [
+        'after a report that settled the call, for another refund that is still on its way',
+        () =>
+          answeredLate(() => answer('PENDING', `re_${randomUUID().slice(0, 12)}`, FIFTY), {
+            settles: true,
+          }),
+      ],
+    ] as const)(
+      'another amount or refund stops the confirmation, whoever asks for it: %s',
+      async (_name, attempt) => {
+        const of = await attempt();
+        const readId = await seenPaid(of);
+        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+        expect(await refused(of, () => confirm(of, readId))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      },
+    );
+
+    test.each(['SUCCEEDED', 'PENDING'] as const)(
+      'an answer that names another refund (%s): what the read shows is not taken as this one',
+      async (state) => {
+        const of = await answeredLate(() =>
+          answer(state, `re_${randomUUID().slice(0, 12)}`, FIFTY),
+        );
+        fake.scripts.getPaymentStatus.script(shows(of));
+        await look(of);
+        const read = await readOf(of);
+        expect(read?.found).toBe('NOTHING');
+        expect(await refused(of, () => confirm(of, String(read?.id)))).toMatchObject({
+          code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+        });
+      },
+    );
+
+    test.each([
+      ['that settled the call: its record still names the amount', false],
+      ['that contradicts what settled it: nobody can tell the amount', true],
+    ] as const)(
+      'an answer saved before its amount was kept, %s, stops the confirmation',
+      async (_name, settles) => {
+        const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FORTY), {
+          settles,
+        });
+        await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
+        const readId = await seenPaid(of);
+        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      },
+    );
+
+    test.each([false, true])(
+      'the same amount and refund does not, also when a report had settled the call (%s): what the read shows is recorded once',
+      async (settles) => {
+        const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FIFTY), {
+          settles,
+        });
+        await confirm(of, await seenPaid(of));
+        expect((await refundOf(of))?.status).toBe('COMPLETED');
+        expect(completions()).toHaveLength(1);
+      },
+    );
   });
 
   describe('who may confirm', () => {

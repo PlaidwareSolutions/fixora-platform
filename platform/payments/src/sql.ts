@@ -111,9 +111,21 @@ export const LATEST_CLOSED_CALL_READ_SQL =
 export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT finding FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND finding <> 'NOTHING' ORDER BY started_at DESC, id DESC LIMIT 1";
 
+/** Whether the first claim of an operation id is younger than the given seconds (database clock). */
+export const IN_REPEAT_WINDOW_SQL =
+  'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
+
 /** G-COM-002-13: the provider's own answer to an attempt, kept once (`call-answers.ts`). */
 export const INSERT_CALL_ANSWER_SQL =
   'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
+
+/** G-COM-005-13: the amount that answer named, if any. */
+export const INSERT_CALL_ANSWER_AMOUNT_SQL =
+  'INSERT INTO platform.payment_call_answer_amounts (operation_id, attempt, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, attempt) DO NOTHING';
+
+/** Every own answer the call gave, compared or not, by attempt. */
+export const LIST_CALL_ANSWERS_SQL =
+  'SELECT a.state, a.conflict, a.provider_reference, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
 
 const NO_LATER_ANSWER =
   'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';
@@ -121,6 +133,9 @@ const NO_LATER_ANSWER =
 /** The answer to the latest answered attempt; an earlier one was not taken and is history. */
 export const READ_CALL_ANSWER_SQL =
   'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
+
+export const FIND_CALL_OF_ANSWER_SQL =
+  'SELECT a.operation_id::text AS operation_id FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE c.provider = $1 AND c.operation = $2 AND a.provider_reference = $3 ORDER BY a.saved_at, a.operation_id LIMIT 1';
 
 /**
  * The mark, set once. `$2` null marks whatever is there; otherwise only the answer the caller holds:
@@ -130,7 +145,3 @@ export const READ_CALL_ANSWER_SQL =
 export const MARK_ANSWER_COMPARED_SQL = `UPDATE platform.payment_call_answers a SET compared_at = clock_timestamp() WHERE a.operation_id = $1::uuid AND a.compared_at IS NULL AND ${NO_LATER_ANSWER} AND ($2::boolean IS NULL OR (a.conflict = $2::boolean AND ($2::boolean OR a.state IN ($3::text, 'PENDING'))))`;
 
 export const LIST_UNCOMPARED_ANSWERS_SQL = `SELECT a.operation_id::text AS operation_id, a.conflict, a.carried_over, a.saved_at, false AS compared, a.saved_at::text || '|' || a.operation_id::text AS cursor FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE a.compared_at IS NULL AND a.saved_at <= $2::timestamptz AND ($3::text IS NULL OR (a.saved_at, a.operation_id) > ($3::timestamptz, $4::uuid)) AND c.operation = ANY($1::text[]) AND ${NO_LATER_ANSWER} ORDER BY a.saved_at, a.operation_id LIMIT $5`;
-
-/** Whether the first claim of an operation id is younger than the given seconds (database clock). */
-export const IN_REPEAT_WINDOW_SQL =
-  'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';

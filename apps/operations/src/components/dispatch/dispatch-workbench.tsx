@@ -2,18 +2,13 @@
 
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
 import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
 import { type DispatchDeps, dispatchScope } from '../../lib/dispatch/dispatch-api';
-import {
-  type KeptAnswer,
-  answerAfterRead,
-  answerOffer,
-  dispatchOffer,
-} from '../../lib/dispatch/offer';
+import { dispatchOffer } from '../../lib/dispatch/offer';
 import type { DispatchRefusal } from '../../lib/dispatch/refusals';
 import {
   type DispatchWorkbenchData,
@@ -24,15 +19,14 @@ import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
 import { DispatchCaseLinkSection } from './dispatch-case-link';
-import { type AnsweredRequest, type DispatchContext, DispatchDecision } from './dispatch-forms';
+import { type DispatchContext, DispatchDecision } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { requestStateLabel } from './labels';
 
 /**
- * One request's dispatch workbench (FIX-OPSW-006 D-3 to D-11): the request as the open exceptions list
- * it, its candidates and its work orders, and the commands its state allows. Everything is the
- * server's read; the offers are a presentation of Fulfillment's state rules, and the server decides each
- * command. A request the server does not list offers no command (G-OPSW-006-2).
+ * One request's dispatch workbench (FIX-OPSW-006 D-3 to D-11): the request as the server reads it now,
+ * listed as an exception or not, its candidates, its work orders, and the commands its state allows. The
+ * offers are a presentation of Fulfillment's state rules; the server decides each command.
  */
 
 function Back() {
@@ -47,25 +41,13 @@ export function DispatchWorkbenchBody({
   data,
   context,
   notice,
-  answered,
 }: {
   readonly data: DispatchWorkbenchData;
   readonly context: DispatchContext;
   readonly notice: DispatchRefusal | undefined;
-  /** The request as the server answered the last command on this screen (D-3), if any. */
-  readonly answered?: AnsweredRequest | undefined;
 }) {
-  const { entry, candidates, workOrders } = data;
-  // the state and version are the server's: the list's entry, else its answer to this screen's last
-  // command; with neither, no command is offered
-  const current: AnsweredRequest | undefined = entry ?? answered;
-  // from an answer, never the takeover: it needs the listed state and version (review I-2)
-  const stateOffers =
-    entry !== undefined
-      ? dispatchOffer(entry.state)
-      : answered !== undefined
-        ? answerOffer(answered.state)
-        : [];
+  const { request, candidates, workOrders } = data;
+  const stateOffers = dispatchOffer(request.state);
   // G-OPSW-006-5 (option A): with a case linked, the takeover is done in the case, where it is a
   // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
   const throughCase = context.caseLink !== undefined && stateOffers.includes('take_over');
@@ -74,42 +56,32 @@ export function DispatchWorkbenchBody({
     <>
       <section aria-labelledby="request-title" data-section="request">
         <h2 id="request-title">The request</h2>
-        {entry === undefined && answered !== undefined ? (
-          <p data-testid="from-answer">
-            This request is not in the open dispatch exceptions now. As the server answered your
-            last action on this screen, it is{' '}
-            <strong data-testid="request-state">{requestStateLabel(answered.state)}</strong>,
-            version <span data-testid="request-version">{answered.version}</span>. The server
-            decides each action against its current state.
+        <dl>
+          <dt>State</dt>
+          <dd data-testid="request-state">{requestStateLabel(request.state)}</dd>
+          <dt>In this state since</dt>
+          <dd>{when(request.state_changed_at)}</dd>
+          <dt>Trade</dt>
+          <dd>
+            <code>{request.trade_code}</code>
+          </dd>
+          <dt>ZIP</dt>
+          <dd>{request.postal_code ?? 'Not recorded'}</dd>
+          <dt>Recorded reason</dt>
+          <dd data-testid="request-reason">
+            {request.reason === null ? 'None recorded' : <code>{request.reason}</code>}
+          </dd>
+          <dt>Version</dt>
+          <dd data-testid="request-version">{request.version}</dd>
+        </dl>
+        {/* G-OPSW-006-3: no staff read tells these, so the person is told before a takeover */}
+        {request.state === 'ASSIGNED' || request.state === 'SCHEDULED' ? (
+          <p className="hint" data-testid="assignment-not-shown">
+            This screen cannot show which technician has this request, or whether they are already
+            on the way. The recorded reason is the last one saved and can be older than the
+            assignment.
           </p>
         ) : null}
-        {entry === undefined && answered === undefined ? (
-          <p data-testid="not-listed">
-            This request is not in the open dispatch exceptions now (it may have been placed, or the
-            list holds only the first 50). No action is offered here; the staff script stays the
-            path for a request the list does not show.
-          </p>
-        ) : null}
-        {entry === undefined ? null : (
-          <dl>
-            <dt>State</dt>
-            <dd data-testid="request-state">{requestStateLabel(entry.state)}</dd>
-            <dt>In this state since</dt>
-            <dd>{when(entry.state_changed_at)}</dd>
-            <dt>Trade</dt>
-            <dd>
-              <code>{entry.trade_code}</code>
-            </dd>
-            <dt>ZIP</dt>
-            <dd>{entry.postal_code ?? 'Not recorded'}</dd>
-            <dt>Recorded reason</dt>
-            <dd data-testid="request-reason">
-              {entry.reason === null ? 'None recorded' : <code>{entry.reason}</code>}
-            </dd>
-            <dt>Version</dt>
-            <dd data-testid="request-version">{entry.version}</dd>
-          </dl>
-        )}
       </section>
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
@@ -124,17 +96,16 @@ export function DispatchWorkbenchBody({
         {offers.length === 0 && !throughCase ? (
           <p data-testid="no-action">No dispatch action is open for this request now.</p>
         ) : null}
-        {current === undefined
-          ? null
-          : offers.map((action) => (
-              <DispatchDecision
-                key={`${action}:${String(current.version)}:${current.state}`}
-                context={context}
-                action={action}
-                version={current.version}
-                candidates={candidates}
-              />
-            ))}
+        {offers.map((action) => (
+          <DispatchDecision
+            key={`${action}:${String(request.version)}:${request.state}`}
+            context={context}
+            action={action}
+            version={request.version}
+            candidates={candidates}
+            workOrdersHidden={workOrders === 'not_permitted'}
+          />
+        ))}
       </section>
       <section aria-labelledby="candidates-title" data-section="candidates">
         <h2 id="candidates-title">Candidates</h2>
@@ -168,7 +139,12 @@ export function DispatchWorkbenchBody({
       </section>
       <section aria-labelledby="work-orders-title" data-section="work-orders">
         <h2 id="work-orders-title">Work orders</h2>
-        {workOrders.length === 0 ? (
+        {workOrders === 'not_permitted' ? (
+          <p data-testid="work-orders-not-permitted">
+            Your account may not see the work orders of a request, so this screen cannot say whether
+            any exist. Everything else on this page is shown as usual.
+          </p>
+        ) : workOrders.length === 0 ? (
           <p data-testid="work-orders-none">No work order exists for this request.</p>
         ) : (
           <ul data-testid="work-orders">
@@ -188,17 +164,7 @@ export function DispatchWorkbenchBody({
 
 export function DispatchWorkbench({ requestId }: { readonly requestId: string }) {
   const valid = UUID.test(requestId);
-  const [answered, setAnswered] = useState<KeptAnswer | undefined>(undefined);
-  // review I-1: every successful read after a command (a refresh, the tab becoming visible, coming
-  // back online) either replaces the answer with the list's entry or keeps it only where the list
-  // may not show the request
-  const onRead = useCallback((data: DispatchWorkbenchData) => {
-    setAnswered((previous) => answerAfterRead(previous, data.entry !== undefined));
-  }, []);
-  const { state, refresh, busy, offline } = useDispatchWorkbench(
-    valid ? requestId : undefined,
-    onRead,
-  );
+  const { state, refresh, busy, offline } = useDispatchWorkbench(valid ? requestId : undefined);
   const deps: DispatchDeps | undefined = useDispatchDeps();
   const shell = useShell();
   const { reporter } = useServices();
@@ -237,16 +203,11 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           deps,
           scope,
           requestId,
-          onDone: (message, request) => {
+          onDone: (message) => {
             setDone(message);
-            setAnswered(request);
             refresh();
           },
-          onRefetch: () => {
-            // the server said the request is not as shown: its last answer is no longer evidence
-            setAnswered(undefined);
-            refresh();
-          },
+          onRefetch: refresh,
           onBlock: setBlocked,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
@@ -300,12 +261,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
         <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-          <DispatchWorkbenchBody
-            data={state.data}
-            context={context}
-            notice={notice}
-            answered={answered}
-          />
+          <DispatchWorkbenchBody data={state.data} context={context} notice={notice} />
         </ShellContext.Provider>
       ) : null}
     </>

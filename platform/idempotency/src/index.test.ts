@@ -9,6 +9,7 @@ describe('the entry point', () => {
       'CONSUMER_MARKER_WINDOW', // G-PLAT-EVT-REDELIVER-1 D-6
       'CONSUMER_NAME_PATTERN',
       'CONSUMER_OPERATION_PREFIX',
+      'EVENT_CONSUMER_FOLLOW_UP_FAILED', // G-PROD-004-1
       'HTTP_IDEMPOTENCY_RETENTION',
       'HTTP_OPERATION_PREFIX',
       'IDEMPOTENCY_ERRORS',
@@ -29,6 +30,8 @@ describe('the entry point', () => {
       'consumeOnce',
       'consumerOperation',
       'defineEventConsumer',
+      'deliverEvent', // G-PROD-004-1
+      'fileAround', // G-PROD-004-1
       'forgetHttpRecordsOf',
       'httpOperation',
       'isConsumerName',

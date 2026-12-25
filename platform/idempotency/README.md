@@ -216,9 +216,19 @@ transaction of `@fixora/platform-outbox/testing` and the static migration checks
 real-database proof through the shared test administration of `@fixora/platform-database/testing`
 (marker guard, nothing left behind); CI runs it with the other integration suites one task at a time.
 
+## Delivery and the step around it (G-PROD-004-1)
+
+`deliverEvent(transaction, consumer, event)` is what the worker's runner calls: the consumer's one
+transaction under `consumeOnce`. A consumer that writes a file may declare `around`, which runs outside
+that transaction and must return what `apply()` answered; without it nothing changes. `fileAround` is the
+step the privacy-export section writers share: read in a short transaction, write the file with none open,
+`apply` (whose handler checks again that the file is still wanted), and remove the file when it is not. It
+suits only a write that is safe to repeat, such as a file that is never overwritten. A step that fails after
+the event was applied throws `EVENT_CONSUMER_FOLLOW_UP_FAILED`: the marker does not cover that work.
+
 ## Bounds
 
-In-transaction effects only. A consumer whose effect is external (a message sent, a vendor called)
+Otherwise in-transaction effects only. A consumer whose external effect is not safe to repeat (a message sent, a vendor called)
 needs a claim-then-complete protocol with a lease for crashed consumers, which this foundation does
 not define; the first requirement with such a consumer decides it. No expiry of consumer or webhook
 markers (deferred classes), no ordering guarantee, no dispatcher, no metric; the retention expiry

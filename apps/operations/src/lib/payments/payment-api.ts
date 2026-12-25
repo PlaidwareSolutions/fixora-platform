@@ -1,10 +1,12 @@
 import {
   type ApiResult,
+  type CheckCaptureAgainResponse,
   type Intent,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ReconciliationItemListResponse,
   type ResolveReconciliationItemResponse,
+  type ResolveUnmatchedReconciliationItemResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
   createIntent,
@@ -49,6 +51,7 @@ export const isReason = (typed: string): boolean => {
 };
 
 export const paymentScope = (paymentId: string): string => `payment-${paymentId}`;
+export const unmatchedScope = (itemId: string): string => `payment-item-${itemId}`;
 export const payoutScope = (payoutId: string): string => `payout-${payoutId}`;
 
 // reads -------------------------------------------------------------------------------------------
@@ -103,6 +106,32 @@ export function capturePayment(
   const body = { expected_version: version, reason };
   return submit(deps, `${paymentScope(paymentId)}:capture`, body, (intent) =>
     deps.api.call('capturePaymentV2', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Asks to charge the same card again after a charge the provider did not make; no amount is sent. */
+export function retryDeclinedCapture(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:charge-again`, body, (intent) =>
+    deps.api.call('retryDeclinedCapture', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Asks to read the provider's record of a charge again whose amount differed; no amount is sent. */
+export function checkCaptureAgain(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<CheckCaptureAgainResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:check-charge`, body, (intent) =>
+    deps.api.call('checkCaptureAgain', { params: { paymentId }, body, ...keyed(intent) }),
   );
 }
 
@@ -176,6 +205,23 @@ export function closeItem(
   return submit(deps, `${paymentScope(paymentId)}:close:${itemId}`, body, (intent) =>
     deps.api.call('resolveReconciliationItem', {
       params: { paymentId, reconciliationItemId: itemId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Closes the item of a report that matches no payment, at the ITEM's version (G-COM-004-9). */
+export function closeUnmatchedItem(
+  deps: PaymentDeps,
+  itemId: string,
+  itemVersion: number,
+  reason: string,
+): Promise<PaymentResult<ResolveUnmatchedReconciliationItemResponse>> {
+  const body = { expected_version: itemVersion, reason };
+  return submit(deps, `${unmatchedScope(itemId)}:close`, body, (intent) =>
+    deps.api.call('resolveUnmatchedReconciliationItem', {
+      params: { reconciliationItemId: itemId },
       body,
       ...keyed(intent),
     }),

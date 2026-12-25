@@ -12,9 +12,16 @@
  * marker enters the table only through `consumeOnce`.
  */
 export {
+  EVENT_CONSUMER_FOLLOW_UP_FAILED,
   CONSUMER_NAME_PATTERN,
   MAX_CONSUMER_NAME_LENGTH,
+  type ConsumerAround,
+  type ConsumerSteps,
+  type FileStep,
+  type RunTransaction,
   consumeOnce,
+  deliverEvent,
+  fileAround,
   consumerOperation,
   defineEventConsumer,
   isConsumerName,

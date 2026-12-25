@@ -39,14 +39,28 @@ import { createConsumerRouter } from './consumers.js';
 
 /** What the worker composed Commerce with; the real composition runs unchanged. */
 type CommerceDeps = Parameters<(typeof CommerceApplicationModule)['composeCommerceApplication']>[0];
-const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[] }));
+const composedWith = vi.hoisted(
+  (): {
+    commerce: unknown[];
+    /** What the payout evaluation answers instead of running, for the job's own reading of it. */
+    evaluated: unknown;
+    /** The same for the request half of the run. */
+    reconciled: unknown;
+  } => ({ commerce: [], evaluated: undefined, reconciled: undefined }),
+);
 vi.mock('@fixora/domain-commerce/application', async (original) => {
   const real = await original<typeof CommerceApplicationModule>();
   return {
     ...real,
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
-      return real.composeCommerceApplication(deps);
+      const app = real.composeCommerceApplication(deps);
+      const { evaluated, reconciled } = composedWith;
+      const answers = <T>(value: unknown, job: T): T =>
+        value === undefined ? job : ((() => Promise.resolve(value)) as T);
+      const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
+      const reconcilePayments = answers(reconciled, app.jobs.reconcilePayments);
+      return { ...app, jobs: { ...app.jobs, evaluatePayouts, reconcilePayments } };
     },
   };
 });
@@ -404,6 +418,56 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     });
     expect(stopped.outcome).toBe('interrupted');
     expect(stopped.summary).toMatchObject({ evaluation_examined: 0 });
+  });
+
+  describe('FIX-COM-004: what makes a run partial', () => {
+    type Counts = Readonly<Record<string, number>>;
+    const runWith = async (evaluated: Counts, reconciled?: Counts) => {
+      composedWith.evaluated = { examined: 1, outcomes: evaluated, interrupted: false };
+      if (reconciled !== undefined) {
+        composedWith.reconciled = { examined: 1, outcomes: reconciled, interrupted: false };
+      }
+      try {
+        const job = worker().reconcilePaymentsJob;
+        return await job.run({
+          signal: new AbortController().signal,
+          correlationId: randomUUID(),
+          runBoundMs: job.runBoundMs,
+          boundReached: () => false,
+        });
+      } finally {
+        composedWith.evaluated = undefined;
+        composedWith.reconciled = undefined;
+      }
+    };
+
+    test('an alert about a payout that could not be written; an unanswered look alone does not', async () => {
+      expect(await runWith({ evaluation_unanswered: 1, evaluation_handoff_failed: 1 })).toEqual({
+        outcome: 'partial',
+        summary: {
+          examined: 0,
+          evaluation_examined: 1,
+          evaluation_unanswered: 1,
+          evaluation_handoff_failed: 1,
+        },
+      });
+      expect((await runWith({ evaluation_unanswered: 1 })).outcome).toBe('succeeded');
+    });
+
+    test.each(['failed', 'handoff_failed', 'payout_failed', 'payout_handoff_failed'])(
+      'a request that could not be finished, or its item not written: %s alone',
+      async (count) => {
+        expect(await runWith({}, { [count]: 1 })).toMatchObject({
+          outcome: 'partial',
+          summary: { examined: 1, [count]: 1 },
+        });
+      },
+    );
+
+    test('not a run in which everything was done, with an item for a person', async () => {
+      const done = { applied: 2, payout_item_sweep_advance_failed: 1 };
+      expect((await runWith({}, done)).outcome).toBe('succeeded');
+    });
   });
 
   test('G-COM-004-3: the payout evaluation asks Trust & Risk itself for the open claims of a work order', async () => {

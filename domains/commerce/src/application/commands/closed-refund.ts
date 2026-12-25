@@ -2,6 +2,8 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentProviderFact,
   closedCallLastShown,
+  listOwnAnswers,
+  readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
@@ -83,9 +85,40 @@ export async function isShownPaidOnly(
 }
 
 /**
- * Whether a report stands against what a read found: the refund reported as not paid since that read
- * began, or reported as paid under another reference or for another amount. An earlier report that it
- * was not paid is older news than the read.
+ * Whether the provider's own answer to the call stands against what a read found: it said that the money
+ * moved for another amount or under another reference. The latest answer may never have been compared,
+ * and an alert about it may be closed, so the kept answers are read, not the alerts. An amount nobody
+ * kept counts as another one when the answer contradicted what had settled the call.
+ * An answer "declined" saved after the read began is not looked for, unlike such a report: a read starts
+ * only when the call can answer no more.
+ */
+async function ownAnswerDisagrees(
+  tx: Transaction,
+  operationId: string,
+  fact: PaymentProviderFact,
+): Promise<boolean> {
+  const otherReference = (reference: string | null) =>
+    reference !== null && reference !== fact.providerReference;
+  const otherAmount = (amount: PaymentProviderFact['amount']) =>
+    amount?.amountMinor !== fact.amount?.amountMinor || amount?.currency !== fact.amount?.currency;
+  for (const { state, conflict, providerReference, amount } of await listOwnAnswers(
+    tx,
+    operationId,
+  )) {
+    if (state !== 'SUCCEEDED' && state !== 'PENDING') continue;
+    if (otherReference(providerReference)) return true;
+    if (state === 'SUCCEEDED' && (amount === null ? conflict : otherAmount(amount))) return true;
+  }
+  // an answer saved before amounts were kept with it, when it settled the call
+  const recorded = await readPaymentCall(tx, operationId);
+  if (recorded?.status !== 'SUCCEEDED' || recorded.fact === null) return false;
+  return otherReference(recorded.fact.providerReference) || otherAmount(recorded.fact.amount);
+}
+
+/**
+ * Whether a report, or the call's own answer, stands against what a read found: the refund reported as
+ * not paid since that read began, or reported or answered as paid under another reference or for
+ * another amount. An earlier report that it was not paid is older news than the read.
  */
 export async function reportDisagreesWithRefundRead(
   runtime: CommerceRuntime,
@@ -99,6 +132,7 @@ export async function reportDisagreesWithRefundRead(
 ): Promise<boolean> {
   const { fact } = input;
   if (fact.providerReference === null) throw new Error('refund read: a finding names its refund');
+  if (await ownAnswerDisagrees(tx, input.operationId, fact)) return true;
   const reports = await runtime.providerEvents.listRefundReports(tx, {
     provider: input.provider,
     operationId: input.operationId,

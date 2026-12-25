@@ -13,7 +13,9 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { AppError } from '@fixora/platform-errors';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { EVENT_CONSUMER_FOLLOW_UP_FAILED, defineEventConsumer } from '@fixora/platform-idempotency';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -21,8 +23,8 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
-import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
-import { createPrivacyExportStorage } from '@fixora/platform-storage';
+import { EVENT_CONSUMER_TIMEOUT, EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
+import { type PrivacyExportStorage, createPrivacyExportStorage } from '@fixora/platform-storage';
 import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -87,13 +89,27 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       privacyExport: exportRuntime,
       privacyExportJob: { intervalMs: 3_600_000, runBoundMs: 60_000 },
     });
-  const router = () =>
-    createConsumerRouter({
-      database: db(),
+  /** The worker's database, counting the transactions it has open. */
+  let open = 0;
+  const counted: Pick<Database, 'transaction'> = {
+    async transaction(work) {
+      open += 1;
+      try {
+        return await db().transaction(work);
+      } finally {
+        open -= 1;
+      }
+    },
+  };
+  const sectionDeps = () => ({ ...section, exportState: identityWorker().exportSectionState });
+  const router = (exportStorage: PrivacyExportStorage = storage, statementTimeoutMs = 5_000) => {
+    const deps = { ...sectionDeps(), storage: exportStorage };
+    return createConsumerRouter({
+      database: counted,
       contracts,
       consumers: [
-        createHomeExportConsumer(section),
-        createDiagnosisExportConsumer(section),
+        createHomeExportConsumer(deps),
+        createDiagnosisExportConsumer(deps),
         // FIX-ENG-004 D-11: Engagement's section (Identity's expected-section list names it)
         createEngagementWorker({
           database: db(),
@@ -101,13 +117,14 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
           outbox,
           jobs: ENGAGEMENT_DELIVERY_SETTINGS.jobs,
           retry: ENGAGEMENT_DELIVERY_SETTINGS.retry,
-        }).privacyExportConsumer(section),
+        }).privacyExportConsumer(deps),
       ],
       logger,
       telemetry: NOOP_TELEMETRY,
-      statementTimeoutMs: 5_000,
+      statementTimeoutMs,
     });
-  const deliverRequested = async (): Promise<number> => {
+  };
+  const jobOf = async (exportId?: string): Promise<EventJob[]> => {
     const rows = await ta().rows<{
       id: string;
       event_version: number;
@@ -126,9 +143,9 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       'SELECT id, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, actor_type, actor_id, market_id, correlation_id, causation_id FROM platform.outbox_events WHERE event_type = $1 ORDER BY recorded_at, id',
       [REQUESTED],
     );
-    const r = router();
-    for (const row of rows) {
-      const job: EventJob = {
+    return rows
+      .filter((row) => exportId === undefined || row.aggregate_id === exportId)
+      .map((row) => ({
         id: row.id,
         name: EVENT_DISPATCH_JOB,
         data: {
@@ -149,12 +166,17 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
         },
         attempt: 1,
         final: false,
-      };
+      }));
+  };
+  const deliverRequested = async (): Promise<number> => {
+    const jobs = await jobOf();
+    const r = router();
+    for (const job of jobs) {
       await r.process(job);
       // a second delivery is a no-op (the runner's duplicate check)
       await r.process({ ...job, attempt: 2 });
     }
-    return rows.length;
+    return jobs.length;
   };
   const runJob = () => {
     const job = identityWorker().privacyExportPreparationJob;
@@ -274,5 +296,376 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     expect(text).not.toContain(other);
     // no object key, no bucket, no link in any section
     expect(text).not.toMatch(/diagnostics\/|test-bucket|memory:\/\//);
+  });
+
+  describe('G-PROD-004-1: the section writers hold nothing while the file store works', () => {
+    /** A user with an open export request and its event. */
+    const requested = async (): Promise<{ user: string; id: string }> => {
+      const user = randomUUID();
+      const id = randomUUID();
+      await ta().rows(
+        "INSERT INTO identity.users (id, status) VALUES ($1, 'PENDING_VERIFICATION')",
+        [user],
+      );
+      await ta().rows(
+        'INSERT INTO identity.export_requests (id, user_id, requested_at) VALUES ($1, $2, now())',
+        [id, user],
+      );
+      await unit(() =>
+        db().transaction((tx) =>
+          outbox.append(tx, {
+            event_type: REQUESTED,
+            event_version: 1,
+            producer: 'customer-identity',
+            aggregate_type: 'ExportRequest',
+            aggregate_id: id,
+            occurred_at: new Date(),
+            actor_type: 'user',
+            actor_id: user,
+            market_id: null,
+            causation_id: null,
+            payload: { export_id: id, user_id: user, requested_at: new Date().toISOString() },
+          }),
+        ),
+      );
+      return { user, id };
+    };
+    /** What an erasure leaves (the command itself is proved in the identity suite). */
+    const erase = (user: string) =>
+      db().transaction(async (tx) => {
+        await tx.query(
+          "UPDATE identity.export_requests SET state = 'FAILED', failed_at = now(), version = version + 1, updated_at = now() WHERE user_id = $1 AND state IN ('REQUESTED', 'PREPARING')",
+          [user],
+        );
+        await tx.query(
+          'UPDATE identity.users SET erased_at = now(), updated_at = now(), version = version + 1 WHERE id = $1',
+          [user],
+        );
+      });
+    const process = async (id: string, exportStorage?: PrivacyExportStorage): Promise<void> => {
+      const [job] = await jobOf(id);
+      if (job === undefined) throw new Error('no job');
+      await router(exportStorage).process(job);
+    };
+    const written = async (id: string): Promise<number> =>
+      (
+        await ta().rows(
+          "SELECT 1 FROM platform.audit_events WHERE resource_id = $1 AND action LIKE '%.privacy_export.section_written'",
+          [id],
+        )
+      ).length;
+    const outcomes = (from: number): unknown[] =>
+      sink.records
+        .slice(from)
+        .filter((r) => r.message === 'event consumer')
+        .map((r) => r.outcome);
+    const filesOf = async (id: string): Promise<string[]> => {
+      const found: string[] = [];
+      for (const name of WRITERS) if (await storage.exists(id, name, CONTEXT)) found.push(name);
+      return found;
+    };
+    const WRITERS = ['home-intelligence.json', 'diagnosis-ai.json', 'engagement.json'];
+
+    test('a consumer without the step runs as before: one transaction with the time limits, the marker and its effect', async () => {
+      const { id } = await requested();
+      const [job] = await jobOf(id);
+      if (job === undefined) throw new Error('no job');
+      const transactions: string[][] = [];
+      const recording: Pick<Database, 'transaction'> = {
+        transaction: (work) =>
+          db().transaction((tx) => {
+            const statements: string[] = [];
+            transactions.push(statements);
+            return work({
+              ...tx,
+              query: (sql: string, params?: Parameters<typeof tx.query>[1]) => {
+                statements.push(sql);
+                return tx.query(sql, params);
+              },
+            });
+          }),
+      };
+      const plain = defineEventConsumer({
+        name: 'customer-identity.fixture-plain',
+        eventType: REQUESTED,
+        versions: [1],
+        async handle(tx) {
+          await tx.query('SELECT 42');
+          return 'applied';
+        },
+      });
+      await createConsumerRouter({
+        database: recording,
+        contracts,
+        consumers: [plain],
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        statementTimeoutMs: 5_000,
+      }).process(job);
+      // the outbox check, the consumer's one transaction, the resolution of its failure record
+      expect(transactions).toHaveLength(3);
+      expect(transactions[1]).toEqual([
+        "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true)",
+        expect.stringMatching(/^INSERT INTO platform\.idempotency_records/),
+        'SELECT 42',
+      ]);
+    });
+
+    test('no write finds a transaction open or the request held; a duplicate calls the store not at all', async () => {
+      const { id } = await requested();
+      const calls: string[] = [];
+      const watched: PrivacyExportStorage = {
+        ...storage,
+        async write(exportId, name, object, context) {
+          calls.push(name);
+          expect(open).toBe(0);
+          await db().transaction((tx) =>
+            tx.query('SELECT 1 FROM identity.export_requests WHERE id = $1 FOR UPDATE NOWAIT', [
+              id,
+            ]),
+          );
+          return storage.write(exportId, name, object, context);
+        },
+      };
+      await process(id, watched);
+      expect(calls).toEqual(WRITERS);
+      await process(id, watched);
+      expect(calls).toEqual(WRITERS);
+      expect(await written(id)).toBe(3);
+    });
+
+    test.each([
+      ['between read and write', 'before'],
+      ['between write and mark', 'after'],
+    ] as const)(
+      'an erasure %s leaves no file and no section row; the delivery is skipped',
+      async (_when, side) => {
+        for (const [index, target] of WRITERS.entries()) {
+          const { id, user } = await requested();
+          const from = sink.records.length;
+          let landed = false;
+          await process(id, {
+            ...storage,
+            async write(exportId, name, object, context) {
+              if (name === target && side === 'before') await erase(user);
+              await storage.write(exportId, name, object, context);
+              if (name !== target) return;
+              landed = await storage.exists(exportId, name, CONTEXT);
+              if (side === 'after') await erase(user);
+            },
+          });
+          expect(landed, target).toBe(true); // the file was there: the check removed it
+          // the writers before it had finished: their files are the cleanup's, as the request is FAILED
+          expect(await filesOf(id), target).toEqual(WRITERS.slice(0, index));
+          expect(await written(id), target).toBe(index);
+          expect(outcomes(from), target).toEqual(
+            WRITERS.map((_, i) => (i < index ? 'applied' : 'skipped')),
+          );
+        }
+      },
+    );
+
+    test('a stop between write and mark: the next delivery meets the file and records it once', async () => {
+      const { id } = await requested();
+      await expect(
+        process(id, {
+          ...storage,
+          async write(exportId, name, object, context) {
+            await storage.write(exportId, name, object, context);
+            throw new Error('fixture: the worker stops here');
+          },
+        }),
+      ).rejects.toThrow('the worker stops here');
+      expect(await filesOf(id)).toEqual(WRITERS);
+      expect(await written(id)).toBe(0);
+      await process(id);
+      expect(await written(id)).toBe(3);
+    });
+
+    test('a stop between write and mark, then the bundle, then the delivery again: the row is recorded and the files stay', async () => {
+      const { id } = await requested();
+      await expect(
+        process(id, {
+          ...storage,
+          async write(exportId, name, object, context) {
+            await storage.write(exportId, name, object, context);
+            throw new Error('fixture: the worker stops here');
+          },
+        }),
+      ).rejects.toThrow('the worker stops here');
+      await runJob();
+      const [ready] = await ta().rows<{ state: string }>(
+        'SELECT state FROM identity.export_requests WHERE id = $1',
+        [id],
+      );
+      expect(ready?.state).toBe('READY');
+      await process(id);
+      expect(await written(id)).toBe(3);
+      expect(await filesOf(id)).toEqual(WRITERS);
+    });
+
+    test('a removal that fails is a failed attempt; the next one removes the file', async () => {
+      const { id, user } = await requested();
+      await expect(
+        process(id, {
+          ...storage,
+          async write(exportId, name, object, context) {
+            await storage.write(exportId, name, object, context);
+            await erase(user);
+          },
+          remove: () => Promise.reject(new Error('fixture: not removed')),
+        }),
+      ).rejects.toThrow(EVENT_CONSUMER_FOLLOW_UP_FAILED.message);
+      expect(await filesOf(id)).toEqual(['home-intelligence.json']);
+      await process(id);
+      expect(await filesOf(id)).toEqual([]);
+      expect(await written(id)).toBe(0);
+    });
+
+    test('a removal that fails on the last attempt too stays an open failure record, and an operator’s redelivery removes the file and closes it', async () => {
+      const { id, user } = await requested();
+      const [first] = await jobOf(id);
+      if (first === undefined) throw new Error('no job');
+      const last = { ...first, final: true };
+      const failing = router({
+        ...storage,
+        async write(exportId, name, object, context) {
+          await storage.write(exportId, name, object, context);
+          await erase(user);
+        },
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      const error: unknown = await failing.process(last).catch((e: unknown) => e);
+      await failing.onExhausted(last, error);
+      const records = () =>
+        ta().rows<{ job_type: string; status: string; last_error_code: string }>(
+          'SELECT job_type, status, last_error_code FROM platform.job_failures WHERE job_id = $1 ORDER BY job_type',
+          [last.id],
+        );
+      // every writer has to remove its file, written or not, so each has a record
+      const consumers = ['diagnosis-ai', 'engagement', 'home-intelligence'].map(
+        (domain) => `${domain}.privacy-export`,
+      );
+      const all = (status: string) =>
+        consumers.map((name) => ({
+          job_type: `event-consumer:${name}`,
+          status,
+          last_error_code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+        }));
+      expect(await records()).toEqual(all('open'));
+      expect(await filesOf(id)).toEqual(['home-intelligence.json']);
+      const event = last.data as Parameters<ReturnType<typeof router>['redeliver']>[0];
+      for (const consumer of consumers) {
+        // the store is still down: the record stays open
+        expect(await failing.redeliver(event, consumer)).toEqual({
+          status: 'FAILED',
+          code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+        });
+      }
+      expect(await records()).toEqual(all('open'));
+      for (const consumer of consumers) {
+        expect(await router().redeliver(event, consumer)).toEqual({ status: 'ALREADY_APPLIED' });
+      }
+      expect(await records()).toEqual(all('resolved'));
+      expect(await filesOf(id)).toEqual([]);
+    });
+
+    test('the record of a failed removal survives later failures of any kind, and closes only when a delivery ends well', async () => {
+      const { id, user } = await requested();
+      const [first] = await jobOf(id);
+      if (first === undefined) throw new Error('no job');
+      const last = { ...first, final: true };
+      const consumer = 'home-intelligence.privacy-export';
+      const erasing: PrivacyExportStorage['write'] = async (exportId, name, object, context) => {
+        await storage.write(exportId, name, object, context);
+        await erase(user);
+      };
+      const failing = router({
+        ...storage,
+        write: erasing,
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      const error: unknown = await failing.process(last).catch((e: unknown) => e);
+      await failing.onExhausted(last, error);
+      const record = async () => {
+        const [row] = await ta().rows<{ status: string; last_error_code: string }>(
+          'SELECT status, last_error_code FROM platform.job_failures WHERE job_id = $1 AND job_type = $2',
+          [last.id, `event-consumer:${consumer}`],
+        );
+        return row;
+      };
+      const kept = { status: 'open', last_error_code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code };
+      expect(await record()).toEqual(kept);
+      const event = last.data as Parameters<ReturnType<typeof router>['redeliver']>[0];
+
+      // a removal slower than the job limit, twice: the second failure meets the code the first kept
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const slow = router(
+        {
+          ...storage,
+          async remove() {
+            await released;
+            throw new Error('fixture: not removed');
+          },
+        },
+        500,
+      );
+      for (let turn = 0; turn < 2; turn += 1) {
+        expect(await slow.redeliver(event, consumer)).toEqual({
+          status: 'FAILED',
+          code: EVENT_CONSUMER_TIMEOUT.code,
+        });
+        expect(await record()).toEqual(kept);
+      }
+      release();
+
+      // the same on a queue's last attempt, by the time limit and by an ordinary error
+      await slow.onExhausted(last, new AppError(EVENT_CONSUMER_TIMEOUT));
+      expect(await record()).toEqual(kept);
+      const broken = router({
+        ...storage,
+        exists: () => Promise.reject(new Error('fixture: store away')),
+        read: () => Promise.reject(new Error('fixture: store away')),
+        write: () => Promise.reject(new Error('fixture: store away')),
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      const again: unknown = await broken.process(last).catch((e: unknown) => e);
+      await broken.onExhausted(last, again);
+      expect(await record()).toEqual(kept);
+      expect(await filesOf(id)).toEqual(['home-intelligence.json']);
+
+      expect(await router().redeliver(event, consumer)).toEqual({ status: 'ALREADY_APPLIED' });
+      expect((await record())?.status).toBe('resolved');
+      expect(await filesOf(id)).toEqual([]);
+    });
+
+    test('a failed removal followed by a last attempt that runs out of time leaves an open record', async () => {
+      const { id, user } = await requested();
+      const [first] = await jobOf(id);
+      if (first === undefined) throw new Error('no job');
+      const failing = router({
+        ...storage,
+        async write(exportId, name, object, context) {
+          await storage.write(exportId, name, object, context);
+          await erase(user);
+        },
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      await failing.process(first).catch(() => undefined);
+      await failing.onExhausted({ ...first, final: true }, new AppError(EVENT_CONSUMER_TIMEOUT));
+      const rows = await ta().rows<{ status: string; last_error_code: string }>(
+        'SELECT status, last_error_code FROM platform.job_failures WHERE job_id = $1',
+        [first.id],
+      );
+      expect(rows).toEqual(
+        WRITERS.map(() => ({
+          status: 'open',
+          last_error_code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+        })),
+      );
+    });
   });
 });
