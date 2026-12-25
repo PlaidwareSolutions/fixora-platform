@@ -453,6 +453,11 @@ const BY_DETAIL: Readonly<
         'Something new was reported since you asked',
         `The provider reported something about this payout after the answer you saw. Ask the provider again, then confirm the new answer. ${NOTHING}`,
       ),
+      FEES_DIFFER: entry(
+        'keep',
+        'Fixora cannot tell which fee was taken',
+        `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, not which fee it took. Nobody can record it here yet. Tell the commerce lead. ${NOTHING}`,
+      ),
       REPORT_DISAGREES: entry(
         'refetch',
         'The provider’s report says something else',

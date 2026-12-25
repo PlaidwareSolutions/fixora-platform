@@ -303,6 +303,37 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   }
 
   describe('a refund the provider shows as paid', () => {
+    test('the read and the alert about it are kept together: when the alert fails, neither is, and asking again works', async () => {
+      const of = await declined();
+      const failing = failingDatabase(db(), 'ITEM');
+      const ask = followUpOf(await reconcile(of, 'READ'));
+      fake.scripts.getPaymentStatus.script(shows(of), shows(of));
+      failing.arm();
+      await expect(
+        composeFor(failing.database, world, fake.providers, { outbox }).providerCalls.advance(ask, {
+          resolverUserId: STAFF,
+        }),
+      ).rejects.toThrow('the database failed');
+      expect(await readOf(of)).toBeNull();
+      expect(await kindsOf(of)).toEqual(['PROVIDER_DECLINED:OPEN']);
+      await app.providerCalls.advance(ask, { resolverUserId: STAFF });
+      expect(await readOf(of)).toMatchObject({ found: 'SUCCEEDED' });
+      expect(await kindsOf(of)).toEqual(['CONFIRMATION_REQUIRED:OPEN', 'PROVIDER_DECLINED:OPEN']);
+    });
+
+    test('neither the payer nor a member of the company being paid may ask for the record', async () => {
+      const of = await declined();
+      const member = randomUUID();
+      world.memberships.set(member, [of.job.payeeOrganizationId]);
+      for (const actor of [of.job.payerUserId, member]) {
+        expect(await refused(of, () => reconcile(of, 'READ', { actor }))).toMatchObject({
+          code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+        });
+      }
+      expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+      expect((await reconcile(of, 'READ')).outcome).toBe('unchanged');
+    });
+
     test('READ moves nothing; CONFIRM records it once, closes its item and publishes it', async () => {
       const of = await declined();
       const before = await paymentOf(of.paymentId);
