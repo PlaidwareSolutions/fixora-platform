@@ -6,9 +6,9 @@
 
 ## 1. The short version
 
-**Fixora is not ready for real people, paid or unpaid.** 230 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
+**Fixora is not ready for real people, paid or unpaid.** 231 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 270 lines below, **18 are met, 237 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 275 lines below, **18 are met, 242 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -350,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 54 blocking, 5 not checked.
+3 met, 59 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -390,7 +390,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-34 | G-COM-006-2: how long payment webhook markers are kept | Engineering | blocking | Adopted at 30 days; switched on by the change that selects the provider, before any environment does |
 | Z-35 | G-COM-006-3: a genuine payment event the system cannot read reaches nobody | Engineering | blocking | Due before a payment provider is selected |
 | Z-36 | G-COM-002-5: a lasting provider fault looks like an ordinary unclear call | Engineering | blocking | A counter or alert is owed before a provider is connected |
-| Z-37 | G-COM-004-9: a payment report that matches no payment reaches a person only as a record | Engineering | blocking | Due before a payment provider is composed; may come with FIX-OPSW-008 |
+| Z-37 | G-COM-004-9: a payment report that matches no payment reaches a person only as a record | Engineering | blocking | Built and merged (#760, #772): each such report opens one item. Still open before a payment provider is composed: the item does not say which record at the provider it is about, nor the amount |
 | Z-38 | G-COM-004-10: how often an unclear payment call is read again | Engineering | blocking | To be checked against the provider's limits; the provider is chosen, the check is not recorded |
 | Z-39 | G-COM-002-7: the contractor's account status is not read when a payout is evaluated | Engineering | blocking | Due before any real payout; the sign-up command itself is built |
 | Z-40 | OD-W6-21 C: contractor payment status read by the credentials domain, not confirmed by hand | Owner | blocking | Open before real payouts |
@@ -414,8 +414,13 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-58 | G-COM-002-16: a raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys" |
 | Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | met | Built and merged (#815). What real Stripe does is not tested |
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
-| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Only "too busy" and "could not be reached", within 23 hours, have a command (test money). A payout reported failed after a refused repeat has none (G-COM-005-19) |
+| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Commands (test money) exist for "too busy" and "could not be reached", within 23 hours, and for a payout that Stripe refused or Fixora withheld, and for one that Stripe can show as paid or failed. A payout reported failed after a refused repeat has none (G-COM-005-19) |
+| Z-62 | G-COM-005-12: a charge that worked although its attempt reads declined or unknown cannot be recorded | Engineering | blocking | "Blocks live keys". Still needed: a staff read of the hold itself that a person confirms, with the changes to ADR-0019 and ADR-0021. Not built |
+| Z-63 | G-COM-005-13: what a declined refund does at the provider is not proven, and two of its outcomes have no command | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run, a step that records a refund that was paid after all, and one that withdraws a refund that was never sent |
 | Z-65 | G-COM-002-20: a payout report that names no request can go unnoticed when staff retry | Engineering | blocking | "Blocks live keys". Parts 1 and 2 (a payout already known, or one that names our request) are built; the sandbox check of part 2 and part 3 are not |
+| Z-66 | G-COM-005-11: what a declined charge does at the provider is not proven | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run of its six steps, and the check of the hold's own status that follows from it |
+| Z-67 | G-COM-002-21: a payment after the work is completed, for the company that did it | Engineering | blocking | Built (#864). Still refused, although the work was done: a job the homeowner cancels, or staff take back, right after its completion and before the worker has passed that on. "Blocks live keys" |
+| Z-68 | G-COM-002-22: a payment made before a job was taken back or cancelled can still be held and charged | Engineering | blocking | Not built. "Blocks live keys" |
 
 ## 14. Refusals that stay
 

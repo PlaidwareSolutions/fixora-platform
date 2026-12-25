@@ -191,8 +191,9 @@ export const PRECONDITIONS = Object.freeze([
   'DISPUTE_REPORTED',
   // G-COM-005-4: this person closed an item about a dispute of the payment; another must act
   'SECOND_PERSON_NEEDED',
-  // FIX-COM-005 (a declined charge may be tried again): why a second try is refused
+  // FIX-COM-005 (a declined charge may be tried again, a declined refund sent again): why it is refused
   'CHARGE_REPORTED',
+  'REFUND_REPORTED_PAID',
   'DECLINE_NOT_PROVEN',
   'RECONCILIATION_ITEM_OPEN',
   'HOLD_LAPSED',
@@ -205,7 +206,8 @@ export const PRECONDITIONS = Object.freeze([
   'REPEAT_WINDOW_OVER',
   // G-COM-005-9: the provider reported on a request of this payout, so a person looks first
   'PROVIDER_REPORTED',
-  // G-COM-002-14: an earlier hold, raise or refund may still have moved money
+  // G-COM-002-14, G-COM-005-9 (C, D): an earlier hold, raise, refund or payout request may still have
+  // moved money
   'EARLIER_REQUEST_UNDECIDED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',

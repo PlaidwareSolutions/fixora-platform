@@ -26,7 +26,7 @@ import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
-import { openItemOfRelease, resolveApplied } from './payout-stuck.js';
+import { openItemOfRelease, payoutFailureConfirmed, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
 
 /**
@@ -162,7 +162,14 @@ export async function applyPayoutFact(
   const unsettledKind: ReconciliationKind =
     fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'PROVIDER_ANSWER_CONFLICT';
 
-  if (intent.resolution === 'RECONCILIATION') {
+  const attempts = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+  const last = attempts.at(-1)?.operationId === intent.operationId;
+  // G-COM-005-9: a person's confirmed read moved the payout of this request, so a later report is
+  // compared with what was applied, as for any applied request
+  const confirmed =
+    intent.resolution === 'RECONCILIATION' &&
+    (last ? payout.state !== 'RELEASE_PENDING' : await payoutFailureConfirmed(runtime, tx, intent));
+  if (intent.resolution === 'RECONCILIATION' && !confirmed) {
     // already with a person: kept with an open item of this release, also one the sweep opened again
     // or an earlier report opened (G-COM-005-9); with none open, an item of its own
     const held = await openItemOfRelease(runtime, tx, intent.operationId);
@@ -187,8 +194,7 @@ export async function applyPayoutFact(
     // an attempt a later retry replaced (FIX-COM-002 Part 10, P10-D5): it ended in failure, so a
     // repeated decline is already applied, and nothing else it reports may move the payout, which
     // now belongs to the later attempt
-    const attempts = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
-    if (attempts.at(-1)?.operationId !== intent.operationId) {
+    if (!last) {
       if (fact.subject === 'PAYOUT_RELEASE' && fact.outcome === 'DECLINED') {
         return settled('ALREADY_APPLIED');
       }

@@ -18,6 +18,7 @@ describe('FIX-RISK-007 the incident work order reader', () => {
         Promise.resolve({
           workOrderId: WORK_ORDER,
           serviceRequestId: REQUEST,
+          assignmentId: '5e7d1c2b-3a4f-4b6c-9d8e-000000070103',
           workOrderState: 'IN_PROGRESS',
           current: null,
           changePending: false,

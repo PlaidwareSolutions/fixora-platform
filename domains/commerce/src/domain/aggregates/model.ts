@@ -202,6 +202,10 @@ export interface Refund {
   readonly providerReference: string | null;
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
+  /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
+  readonly failedAt: Date | null;
+  /** The failed refund this one was asked in place of. */
+  readonly replacesRefundId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -211,6 +215,12 @@ export interface NewRefund {
   readonly amount: Money;
   readonly providerReference?: string | null;
   readonly requestedAt: Date;
+  readonly replacesRefundId?: string | null;
+}
+
+export interface RefundFailure {
+  readonly refundId: string;
+  readonly failedAt: Date;
 }
 
 export interface RefundCompletion {
@@ -341,6 +351,20 @@ export interface PaymentRepository {
     paymentId: string,
     expectedVersion: number,
     input: RefundCompletion,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
+  failRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundFailure,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a failed refund that something says was paid is `REQUESTED` again. */
+  reopenRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: { readonly refundId: string },
   ): Promise<UnderVersion<'refund', Refund>>;
   listRefunds(tx: Transaction, paymentId: string): Promise<readonly Refund[]>;
 
@@ -592,6 +616,8 @@ export interface ReconciliationRepository {
    * dispute of this one (G-COM-004-9).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
+  closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /**
    * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
    * that names the payout, or names or is linked by any of its release requests.
@@ -805,6 +831,17 @@ export interface ProviderEventRepository {
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
   /**
+   * FIX-COM-005 (a declined refund may be sent again): whether the provider ever reported the refund
+   * asked under this operation id as anything but declined; applied or not, joined or not, and
+   * whatever became of its item. A report that came before the call answered may name only the
+   * provider's reference: it counts once the sweep joined it to this operation, and before that when
+   * it names one of `references`, the provider objects the call itself named.
+   */
+  hasReportedRefund(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<boolean>;
+  /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
    */
@@ -886,6 +923,26 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly operationId: string },
   ): Promise<readonly (string | null)[]>;
+  /**
+   * G-COM-005-9: the provider payout each report about this release call named (`null` when it named
+   * none), one entry for each report: joined to the call, still held, or without any request id but
+   * about one of `providerReferences` or a payout another report of this call named.
+   * `namedOnly` (G-COM-002-20): only the payout's own data at the provider names this call.
+   */
+  payoutReportsOfCall(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReferences: readonly string[];
+    },
+  ): Promise<
+    readonly {
+      readonly providerReference: string | null;
+      readonly declined: boolean;
+      readonly namedOnly: boolean;
+    }[]
+  >;
   /**
    * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
    * this release call. The same report again then says nothing new.

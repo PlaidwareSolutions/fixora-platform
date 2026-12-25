@@ -27,6 +27,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import { tookNothing } from './capture-attempts.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import {
@@ -35,6 +36,7 @@ import {
   lockPayoutRelease,
   namedRequestToKeep,
 } from './payout-facts.js';
+import { countFailedRefundAgain } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -280,7 +282,9 @@ const contradictsUntaken = (
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
  * (PC-9: nothing is applied; a person compares). A charge reported for a declined attempt does so at
- * once, because staff may be about to try that charge again (FIX-COM-005).
+ * once, because staff may be about to try that charge again (FIX-COM-005). So does a refund reported as
+ * anything but declined after the provider declined it, and one marked failed counts again: staff may
+ * have sent it again, or be about to.
  */
 export async function onIntentWithPerson(
   runtime: CommerceRuntime,
@@ -294,27 +298,33 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined is not kept
-  // silently under the item that says it was declined: it gets an item of its own
+  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined, or as rejected
+  // (G-COM-005-12 c), is not kept silently under the item that says so: it gets an item of its own
   const chargeAfterDecline =
     intent.providerOperation === 'capture' &&
-    linked?.kind === 'PROVIDER_DECLINED' &&
-    fact.outcome !== 'DECLINED';
-  if (
-    linked?.status === 'OPEN' &&
-    !chargeAfterDecline &&
-    !contradictsUntaken(intent, linked.kind, fact)
-  ) {
-    return settled('KEPT', linked.id);
-  }
-  if (contradictsUntaken(intent, linked?.kind, fact)) {
-    // several reports of the same hold share one item
+    fact.outcome !== 'DECLINED' &&
+    (linked?.kind === 'PROVIDER_DECLINED' ||
+      (linked?.kind === 'PROVIDER_NOT_APPLIED' && (await tookNothing(tx, intent)) === 'REJECTED'));
+  const refundAfterDecline =
+    intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
+  if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
+  const untaken = contradictsUntaken(intent, linked?.kind, fact);
+  if (refundAfterDecline || untaken) {
+    // several reports of the same hold, or that disagree with the same decline, share one open item
     const shown = await runtime.reconciliation.findOpenItemOfOperation(
       tx,
       intent.operationId,
       'PROVIDER_ANSWER_CONFLICT',
     );
     if (shown !== undefined) return settled('KEPT', shown);
+  }
+  if (
+    linked?.status === 'OPEN' &&
+    !untaken &&
+    !chargeAfterDecline &&
+    !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')
+  ) {
+    return settled('KEPT', linked.id);
   }
   // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
   // kept with the resolved item rather than opened as a conflict
