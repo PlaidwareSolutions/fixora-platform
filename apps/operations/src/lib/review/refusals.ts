@@ -55,7 +55,14 @@ export interface Refusal {
   readonly effect: RefusalEffect;
   /** The support reference: the correlation identifier of the call. */
   readonly reference: string;
+  /**
+   * The server said exactly that the account lacks the route's permission. `forbidden` alone is wider:
+   * it is also what a 403 with an unknown code becomes.
+   */
+  readonly permissionMissing?: true;
 }
+
+const PERMISSION_MISSING_CODE = 'AUTH_FORBIDDEN';
 
 const BY_CODE: Readonly<Record<string, { id: RefusalId; effect: RefusalEffect }>> = Object.freeze({
   [MULTI_FACTOR_CODE]: { id: 'second_factor', effect: 'second_factor' },
@@ -120,7 +127,13 @@ export function refusalOf(failure: ApiFailure): Refusal {
     }
   }
   const byState = BY_STATE[classifyFailure(failure)];
-  return { ...(byState ?? { id: 'refused' as const, effect: 'keep' as const }), reference };
+  return {
+    ...(byState ?? { id: 'refused' as const, effect: 'keep' as const }),
+    reference,
+    ...(failure.kind === 'api' && failure.code === PERMISSION_MISSING_CODE
+      ? { permissionMissing: true as const }
+      : {}),
+  };
 }
 
 export interface RefusalCopy {
