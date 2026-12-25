@@ -120,6 +120,6 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
 2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, so the payout's page warns you from the moment it is reported until its item is closed or a payment gets the dispute, on every payout that can still be sent. The warning does not stop you: look at the dispute first.
-3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
+3. Close the item on the page **Payments** in Operations (`/ops/payments`), under "Reports that match no payment", and write in the reason what you found. Only a person with the permission `payment.reconcile` sees the button. There is no page of a payment to go to (the command is `ResolveUnmatchedReconciliationItem`). Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
 
 If the provider reports something new about the same record later, you get a new item.
