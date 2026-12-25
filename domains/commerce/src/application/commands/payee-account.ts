@@ -4,7 +4,7 @@ import type { PayeeOnboardingAnswer } from '@fixora/platform-payments';
 
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { closeItem } from './advance.js';
-import { hasOpenConflict, replaceWithConflict } from './held-asks.js';
+import { hasOpenConflict, replaceWithConflict, standingOf } from './held-asks.js';
 import { type PayeeOnboardingRuntime, auditOnboarding, hostedOf } from './payee-onboarding.js';
 import {
   type RecoverableAsk,
@@ -106,8 +106,19 @@ async function recordAsk(
       itemId,
       actor.userId,
       NAME,
-      () => Promise.resolve(),
+      () => write(inner, 'conflict', null),
     );
+  };
+  /** How the account stands to what is stored, with or without a provider call. */
+  const standing = async (inner: Transaction, reference: string) => {
+    const { payeeReferences } = runtime;
+    const own = await payeeReferences.loadPayeeReference(
+      inner,
+      payeeOrganizationId,
+      intent.provider,
+    );
+    const holder = await payeeReferences.loadPayeeByReference(inner, intent.provider, reference);
+    return standingOf(reference, own?.providerPayeeReference, holder !== undefined);
   };
   const ask: RecoverableAsk = Object.freeze({
     provider: intent.provider,
@@ -117,27 +128,29 @@ async function recordAsk(
     },
     stillOpen: async (inner: Transaction) =>
       requireRecoverable(runtime, inner, itemId, await locked(inner)),
-    isHeld: () => Promise.resolve(false),
+    isHeld: async (inner: Transaction, reference: string) =>
+      (await standing(inner, reference)) === 'TAKEN',
     store: async (inner: Transaction, reference: string) => {
-      const now = await locked(inner);
-      // the request's own answer came after the confirmation and named another account
-      if (await hasOpenConflict(runtime, inner, intent.operationId)) return conflict(inner);
-      if (now?.resolution === null) {
-        await runtime.payeeReferences.recordPayeeReference(inner, {
-          payeeOrganizationId,
-          provider: intent.provider,
-          providerPayeeReference: reference,
-          recordedAt: runtime.clock(),
-        });
+      const current = await locked(inner);
+      const now = await standing(inner, reference);
+      // a stored account is never replaced nor stored twice. Or the request's own answer came after
+      // the confirmation and named another account
+      if (now === 'TAKEN' || (await hasOpenConflict(runtime, inner, intent.operationId))) {
+        return conflict(inner);
+      }
+      if (current?.resolution === null) {
+        if (now === 'FREE') {
+          await runtime.payeeReferences.recordPayeeReference(inner, {
+            payeeOrganizationId,
+            provider: intent.provider,
+            providerPayeeReference: reference,
+            recordedAt: runtime.clock(),
+          });
+        }
         await end(inner, 'RECORDED', 'record');
-      } else {
-        // the call's own answer, or another person, was first: a stored account is never replaced
-        const recorded = await runtime.payeeReferences.loadPayeeReference(
-          inner,
-          payeeOrganizationId,
-          intent.provider,
-        );
-        if (recorded?.providerPayeeReference !== reference) return conflict(inner);
+      } else if (now === 'FREE') {
+        // the ask ended without this account
+        return conflict(inner);
       }
       await closeItem(runtime, inner, itemId, actor.userId);
       return 'RECORDED' as const;

@@ -1420,6 +1420,12 @@ export interface PayeeReferenceRepository {
     provider: string,
   ): Promise<PayeeProviderReference | undefined>;
   loadPayeeReferenceById(tx: Transaction, id: string): Promise<PayeeProviderReference | undefined>;
+  /** Whichever company the provider's account is stored for (G-COM-002-11). */
+  loadPayeeByReference(
+    tx: Transaction,
+    provider: string,
+    providerPayeeReference: string,
+  ): Promise<PayeeProviderReference | undefined>;
 }
 
 /**
