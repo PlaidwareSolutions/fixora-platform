@@ -838,3 +838,11 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Section 17: at the same moment.** The request is locked before the payment, as for a send. Either the send's record is seen and the withdrawal is refused, or the request is closed and nothing can be sent any more. The record of a call (`platform.payment_provider_calls`) must therefore never be expired while the payment can still be refunded.
 - **A report that a withdrawn refund was paid** means that something impossible happened: Fixora never sent it. The report joins no call, so the refund does not count again. The next check hands the report to a person as one that matches no payment (G-COM-004-9).
 - **Section 7: no further refund.** `RefundPayment` and `RetryDeclinedRefund` are refused (`EARLIER_REQUEST_UNDECIDED`), when staff ask and just before the call, while a refund of the payment that does not count is reported as paid and that report joined no call: the money may be gone.
+
+# Amendment 2026-12-24: a refund the provider refused to take may be sent again (G-COM-005-17; section 7)
+
+**Status: in force for test money only; looked at again before live keys.** The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). It widens condition b of `RetryDeclinedRefund`; everything else in that amendment stays.
+
+- **Condition b also holds** when the provider itself refused to take the refund for another reason than a decline, and the refund was sent exactly once. It paid nothing. A provider that was unavailable is not that, and neither is a refusal at a second attempt.
+- **Its own open item** (`PROVIDER_NOT_APPLIED`) does not stop the retry, which closes it. Any other open item about the payment still does.
+- **A report that such a refund was paid** gets an item of its own, as for a declined one, and the refund is never sent again.

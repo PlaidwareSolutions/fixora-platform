@@ -337,6 +337,82 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     });
   });
 
+  describe('G-COM-005-17: a refund the provider refused to take', () => {
+    async function rejected(): Promise<Asked> {
+      const of = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+      await app.providerCalls.advance(of.ask);
+      expect(await kindsOf(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+      return of;
+    }
+
+    test('sent once, it may be sent again: its item is closed, the new one is sent and paid', async () => {
+      const first = await rejected();
+      const second = await retried(first);
+      expect(await kindsOf(first.paymentId)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
+      fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, FIFTY));
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
+      expect((await refundsOf(first.paymentId)).map((r) => r.status)).toEqual([
+        'FAILED',
+        'COMPLETED',
+      ]);
+      expect(fake.scripts.refund.callCount).toBe(2);
+    });
+
+    test('reported as paid: the report gets an item of its own, and it is never sent again', async () => {
+      const first = await rejected();
+      expect(await report(first, 'CONFIRMED')).toMatchObject({ disposition: 'RECONCILIATION' });
+      expect(await kindsOf(first.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_NOT_APPLIED:OPEN',
+      ]);
+      expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+    });
+
+    test('reported as paid after it was sent again: the new one is not sent, the first counts again', async () => {
+      const first = await rejected();
+      const second = await retried(first);
+      await report(first, 'CONFIRMED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+    });
+
+    test('rejected at a second attempt: the first one may have paid, so it is not proven', async () => {
+      const of = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(of.ask);
+      const { version } = await paymentOf(of.paymentId);
+      const read = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId: of.paymentId,
+          operationId: of.ask.operationId,
+          action: 'READ',
+          reason: 'send it again',
+          expectedVersion: version,
+        }),
+      );
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+      await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+      expect(fake.scripts.refund.callCount).toBe(2);
+      expect(await refused(of)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+
+    test('while another alert about the payment is open, it waits', async () => {
+      const first = await rejected();
+      await rows(
+        `INSERT INTO commerce.reconciliation_items (id, payment_id, kind, difference_minor, currency, detected_at)
+         SELECT gen_random_uuid(), id, 'PROVIDER_NOT_APPLIED', 0, currency, now()
+           FROM commerce.payments WHERE id = $1`,
+        [first.paymentId],
+      );
+      expect(await refused(first)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
+    });
+  });
+
   describe('what can still be refunded', () => {
     const REST = usd(7_549n); // 125.50 - 50.00 - 0.01: the most that leaves the chain intact
 
@@ -418,10 +494,10 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
   });
 
   describe('refused', () => {
-    test('a refund that is still waiting, one with no answer, and one the provider rejected for another reason', async () => {
+    test('a refund that is still waiting, and one the provider was too busy to take', async () => {
       const waiting = await askRefund(await captured());
       expect(await refused(waiting)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-      fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
       await app.providerCalls.advance(waiting.ask);
       expect(await refused(waiting)).toEqual(precondition('DECLINE_NOT_PROVEN'));
     });

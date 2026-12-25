@@ -38,3 +38,9 @@ If the first refund went out although the payment company said no, the homeowner
 **The recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-13.
 
 A staff member may withdraw a refund that Fixora stopped before it was sent, with a reason. That amount can then be refunded again. A refund that was sent, whatever came of it, can never be withdrawn. The payer and members of the company being paid may not do it.
+
+## Addition 2026-12-24: a refund the payment company refused to take (standing instruction, not a separate answer)
+
+**The recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-17.
+
+A staff member may also send a refund again that the payment company itself refused to take for another reason than a decline, when it was sent exactly once and so moved no money. The other rules above apply unchanged.

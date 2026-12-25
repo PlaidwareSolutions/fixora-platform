@@ -30,7 +30,7 @@ import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
-import { countFailedRefundAgain } from './refund-attempts.js';
+import { countFailedRefundAgain, refundTookNothing } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -315,7 +315,13 @@ export async function onIntentWithPerson(
     linked?.status === 'OPEN' &&
     !untaken &&
     !chargeAfterDecline &&
-    !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')
+    !(
+      refundAfterDecline &&
+      (linked.kind === 'PROVIDER_DECLINED' ||
+        // G-COM-005-17: nor under the item that says the provider refused to take it
+        (linked.kind === 'PROVIDER_NOT_APPLIED' &&
+          (await refundTookNothing(tx, intent)) === 'REJECTED'))
+    )
   ) {
     return settled('KEPT', linked.id);
   }

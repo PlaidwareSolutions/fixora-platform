@@ -638,3 +638,13 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 **Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (9): the result and its audit; a refund it replaced, reported as paid under another reference; a report about a withdrawn refund; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
 
 **Broken by hand (14), each restored.** Caught: a sent refund, a reported one, one that replaced a reported one, a further refund while a refund that does not count is reported as paid, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.
+
+## A refund the provider refused to take may be sent again (G-COM-005-17, 2026-12-24)
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| X-1 | Proof | The provider's own refusal at the only attempt (`PROVIDER_REJECTED`), read from the call record. The same rule as for a charge in box 4 |
+| X-2 | The open item | Only the refund's own item, of the kind that says it was not taken, is set aside. The retry closes it |
+| X-3 | A later report | It gets its own item instead of staying under the one that says "not taken", so a person sees it |
+
+**Tests:** `refund-retry.integration`, "a refund the provider refused to take" (5).
