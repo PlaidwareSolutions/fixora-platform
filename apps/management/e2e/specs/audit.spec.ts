@@ -19,6 +19,7 @@ import {
   type Stubs,
   axe,
   expectConsoleErrors,
+  expectPickerFocus,
   signInWithEmailCode,
   stub,
   test,
@@ -76,6 +77,14 @@ async function storedText(page: Page): Promise<string> {
 }
 
 test.describe('the audit history (FIX-MGMT-013)', () => {
+  test('every keyboard stop inside a date and time field shows the focus, the calendar button included', async ({
+    page,
+  }) => {
+    await enter(page, new AuditStub());
+    await expectPickerFocus(page.locator('#filter-from'));
+    await expectPickerFocus(page.locator('#filter-before'));
+  });
+
   test('lists the server entries newest first, page by page, with links and no free text; axe', async ({
     page,
   }) => {

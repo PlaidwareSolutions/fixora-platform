@@ -39,6 +39,12 @@ export function windowOf(start: string, end: string): Window | undefined {
     : { starts_at: from, ends_at: to };
 }
 
+/** Whether a time is over, or only its start is past; the server refuses neither, so it is only said. */
+export function pastOf(window: Window, now: number): 'over' | 'started' | undefined {
+  if (Date.parse(window.ends_at) <= now) return 'over';
+  return Date.parse(window.starts_at) < now ? 'started' : undefined;
+}
+
 const keyOf = (window: Window): string =>
   `${String(Date.parse(window.starts_at))}/${String(Date.parse(window.ends_at))}`;
 
