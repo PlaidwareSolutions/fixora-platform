@@ -391,8 +391,43 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       }
     });
 
+    describe('two tries that carried different fees: the hold does not say which one was charged', () => {
+      const twoTries = async (secondFeeBps: number) => {
+        const first = await declined();
+        world.policies.set('commerce.platform-fee', {
+          version: 2,
+          values: { feeRateBps: secondFeeBps },
+        });
+        const of = await retryAsked(first);
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(of.ask);
+        return of;
+      };
+
+      test('nobody can record it: the split would be a guess, and the alert stays open', async () => {
+        const of = await twoTries(2_000);
+        const readId = await seenCharged(of);
+        for (const actor of [STAFF, OTHER_STAFF]) {
+          expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+            notApplicable('FEES_DIFFER'),
+          );
+        }
+        expect((await paymentOf(of.paymentId)).fee_splits).toEqual([]);
+        expect(await kindsOf(of)).toContain('CONFIRMATION_REQUIRED:OPEN');
+      });
+
+      test('a newer version of the rule with the same fee stops nothing', async () => {
+        const of = await twoTries(TEST_FEE_BPS);
+        const calls = fake.scripts.capture.callCount;
+        await confirm(of, await seenCharged(of));
+        await chargedOnce(of, calls);
+      });
+    });
+
     test('a second try that Fixora stopped before the send: the request that was sent is the one to ask about', async () => {
       const first = await declined();
+      // it carried another fee, but never to the provider
+      world.policies.set('commerce.platform-fee', { version: 2, values: { feeRateBps: 2_000 } });
       const second = await retryAsked(first);
       expect(await refused(first, () => reconcile(first, 'READ'))).toEqual(notApplicable('OPEN'));
       await report(first, 'CONFIRMED');

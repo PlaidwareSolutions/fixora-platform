@@ -31,6 +31,7 @@ import {
   itemsAboutRequest,
   providerReadStanding,
   reportDisagreesWithRead,
+  sentFeesDiffer,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -140,6 +141,8 @@ async function confirmRead(
   ) {
     throw notApplicable('REPORT_DISAGREES');
   }
+  // nobody can say which fee the provider took, so nobody records the split: a person keeps the item
+  if (await sentFeesDiffer(runtime, tx, intent)) throw notApplicable('FEES_DIFFER');
   const about = await itemsAboutRequest(runtime, tx, intent);
   // whoever judged a doubt about this refund or charge does not also record its result
   if (
