@@ -547,7 +547,7 @@ Not a founder decision. Example: a homeowner's card is asked for a $300 hold. Be
 
 Tested on `main` at 1ada59e00 with a scripted provider and a real test database: the second request was sent in 48 of 48 cases, 16 each for a hold, a raised hold and a partial refund. It was sent before and after the late answer, and also while an open `PROVIDER_ANSWER_CONFLICT` item said the two disagreed. A charge has no such path on `main`: a declined charge cannot be tried again there.
 
-**Payouts too.** #762 refuses a retry while a conflict item is open. A retry pressed after a declined report, but before the first call has answered for itself, is stopped only if that answer arrives before the send. Read in the code, not yet tested. It blocks live keys as well until it is fixed.
+**Payouts too.** #762 refuses a retry while a conflict item is open. A retry pressed after a declined report, but before the first call has answered for itself, is stopped only if that answer arrives before the send. Since proven by a test: **G-COM-002-19**.
 
 **Two more gaps found with it.** After a declined refund, a late answer that it succeeded opens no conflict item when the call record was not settled first. For a hold and a raise, a late "pending" about another reference tells nobody in the same situation.
 
@@ -557,7 +557,7 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 
 1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
 2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Built** (FIX-COM-002 plan, Part 17), with the limits below.
-3. The same check for a payout retry. **Not built.**
+3. The same check for a payout retry (**G-COM-002-19**). **Not built.**
 
 **Limits of item 2:**
 
@@ -587,6 +587,15 @@ Not a founder decision. Example: staff refund $50. A report says it was declined
 ### G-COM-002-18 The sweep's search for requests that hold back the next one is slow at volume (lead item; same review)
 
 Not a founder decision, and it does not block live keys. Measured by the reviewer: 382 ms for 72 requests beside 20,000 provider reports. It runs in the background job only. **Likely remedy:** a `UNION` instead of the `OR` in `listDoubtfulRequests`, and an index on `commerce.provider_event_fact_sweeps.restored_operation_id` (a migration).
+
+### G-COM-002-19 A second payout is sent when a retry follows a reported failure before the first call has answered (lead item; proven while building G-COM-002-14). **Blocks live keys.**
+
+Not a founder decision. Example: Ali is owed $400 and staff press Pay. Before Stripe answers, a report says the payout failed. Staff retry, and a second $400 is sent. Then Stripe answers the first call: that $400 went out too. Ali was paid $800.
+
+- **Proven** with the payout code of `main` at 4b99c112e, a scripted provider and a real test database. The second payout was sent in both orders: with the first call's record settled before the retry, and after it. The payout ends as released, and the `PROVIDER_ANSWER_CONFLICT` item opens only afterwards.
+- **Now:** acceptable only while test money moves.
+- **Remedy (owed before any live provider key is composed).** The payout-retry guard: every retry waits until each earlier call has answered for itself, or until a person has checked it with Stripe. It is asked when staff press retry and again just before the send. **Not built;** the proof becomes its first test.
+- **Not known:** whether real Stripe ever sends a failure report before its answer.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
