@@ -504,17 +504,17 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 
 # Completion evidence (2026-12-24)
 
-**FIX-COM-004 is not DONE.** This part lists the proof of each of the 16 acceptance boxes, read test by test at `main` `dcf42524a`. **13 are ticked, 3 stay open** (5, 11 and 13). A box is ticked only on what is on `main` or in this pull request. Nothing here is proven against a real provider.
+**FIX-COM-004 is not DONE.** This part lists the proof of each of the 16 acceptance boxes, read test by test at `main` `dcf42524a`. **14 are ticked, 2 stay open** (11 and 13); box 5 since 2026-12-25, at `main` `6788b2b49`. A box is ticked only on what is on `main` or in this pull request. Nothing here is proven against a real provider.
 
 Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.integration`, **P** `payouts.integration`, **PS** `provider-sweep.integration`, **PW** `provider-webhook.integration`, **D** `dispute-facts.integration`, **S** `sweep.integration`, **SRC** `sources.test`, **U** `unmatched-items.integration`, **PCR** `payout-creation.integration` (all in `domains/commerce/src/application/commands/`); **WE** `commerce-events.integration`, **WW** `commerce-worker.integration` (`apps/worker/src/`); **WH** `payments-webhook.integration`, **WC** `payments-webhook-commerce.integration`, **M** `commerce-matrix.integration` (`apps/api/src/`); **PC** `calls.integration`, **R** `restore.integration` (`platform/payments/src/`).
 
 | # | Box | State | Proof, and what is missing |
 | --- | --- | --- | --- |
 | 1 | Each event is written with its state change | **Ticked** | WE, for all 15 events, through the real outbox and dispatcher: undone after the event was written, nothing is stored or published, and the same change then works again; saved, it is published once and is valid. E: a failing event leaves no payment, hold or audit row. The reconciliation event has a case for version 1 and for version 2 |
-| 2 | Duplicate, re-signed and out-of-order webhooks | **Ticked** | WH and WC over HTTP: a repeat and a re-signed changed body record nothing more; a bad signature is refused. M "Part 2b over HTTP" and D: the same with a change of state. Out of order: PW "a webhook ahead of its call is HELD", PS "the oldest fact first", P "a paid report before the created one", D "reports that arrive after the closing". **Limit:** two answers of the provider that contradict each other can still be lost (G-COM-002-13, #815); that is no duplicate, re-signed or late webhook |
+| 2 | Duplicate, re-signed and out-of-order webhooks | **Ticked** | WH and WC over HTTP: a repeat and a re-signed changed body record nothing more; a bad signature is refused. M "Part 2b over HTTP" and D: the same with a change of state. Out of order: PW "a webhook ahead of its call is HELD", PS "the oldest fact first", P "a paid report before the created one", D "reports that arrive after the closing". **Limit:** two answers of the provider that contradict each other were lost until #815 (on `main` since 2026-12-25) kept them (G-COM-002-13); that is no duplicate, re-signed or late webhook |
 | 3 | A consumed event delivered twice changes nothing | **Ticked** | CN: `CLAIM_OPENED`, `CLAIM_CLOSED`, `WORK_COMPLETED` and `CUSTOMER_SIGNED_OFF` twice; the other three write nothing at all (CN, CU). WW: claims delivered twice through the real router |
 | 4 | An open claim holds the payout; its close lifts only that hold | **Ticked** | CN and WW: two claims on one job, one closed, the other still holds; a close before its open. P: an open claim makes the payout not eligible, and refuses the release and the retry |
-| 5 | Each job is documented, with an Ops escalation | **Open: waits for #818** | The next table documents each job, and each one except the evaluation tells a person by an item. **Missing on `main`:** a payout evaluation that keeps failing tells nobody; #818 opens an item |
+| 5 | Each job is documented, with an Ops escalation | **Ticked** | The next table documents each job, and each one that can fail for good tells a person by an item. The last one missing was the payout evaluation: on `main` since #818 (2026-12-25), P "FIX-COM-004: an evaluation that keeps failing reaches a person" |
 | 6 | The W6-C6 hand-offs | **Ticked** | Closed or handed on with a reason: the Commerce specification, amendment "Cross-domain hand-offs (W6-C6)" (no `PAYMENT_AUTHORIZED` consumer, because authorization is no prerequisite to work; no erasure of Commerce rows), and the Supply specification, amendment FIX-RISK-009 (`CLAIM_OPENED` has no effect there; OD-RISK-009-02). Commerce reports what it keeps on an erasure: `commerce-held-report.integration` |
 | 7 | Scope events at version 2; never a recomputed total | **Ticked** | CU: both consumers read version 2 only and read no field. The price comes from the facade: `commands.integration` "the ask holds exactly the approved price". An unknown version is refused and recorded: `apps/worker/src/consumers.integration`, "AC-07" |
 | 8 | The recorder writes the event and applies the fact in the receipt's transaction | **Ticked** | PW: the row holds the provider's event id and time; "a receipt rolled back keeps nothing"; "the pending-then-final flow applies". SRC: the recorder opens no transaction |
@@ -535,7 +535,7 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 | `ReconcilePayments`, own record | The next run | One failed attempt hands the request, for a payment or for a payout, to a person (`SWEEP_ADVANCE_FAILED`). An item that cannot be written is tried again | An item (payout half: P "FIX-COM-004: a release the sweep cannot advance") |
 | `ReconcileProviderFacts`, on the `payments` queue | The next slot; at most three reads of one call, an hour apart; five tries for a kept dispute | `SWEEP_FAILED`; a dispute gets `DISPUTE_NOT_RECORDED` | An item, also for a report that matches no payment (U rows 1 to 8). A dispute whose charge Fixora does not know gets its item after a day |
 | `CreateCapturePayouts`, same queue | Every run for 24 hours. When only the card fee could not be read, every run after that too | `PAYOUT_NOT_CREATED` | An item. For an unreadable fee, a later read that succeeds sets the payout up, and an item closed too early opens again (PCR "rule E"). In the other cases no command creates the payout (G-COM-005-9) |
-| `EvaluatePayouts`, same run as `ReconcilePayments` | The next run | None: it tries again without end, and the run is reported as `partial` | **Nobody by name on `main`.** #818 opens one item after repeated failures |
+| `EvaluatePayouts`, same run as `ReconcilePayments` | The next run, also after the item is open | None: it tries again without end, and the run is reported as `partial` | One `SWEEP_ADVANCE_FAILED` item that names the payout, after five counted failures in a row, at least 30 minutes apart (#818). The count is kept in memory, so a restart of the worker starts it again |
 | `ReleaseEligiblePayouts` | Not built: a person releases each payout (OD-W6-07 option A) | | |
 | Key expiry (`COMMERCE_AGGREGATE_OPERATION_RETENTION`, Part 4) | The next run; rows another transaction holds are skipped | None of its own: a key that stays is harmless | The run's record, as for every expiry job |
 | `RetryFailedPayout` | A staff command, not a job (owner, 2026-12-02) | | |
@@ -546,6 +546,8 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 
 **Run (2026-12-24)**, on `main` `dcf42524a` with the open pull requests #751, #757, #803 (`d006c243c`), #810, #817, #818 (`65d91b3fd`) and #820 merged in locally, so the proofs also hold with them; #803 and #818 changed since: Commerce integration 807 passed and 1 skipped, payments 66, the named worker files 74, the named API files 59, unit and architecture suites 51 of 51 tasks, `manifest.test` 344. The second payout of G-COM-002-19 was seen again with a test that is not kept.
 
+**Run (2026-12-25)**, for box 5, on this branch joined with `main` `6788b2b49`: `payouts.integration` 192 passed.
+
 ## Primary flow
 
 | Step | State |
@@ -553,7 +555,7 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 | 1, fifteen events | Built. All are registered; WE fails when a registered event has no case |
 | 2, seven consumers | Built. Three apply nothing, by decision (D-8) |
 | 3, the webhook | Built, with the test verifier. "Asynchronously" became "in the receipt's transaction" (box 8) |
-| 4, the jobs | Built as in the table; the alert of box 5 waits for #818 |
+| 4, the jobs | Built as in the table; the alert of box 5 is on `main` (#818) |
 | 5, W6-C6 | Closed (box 6) |
 
 ## What blocks what
@@ -563,11 +565,10 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 | What | Box | Who builds it |
 | --- | --- | --- |
 | FIX-COM-002 is DONE (a precondition; the other requirements named there are DONE) | | Its own boxes; see its evidence |
-| An alert when a payout evaluation keeps failing | 5 | #818 |
 | No payout retry until the earlier call has answered for itself (G-COM-002-19) | 13 | #837 |
 | Does "reversal" include a card hold cancelled on the dashboard? | 11 | The lead's reading. If yes: **nobody yet** (ADR-0023) |
 
-**Blocks live keys, not DONE:** G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; #824 adds a warning) and the other G-COM-005 entries of the register.
+**Blocks live keys, not DONE:** G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
 
 **Needs an owner's answer:** nothing for DONE. The question whether a contractor may be paid while an unmatched dispute waits is for live money (`docs/implementation/G-COM-004-9-plan.md`, section 4). OD-W6-14 and OD-W6-16 are open and their placeholders hold.
 

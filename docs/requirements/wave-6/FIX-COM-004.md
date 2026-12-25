@@ -80,7 +80,7 @@ Set by the plan, following the specification, the provider-call ADR and the FIX-
 - [x] A duplicate, a re-signed changed body and an out-of-order webhook each change state at most once and correctly.
 - [x] Duplicate delivery of each consumed event changes nothing.
 - [x] An open claim holds the related payout; its close lifts only that hold.
-- [ ] Each job has a documented idempotency, retry and terminal-failure behaviour and an Ops escalation.
+- [x] Each job has a documented idempotency, retry and terminal-failure behaviour and an Ops escalation.
 - [x] The W6-C6 hand-offs are closed or explicitly handed on with their reason.
 
 Evidence, box by box, 2026-12-24 (all 16 boxes of this file): plan part "Completion evidence" (`docs/implementation/FIX-COM-004-plan.md`). An open box there names what is missing.
