@@ -410,6 +410,11 @@ const BY_DETAIL: Readonly<
         'The provider was asked again after the answer you saw',
         `Look at the newer answer before you confirm. ${NOTHING}`,
       ),
+      REPORT_SINCE_READ: entry(
+        'refetch',
+        'Something new was reported since you asked',
+        `The provider reported something about this payout after the answer you saw. Ask the provider again, then confirm the new answer. ${NOTHING}`,
+      ),
       REPORT_DISAGREES: entry(
         'refetch',
         'The provider’s report says something else',
