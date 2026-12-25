@@ -40,6 +40,25 @@ async function isProvenDecline(tx: Transaction, intent: ProviderCallIntent): Pro
   );
 }
 
+/** Whether this person closed an item in which two answers about one of these requests disagreed. */
+export async function closedConflictAbout(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  intents: readonly Pick<ProviderCallIntent, 'operationId' | 'reconciliationItemId'>[],
+  userId: string,
+): Promise<boolean> {
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  for (const item of items) {
+    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT' || item.resolvedByUserId !== userId) continue;
+    const about = await runtime.reconciliation.operationOfItem(tx, item.id);
+    if (intents.some((i) => i.reconciliationItemId === item.id || i.operationId === about)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** The standing of the refund `refundId` and of every failed refund it replaced. */
 export async function readRefundStanding(
   runtime: CommerceRuntime,
@@ -66,20 +85,12 @@ export async function readRefundStanding(
     if (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  let conflictClosedByActor = false;
-  for (const item of items) {
-    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
-    if (userId === undefined || item.resolvedByUserId !== userId) continue;
-    const about = await runtime.reconciliation.operationOfItem(tx, item.id);
-    if (intents.some((i) => i.reconciliationItemId === item.id || i.operationId === about)) {
-      conflictClosedByActor = true;
-    }
-  }
   return Object.freeze({
     declineProven,
     paidReported,
     otherItemOpen: items.some((i) => i.status === 'OPEN' && i.kind !== 'PROVIDER_DECLINED'),
-    conflictClosedByActor,
+    conflictClosedByActor:
+      userId !== undefined && (await closedConflictAbout(runtime, tx, paymentId, intents, userId)),
   });
 }
 

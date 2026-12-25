@@ -373,6 +373,17 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(fake.scripts.refund.callCount).toBe(1);
     });
 
+    test('two reports that the failed refund was paid share one open item', async () => {
+      const first = await declined();
+      await retried(first);
+      await report(first, 'CONFIRMED');
+      expect(await report(first, 'CONFIRMED')).toMatchObject({ disposition: 'KEPT' });
+      expect(await kindsOf(first.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_DECLINED:RESOLVED',
+      ]);
+    });
+
     test('also when the new refund was paid meanwhile: a person sees that the homeowner may have both', async () => {
       const first = await declined();
       const second = await retried(first);
@@ -473,6 +484,23 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       );
     });
 
+    test('once a report about a refund it replaced said that one was paid', async () => {
+      const first = await declined();
+      const second = await decline(await retried(first));
+      await report(first, 'CONFIRMED');
+      await closeItems(first.paymentId);
+      expect(await refused(second, { actor: OTHER_STAFF })).toEqual(
+        precondition('REFUND_REPORTED_PAID'),
+      );
+    });
+
+    test('when the report that it was paid came before the call was recorded, and is not joined yet', async () => {
+      const asked = await askRefund(await captured());
+      expect(await report(asked, 'CONFIRMED')).toMatchObject({ disposition: 'HELD' });
+      await decline(asked);
+      expect(await refused(asked)).toEqual(precondition('REFUND_REPORTED_PAID'));
+    });
+
     test('while another alert about the payment is open; and for the person who closed a conflict about this refund', async () => {
       const first = await declined();
       const itemId = randomUUID();
@@ -547,7 +575,21 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       for (let round = 0; round < ROUNDS; round += 1) {
         const first = await declined();
         const { version } = await paymentOf(first.paymentId);
-        await Promise.allSettled([retry(first, { version }), askRefund(first, usd(7_551n))]);
+        // even rounds: together too much; odd rounds: both would fit, but both name the same version
+        const other = round % 2 === 0 ? usd(7_551n) : usd(1_000n);
+        const results = await Promise.allSettled([
+          retry(first, { version }),
+          inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: first.paymentId,
+              expectedVersion: version,
+              amount: { amount_minor: Number(other.amountMinor), currency: 'USD' },
+              reason: 'another part',
+            }),
+          ),
+        ]);
+        expect(results.filter((r) => r.status === 'fulfilled').length).toBeLessThanOrEqual(1);
         const counting = (await refundsOf(first.paymentId)).filter((r) => r.status !== 'FAILED');
         const total = counting.reduce((sum, r) => sum + BigInt(r.amount), 0n);
         expect(total <= first.job.price.amountMinor).toBe(true);

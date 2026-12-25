@@ -272,7 +272,16 @@ export async function onIntentWithPerson(
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
   const refundAfterDecline =
     intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
-  if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
+  if (refundAfterDecline) {
+    await countFailedRefundAgain(runtime, tx, intent);
+    // several reports that disagree with the same decline share one open item
+    const shown = await runtime.reconciliation.findOpenItemOfOperation(
+      tx,
+      intent.operationId,
+      'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (shown !== undefined) return settled('KEPT', shown);
+  }
   if (linked?.status === 'OPEN' && !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')) {
     return settled('KEPT', linked.id);
   }
