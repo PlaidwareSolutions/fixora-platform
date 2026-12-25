@@ -681,6 +681,15 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 - **Words for people.** "The charge did not go through". Nothing says that the bank declined it unless the provider's code says so.
 - **Not decided.** Another card, what follows when the second try fails too, and what the homeowner is told. No command yet records a charge that worked although its attempt reads declined (G-COM-005-12).
 
+# Amendment 2026-12-24: a stuck payout stays visible (G-COM-005-9; section 7)
+
+Recorded under the delegated authority of the engineering lead. Record: `docs/implementation/G-COM-005-9-plan.md`. No state, arrow, event or permission changes.
+
+- **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
+- **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
+- **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
+- **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.

@@ -137,6 +137,10 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    is answered in progress until the outcome is known and then replays it; a new key could apply the
    effect twice. The log line carries `idempotency: applied | replayed`, never the key. The protocol
    is `runIdempotent` of `@fixora/platform-idempotency`; the bootstrap hands the pipeline its database.
+   `idempotency: 'exclusive'` (FIX-DIAG-013) also needs the key, and only refuses a second request while
+   the first is running (`runExclusive`): nothing is stored or replayed and no transaction is opened
+   around the handler. Such a route may declare `beforeBody`: its `access` is then authorised and
+   `beforeBody` runs before the body is read, and only then may it set its own `bodyLimitBytes`.
 10. **Versioned commands (FIX-API-004).** A route declared with `concurrency: 'expected-version'` (a
     POST, PUT, PATCH or DELETE with a `json` body) requires the body's `expected_version`, an integer from
     1 to 2147483647 (`EXPECTED_VERSION_REQUIRED` or `EXPECTED_VERSION_INVALID`, 400), and gives it to the
