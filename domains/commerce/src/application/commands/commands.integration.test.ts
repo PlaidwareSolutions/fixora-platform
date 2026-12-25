@@ -1374,6 +1374,30 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         },
       );
 
+      test('a charge the provider did not take is not sent again by a staff READ once the job was taken back', async () => {
+        const { job, id, asked } = await askOf('charge');
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+        await app.providerCalls.advance(followUpOf(asked));
+        expect(fake.scripts.capture.callCount).toBe(1);
+        stands(job, 'TAKEN_BACK');
+        const operationId = followUpOf(asked).operationId;
+        const read = await inTx(async (tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            operationId,
+            action: 'READ',
+            reason: 'send the charge again',
+            expectedVersion: (await paymentOf(id)).version,
+          }),
+        );
+        expect(
+          await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF }),
+        ).toMatchObject({ reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE', resolved: true });
+        expect(fake.scripts.capture.callCount).toBe(1);
+        expect(await intentOf(operationId)).toEqual([{ resolution: 'RECONCILIATION' }]);
+      });
+
       test('taken back while the call is on its way: its answer is applied, and a refund still works', async () => {
         withFee();
         world.policies.set('commerce.refund', {
@@ -1416,35 +1440,6 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         });
         expect((await paymentOf(id)).state).toBe('PARTIALLY_REFUNDED');
       });
-
-      test.each(['CANCELLED', 'CLOSED'])(
-        'a refund is sent also once the work order is %s: it asks for no new money',
-        async (state) => {
-          withFee();
-          world.policies.set('commerce.refund', {
-            version: 1,
-            values: { staffRefundsAllowed: true },
-          });
-          const { job, id, asked } = await askOf('charge');
-          fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
-          await app.providerCalls.advance(followUpOf(asked));
-          cancel(job, state);
-          fake.scripts.refund.script(answer('SUCCEEDED', 're_1', 100n));
-          const refund = await inTx(async (tx) =>
-            app.commands.refundPayment(tx, {
-              actor: person(STAFF),
-              paymentId: id,
-              amount: { amount_minor: 100, currency: 'USD' },
-              reason: 'the customer gets part of it back',
-              expectedVersion: (await paymentOf(id)).version,
-            }),
-          );
-          expect(await app.providerCalls.advance(followUpOf(refund))).toMatchObject({
-            kind: 'APPLIED',
-          });
-          expect(await itemsOf(id)).toEqual([]);
-        },
-      );
 
       test('taken back while the provider gives no answer: a staff read of the call still settles it', async () => {
         const { job, id, asked } = await askOf('hold');

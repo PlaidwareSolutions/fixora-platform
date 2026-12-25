@@ -25,7 +25,11 @@ import {
 import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
 import type { ApprovedPrice, TransitionRecord } from '../../domain/state-machines/common.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
-import { type AssignmentStanding, isPayable } from './assignment-standing.js';
+import {
+  type AssignmentStanding,
+  WORK_ORDER_STATES_WORK_COMPLETED,
+  isPayable,
+} from './assignment-standing.js';
 import type {
   ApprovedScopePort,
   ApprovedScopeView,
@@ -263,7 +267,11 @@ export async function partiesOf(
 ): Promise<PaymentParties | null> {
   if (runtime.parties === undefined) throw portUnavailable();
   try {
-    return await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
+    return await runtime.parties.partiesOfRequest(
+      scope.serviceRequestId,
+      scope.assignmentId,
+      WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState),
+    );
   } catch {
     throw portUnavailable();
   }
@@ -277,8 +285,8 @@ const standingOf = async (
 
 /**
  * The approved price of a request that asks for NEW money: a card entry, a hold, a raise, a charge.
- * G-COM-002-22: refused also once the job was taken back from the company of the payment, or when
- * Commerce cannot tell how its assignment ended. A payment names its company for good, and its work
+ * G-COM-002-22: refused also once the job was taken back from the company of the payment before its
+ * work was completed, or when Commerce cannot tell how its assignment ended. A payment names its company for good, and its work
  * order stays open after a takeover or a cancellation until another replaces it or staff close it.
  * Reads, confirmations, refunds and the release of a hold never ask this.
  */

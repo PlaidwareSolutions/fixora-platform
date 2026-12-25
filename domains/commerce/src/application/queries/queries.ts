@@ -5,7 +5,7 @@ import {
   type CommerceRuntime,
   approvedScopeOf,
   notParticipant,
-  portUnavailable,
+  partiesOf,
   readId,
   requireDatabase,
 } from '../commands/runtime.js';
@@ -75,13 +75,7 @@ export async function getPaymentStatus(
   const id = readId(workOrderId, 'work_order_id');
   const scope = await approvedScopeOf(runtime, id);
   if (scope === undefined) throw notParticipant();
-  if (runtime.parties === undefined) throw portUnavailable();
-  let parties;
-  try {
-    parties = await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
-  } catch {
-    throw portUnavailable();
-  }
+  const parties = await partiesOf(runtime, scope);
   if (parties?.payerUserId !== viewer.userId) throw notParticipant();
   return requireDatabase(runtime).transaction(async (tx) => {
     const payments = (await runtime.payments.listPaymentsForWorkOrder(tx, id)).filter(

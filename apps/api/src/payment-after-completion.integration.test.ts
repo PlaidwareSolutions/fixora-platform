@@ -12,6 +12,7 @@ import {
   createScriptedPaymentProvider,
   succeed,
 } from '@fixora/platform-payments/testing';
+import { registerPaymentProviders } from '@fixora/platform-payments';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -23,9 +24,9 @@ import { type IdentityApi, type Principal, startIdentityApi } from './test-suppo
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
- * G-COM-002-21 and G-COM-002-22 (OD-COM-004-01): a payment may be created, held and charged through completion and
- * customer review, with the REAL Fulfillment, where the completion ends the assignment. Over HTTP on
- * real PostgreSQL: the work order is made, priced and completed through the Service Execution routes,
+ * G-COM-002-21 and G-COM-002-22 (OD-COM-004-01): a payment may be created, held and charged through
+ * completion and customer review, with the REAL Fulfillment, where the completion ends the
+ * assignment, and not once the job was taken back before its work was completed. Over HTTP on real PostgreSQL: the work order is made, priced and completed through the Service Execution routes,
  * and Fulfillment's own `WORK_COMPLETED` consumer takes the event the completion wrote to the outbox.
  * Seeded by SQL: the request, its match and assignment, and the visit (their routes are proven in
  * FIX-VS-004). The provider is scripted and every value is a test value.
@@ -52,6 +53,31 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     return api;
   };
   const fake: ScriptedPaymentProvider = createScriptedPaymentProvider();
+  /** What happens while the provider has a charge and has not answered yet; nothing by default. */
+  let duringCharge: () => Promise<void> = () => Promise.resolve();
+  const providers = registerPaymentProviders({
+    gateway: {
+      ...fake.gateway,
+      capture: async (input, context) => {
+        await duringCharge();
+        return fake.gateway.capture(input, context);
+      },
+      // the card fee of any charge, read by the charge's own reference
+      getPaymentStatus: (input) => {
+        if (!('providerReference' in input)) throw new Error('a fee is read by its reference');
+        return Promise.resolve({
+          found: true,
+          subject: 'CAPTURE',
+          status: 'SUCCEEDED',
+          providerReference: input.providerReference,
+          amount: money(12_550n, 'USD'),
+          occurredAt: new Date(),
+          processingFee: money(300n, 'USD'),
+        });
+      },
+    },
+    payouts: fake.payouts,
+  });
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
   let world: SupplyWorld;
   let staff: Person;
@@ -165,8 +191,8 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     return requestId;
   }
 
-  /** The technician completes the work; Fulfillment's own consumer then takes the event. */
-  async function complete(job: Job): Promise<void> {
+  /** The technician completes the work; Fulfillment does not know it yet. */
+  async function finishWork(job: Job): Promise<void> {
     await onJob(job, 'startWork', '/start');
     const base = `/technician/work-orders/${job.workOrderId}`;
     const tech = job.technician.company.tech.principal;
@@ -185,6 +211,11 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     ok(await post('attachCompletionEvidence', `${base}/evidence/${evidenceId}/attach`, tech));
     await onJob(job, 'completeWork', '/complete');
     expect(await endOf(job)).toEqual({ ended: false, end_reason: null });
+  }
+
+  /** The technician completes the work; Fulfillment's own consumer then takes the event. */
+  async function complete(job: Job): Promise<void> {
+    await finishWork(job);
     await deliverCompletion(job);
     expect(await endOf(job)).toEqual({ ended: true, end_reason: 'WORK_COMPLETED' });
   }
@@ -312,19 +343,8 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     await inState(id, 'CAPTURED');
   }
 
-  /** Commerce's own job reads the card fee of the one new charge and sets up its payout. */
-  async function setUpPayout(reference: string): Promise<void> {
-    fake.scripts.getPaymentStatus.script(
-      succeed({
-        found: true as const,
-        subject: 'CAPTURE' as const,
-        status: 'SUCCEEDED' as const,
-        providerReference: reference,
-        amount: money(12_550n, 'USD'),
-        occurredAt: new Date(),
-        processingFee: money(300n, 'USD'),
-      }),
-    );
+  /** Commerce's own job reads the card fee of every new charge and sets up its payout. */
+  async function setUpPayouts(): Promise<void> {
     await runWithContext({ correlation_id: randomUUID() }, async () => {
       await a().commerce?.application.jobs.createCapturePayouts();
     });
@@ -355,7 +375,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
         ...COMMERCE_POLICY_DEFINITIONS,
         ...SERVICE_POLICY_DEFINITIONS,
       ]),
-      commerce: { providers: fake.providers },
+      commerce: { providers },
       serviceExecution: {
         policy: 'real',
         objectStore: store,
@@ -378,6 +398,10 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       [owner.userId, fake.providers.provider, first.company.id],
     );
     await activatePolicyVersion(a(), 'commerce.platform-fee', { feeRateBps: 1_000 });
+    await activatePolicyVersion(a(), 'commerce.payout-release', {
+      requireCustomerSignoff: false,
+      reviewPeriodSeconds: 0,
+    });
     await activatePolicyVersion(a(), 'service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -402,8 +426,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     await chargeFor(id, 'pi_after_completion');
     expect(fake.sentInputs('authorize')).toHaveLength(1);
     expect(fake.sentInputs('capture')).toHaveLength(1);
-    // the provider's card fee is read once for each charge, in order
-    await setUpPayout('pi_after_completion');
+    await setUpPayouts();
     expect(await payoutsOf(id)).toMatchObject([{ state: 'NOT_ELIGIBLE' }]);
   }, 60_000);
 
@@ -490,41 +513,43 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     ).toHaveLength(1);
   }, 60_000);
 
+  /** A priced job whose visit is still to come, so staff may take it over. */
+  const jobToCome = async (): Promise<Job> => {
+    const requestId = await newRequest();
+    return pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));
+  };
+  const refusal = {
+    status: 409,
+    code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+    reason: 'ASSIGNMENT_TAKEN_BACK',
+  };
+  const refusalOf = (response: { status: number; code?: string | undefined; body: unknown }) => ({
+    status: response.status,
+    code: response.code,
+    reason: (response.body as { error?: { details?: { reason?: string } } }).error?.details?.reason,
+  });
+  const rowOf = async (id: string) =>
+    (await sql('SELECT state, version FROM commerce.payments WHERE id = $1', [id]))[0];
+  const charge = async (id: string) =>
+    post('capturePaymentV2', `/manage/payments/${id}/capture/v2`, staff.principal, {
+      expected_version: (await rowOf(id))?.version as number,
+      reason: 'the work is done',
+    });
+
   test.each([
     ['staff take the job over', 'takeover'],
     ['the homeowner cancels the job', 'cancel'],
   ])(
     'G-COM-002-22: %s after the payment was created: a new hold and a charge are refused, nothing is written and nothing is sent',
     async (_, end) => {
-      const jobOf = async () => {
-        const requestId = await newRequest();
-        return pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));
-      };
       const takeBack = (job: Job) => (end === 'takeover' ? takeOver(job) : cancel(job));
-      const refusal = {
-        status: 409,
-        code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
-        reason: 'ASSIGNMENT_TAKEN_BACK',
-      };
-      const refusalOf = (response: {
-        status: number;
-        code?: string | undefined;
-        body: unknown;
-      }) => ({
-        status: response.status,
-        code: response.code,
-        reason: (response.body as { error?: { details?: { reason?: string } } }).error?.details
-          ?.reason,
-      });
       const calls = () =>
         (['createPaymentEntry', 'authorize', 'capture'] as const).map(
           (method) => fake.scripts[method].callCount,
         );
-      const rowOf = async (id: string) =>
-        (await sql('SELECT state, version FROM commerce.payments WHERE id = $1', [id]))[0];
 
       // no hold yet: neither the card entry nor the hold
-      const unpaid = await jobOf();
+      const unpaid = await jobToCome();
       const { id, version } = paymentOf(ok(await createPayment(unpaid)));
       await takeBack(unpaid);
       let before = calls();
@@ -543,22 +568,160 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       expect(await rowOf(id)).toMatchObject({ state: 'CREATED' });
 
       // a hold made while the company had the job stays as it is here; staff cannot charge it
-      const held = await jobOf();
+      const held = await jobToCome();
       const heldId = await holdOn(held, `pi_${end}`);
       await takeBack(held);
       before = calls();
       const row = await rowOf(heldId);
-      const charge = await post(
-        'capturePaymentV2',
-        `/manage/payments/${heldId}/capture/v2`,
-        staff.principal,
-        { expected_version: row?.version, reason: 'pressed by mistake' },
-      );
-      expect(refusalOf(charge)).toEqual(refusal);
+      expect(refusalOf(await charge(heldId))).toEqual(refusal);
       expect(calls()).toEqual(before);
       expect(await rowOf(heldId)).toEqual(row);
       expect(row).toMatchObject({ state: 'AUTHORIZED' });
     },
     60_000,
   );
+
+  test.each([
+    ['the homeowner cancels', 'cancel', 'REQUEST_CANCELLED'],
+    ['staff take the job over', 'takeover', 'STAFF_TAKEOVER'],
+  ])(
+    'G-COM-002-22: the work is completed and %s before Fulfillment has heard of it: the company is still paid, and the late completion changes nothing',
+    async (_, end, reason) => {
+      const endJob = async (job: Job) => {
+        await finishWork(job);
+        if (end === 'cancel') await cancel(job);
+        else {
+          // a takeover refuses a visit under way; one marked missed no longer is (by SQL)
+          await sql(
+            "UPDATE fulfillment.appointments SET state = 'NO_SHOW' WHERE assignment_id = $1",
+            [job.assignmentId],
+          );
+          await takeOver(job);
+        }
+        expect(await endOf(job)).toEqual({ ended: true, end_reason: reason });
+      };
+      // held while the work was still to do, and charged now
+      const held = await pricedJob(await newRequest(), first);
+      const heldId = await holdOn(held, `pi_late_held_${end}`);
+      await endJob(held);
+      await chargeFor(heldId, `pi_late_held_${end}`);
+
+      // no payment yet: it is created, held and charged now, for the company that did the work
+      const unpaid = await pricedJob(await newRequest(), first);
+      await endJob(unpaid);
+      const id = await holdOn(unpaid, `pi_late_${end}`);
+      expect(await payeeOf(id)).toBe(first.company.id);
+
+      await deliverCompletion(unpaid);
+      expect(await endOf(unpaid)).toEqual({ ended: true, end_reason: reason });
+      await chargeFor(id, `pi_late_${end}`);
+    },
+    60_000,
+  );
+
+  describe('G-COM-002-22: the takeover and the charge at the same time', () => {
+    const itemsOf = (id: string) =>
+      sql<{ kind: string }>(
+        'SELECT kind FROM commerce.reconciliation_items WHERE payment_id = $1',
+        [id],
+      );
+
+    test('the takeover commits after staff pressed charge and before the send: nothing is sent, and a person is told', async () => {
+      const job = await jobToCome();
+      const id = await holdOn(job, 'pi_race_before');
+      const sent = fake.scripts.capture.callCount;
+      // the lock stops the send at its first step, after the ask of the charge has committed
+      const { charging } = await a().database.transaction(async (tx) => {
+        await tx.query('LOCK TABLE platform.payment_provider_calls IN ACCESS EXCLUSIVE MODE');
+        const asked = charge(id);
+        await expect
+          .poll(
+            async () =>
+              (
+                await sql(
+                  `SELECT 1 FROM pg_locks WHERE NOT granted
+                    AND relation = 'platform.payment_provider_calls'::regclass`,
+                )
+              ).length,
+            { timeout: 15_000 },
+          )
+          .toBeGreaterThan(0);
+        expect(await rowOf(id)).toMatchObject({ state: 'CAPTURE_PENDING' });
+        await takeOver(job);
+        return { charging: asked };
+      });
+      ok(await charging);
+      await expect.poll(() => itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE' }]);
+      expect(fake.scripts.capture.callCount).toBe(sent);
+    }, 60_000);
+
+    test('the takeover commits while the provider has the charge: it is recorded once, a second charge is refused, and no payout becomes payable', async () => {
+      const job = await jobToCome();
+      const id = await holdOn(job, 'pi_race_during');
+      const sent = fake.scripts.capture.callCount;
+      duringCharge = () => takeOver(job);
+      try {
+        await chargeFor(id, 'pi_race_during');
+      } finally {
+        duringCharge = () => Promise.resolve();
+      }
+      expect(await endOf(job)).toEqual({ ended: true, end_reason: 'STAFF_TAKEOVER' });
+      expect(fake.scripts.capture.callCount).toBe(sent + 1);
+      expect(await itemsOf(id)).toEqual([]);
+      expect((await charge(id)).status).toBe(409);
+      expect(fake.scripts.capture.callCount).toBe(sent + 1);
+      // the payout needs the completion of this work order, which can no longer come
+      await setUpPayouts();
+      const [payout] = await payoutsOf(id);
+      ok(
+        await post(
+          'evaluatePayoutEligibility',
+          `/manage/payouts/${payout?.id ?? ''}/evaluate`,
+          staff.principal,
+          { expected_version: payout?.version },
+        ),
+      );
+      expect((await payoutsOf(id))[0]?.state).toBe('NOT_ELIGIBLE');
+    }, 60_000);
+
+    test('both pressed at once, again and again: a charge is sent once or not at all, and whoever pressed is told which', async () => {
+      const seen: string[] = [];
+      for (let round = 0; round < 6; round += 1) {
+        const job = await jobToCome();
+        const id = await holdOn(job, `pi_race_${String(round)}`);
+        fake.scripts.capture.reset();
+        fake.scripts.capture.script(confirmed(`pi_race_${String(round)}`));
+        const [charged] = await Promise.all([charge(id), takeOver(job)]);
+        // the send follows the answer: wait until it was made or withheld
+        await expect
+          .poll(async () => {
+            const { state } = (await rowOf(id)) as { state: string };
+            return state !== 'CAPTURE_PENDING' || (await itemsOf(id)).length > 0;
+          })
+          .toBe(true);
+        const state = String((await rowOf(id))?.state);
+        const calls = fake.scripts.capture.callCount;
+        seen.push(`${String(charged.status)} ${state} ${String(calls)}`);
+        if (charged.status === 409) {
+          expect(refusalOf(charged)).toEqual(refusal);
+          expect([state, calls]).toEqual(['AUTHORIZED', 0]);
+        } else if (calls === 0) {
+          ok(charged);
+          expect(state).toBe('CAPTURE_PENDING');
+          expect(await itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE' }]);
+        } else {
+          ok(charged);
+          expect(calls).toBe(1);
+          await inState(id, 'CAPTURED');
+          expect(await itemsOf(id)).toEqual([]);
+        }
+        // after both, nothing new is sent, whoever came first
+        expect((await charge(id)).status).toBe(409);
+        expect(fake.scripts.capture.callCount).toBe(calls);
+      }
+      expect(seen).toHaveLength(6);
+      console.log('SEEN', seen);
+      fake.scripts.capture.reset();
+    }, 120_000);
+  });
 });

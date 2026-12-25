@@ -44,19 +44,25 @@ export interface ApprovedScopePort {
  * Who pays and who is paid for a service request (plan D-8): the request's creator (Fulfillment;
  * OD-W6-18 option A) and the contractor company of the technician of the work order's own assignment
  * (Fulfillment and Marketplace Supply; FD-11). `payeeOrganizationId` is `null` unless that assignment
- * is live or was ended by the completion of the work (G-COM-002-21): never the company of a
- * takeover, a cancellation or another assignment of the request. `null` for an unknown request.
+ * is live or its work was completed (G-COM-002-21, G-COM-002-22): never the company of a job taken
+ * over or cancelled before that, or of another assignment of the request. `null` for an unknown
+ * request.
  */
 export interface PaymentParties {
   readonly serviceRequestId: string;
   readonly payerUserId: string;
   readonly payeeOrganizationId: string | null;
-  /** How the work order's own assignment stands: nothing new is held, raised or charged once it was taken back (G-COM-002-22). */
+  /** How the work order's own assignment stands: no new money is asked for a job taken back (G-COM-002-22). */
   readonly assignmentStanding: AssignmentStanding;
 }
 
 export interface PaymentPartiesPort {
-  partiesOfRequest(serviceRequestId: string, assignmentId: string): Promise<PaymentParties | null>;
+  /** `workCompleted`: what Service Execution says of the work order; it decides before Fulfillment has heard. */
+  partiesOfRequest(
+    serviceRequestId: string,
+    assignmentId: string,
+    workCompleted: boolean,
+  ): Promise<PaymentParties | null>;
 }
 
 /** Customer & Identity's `GetOrganizationMemberships`: the organizations a user acts for. */
