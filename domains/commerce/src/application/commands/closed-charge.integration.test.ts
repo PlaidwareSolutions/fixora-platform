@@ -392,11 +392,11 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     });
 
     describe('two tries that carried different fees: the hold does not say which one was charged', () => {
-      const twoTries = async (secondFeeBps: number) => {
+      const twoTries = async (secondRateBps: number) => {
         const first = await declined();
         world.policies.set('commerce.platform-fee', {
           version: 2,
-          values: { feeRateBps: secondFeeBps },
+          values: { feeRateBps: secondRateBps },
         });
         const of = await retryAsked(first);
         fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
