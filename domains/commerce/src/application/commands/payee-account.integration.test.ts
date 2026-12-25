@@ -14,6 +14,7 @@ import {
   ageTestPaymentCall,
   createScriptedPaymentProvider,
   fail,
+  lapseTestPaymentCall,
   scriptedFailure,
   setTestPaymentCall,
   succeed,
@@ -374,6 +375,75 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect(
       await appRejection(one.recover('LOOK', { reconciliationItemId: after[1]?.id })),
     ).toMatchObject({ details: { reason: 'NOT_RECOVERABLE' } });
+  });
+
+  test("the lost answer arrives while a person's confirmation is being stored, and names another account: the conflict stays open", async () => {
+    const company = randomUUID();
+    let confirmation: Promise<{ readonly result: string }> | undefined;
+    let answerApplied = (): void => undefined;
+    const applied = new Promise<void>((resolve) => {
+      answerApplied = resolve;
+    });
+    // the first request is still on its way when its lease ends, and a person gets the item
+    duringCall = async () => {
+      const [ask] = await asks(company);
+      await inTx((tx) => lapseTestPaymentCall(tx, ask?.operation_id ?? ''));
+      await appRejection(start(company));
+      const [item] = await items(company);
+      expect(item).toMatchObject({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'OPEN' });
+      fake.scripts.findPayees.script(listed(`acct_${randomUUID()}`));
+      await new Promise<void>((settledAtCall) => {
+        // the call record holds the confirmed account; Commerce has not stored it yet
+        afterTransaction = {
+          left: 4,
+          work: async () => {
+            settledAtCall();
+            await applied;
+          },
+        };
+        confirmation = inContext(() =>
+          app.payeeAccounts.recover({
+            actor: person(STAFF),
+            reconciliationItemId: item?.id,
+            action: 'CONFIRM',
+            reason: 'the company called',
+            expectedVersion: 1,
+            providerCreatedAt: MADE_AT.toISOString(),
+          }),
+        );
+      });
+    };
+    fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
+    expect((await appRejection(start(company))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+    answerApplied();
+    expect(await confirmation).toMatchObject({ result: 'CONFLICT', onboarding: null });
+    expect((await items(company)).map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(company)).toEqual([]);
+    expect((await appRejection(start(company))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+  });
+
+  test('two people ask again at the same moment, eight times: one request, one account, one address', async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const one = await held();
+      const before = fake.scripts.onboardPayee.callCount;
+      fake.scripts.onboardPayee.script(account(one.reference));
+      const both = await Promise.allSettled([one.recover('REPEAT'), one.recover('REPEAT')]);
+      const said = both.map((end) =>
+        end.status === 'fulfilled'
+          ? end.value.result
+          : (end.reason as { details?: { reason?: string } }).details?.reason,
+      );
+      expect(said).toContain('RECORDED');
+      for (const word of said) expect(['RECORDED', 'IN_PROGRESS', 'RESOLVED']).toContain(word);
+      expect(fake.scripts.onboardPayee.callCount - before).toBe(1);
+      expect(
+        both.filter((end) => end.status === 'fulfilled' && end.value.onboarding !== null),
+      ).toHaveLength(1);
+      await settled(one);
+    }
   });
 
   test('every refusal comes before any provider call and writes nothing', async () => {

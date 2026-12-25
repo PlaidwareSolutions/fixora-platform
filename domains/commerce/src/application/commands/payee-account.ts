@@ -4,7 +4,7 @@ import type { PayeeOnboardingAnswer } from '@fixora/platform-payments';
 
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { closeItem } from './advance.js';
-import { replaceWithConflict } from './held-asks.js';
+import { hasOpenConflict, replaceWithConflict } from './held-asks.js';
 import { type PayeeOnboardingRuntime, auditOnboarding, hostedOf } from './payee-onboarding.js';
 import {
   type RecoverableAsk,
@@ -97,8 +97,9 @@ async function recordAsk(
     );
     await write(inner, step, resolution);
   };
-  const conflict = (inner: Transaction): Promise<'CONFLICT'> =>
-    replaceWithConflict(
+  const conflict = async (inner: Transaction): Promise<'CONFLICT'> => {
+    await locked(inner);
+    return replaceWithConflict(
       runtime,
       inner,
       { operationId: intent.operationId, paymentId: null },
@@ -106,6 +107,7 @@ async function recordAsk(
       actor.userId,
       NAME,
     );
+  };
   const ask: RecoverableAsk = Object.freeze({
     provider: intent.provider,
     call: {
@@ -116,6 +118,8 @@ async function recordAsk(
       requireRecoverable(runtime, inner, itemId, await locked(inner)),
     store: async (inner: Transaction, reference: string) => {
       const now = await locked(inner);
+      // the request's own answer came after the confirmation and named another account
+      if (await hasOpenConflict(runtime, inner, intent.operationId)) return conflict(inner);
       if (now?.resolution === null) {
         await runtime.payeeReferences.recordPayeeReference(inner, {
           payeeOrganizationId,

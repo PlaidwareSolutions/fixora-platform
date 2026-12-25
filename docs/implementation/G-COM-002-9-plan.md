@@ -58,10 +58,12 @@ One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconcili
 | B-16 | It does not apply to a conflict or to an id used for another request (`NOT_RECOVERABLE`) | Looking again does not settle which is right |
 | B-17 | The answer keeps apart: a lost repeat (`STILL_UNCLEAR`), one that was not taken (`REPEAT_NOT_TAKEN`), one that was refused (`REPEAT_REFUSED`), and a record another request holds (`TAKEN`) | Staff do something else after each. None changes anything |
 | B-18 | An answered call whose reference another call holds is a conflict every time it is read, not only at its first answer | The process may stop before anyone was told; the next person must not get an error instead |
+| B-19 | Two different answers get their own `PROVIDER_ANSWER_CONFLICT` item also while the item about the lost answer is still open. A confirmation or a repeat that finds that item stores nothing and closes its own | The lost answer can arrive between the moment the call record holds the confirmed reference and the moment Commerce stores it. Before this, the second record was forgotten |
+| B-20 | A confirmation whose search lists one record while the call's own answer names another is a conflict | The same: the provider made two records |
 
-**Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
+**Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation. One gap stays: if the process stops after a different late answer was compared and before its item was opened, nobody is told, because only the answers of money calls are kept (G-COM-002-13).
 
-**Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two different answers; an answer that arrived meanwhile; every refusal. The API's route test and role matrix cover the route.
+**Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two people at the same moment on real connections; two different answers, also while a confirmation is being stored; an answer that arrived meanwhile; every refusal. The API's route test and role matrix cover the route.
 
 ## 6. The staff command for a company's account (pull request 3; G-COM-002-11 b)
 
@@ -69,14 +71,14 @@ One new published operation, `POST /api/v1/manage/reconciliation-items/{reconcil
 
 | # | Decision | Why |
 | --- | --- | --- |
-| B-17 | One shared flow (`record-recovery.ts`) for both commands; each owns who may ask and what is stored | The order of the steps is the safety rule, so it exists once |
-| B-18 | Permission `payee.onboard`, not `payment.reconcile` | A repeat may create the account, which is what that permission allows |
-| B-19 | The item is the way in: the route names no company | An onboarding item has no payment. The list and the answer name the company |
-| B-20 | The hosted address is answered once, with a stored repeat, and kept nowhere | ADR-0019 PC-8, as the onboarding start |
-| B-21 | An onboarding item is announced from now on | Version 2 of the event carries an item without a payment (G-COM-004-9) |
-| B-22 | `ResolveUnmatchedReconciliationItem` closes the item of a request that has ended | After a late refusal the company stayed refused, with nothing to end it |
-| B-23 | A conflict on a request that already has its result still opens an item | The provider made two accounts; one of them is unknown to Fixora |
+| B-21 | One shared flow (`record-recovery.ts`) for both commands; each owns who may ask and what is stored | The order of the steps is the safety rule, so it exists once |
+| B-22 | Permission `payee.onboard`, not `payment.reconcile` | A repeat may create the account, which is what that permission allows |
+| B-23 | The item is the way in: the route names no company | An onboarding item has no payment. The list and the answer name the company |
+| B-24 | The hosted address is answered once, with a stored repeat, and kept nowhere | ADR-0019 PC-8, as the onboarding start |
+| B-25 | An onboarding item is announced from now on | Version 2 of the event carries an item without a payment (G-COM-004-9) |
+| B-26 | `ResolveUnmatchedReconciliationItem` closes the item of a request that has ended | After a late refusal the company stayed refused, with nothing to end it |
+| B-27 | A conflict on a request that already has its result still opens an item | The provider made two accounts; one of them is unknown to Fixora |
 
 **Limits.** The Stripe adapter still withholds the onboarding call, so this works with the scripted provider only. After `CONFIRM` there is no address, and the company needs one to finish (G-COM-002-11 a, not built). As in section 5, no staff screen or script uses the operation yet. **Order at deployment:** the worker that reads version 2 first, then the API (`G-COM-004-9-plan.md`, section 6).
 
-**Tests.** `payee-account.integration.test.ts`: the announcement and the list; each action; the address; the window; two different answers; every refusal; closing by hand before and after the request ended. `payee-onboarding.integration.test.ts`: the company is asked for again after a late refusal and a close.
+**Tests.** `payee-account.integration.test.ts`: the announcement and the list; each action; the address; the window; two people at the same moment; two different answers, also while a confirmation is being stored; every refusal; closing by hand before and after the request ended. `payee-onboarding.integration.test.ts`: the company is asked for again after a late refusal and a close.

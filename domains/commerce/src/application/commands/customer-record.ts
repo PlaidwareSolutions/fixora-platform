@@ -4,7 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 import type { CustomerReferenceIntent, Payment } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { closeItem } from './advance.js';
-import { replaceWithConflict } from './held-asks.js';
+import { hasOpenConflict, replaceWithConflict } from './held-asks.js';
 import type { PaymentEntryRuntime } from './payment-entry.js';
 import {
   type RecoverableAsk,
@@ -90,8 +90,10 @@ async function recordAsk(
     reason,
     extra: { operation_id: operationId, reconciliation_item_id: itemId },
   });
-  const conflict = (inner: Transaction): Promise<'CONFLICT'> =>
-    replaceWithConflict(runtime, inner, intent, itemId, actor.userId, NAME);
+  const conflict = async (inner: Transaction): Promise<'CONFLICT'> => {
+    await runtime.customerReferences.lockIntent(inner, operationId);
+    return replaceWithConflict(runtime, inner, intent, itemId, actor.userId, NAME);
+  };
   return Object.freeze({
     provider: intent.provider,
     call: {
@@ -126,11 +128,18 @@ async function recordAsk(
         'NOT_APPLIED',
         runtime.clock(),
       );
+      await auditPayment(runtime, inner, {
+        actor,
+        action: 'payment.customer-reference.close',
+        before: payment,
+        after: payment,
+        extra: { operation_id: operationId, reconciliation_item_id: itemId },
+      });
     },
   });
 }
 
-/** Stores the reference and ends the ask; `false` when another reference is stored already. */
+/** Stores the reference and ends the ask; `false` when another was answered or stored already. */
 async function storeOnce(
   runtime: PaymentEntryRuntime,
   tx: Transaction,
@@ -146,6 +155,8 @@ async function storeOnce(
   const { operationId } = recovery.intent;
   const intent = await runtime.customerReferences.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
+  // the request's own answer came after the confirmation and named another record
+  if (await hasOpenConflict(runtime, tx, operationId)) return false;
   if (intent.resolution !== null) {
     // the call's own answer, or another person, was first: a stored reference is never replaced
     const profile = await runtime.profiles.loadProfileReference(

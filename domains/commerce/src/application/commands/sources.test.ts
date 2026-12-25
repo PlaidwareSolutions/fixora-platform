@@ -121,7 +121,7 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
 
   test('no cross-domain port is handed a transaction', () => {
     const portCalls =
-      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|valuesOf)\s*\(([^)]*)\)/g;
+      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|preview|valuesOf)\s*\(([^)]*)\)/g;
     for (const { name, text } of sources) {
       for (const match of text.matchAll(portCalls)) {
         expect(/\btx\b/.test(match[2] ?? ''), `${name}: ${match[0]}`).toBe(false);
