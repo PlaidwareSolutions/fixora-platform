@@ -185,7 +185,7 @@ Checks after the round: operations-web unit 330 of 330; typecheck and lint clean
 - A second-factor question or an ended session takes the invitation panel off the screen. A link not copied by then is lost, and the staff member cancels and invites again.
 - Two legs run on other applications (P2-1). A reviewer confirms that they are rightly outside.
 - Clearing a block asks for a staff member who is independent of the company, not for a second person: the server refuses a member of that company. The runbook row says so now.
-- `overrideTechnicianAvailability`, the staff fallback in the runbook's skills section, is on no Operations screen. The staff script stays its path.
+- `overrideTechnicianAvailability`, the staff fallback in the runbook's skills section, is on no Operations screen. The staff script stays its path. (Built since: section 13.)
 - Found in review, on the server as it already was: a staff member who also belongs to the company can read its evidence (G-OPSW-007-5), inviting an administrator needs no recent sign-in (G-OPSW-007-6), and `ops_agent` does not hold `contractor.read` (G-OPSW-007-7; the screen part is closed in section 10.5). All three are to be settled before real use.
 - Part 3 is unchanged: live use waits for FIX-SEC-005 and the Staging proof. The staff script stays the current path until then (OD-W8-27 A).
 
@@ -241,3 +241,24 @@ Tier HIGH. No migration.
 | It asks only when the role comes first; it asks for every change | `organization.integration`: "G-OPSW-007-8: ..." (both) |
 | The app has no words for the refusal | `team.test`: "names the stable codes ..." |
 | The app closes the review on the refusal | `con-011-team-roles.spec`: "G-OPSW-007-8: an old session signs in again ..." |
+
+## 13. When a technician can work: the last staff leg (2026-12-25, its own pull request)
+
+Tier STANDARD: Operations client only, no server change, no migration. The runbook's skills section names a staff fallback, `overrideTechnicianAvailability`, which no screen had, so box 1 was not proven. The requirement stays IN PROGRESS in this pull request.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| V-1 | A section on the technician's page, for every state but REJECTED and INACTIVE. The times are shown to who may read them; the form only to who holds `technician.availability.override` | A page of its own |
+| V-2 | The complete list goes to the server, at the version it was read at. The person's changes are kept apart from the list and laid over it again after a version conflict | Editing a copy of the list: a time the technician added meanwhile would be lost |
+| V-3 | A time the screen does not change goes back exactly as it came, seconds included | Rounding it to the minute the field shows |
+| V-4 | Every time is UTC, as in the technician application: no answer names a time zone | The browser's own time zone, which is the staff member's and not the technician's |
+| V-5 | The confirmation names each time added and taken away and how many remain; with none left it says that no job is offered. A time that is typed and not added holds the confirmation back | A warning after sending |
+| V-6 | The route asks for no reason and no recent sign-in, so the screen asks for none. If the server asks for a sign-in, the screen shows it as the others do and keeps the changes | A reason the server would not record |
+
+**Limit, as the server was built:** `overrideTechnicianAvailability` does not refuse a staff member who belongs to the technician's company. The audit row names who changed the times and how many there were, not the times.
+
+**Tests.** `availability.test.ts` (the list and the changes), `onboarding.test.ts` (the runbook leg is called and forwarded; the request), `credential-workbench.test.tsx`; in a browser `onboarding.spec.ts`: the AC-1 journey now sets a time, and three tests of its own (a change made meanwhile is kept; no key, no form; a sign-in the server asks for).
+
+**Broken by hand, each found by a named unit test:** the typed time read in another time zone; an end before its start; the person's removals applied without looking at the list; a time already in the list added twice; only the added times sent; the section offered for a rejected technician; no version in the request; the operation not forwarded.
+
+**Found by the keyboard test of `baseline.spec.ts`, and fixed:** the calendar button inside a date and time field is a Tab stop, and it showed no focus. The browser draws that button inside the field. While it has the focus, the field matches neither `:focus` nor `:focus-visible`, only `:focus-within`, so the app's ring went out and a rule on `:focus` could not help. `globals.css` now keeps the ring on the field for `:focus-within` and gives the button a ring of its own, so the person sees which of the two is the stop. This holds for every date and time field of the app. The test is unchanged. Broken by hand (`:focus-within` put back to `:focus`): "/ops/credentials/[technicianId]: ready: accessible, reached by keyboard ..." failed. The Management app has date and time fields too and is not changed here.

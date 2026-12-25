@@ -87,6 +87,7 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
     state_changed_at: AT,
     created_at: AT,
     release_requests: [],
+    way_out: null,
     unmatched_dispute_open: false,
     ...overrides,
   };
@@ -95,6 +96,7 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
 export type Release = StaffPayoutResponse['release_requests'][number];
 export const release = (overrides: Partial<Release> = {}): Release => ({
   operation_id: OPERATION_ID,
+  asked_by_user_id: PERSON_ID,
   asked_at: '2026-12-20T13:00:00.000Z',
   resolution: null,
   resolved_at: null,
