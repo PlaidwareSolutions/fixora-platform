@@ -132,6 +132,12 @@ describe('FIX-PROD-004 outage drills: the API and the real worker', () => {
       ...Object.fromEntries(body.checks.map((check) => [check.name, check.status])),
     };
   };
+  /** The words the runbooks tell people to look for in the worker's log. */
+  const notReadyLine = (checks: string) =>
+    w().waitFor(
+      (line) => line.message === 'worker not ready' && line.checks === checks,
+      `the log line "worker not ready" with checks ${checks}`,
+    );
   const apiHealth = async (path: 'live' | 'ready'): Promise<number> =>
     (await fetch(`${must(bootstrapped).base}/health/${path}`)).status;
 
@@ -316,6 +322,7 @@ describe('FIX-PROD-004 outage drills: the API and the real worker', () => {
     expect(await apiHealth('live')).toBe(200);
     expect(await apiHealth('ready')).toBe(503);
     expect(await workerReadiness()).toMatchObject({ http: 503, database: 'fail', redis: 'pass' });
+    await notReadyLine('database:fail,redis:pass');
     // a request made while it is down
     const refused = await create(owner);
     expect([refused.status, refused.code]).toEqual([503, 'DATABASE_UNAVAILABLE']);
@@ -371,7 +378,13 @@ describe('FIX-PROD-004 outage drills: the API and the real worker', () => {
     );
     await rd().cut();
     await until('the worker to notice', async () => (await workerReadiness()).redis === 'timeout');
-    expect(await workerReadiness()).toMatchObject({ http: 503, database: 'pass', redis: 'timeout' });
+    expect(await workerReadiness()).toMatchObject({
+      http: 503,
+      database: 'pass',
+      redis: 'timeout',
+    });
+
+    await notReadyLine('database:pass,redis:timeout');
 
     const ids = [idOf(await create(owner)), idOf(await create(owner))];
     expect(await apiHealth('ready')).toBe(200);

@@ -37,3 +37,37 @@ by the suite. Missing: a real PostgreSQL outage, and either outage through the r
 | P-5 | Redispatch interval | The production constant (60 s) is not changed for the drill, so that drill takes about a minute |
 | P-6 | Durations | The suite asserts that recovery happens, inside a generous bound. Times taken on a shared machine or in CI are not published as detection or recovery times; those come from Staging (Part 4) |
 | P-7 | Rate limits | Not drilled: no route binds a rate limit, so the API composes no limiter and uses no Redis. The limiter's fail-closed answer is proved in its own package |
+
+## 4. Drill records (rehearsal, local; not Staging)
+
+Environment: a developer machine with PostgreSQL 16 and Redis 7, synthetic people only. Suite:
+`apps/api/src/outage-drills.integration.test.ts`. No time to detect or recover is given (P-6).
+
+| Drill | Fault | Expected | Observed |
+| --- | --- | --- | --- |
+| 1. PostgreSQL, a request | Cut while the request's last write is in progress | A retryable 503, nothing stored, both programs up and reporting not ready, the same request then succeeds once | As expected: `DATABASE_UNAVAILABLE`; property, audit row, event and request record all absent; after recovery the same key gives one property |
+| 2. PostgreSQL, worker jobs | Cut while two jobs write and a third waits, until the retries run out | The worker stays up; no job lost or applied twice; nothing marked done that is not | As expected with the fix of #786. Before it the worker process ended. The final failure cannot be recorded while PostgreSQL is away, so the job is kept and delivered again |
+| 3. Redis, lost | Cut, then two properties created | The API works; events wait in PostgreSQL without using attempts; delivered once afterwards | As expected |
+| 4. Redis, lost and rebuilt empty | Cut with two jobs running and three only in Redis; the queue's keys deleted | The lost jobs are sent again from PostgreSQL and applied once | As expected; the redispatch sweep sent them within its next run |
+
+No drill ended with an ambiguous outcome recorded as success. A cut `COMMIT` is proved in
+`platform/database/src/connection-loss.integration.test.ts`: always "unknown", never success.
+
+## 5. Findings
+
+| Finding | Result |
+| --- | --- |
+| A lost connection in use ended the API or worker process | Fixed with tests in #786 |
+| Both outage runbooks named health words that never appear (`failed`, `ok`). The real ones are `pass`, `fail` and `timeout`, and a lost Redis reads `timeout` | Runbooks corrected |
+| `redis-unavailable.md` and `postgresql-restore.md` said no tool sends lost jobs again; FIX-EVT-003B does | Runbooks corrected |
+
+Not covered here: `fixora-ai-worker` in either outage (no drill runs it), a database that answers
+slowly instead of not at all, and an alert (none exists).
+
+## 6. Acceptance criteria
+
+| Criterion | After Part 1 |
+| --- | --- |
+| Six drill records | Open: two dependencies rehearsed locally, none drilled on Staging |
+| No ambiguous outcome recorded as success | Open for the other four; held in these two |
+| Findings fixed or recorded; runbooks carry "last drilled" | Open: findings above are fixed; "last drilled" stays "never" until Staging |
