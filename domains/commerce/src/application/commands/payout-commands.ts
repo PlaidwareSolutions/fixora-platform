@@ -32,6 +32,7 @@ import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget, precondition } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
+import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -103,6 +104,8 @@ export interface PayoutReleaseRequestDto {
     readonly found: SilentPayoutFinding;
     readonly read_at: string;
   } | null;
+  /** FIX-OPSW-008: what the provider answered to this request. */
+  readonly provider_answer: ProviderAnswerDto;
 }
 
 export interface StaffPayoutDto extends PayoutDto {
@@ -129,6 +132,7 @@ export function toPayoutDto(payout: Payout): PayoutDto {
 export function toReleaseRequestDto(
   intent: PayoutReleaseIntent,
   read: SilentPayoutRead | undefined,
+  answer: ProviderAnswerDto,
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
@@ -140,6 +144,7 @@ export function toReleaseRequestDto(
       read === undefined
         ? null
         : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
+    provider_answer: answer,
   });
 }
 
@@ -156,7 +161,16 @@ export async function getPayoutAsStaff(
     const requests: PayoutReleaseRequestDto[] = [];
     for (const intent of intents) {
       requests.push(
-        toReleaseRequestDto(intent, await latestSilentPayoutRead(tx, intent.operationId)),
+        toReleaseRequestDto(
+          intent,
+          await latestSilentPayoutRead(tx, intent.operationId),
+          await providerAnswerOf(tx, {
+            operationId: intent.operationId,
+            operation: 'createPayout',
+            amount: intent.amount,
+            resolved: intent.resolution !== null,
+          }),
+        ),
       );
     }
     return Object.freeze({
@@ -296,6 +310,26 @@ export async function eligibilityFactsOf(
     // P3-D4: the payee is active exactly when its provider reference is recorded
     payeeActive: reference !== undefined,
   });
+}
+
+/**
+ * FIX-COM-002 Part 14 (P14-D3): whether a person still has to reconcile two answers of the provider
+ * about any request of this payout. Until then nothing is sent for it: the money may have left.
+ */
+export async function earlierAnswerInConflict(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+): Promise<boolean> {
+  for (const { operationId } of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+    const open = await runtime.reconciliation.findOpenItemOfOperation(
+      tx,
+      operationId,
+      'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (open !== undefined) return true;
+  }
+  return false;
 }
 
 export async function loadPayoutForStaff(
@@ -451,7 +485,8 @@ export async function releasePayoutCommand(
  * member asks again for a payout whose release failed, with a reason. Everything a release checks
  * is checked again: the provider composed, not a member of the payee company, the rule and the
  * facts read afresh. `FAILED -> RELEASE_PENDING` with a new release request under a new operation
- * id, so the provider sees a new payout and the failed attempt keeps its own record. Nothing
+ * id, so the provider sees a new payout and the failed attempt keeps its own record. Refused while
+ * two answers about an earlier request wait for a person (Part 14). Nothing
  * retries on its own: this command is the only caller of `retryPayoutRelease`.
  */
 export async function retryFailedPayoutCommand(
@@ -519,6 +554,10 @@ async function askRelease(
     // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
     if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
+    }
+    // Part 14 (P14-D3): the provider may have made the payout it also reported failed
+    if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
+      throw precondition('EARLIER_ANSWER_IN_CONFLICT');
     }
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;

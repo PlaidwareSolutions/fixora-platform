@@ -17,6 +17,7 @@ afterEach(async () => {
 async function start(alive: () => boolean, redisUp: () => boolean) {
   const server = await startWorkerHealthServer({
     port: 0,
+    host: '127.0.0.1',
     checkTimeoutMs: 200,
     alive,
     checks: [
