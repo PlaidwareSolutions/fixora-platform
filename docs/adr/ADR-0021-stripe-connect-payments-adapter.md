@@ -203,6 +203,16 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - The adapter has **no method that submits, updates or closes a dispute**. Neither the port nor the adapter can send evidence. A source scan in Part 2 holds that the adapter calls no dispute-writing endpoint.
 - Who responds to a dispute, and whether any evidence may be sent, stays with counsel (OD-W6-13).
 
+## Proposed amendment, 2026-12-24 (engineering; NOT in force): what Stripe's memory of a key and its lists may be used for
+
+**State: Proposed, not in force.** It goes with the proposed amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing here is built. If the owner accepts A or B there, the matching lines below take effect with it.
+
+- **SC-4, with A or B.** Within 24 hours of the first attempt, a named person may repeat a payout that was not taken (A), or a customer-record or account call whose answer was lost (B), under the same key and with the same parameters. For A the key is a second guard: the failure already means that nothing was done. For B it is the main guard. "Key expiry alone is never the condition" for starting again stays true: after 24 hours nothing is repeated.
+- **SC-7, with B.** Two reads are added, for a person's use only: customers of one connected account, and connected accounts of the platform, both listed by creation time and compared with `metadata.fixora_operation_id`. Stripe's lists have no metadata filter, so Fixora reads every page of the time range; a list it could not read to the end counts as unclear. Finding none is still never proof.
+- **SC-8, unchanged.** Only `429` and a connection that failed before the request was written are `PROVIDER_UNAVAILABLE`. A `409`, a `5xx` and a timeout stay unclear, and a payout with an unclear outcome is never repeated.
+
+**A correction to confirm with B.** SC-7 says that a new connected account carries "metadata of Fixora's organization id only". The adapter writes the operation id only, as SC-4 says for every object. B depends on what the adapter does; the sentence in SC-7 would be corrected to match.
+
 ## Consequences
 
 - FIX-COM-006 Part 2 builds SC-1 to SC-11 in test mode: the adapter package, the port changes of SC-3 with the fake and the shared port suite, the verifier, the configuration section, the receipt-marker activation, and the webhook operation in `contracts/api/openapi.yaml`.

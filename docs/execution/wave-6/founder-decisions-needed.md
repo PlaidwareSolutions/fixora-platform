@@ -798,6 +798,16 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
+**A payout the provider did not take (raised 2026-12-24). Open question for the owner; nothing is built.** Staff release a payout and the provider does not take it. The payout stays `RELEASE_PENDING`, and no command sends it again. Three cases:
+
+- **a. Not processed:** the provider was too busy (`429`), or the connection failed before the request was sent. **Recommended:** a named staff member may send the same payout again under the same id within 24 hours, after every check runs again. This is question A of the proposed amendment to ADR-0019 of 2026-12-24.
+- **b. Refused:** the provider refused the request (`400`, `401`, `403`, `404`). No recommendation yet: the cause has to be fixed first, and the corrected request may need a new id.
+- **c. Withheld:** Fixora stopped it at the last check (item 1 above). No request was made. No recommendation yet: the question is whether that payout may go at all.
+
+On 2026-12-24 a part-owner agreed that staff may send again once the provider confirms. A lookup that finds nothing confirms nothing (ADR-0019 PC-5), so that answer does not cover these cases and is not recorded as a decision on them.
+
+Question B of the same proposed amendment covers a customer record or a company's account whose answer was lost (G-COM-002-9, G-COM-002-11).
+
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** the Stripe endpoint is not subscribed to the cancellation event, so no fact is created from it; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.
