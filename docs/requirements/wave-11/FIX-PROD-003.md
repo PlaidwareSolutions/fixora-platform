@@ -1,6 +1,6 @@
 # FIX-PROD-003 - Load/performance baseline for critical journeys
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1, the journeys as load scenarios, and Part 1b, the money of the same run, both on a developer machine and in CI only; Part 2, the baseline on Staging, and Part 3, its findings, wait for Staging access and the pilot volume, OD-W11-10; plan `docs/implementation/FIX-PROD-003-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 06 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`).
 **Priority:** P0

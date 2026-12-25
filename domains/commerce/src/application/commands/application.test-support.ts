@@ -93,6 +93,11 @@ export interface World {
     string,
     { readonly policyVersion?: string; readonly policyName?: string }
   >;
+  /** The policies evaluated for the record, in order; a preview adds none. */
+  decisions: string[];
+  previewFails: boolean;
+  /** Runs just before a recorded decision is made, after any preview. */
+  beforeDecision?: () => void;
   /** The clock every command and advance reads; tests move it. */
   now: Date;
 }
@@ -109,6 +114,8 @@ export function newWorld(): World {
     claims: new Map(),
     failScope: false,
     decisionOverrides: new Map(),
+    decisions: [],
+    previewFails: false,
     now: new Date('2026-11-27T10:00:00.000Z'),
   };
 }
@@ -119,22 +126,33 @@ const DEFINITIONS = {
   [PAYOUT_RELEASE_POLICY_NAME]: payoutReleasePolicy,
 } as const;
 
-function policyOf(world: World): CommercePolicyPort {
+function policyOf(world: World): Required<CommercePolicyPort> {
+  const answer = (request: { readonly policyName: string; readonly context: unknown }) => {
+    const active = world.policies.get(request.policyName);
+    if (active === undefined) throw noActiveVersionError();
+    const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
+    const evaluation = definition.evaluate(request.context as never, active.values as never);
+    const override = world.decisionOverrides.get(request.policyName);
+    return {
+      policyName: override?.policyName ?? request.policyName,
+      policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
+      outcome: evaluation.outcome,
+      reasonCodes: evaluation.reasons,
+    };
+  };
   return {
-    evaluate: (request) => {
-      const active = world.policies.get(request.policyName);
-      if (active === undefined) return Promise.reject(noActiveVersionError());
-      const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
-      const evaluation = definition.evaluate(request.context as never, active.values as never);
-      const override = world.decisionOverrides.get(request.policyName);
-      return Promise.resolve({
-        decisionId: randomUUID(),
-        policyName: override?.policyName ?? request.policyName,
-        policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
-        outcome: evaluation.outcome,
-        reasonCodes: evaluation.reasons,
-      });
-    },
+    evaluate: (request) =>
+      Promise.resolve().then(() => {
+        world.beforeDecision?.();
+        world.decisions.push(request.policyName);
+        return { decisionId: randomUUID(), ...answer(request) };
+      }),
+    // as Trust & Risk's own preview: the same answer, and no decision
+    preview: (request) =>
+      Promise.resolve().then(() => {
+        if (world.previewFails) throw new Error('the preview is unavailable');
+        return answer(request);
+      }),
     valuesOf: (decision) => {
       const active = world.policies.get(decision.policyName);
       if (active === undefined) return Promise.reject(new Error('no such version'));

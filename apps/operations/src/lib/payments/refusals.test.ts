@@ -154,7 +154,9 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toMatch(
       /payout, charge the card again, or send the refund again/,
     );
-    expect(paymentCopy(refusal.id).body).toContain('closed no such item');
+    expect(paymentCopy(refusal.id).body).toContain(
+      'you confirmed that a stuck earlier try of this payout failed',
+    );
   });
 
   it('every eligibility reason has its text, and one it does not know is named', () => {

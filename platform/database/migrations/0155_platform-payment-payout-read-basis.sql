@@ -14,10 +14,20 @@
 -- Only SQL valid on PostgreSQL 16 and 18.
 
 ALTER TABLE platform.payment_payout_reads
-  ADD COLUMN asked_references text[],
+  -- every reference has the format of 0067 and 0152, without "@": none can hold a sentence or an
+  -- e-mail address. A CHECK cannot look at each element, so they are joined with a space, which no
+  -- reference has, and counted again
+  ADD COLUMN asked_references text[]
+    CONSTRAINT payment_payout_reads_asked_references_check CHECK (
+      array_to_string(asked_references, ' ') ~ '^[\x21-\x3f\x41-\x7e]{1,255}( [\x21-\x3f\x41-\x7e]{1,255})*$'
+      AND cardinality(string_to_array(array_to_string(asked_references, ' '), ' '))
+        = cardinality(asked_references)
+    ),
   ADD COLUMN reports_seen integer,
   ADD COLUMN undeclined_reports_seen integer,
-  ADD COLUMN provider_reference text,
+  ADD COLUMN provider_reference text
+    CONSTRAINT payment_payout_reads_provider_reference_check
+    CHECK (provider_reference ~ '^[\x21-\x3f\x41-\x7e]{1,255}$'),
   ADD COLUMN shown_not_failed boolean,
   ADD CONSTRAINT payment_payout_reads_basis_check CHECK (
     (asked_references IS NULL AND reports_seen IS NULL AND undeclined_reports_seen IS NULL
