@@ -355,6 +355,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -382,6 +383,7 @@ startCredentialVerification
 startHumanReview
 startMatching
 startPayeeOnboarding
+startPayoutAgain
 startWork
 streamOpsCaseEvents
 streamOpsQueueEvents

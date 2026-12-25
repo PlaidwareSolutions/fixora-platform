@@ -1288,7 +1288,7 @@ export async function startIdentityApi(
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),
-              technicianOfRequest: (id) => serviceFulfillment.lookups.technicianOfRequest(id),
+              assignmentContext: (id) => serviceFulfillment.lookups.assignmentContext(id),
               supply: createMarketplaceSupplyFacade({ database: decision }),
             }),
             memberships: createOrganizationMembershipAdapter(identityFacade),

@@ -13,6 +13,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { requireEligiblePayout } from '../../domain/state-machines/payout-operations.js';
+import { reportsAboutPayout } from './earlier-payouts.js';
 import {
   type PayoutCommandResult,
   type PayoutRuntime,
@@ -24,6 +25,7 @@ import {
   releaseRuleOf,
   toPayoutDto,
 } from './payout-commands.js';
+import { earlierRequestsRefuse } from './payout-start-again.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -64,18 +66,14 @@ export async function repeatRefusal(
     'PROVIDER_NOT_APPLIED',
   );
   if (payout.state !== 'RELEASE_PENDING' || item === undefined) return 'REPEAT_NOT_APPLICABLE';
-  // a report of any kind: the provider may know the payout after all
-  for (const { operationId: asked } of await runtime.releaseIntents.listReleaseIntents(
-    tx,
-    payout.id,
-  )) {
-    if (await runtime.providerEvents.hasReportOfCall(tx, asked)) return 'PROVIDER_REPORTED';
-  }
+  // a report of any kind, also one that names only a payout of these requests (G-COM-002-20): the
+  // provider may know the payout after all
+  if ((await reportsAboutPayout(runtime, tx, payout.id)).length > 0) return 'PROVIDER_REPORTED';
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
   const { askedByUserId: releasedByUserId } = release;
   // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. `earlierPayoutInTheWay`, which
-  // every send asks too, looks at the releaser only, and only when there is an earlier request
+  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` asks about
+  // a conflict only when there is an earlier request
   const { reconciliation } = runtime;
   for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
@@ -84,6 +82,16 @@ export async function repeatRefusal(
     ) {
       return 'SECOND_PERSON_NEEDED';
     }
+  }
+  // G-COM-002-19, G-COM-005-9 (C, D): the rules of a retry and of a start again, for the requests
+  // before this one, for both people: neither confirmed that one of them failed
+  for (const userId of [releasedByUserId, repeatedByUserId]) {
+    const inTheWay = await earlierRequestsRefuse(runtime, tx, {
+      payoutId: payout.id,
+      userId,
+      except: operationId,
+    });
+    if (inTheWay !== undefined) return inTheWay;
   }
   return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
 }

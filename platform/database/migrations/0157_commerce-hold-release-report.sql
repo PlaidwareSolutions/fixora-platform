@@ -1,4 +1,4 @@
--- 0155_commerce-hold-release-report.sql (G-COM-004-1, step 2)
+-- 0157_commerce-hold-release-report.sql (G-COM-004-1, step 2)
 -- owner: commerce
 --
 -- Commerce's record of a verified payment webhook accepts a report that a card hold ended without a

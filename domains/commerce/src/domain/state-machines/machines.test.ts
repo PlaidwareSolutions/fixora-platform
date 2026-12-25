@@ -46,6 +46,7 @@ import {
   requestCapture,
   retryDeclinedCapture,
   resolveDispute,
+  retryDeclinedRefund,
 } from './payment-operations.js';
 import {
   confirmPayoutPaid,
@@ -56,6 +57,7 @@ import {
   requestPayoutRelease,
   retryPayoutRelease,
   failReleasedPayout,
+  startPayoutAgain,
 } from './payout-operations.js';
 import { amendmentEdges, edgesOf, specificationEdges } from './spec-states.test-support.js';
 import {
@@ -416,6 +418,7 @@ const PLANNED_CHILD_STATES = {
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   resolveDispute: ['DISPUTED'],
   retryDeclinedCapture: ['CAPTURE_PENDING'],
+  retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
 describe('operations that move no state run only in their states', () => {
@@ -462,6 +465,20 @@ describe('operations that move no state run only in their states', () => {
           doubtClosedByActor: false,
         },
         now: authorization(1).authorizedAt,
+      }),
+    retryDeclinedRefund: (p) =>
+      retryDeclinedRefund(p, {
+        actor: STAFF,
+        captures: [capture()],
+        refunds: [refund(usd(1_000n))],
+        refundId: refund(usd(1_000n)).id,
+        standing: {
+          declineProven: true,
+          paidReported: false,
+          otherItemOpen: false,
+          conflictClosedByActor: false,
+        },
+        requestedAt: NOW,
       }),
   };
 
@@ -518,5 +535,21 @@ describe('operations that move no state run only in their states', () => {
         ),
       ).toEqual({ code: 'COMMERCE_ACTOR_NOT_PERMITTED' });
     }
+  });
+});
+
+describe('G-COM-005-9 (C, D): a payout is started again', () => {
+  const input = { actor: STAFF, facts: favourable(), rule: RULE, now: NOW };
+
+  test('it stays RELEASE_PENDING, moves its version and records no transition', () => {
+    const result = startPayoutAgain(payout('RELEASE_PENDING'), input);
+    expect(result.transitions).toEqual([]);
+    expect(result.change).toMatchObject({ from: 'RELEASE_PENDING', state: 'RELEASE_PENDING' });
+  });
+
+  test('refused when the provider gave it a reference: it made a payout', () => {
+    expect(() =>
+      startPayoutAgain(payout('RELEASE_PENDING', { providerPayoutReference: 'po_1' }), input),
+    ).toThrow(expect.objectContaining({ details: { precondition: 'EARLIER_REQUEST_UNDECIDED' } }));
   });
 });

@@ -1,7 +1,7 @@
-# G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 built, not merged)
+# G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 merged)
 
 **Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
-**Step 1:** built in pull request #753, not merged (`docs/implementation/G-COM-004-1-step-1-plan.md`). Step 2 is built, not merged (section 3). Steps 3 and 4 are not built.
+**Step 1:** merged in pull request #753 (`docs/implementation/G-COM-004-1-step-1-plan.md`). Step 2 is built, not merged (section 3). Steps 3 and 4 are not built.
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 
@@ -54,10 +54,10 @@ Step 3 is deployed after step 1 is live, and every screen that reads the payment
 
 Step 2 has two migrations, not one. The coordinator accepted the second before it was built; the author of this plan has no conflict with it for step 3.
 
-- **`0154_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
-- **`0155_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
+- **`0156_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
+- **`0157_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
 
-Both only widen: longer lists and one nullable column. They come after 0153 (G-COM-005-9, #814). If #795 merges first with its own 0154, they become 0155 and 0156: the numbers must have no gap.
+Both only widen: longer lists and one nullable column. They come after 0155 (#823). The numbers must have no gap, so the final ones are given at the merge.
 
 ### Step 2 as built
 
@@ -95,7 +95,7 @@ Both only widen: longer lists and one nullable column. They come after 0153 (G-C
 
 | Order | What | Why |
 | --- | --- | --- |
-| 1 | Migrations 0154 and 0155 | The new code reads the new column on every payment call |
+| 1 | Migrations 0156 and 0157 | The new code reads the new column on every payment call |
 | 2 | `fixora-worker` of step 2 | An older worker cannot read the new subject. Its sweep fails on the report and marks it as waiting for a person (`SWEEP_FAILED`) for good: a later worker does not take it up |
 | 3 | `fixora-api` of step 2 | It holds both the Stripe mapping and the code that stores the report, so neither is live without the other |
 | 4 | The Stripe endpoint is subscribed to `payment_intent.canceled` (the mapping list has it since #838) | Reports of a release are read only from row 3 on. Reports without a Fixora key are read since #838 |
