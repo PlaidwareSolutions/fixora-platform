@@ -62,7 +62,7 @@ import {
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   type PayoutCreationRun,
   type PayoutCreationSummary,
-  createCapturePayoutsSweep,
+  createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
@@ -770,8 +770,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
-      createCapturePayouts: (run?: PayoutCreationRun) =>
-        createCapturePayoutsSweep(payoutRuntime, run),
+      createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
