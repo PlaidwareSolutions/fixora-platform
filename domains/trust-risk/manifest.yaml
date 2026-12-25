@@ -89,6 +89,8 @@ operations:
     - ListClaims
     # Amendment 2026-12-01 (FIX-RISK-011)
     - GetFraudSignals
+    # Amendment 2026-12-24 (G-COM-004-3)
+    - GetOpenClaimState
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation

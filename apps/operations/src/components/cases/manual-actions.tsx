@@ -30,6 +30,7 @@ import { isListed } from '../../lib/reason-codes';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { SupportReference } from './case-notice';
 import { shortRef, when } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
 import type { CaseContext } from './case-forms';
@@ -351,9 +352,14 @@ export function ManualActionsSection({
       <h2 id="manual-actions-title">Manual actions</h2>
       {state.phase === 'loading' ? <p role="status">Reading the manual actions.</p> : null}
       {state.phase === 'failed' ? (
-        <p className="notice" role="status" data-testid="actions-failed">
+        <p
+          className="notice"
+          role="status"
+          data-testid="actions-failed"
+          data-refusal={state.refusal.id}
+        >
           {caseCopy(state.refusal.id).title}. The manual actions could not be read, so none is
-          offered.
+          offered. <SupportReference reference={state.refusal.reference} />
         </p>
       ) : null}
       {state.phase === 'ready' ? (

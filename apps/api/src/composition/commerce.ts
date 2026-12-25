@@ -6,6 +6,7 @@ import {
   type PayeeCompanyPort,
   type PaymentPartiesPort,
   type PayoutRiskPort,
+  type WorkOrderClaimsPort,
   type TechnicianWorkPort,
   composeCommerceApplication,
   payoutReleaseContextSchema,
@@ -24,6 +25,7 @@ import type {
 import type {
   DeclaredPolicyEntry,
   EligibilityBlockStateReader,
+  OpenClaimStateReader,
   TrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 
@@ -135,6 +137,16 @@ export function createPayoutRiskAdapter(reader: EligibilityBlockStateReader): Pa
   return Object.freeze({
     payeeBlockState: async (payeeOrganizationId: string) =>
       (await reader.stateOf({ subjects: [{ type: 'contractor', id: payeeOrganizationId }] })).state,
+  });
+}
+
+/**
+ * G-COM-004-3: Trust & Risk's own open-claim read of the work order, passed on as it answers. Only the
+ * literal `NONE` lets a payout through.
+ */
+export function createWorkOrderClaimsAdapter(reader: OpenClaimStateReader): WorkOrderClaimsPort {
+  return Object.freeze({
+    openClaimState: (workOrderId: string) => reader.stateOf(workOrderId),
   });
 }
 

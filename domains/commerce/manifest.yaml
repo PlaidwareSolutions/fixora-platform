@@ -144,6 +144,16 @@ ports:
     provider: trust-risk
     operation: GetPolicyVersion
     kind: query
+  # FIX-COM-002 Part 3 (P3-D3): the payee's risk hold
+  - port: PayoutRisk
+    provider: trust-risk
+    operation: GetEligibilityBlockState
+    kind: query
+  # G-COM-004-3: the work order's claims that are not closed
+  - port: WorkOrderClaims
+    provider: trust-risk
+    operation: GetOpenClaimState
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:
