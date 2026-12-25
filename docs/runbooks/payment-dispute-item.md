@@ -45,6 +45,8 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | `OTHER` | Refused. Ask the commerce lead |
 | A second dispute, a different outcome later, or a report Fixora could not record | Refused, **also after you close the item**. Ask the commerce lead (G-COM-005-5) |
 
+**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again. Whoever released it is refused. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
+
 **An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
