@@ -3945,6 +3945,65 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await alertsOf(s.payout.id)).toHaveLength(1);
       });
 
+      /** `write` runs while the payment is locked; the look starts before it is committed. */
+      const lookDuring = async (s: Seeded, write: (tx: Transaction) => Promise<unknown>) => {
+        let written: () => void = () => undefined;
+        const isWritten = new Promise<void>((resolve) => {
+          written = resolve;
+        });
+        let commit: () => void = () => undefined;
+        const mayCommit = new Promise<void>((resolve) => {
+          commit = resolve;
+        });
+        const other = inTx(async (tx) => {
+          await paymentRepository.lockPayment(tx, s.payout.paymentId);
+          await write(tx);
+          written();
+          await mayCommit;
+        });
+        await isWritten;
+        breakRule();
+        const looking = lookAt(120);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        commit();
+        await other;
+        return (await looking).outcomes;
+      };
+
+      test('another replica is just writing the item: the look waits for it and opens no second one', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        const outcomes = await lookDuring(s, (tx) =>
+          reconciliationRepository.createReconciliationItem(tx, {
+            kind: 'SWEEP_ADVANCE_FAILED',
+            paymentId: s.payout.paymentId,
+            payoutId: s.payout.id,
+            difference: usd(0n),
+            detectedAt: world.now,
+          }),
+        );
+        expect(outcomes).toMatchObject({ evaluation_failed: 1, evaluation_already_with_person: 1 });
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('the payout is held just as the look gives up on it: no item', async () => {
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        mendRule();
+        const outcomes = await lookDuring(s, (tx) =>
+          app.commands.evaluatePayoutEligibility(tx, {
+            actor: person(STAFF),
+            payoutId: s.payout.id,
+            expectedVersion: 1,
+          }),
+        );
+        expect(outcomes).toMatchObject({ evaluation_failed: 1, evaluation_already_evaluated: 1 });
+        expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+      });
+
       test('an item that could not be written is counted, leaves nothing, and is tried on the next look', async () => {
         const s = await favourable();
         breakRule();

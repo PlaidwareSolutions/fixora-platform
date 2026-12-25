@@ -709,3 +709,11 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: a payout evaluation that keeps failing reaches a person (FIX-COM-004; section 14)
+
+Recorded under the delegated authority of the engineering lead. Implementation record: `docs/implementation/FIX-COM-004-evaluation-alert-plan.md`. The text above is unchanged; this amendment adds to it.
+
+- **`EvaluatePayouts` now has an escalation.** When a payout cannot be evaluated five counted times in a row, at least 30 minutes apart, a person gets one open `SWEEP_ADVANCE_FAILED` item that names the payment and the payout.
+- **A look fails** when the evaluation throws, or when the only thing missing is an answer from Trust & Risk about a claim or a risk hold. A payout that waits for a known reason opens nothing.
+- **The item changes no payout.** It never releases, holds or sends money. The job keeps trying, and a later good evaluation leaves the item open for a person to close.

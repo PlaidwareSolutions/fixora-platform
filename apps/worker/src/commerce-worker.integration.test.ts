@@ -39,14 +39,22 @@ import { createConsumerRouter } from './consumers.js';
 
 /** What the worker composed Commerce with; the real composition runs unchanged. */
 type CommerceDeps = Parameters<(typeof CommerceApplicationModule)['composeCommerceApplication']>[0];
-const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[] }));
+const composedWith = vi.hoisted(() => ({
+  commerce: [] as unknown[],
+  /** What the payout evaluation answers instead of running, for the job's own reading of it. */
+  evaluated: undefined as unknown,
+}));
 vi.mock('@fixora/domain-commerce/application', async (original) => {
   const real = await original<typeof CommerceApplicationModule>();
   return {
     ...real,
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
-      return real.composeCommerceApplication(deps);
+      const app = real.composeCommerceApplication(deps);
+      const { evaluated } = composedWith;
+      if (evaluated === undefined) return app;
+      const evaluatePayouts = () => Promise.resolve(evaluated as never);
+      return { ...app, jobs: { ...app.jobs, evaluatePayouts } };
     },
   };
 });
@@ -372,6 +380,33 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     });
     expect(stopped.outcome).toBe('interrupted');
     expect(stopped.summary).toMatchObject({ evaluation_examined: 0 });
+  });
+
+  test('FIX-COM-004: an alert about a payout that could not be written makes the run partial', async () => {
+    const runWith = async (outcomes: Readonly<Record<string, number>>) => {
+      composedWith.evaluated = { examined: 1, outcomes, interrupted: false };
+      try {
+        const job = worker().reconcilePaymentsJob;
+        return await job.run({
+          signal: new AbortController().signal,
+          correlationId: randomUUID(),
+          runBoundMs: job.runBoundMs,
+          boundReached: () => false,
+        });
+      } finally {
+        composedWith.evaluated = undefined;
+      }
+    };
+    expect(await runWith({ evaluation_unanswered: 1, evaluation_handoff_failed: 1 })).toEqual({
+      outcome: 'partial',
+      summary: {
+        examined: 0,
+        evaluation_examined: 1,
+        evaluation_unanswered: 1,
+        evaluation_handoff_failed: 1,
+      },
+    });
+    expect((await runWith({ evaluation_unanswered: 1 })).outcome).toBe('succeeded');
   });
 
   test('G-COM-004-3: the payout evaluation asks Trust & Risk itself for the open claims of a work order', async () => {
