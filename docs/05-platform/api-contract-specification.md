@@ -732,3 +732,11 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **New routes.** `POST /api/v1/properties/{propertyId}/equipment-label-reads` (`readEquipmentLabel`) and `POST /api/v1/technician/work-orders/{workOrderId}/equipment-label-reads` (`readEquipmentLabelAsTechnician`), query `ExtractEquipmentIdentity` (Diagnosis & AI amendment A-55). Body exactly `{ purpose, photo_base64 }`. Counted by a rate limit wherever a reader is composed.
 - **Section 8, a key that does not replay.** For an operation that calls a provider and whose answer must not be kept, a route may declare that its `Idempotency-Key` is required and only refuses a second request while the first is running (`IDEMPOTENCY_REQUEST_IN_PROGRESS`, 409). Nothing is stored or replayed, a repeat runs again, and `IDEMPOTENCY_KEY_REUSED` is not published. The operation's description in the contract says so. Every other mutation keeps the replay rule.
 - **Checks before the body.** Such a route may be authorised and checked before its body is read, and only then may it accept a body above the general limit, to its own.
+
+# Amendment 2026-12-25: an operation that is sent once (FIX-DIAG-013 step 3)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-DIAG-013-plan.md`, decisions D-18 to D-23; Diagnosis & AI amendment A-56).
+
+- **`x-fixora-single-attempt: true`.** On an operation that takes an `Idempotency-Key` without replay and pays for each attempt. The shared client sends it once and `runCommand` never repeats it, whatever `attempts` asks: only the person repeats it. The linter refuses any other value, and the mark on an operation without a key.
+- **A bound on requests at once.** A route that calls a provider may bound how many of its requests run at once in one process. It is asked after the authorisation and the route's own check and before the body is read. A refusal is a retryable 503 of the owning domain.
+- **`listAiRollouts`** takes `purpose` and answers it; **`proposeAiRollout`** takes it; both default to `diagnosis`. A rollout answers its `purpose`. **`getAiCost`** gains `unanswered_calls` and `label_reading_cost_micro_usd`.

@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:contract": "vitest run --config vitest.contract.config.ts",
-    "load": "vitest run --config vitest.integration.config.ts load-journeys"
+    "load": "vitest run --config vitest.integration.config.ts load-journeys",
+    "measure:label-read": "vitest run --config vitest.integration.config.ts label-read-memory"
   },
   "dependencies": {
     "@fixora/domain-commerce": "workspace:*",
