@@ -64,6 +64,7 @@ export const intent = (overrides: Partial<Intent> = {}): Intent => ({
 
 export type Item = StaffPaymentResponse['reconciliation_items'][number];
 export const item = (overrides: Partial<Item> = {}): Item => ({
+  about: 'PAYMENT',
   id: ITEM_ID,
   kind: 'DISPUTE_OPENED',
   status: 'OPEN',
@@ -90,6 +91,7 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
     created_at: AT,
     release_requests: [],
     way_out: null,
+    stuck_step: null,
     unmatched_dispute_open: false,
     ...overrides,
   };

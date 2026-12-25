@@ -84,6 +84,7 @@ describe('the analytics catalogue', () => {
         SOURCE,
         /reportAs=\{[^}]*\? '([a-z_]+)' : '[a-z_]+'\}/g,
         /reportAs=\{[^}]*\? '[a-z_]+' : '([a-z_]+)'\}/g,
+        /reportAs=\{[^}]*\? '([a-z_]+)' : kind\}/g,
       ),
       ...['release', 'retry'],
       ...['triage', 'investigate', 'propose', 'resolve', 'close'].map((s) => `complaint_${s}`),

@@ -317,7 +317,9 @@ recordRejectionPathChoice
 recordTechnicianFinding
 recordWarranty
 recordWorkTask
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion

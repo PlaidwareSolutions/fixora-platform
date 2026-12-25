@@ -1,0 +1,103 @@
+# Payment provider outage
+
+**Owner:** commerce with platform (FIX-PROD-006). **Record:** `docs/implementation/FIX-PROD-006-plan.md`,
+section 7. **Applies to:** an environment with `PAYMENT_PROVIDER=stripe`. **There is none today:** every
+environment is set to `unselected`, no live provider is connected, live keys are refused in every
+environment, and paying contractors is withheld by code (`DEPLOYED_PAYOUTS`). This guide says what the
+merged code would do. **Last drilled:** never (FIX-PROD-004). **Escalation:** the commerce on-call role;
+person not named (FD-15, OD-W11-09).
+
+Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
+
+## Symptom
+
+A homeowner cannot enter a card, or a hold, a higher hold, a charge, a refund or a payout does not finish.
+Everything that needs no payment call keeps working.
+
+`COMMERCE_PROVIDER_NOT_CONFIGURED` is **not** an outage: no provider is selected in that environment.
+
+## The one rule
+
+**Never do the same thing a second time by another way:** no second charge, refund or payout at the
+provider's own site, and no payment to a contractor outside Fixora. A request without an answer may still
+have moved the money.
+
+Fixora keeps to the same rule. It writes each request down before it sends it, and nothing sends a money
+request again on its own.
+
+## Detection
+
+| Signal | Meaning |
+| --- | --- |
+| 503 `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE`; log `commerce: a payment entry was not made` | the card form could not be opened; no money moved |
+| Open item `PROVIDER_NOT_APPLIED` | the provider did not take the request: it was too busy (429), it could not be reached, or it refused |
+| Open item `PROVIDER_OUTCOME_UNKNOWN` | **nobody knows** whether the money moved: a timeout, a connection lost after sending, or an answer Fixora cannot read |
+| Open item `PROVIDER_CALL_NOT_SENT` | the request was held back or never went out |
+| Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A lasting `PROVIDER_REJECTED` points at a wrong or withdrawn key |
+| Log `commerce reconcile-payments: intents were not advanced`, `commerce reconcile-provider-facts: facts or calls await a person` | the jobs that look after unfinished requests found some they could not finish |
+| `commerce.commands{operation,result,error_code}` | the command counter (`debug` log only until a vendor is chosen) |
+| The provider's public status page | provider |
+| Alert | **none yet**: no payment signal has a threshold (PAY-OUT-3 below) |
+
+Staff see the open items on the payment pages of the Operations app (`listReconciliationItems`).
+
+## First five minutes
+
+1. Is it the provider (status page, every request failing) or Fixora (one payment, or
+   `PROVIDER_REJECTED` everywhere)?
+2. Check that `/health/ready` is 200 and that `fixora-worker` runs: its jobs find the unfinished requests.
+3. Note the UTC start time.
+4. Tell the staff who handle payments the one rule above. Close no item yet: closing one can let staff
+   send money again.
+
+## What Fixora does by itself
+
+- **A request that never finished** (for example the API stopped in between): after 10 minutes a job that
+  runs every 5 minutes applies the recorded answer, or opens an item for a person. It sends nothing.
+- **An unclear hold, higher hold, charge or refund:** the worker asks the provider what happened, at most 3
+  times, an hour apart. It never sends the request again. What it finds still needs a person to confirm.
+  It does not ask about payouts.
+- **The provider's own reports** (webhooks) that arrive late are recorded once each. Stripe repeats them
+  for up to 3 days. For older ones see `payment-webhook-resend.md`.
+
+## Steps
+
+1. **Provider down or busy:** wait. Then work through the open items, oldest first, with the table below.
+2. **A key was withdrawn or is wrong:** **[owner]** sets the right value in the service's variables
+   (`deploy/railway/README.md`); never in the repository.
+3. **Do not set `PAYMENT_PROVIDER` back to `unselected` to stop the errors.** The address for the
+   provider's reports then disappears, and a report is lost for Fixora once the provider stops repeating it.
+4. **Provider back:** for each item, look at the payment at the provider first, then act in Fixora.
+
+| What was asked | The provider did not take it | Nobody knows |
+| --- | --- | --- |
+| Card form | The homeowner tries again | The homeowner tries again. If their customer record at the provider is unclear, the answer is `COMMERCE_PAYMENT_ENTRY_HELD`: tell the commerce lead |
+| Hold | The payment ends and the homeowner may enter a card again. After two such holds on one booking, staff look first and close the items | Ask the provider for the answer (`reconcilePayment`, `READ`), then confirm it (`CONFIRM`) |
+| Higher hold, charge, refund | `READ` sends the same request again under the same number. If the provider refused it for good, `READ` sends nothing: a charge can be tried again (`retryDeclinedCapture`), a refund or higher hold asked for again. A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. `READ` does not send an unclear request again |
+| Payout | A second staff member may send the same payout again within 23 hours of the first request (`repeatPayoutRelease`). See `payment-dispute-item.md` | `reconcilePayout`, `READ`, then `CONFIRM`. Never pay the contractor another way |
+
+5. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
+   the provider and tell the commerce lead.
+6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
+   make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
+
+## Verification
+
+New card forms open and new requests finish; no new `PROVIDER_NOT_APPLIED` or `PROVIDER_OUTCOME_UNKNOWN`
+item appears; a person has looked at every item from the outage; for each payment touched, the amounts at
+the provider and in Fixora are the same.
+
+## Customers
+
+A homeowner who cannot enter a card is asked to try again. Fixora sends no message about an outage.
+**[owner]** decides whether and how homeowners and contractors are told; a legal
+statement is worded with counsel (OD-W11-14).
+
+## Open for the owner
+
+| Name | What is open |
+| --- | --- |
+| PAY-OUT-1 | Who is called (FD-15, OD-W11-09) |
+| PAY-OUT-2 | Whether new bookings or jobs go on while no card can be held. Nothing stops them today |
+| PAY-OUT-3 | From when an alert is raised. OD-W11-22 sets no threshold |
+| PAY-OUT-4 | What homeowners and contractors are told, and after how long (with OD-W11-14) |
