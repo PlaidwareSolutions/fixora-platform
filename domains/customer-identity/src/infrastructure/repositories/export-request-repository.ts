@@ -17,6 +17,9 @@ export const EXPORT_REQUEST_STATES = Object.freeze([
 ] as const);
 export type ExportRequestState = (typeof EXPORT_REQUEST_STATES)[number];
 
+/** What a contributing domain is told about an export (`sectionState`). */
+export type ExportSectionState = 'open' | 'ready' | 'closed';
+
 export interface ExportRequest {
   readonly id: string;
   readonly userId: string;
@@ -130,6 +133,28 @@ export const exportRequestRepository = Object.freeze({
       [id],
     );
     return first(result.rows);
+  },
+
+  /**
+   * Whether a contributing domain may write its section (G-PROD-004-1): `open` while the export is being
+   * collected, `ready` once the bundle holds every section, `closed` when it failed, expired, does not
+   * exist or its person is erased. The row is locked `FOR SHARE` until the caller's transaction ends: an
+   * erasure fails the person's open requests (`failOpenForUser`), so it waits for a section being marked,
+   * and a section marked after it sees `closed`.
+   */
+  async sectionState(tx: Transaction, id: string): Promise<ExportSectionState> {
+    assertTransaction(tx, 'ExportRequestRepository.sectionState');
+    assertUuid(id, 'ExportRequestRepository.sectionState', 'id');
+    const result = await tx.query<QueryRow & { state: ExportRequestState; erased_at: Date | null }>(
+      `SELECT r.state, u.erased_at FROM identity.export_requests r
+         JOIN identity.users u ON u.id = r.user_id WHERE r.id = $1 FOR SHARE OF r`,
+      [id],
+    );
+    const row = result.rows[0];
+    // no row at all reads as closed too
+    if (row?.erased_at !== null) return 'closed';
+    if (row.state === 'READY') return 'ready';
+    return row.state === 'REQUESTED' || row.state === 'PREPARING' ? 'open' : 'closed';
   },
 
   /** Open requests, oldest first, for the preparation job (not locked). */

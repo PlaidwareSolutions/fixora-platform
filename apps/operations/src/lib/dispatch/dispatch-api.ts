@@ -3,6 +3,7 @@ import {
   type ApiResult,
   type AssignTechnicianResponse,
   type DispatchExceptionsResponse,
+  type DispatchRequestResponse,
   type Intent,
   type MatchCandidatesResponse,
   type MatchingResponse,
@@ -56,11 +57,20 @@ const readWith = <T>(
   send: (correlationId: string) => Promise<ApiResult<T>>,
 ): Promise<DispatchResult<T>> => readCall(deps, send, dispatchRefusalOf);
 
-/** The open exceptions: at most 50, oldest state change first, no paging (G-OPSW-006-2). */
+/** The open exceptions: at most 50, oldest state change first, no paging. */
 export const readExceptions = (
   deps: DispatchDeps,
 ): Promise<DispatchResult<DispatchExceptionsResponse>> =>
   readWith(deps, (correlationId) => deps.api.call('listOpenDispatchExceptions', { correlationId }));
+
+/** One request in any state, listed or not: the workbench's only source of state and version. */
+export const readRequest = (
+  deps: DispatchDeps,
+  requestId: string,
+): Promise<DispatchResult<DispatchRequestResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('getDispatchRequest', { params: { requestId }, correlationId }),
+  );
 
 export const readCandidates = (
   deps: DispatchDeps,

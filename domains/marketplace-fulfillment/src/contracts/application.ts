@@ -101,6 +101,7 @@ import {
   gatherHomeownerVisit,
   gatherTechnicianVisit,
   getAssignment,
+  getDispatchRequest,
   getJobOffer,
   getMatchCandidates,
   getServiceRequest,
@@ -462,6 +463,8 @@ export interface FulfillmentApplication {
      */
     readonly getBookingOffer: (input: BookingOfferInput) => Promise<BookingOfferDto | null>;
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
+    /** FIX-OPSW-006: one request in any state, the fields of an exceptions entry (G-OPSW-006-2). */
+    readonly getDispatchRequest: (requestId: string) => ReturnType<typeof getDispatchRequest>;
     // Part B: each takes the signed-in user, never a technician id from a body (guard G-10)
     readonly getJobOffer: (userId: string, offerId: string) => ReturnType<typeof getJobOffer>;
     /** FIX-FUL-007 review M1: `scope` names the organizations the caller is authorised in, per technician row. */
@@ -648,6 +651,7 @@ export function composeFulfillmentApplication(
       read((tx) => listCaseServiceRequests(runtime, tx, diagnosticCaseId, propertyId, userId)),
     getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
+    getDispatchRequest: (requestId) => read((tx) => getDispatchRequest(runtime, tx, requestId)),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: async (userId, scope) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
