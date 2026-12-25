@@ -96,7 +96,7 @@ export const readWorkOrders = (
  * refusal is not an expired credential, so it is answered by the step-up (D-8), not by a renewal and
  * a resend.
  */
-const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
+export const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
   !(!answer.ok && answer.failure.kind === 'api' && answer.failure.code === RECENT_SIGN_IN_CODE) &&
   isExpiredAnswer(answer);
 

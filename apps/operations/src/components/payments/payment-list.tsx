@@ -1,15 +1,29 @@
 'use client';
 
-import type { ReconciliationItemListResponse } from '@fixora/api-client';
+import type {
+  ReconciliationItemListResponse,
+  RecoverPayeeAccountResponse,
+} from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { OPS_QUEUE_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { UNMATCHED_DISPUTE_CLOSE_EFFECT, beforeClosing, itemKind } from '../../lib/payments/labels';
+import {
+  companyItem,
+  companyOf,
+  isAboutCompany,
+  isLostCompanyAccount,
+} from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import { ACTION_KEY, isUnmatched } from '../../lib/payments/offer';
-import { closeUnmatchedItem, isUuid, unmatchedScope } from '../../lib/payments/payment-api';
+import {
+  closeUnmatchedItem,
+  isUuid,
+  recoverPayeeAccount,
+  unmatchedScope,
+} from '../../lib/payments/payment-api';
 import { useOpenItems, usePaymentCases, usePaymentDeps } from '../../lib/payments/use-payment-data';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
@@ -17,6 +31,7 @@ import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { QueueNotice } from '../queues/queue-notice';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { LostRecord } from './lost-record';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
@@ -28,12 +43,14 @@ import {
 } from './payment-forms';
 import { SecondFactorNeeded, useAnswers } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
+import { useSetupAddresses } from './setup-address';
 
 /**
  * The payment exceptions (FIX-OPSW-008 D-1): the open items Commerce holds for a person, the cases of
  * the payments queue, and a payment or payout by its identifier. It lists what the server lists, oldest
- * first; no priority or age is worked out. The one command here closes a report that matches no payment
- * (G-COM-004-9): there is no payment page it could be closed on.
+ * first; no priority or age is worked out. Two kinds of item are handled here, because no payment page
+ * has them: a report that matches no payment (G-COM-004-9) and a company's account whose answer from the
+ * provider was lost (G-COM-002-11 b).
  */
 
 const paymentHref = (id: string): string => `/ops/payments/${encodeURIComponent(id)}`;
@@ -41,10 +58,25 @@ const payoutHref = (id: string): string => `/ops/payments/payouts/${encodeURICom
 
 type OpenItem = ReconciliationItemListResponse['items'][number];
 
+const companyHref = (id: string): string => `/ops/credentials/companies/${encodeURIComponent(id)}`;
+
+const labelOf = (item: OpenItem): string =>
+  (isAboutCompany(item) ? companyItem(item.kind) : itemKind(item.kind, item.payout_id !== null))
+    .label;
+
 const NO_PAYMENT = 'Tied to no payment.';
 
+const COMPANIES = 'Company accounts that need a person';
+
 /** What to do with an item that names neither a payment nor a payout. */
-function withoutPayment(item: OpenItem, mayClose: boolean): string {
+function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean): string {
+  const companyId = companyOf(item);
+  if (companyId !== undefined) {
+    const company = `About company ${shortRef(companyId)}, not about a payment.`;
+    return mayClose || (mayOnboard && isLostCompanyAccount(item))
+      ? `${company} Handle it below, under “${COMPANIES}”.`
+      : `${company} Your account can see it, but not handle it.`;
+  }
   if (!isUnmatched(item))
     return `${NO_PAYMENT} It cannot be handled here yet: tell the commerce lead.`;
   return mayClose
@@ -55,9 +87,11 @@ function withoutPayment(item: OpenItem, mayClose: boolean): string {
 export function ItemTable({
   data,
   mayClose = false,
+  mayOnboard = false,
 }: {
   readonly data: ReconciliationItemListResponse;
   readonly mayClose?: boolean;
+  readonly mayOnboard?: boolean;
 }) {
   if (data.items.length === 0) return <p data-testid="open-items-empty">No item is open.</p>;
   return (
@@ -75,7 +109,7 @@ export function ItemTable({
         <tbody>
           {data.items.map((item: OpenItem) => (
             <tr key={item.id} data-item={item.id}>
-              <th scope="row">{itemKind(item.kind, item.payout_id !== null).label}</th>
+              <th scope="row">{labelOf(item)}</th>
               <td>{when(item.detected_at)}</td>
               <td>{isNoAmount(item.difference) ? 'None' : amountText(item.difference)}</td>
               <td>
@@ -90,7 +124,7 @@ export function ItemTable({
                   </Link>
                 )}
                 {item.payment_id === null && item.payout_id === null
-                  ? withoutPayment(item, mayClose)
+                  ? withoutPayment(item, mayClose, mayOnboard)
                   : null}
               </td>
             </tr>
@@ -116,8 +150,9 @@ export function CloseUnmatchedForm({
   const id = `close-${item.id}`;
   const reason = useReason(unmatchedScope(item.id));
   const settled = useExceptionReport();
-  const text = itemKind(item.kind);
-  const before = beforeClosing(item);
+  const company = isAboutCompany(item);
+  const text = company ? companyItem(item.kind) : itemKind(item.kind);
+  const before = company ? text.before : beforeClosing(item);
   return (
     <PaymentCommand
       context={context}
@@ -159,6 +194,58 @@ function UnmatchedItem({
         {itemKind(item.kind).label}, opened {when(item.detected_at)}
       </summary>
       <CloseUnmatchedForm context={context} item={item} />
+    </details>
+  );
+}
+
+/** What can be done about one company's item: settle a lost answer, and close what has ended. */
+export function CompanyItem({
+  item,
+  companyId,
+  only,
+  context,
+  mayOnboard,
+  mayClose,
+  onRecorded,
+}: {
+  readonly item: OpenItem;
+  readonly companyId: string;
+  readonly only: boolean;
+  readonly context: PaymentContext;
+  readonly mayOnboard: boolean;
+  readonly mayClose: boolean;
+  readonly onRecorded: (answer: RecoverPayeeAccountResponse) => string;
+}) {
+  const [open] = useState(only);
+  return (
+    <details open={open} data-company-item={item.id}>
+      <summary>
+        {companyItem(item.kind).label}: company {shortRef(companyId)}, opened{' '}
+        {when(item.detected_at)}
+      </summary>
+      <p>
+        Company <code>{companyId}</code>.{' '}
+        <Link href={companyHref(companyId)}>Open company {shortRef(companyId)}</Link>
+      </p>
+      {mayOnboard && isLostCompanyAccount(item) ? (
+        <LostRecord
+          context={context}
+          subject="company"
+          id={item.id}
+          scope={`${unmatchedScope(item.id)}:lost`}
+          opened={item.detected_at}
+          send={(recovery, reason) =>
+            recoverPayeeAccount(context.deps, item.id, item.version, recovery, reason)
+          }
+          onRecorded={onRecorded}
+        />
+      ) : null}
+      {mayClose ? <CloseUnmatchedForm context={context} item={item} /> : null}
+      {mayClose && (mayOnboard || !isLostCompanyAccount(item)) ? null : (
+        <p className="hint" data-testid="not-your-action">
+          Some actions are not shown: your account cannot use them.
+        </p>
+      )}
     </details>
   );
 }
@@ -241,6 +328,7 @@ export function PaymentList() {
   const cases = usePaymentCases(queues);
   const deps = usePaymentDeps();
   const { blocked, done, notice, handlers } = useAnswers(items.refresh);
+  const { take, panels } = useSetupAddresses();
   const { reporter } = useServices();
 
   useEffect(() => {
@@ -255,6 +343,16 @@ export function PaymentList() {
 
   const { state } = items;
   const mayClose = permissions.includes(ACTION_KEY.close);
+  const mayOnboard = permissions.includes(ACTION_KEY.onboard);
+  const companies =
+    state.phase === 'ready' && (mayClose || mayOnboard)
+      ? state.data.items.flatMap((item) => {
+          const companyId = companyOf(item);
+          return companyId !== undefined && (mayClose || isLostCompanyAccount(item))
+            ? [{ item, companyId }]
+            : [];
+        })
+      : [];
   const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
   return (
@@ -289,37 +387,55 @@ export function PaymentList() {
         {state.phase === 'ready' ? (
           <>
             {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
-            <ItemTable data={state.data} mayClose={mayClose} />
+            <ItemTable data={state.data} mayClose={mayClose} mayOnboard={mayOnboard} />
           </>
         ) : null}
       </section>
-      {unmatched.length === 0 && done === null && notice === null ? null : (
-        <section aria-labelledby="unmatched-title" data-section="actions">
-          <h2 id="unmatched-title">Reports that match no payment</h2>
-          {done}
-          {notice}
-          {unmatched.length > 0 ? (
-            <p>
-              The provider reported money that Fixora cannot tie to a payment. Look it up at the
-              provider first.
-            </p>
-          ) : null}
-          {deps === undefined ? null : (
-            <ShellContext.Provider
-              value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
-            >
-              {unmatched.map((item) => (
-                <UnmatchedItem
-                  key={item.id}
-                  item={item}
-                  only={unmatched.length === 1}
-                  context={{ ...handlers, deps }}
-                />
-              ))}
-            </ShellContext.Provider>
-          )}
-        </section>
-      )}
+      <div data-section="actions">
+        {done}
+        {notice}
+        {panels}
+        {deps === undefined ? null : (
+          <ShellContext.Provider
+            value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
+          >
+            {companies.length === 0 ? null : (
+              <section aria-labelledby="companies-title" data-section="companies">
+                <h2 id="companies-title">{COMPANIES}</h2>
+                {companies.map(({ item, companyId }) => (
+                  <CompanyItem
+                    key={item.id}
+                    item={item}
+                    companyId={companyId}
+                    only={companies.length === 1}
+                    context={{ ...handlers, deps }}
+                    mayOnboard={mayOnboard}
+                    mayClose={mayClose}
+                    onRecorded={take}
+                  />
+                ))}
+              </section>
+            )}
+            {unmatched.length === 0 ? null : (
+              <section aria-labelledby="unmatched-title" data-section="unmatched">
+                <h2 id="unmatched-title">Reports that match no payment</h2>
+                <p>
+                  The provider reported money that Fixora cannot tie to a payment. Look it up at the
+                  provider first.
+                </p>
+                {unmatched.map((item) => (
+                  <UnmatchedItem
+                    key={item.id}
+                    item={item}
+                    only={unmatched.length === 1}
+                    context={{ ...handlers, deps }}
+                  />
+                ))}
+              </section>
+            )}
+          </ShellContext.Provider>
+        )}
+      </div>
       <section aria-labelledby="payment-cases-title" data-section="payment-cases">
         <h2 id="payment-cases-title">Cases about failed charges and payouts</h2>
         {queues ? (

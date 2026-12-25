@@ -1132,6 +1132,18 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **Placeholder (as built).** `way_out` is null for such a payout. It is the next staff button; no owner question.
 - **The same for reading a stuck payout.** Staff can read and confirm such a payout through `ReconcilePayout` (#823), and the page offers no button for it either.
 
+### G-OPSW-008-8 The payment read does not say what an open item is about (lead; Commerce; raised by the screen for lost records)
+
+- **Gap.** An item about a homeowner's lost customer record looks like any other item with an unknown outcome in `getPaymentAsStaff`. The page takes it for one when nothing was ever asked about the payment. A record lost on a payment that has an older request gets no buttons.
+- **What would close it.** The item says what it is about, as the list already names the company of an onboarding item.
+- **Placeholder (as built).** The rule above. When it is wrong the server refuses in words (`NOT_RECOVERABLE`), and nothing changes.
+
+### G-OPSW-008-9 After 23 hours an answered or untaken record request has no way out (lead; Commerce; raised by the screen for lost records)
+
+- **Gap.** `LOOK` can answer `ANSWERED` or `NOT_TAKEN`. Only `REPEAT` or `CONFIRM` then stores the answer or ends the request. `REPEAT` is refused after 23 hours, also when it would send nothing, and `CONFIRM` needs a `provider_created_at` that these two answers do not carry. The item cannot be closed either (`INTENT_OPEN`).
+- **What would close it.** `CONFIRM` without a time when the request already has its answer, or no window check for such a repeat.
+- **Placeholder (as built).** The page says that it is too late and sends staff to the commerce lead. It never makes up a time.
+
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
 Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.

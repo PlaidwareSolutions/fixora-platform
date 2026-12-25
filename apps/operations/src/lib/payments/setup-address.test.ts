@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+
+import { COMPANY_ID, ITEM_ID } from './fixtures';
+import { setupAddressOf } from './setup-address';
+
+/** The setup address is read only from a stored repeat, and only when it is a plain https address (L-6). */
+const answer = (url: string | null, result: 'RECORDED' | 'STILL_UNCLEAR' = 'RECORDED') => ({
+  payee_organization_id: COMPANY_ID,
+  reconciliation_item_id: ITEM_ID,
+  result,
+  provider_created_at: null,
+  onboarding: url === null ? null : { url, valid_until: '2026-12-25T11:00:00.000Z' },
+});
+
+describe('the setup address of a company', () => {
+  it('is taken as the server sent it, with its company and its end', () => {
+    expect(setupAddressOf(answer('https://setup.example.test/s/abc?x=1#y'))).toEqual({
+      companyId: COMPANY_ID,
+      address: 'https://setup.example.test/s/abc?x=1#y',
+      validUntil: '2026-12-25T11:00:00.000Z',
+    });
+  });
+
+  it.each([
+    null,
+    '',
+    'setup.example.test/s/abc',
+    'http://setup.example.test/s/abc',
+    'javascript:alert(1)',
+    'https://user:word@setup.example.test/',
+  ])('%s is no address to hand over', (url) => {
+    expect(setupAddressOf(answer(url))).toBeUndefined();
+  });
+
+  it('comes with a stored account only', () => {
+    expect(setupAddressOf(answer('https://setup.example.test/s', 'STILL_UNCLEAR'))).toBeUndefined();
+  });
+});
