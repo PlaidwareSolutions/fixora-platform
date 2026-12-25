@@ -14,6 +14,7 @@ import {
   attemptAuthorize,
   attemptCreate,
   attemptEntry,
+  attemptRaise,
   createdTarget,
   stillUnsettled,
 } from '../../lib/payment/commands';
@@ -35,6 +36,7 @@ import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { EntryUnavailable, type OpenEntry, PaymentEntry } from './payment-entry';
 import {
+  HoldRaiseSection,
   type Notice,
   NoticeView,
   NotForRelease,
@@ -81,6 +83,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   >(undefined);
   // Part 2 (P2-6): card entry asked for a recent sign-in; the person opens it again afterwards
   const [entryStepUp, setEntryStepUp] = useState<Target | undefined>(undefined);
+  // H-5: the raise asked for a recent sign-in; nothing is kept but which payment and version
+  const [raiseStepUp, setRaiseStepUp] = useState<Target | undefined>(undefined);
   // after a stale sign-in: the entered reference, kept in memory to send once more (ADR-0014)
   const [stepUp, setStepUp] = useState<
     | {
@@ -114,6 +118,14 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
         reference: stepUp.reference,
       }))
       ? stepUp
+      : undefined;
+  const raise =
+    state.phase === 'success' && state.data.kind === 'payment' ? state.data.raise : null;
+  const raiseWaiting =
+    raiseStepUp !== undefined &&
+    raise?.paymentId === raiseStepUp.paymentId &&
+    raise.version === raiseStepUp.version
+      ? raiseStepUp
       : undefined;
 
   // Part 2 review MAJOR-1: the card provider's frames are allowed by the headers of the loaded
@@ -156,7 +168,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     !busy &&
     entering === undefined &&
     waiting === undefined &&
-    entryStepUp === undefined
+    entryStepUp === undefined &&
+    raiseWaiting === undefined
       ? refreshDelay(state.data, live !== undefined)
       : undefined;
   useEffect(() => {
@@ -322,6 +335,35 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     settle(result, { step: 'authorize', target, reference });
   }
 
+  /** H-5: asks for the raise the server states, at the version it states; no amount is sent. */
+  async function askRaise(target: Target): Promise<void> {
+    if (sending.current || entryOffer === 'unavailable') return;
+    sending.current = true;
+    setBusy(true);
+    setNotice(undefined);
+    const result = await attemptRaise(deps, target);
+    sending.current = false;
+    setBusy(false);
+    if (result.kind === 'step_up') {
+      setRaiseStepUp(target);
+      return;
+    }
+    setRaiseStepUp(undefined);
+    if (result.kind === 'accepted') {
+      setUnsettled(undefined);
+      setNotice({ kind: 'raise_sent' });
+      retry();
+      return;
+    }
+    if (result.kind === 'offline') {
+      setNotice({ kind: 'raise_offline' });
+      return;
+    }
+    settle(result, { step: 'raise', target });
+    // what Fixora offers changed meanwhile: show what it holds
+    if (result.kind === 'conflict') retry();
+  }
+
   function entered(result: EntryResult): void {
     const target = entering?.target;
     if (target === undefined) return;
@@ -353,6 +395,15 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       )}
+      {raiseWaiting === undefined ? null : (
+        <StepUp
+          step="raise"
+          busy={busy || status === 'session_expired'}
+          onResend={() => {
+            void askRaise(raiseWaiting);
+          }}
+        />
+      )}
       <NoticeView notice={shownNotice} />
       {data.kind === 'inactive' ? <PaymentInactive requestId={requestId} /> : null}
       {data.kind === 'none' ? <PaymentNoWorkOrder /> : null}
@@ -362,6 +413,16 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           <NotForRelease />
           <ScopeSection scope={data.scope} />
           <StatusSection payment={data.payment} stale={state.stale} onRetry={retry} />
+          {data.raise === null ? null : (
+            <HoldRaiseSection
+              standing={data.raise.standing}
+              offered={raiseWaiting === undefined && entryOffer !== 'unavailable'}
+              busy={busy || commands.pending !== undefined}
+              onAsk={() => {
+                if (data.raise !== null) void askRaise(data.raise);
+              }}
+            />
+          )}
           {entering === undefined && entryOffer === 'unavailable' && offerOf(data) !== 'none' ? (
             // MINOR-4: no card entry here, so nothing is offered and nothing is sent
             <EntryUnavailable />

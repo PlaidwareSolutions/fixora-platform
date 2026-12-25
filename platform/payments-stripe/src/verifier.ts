@@ -262,15 +262,20 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         echoOf(['capture'], true),
       );
     case 'payment_intent.canceled': {
-      // Fixora sends no cancellation, so one that carries a Fixora key is refused. The build that
-      // releases a hold (ADR-0023) must map its own here, or its release reads as an error
-      if (echoed !== null) throw invalid();
       const hold = reference(['pi']);
+      if (object.status !== 'canceled') throw invalid();
+      // ADR-0023 RH-10: with the release's key it is the report of that release, whatever the reason;
+      // `amount` is the hold the intent had, raises included. A key of another operation is refused
+      const release = echoOf(['releaseAuthorization'], true);
+      if (release !== null) {
+        return fact('AUTHORIZATION_RELEASE', 'CONFIRMED', hold, amountOf('amount'), release);
+      }
       // Stripe ended it: the 7 days passed. No rule says what follows (G-COM-006-1); a charge of it is
       // refused by Stripe, and that reaches a person
       if (ENDED_BY_STRIPE.has(object.cancellation_reason)) {
         return acknowledgedOnlyPayload('HOLD_ENDED_BY_PROVIDER');
       }
+      // somebody cancelled it at Stripe: without an amount no rule can apply it, so a person looks
       return fact('AUTHORIZATION', 'CONFIRMED', hold, null, null);
     }
     case 'refund.created':

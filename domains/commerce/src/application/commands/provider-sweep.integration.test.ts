@@ -364,6 +364,28 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     expect((await sweepLater(30)).outcomes).toEqual({});
   });
 
+  test('ADR-0023: a hold that expired by itself is kept and waits for a person; the payment does not move', async () => {
+    const job = seedJob(world);
+    const paymentId = await authorized(job);
+    const eventId = `evt_${randomUUID()}`;
+    // the hold's own reference and no key of Fixora's: never read as a release Fixora asked for
+    await deliver(eventId, {
+      subject: 'AUTHORIZATION_RELEASE',
+      outcome: 'CONFIRMED',
+      providerReference: 'pi_1',
+      amount: job.price,
+    });
+    expect((await sweepLater(5)).outcomes).toEqual({ fact_still_held: 1 });
+    expect((await sweepLater(11)).outcomes).toEqual({ fact_awaiting_still_held: 1 });
+    expect(await sweptOf(eventId)).toMatchObject({
+      restored_ask_kind: 'HELD',
+      outcome: 'AWAITING_PERSON',
+      awaiting_code: 'STILL_HELD',
+    });
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    expect((await sweepLater(30)).outcomes).toEqual({});
+  });
+
   test('the oldest fact first: a batch of one takes the earliest occurred_at', async () => {
     const newer = `evt_${randomUUID()}`;
     const older = `evt_${randomUUID()}`;
@@ -667,7 +689,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
 
   /** A fact Commerce kept before the echo flag existed (`ask_operation_echoed` NULL), with its receipt. */
   async function legacyFact(input: {
-    readonly subject: 'CAPTURE' | 'AUTHORIZATION';
+    readonly subject: 'CAPTURE' | 'AUTHORIZATION' | 'AUTHORIZATION_RELEASE';
     readonly reference: string;
     readonly operationId: string;
     readonly paymentId: string;
@@ -761,6 +783,35 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       restored_ask_kind: 'RECORDED',
       restored_operation_id: operationId,
       outcome: 'SETTLEMENT_CHECKED',
+    });
+  });
+
+  test('ADR-0023: a release kept without the flag (NULL) re-joins by its operation id, as a capture does', async () => {
+    const job = seedJob(world);
+    const paymentId = await authorized(job);
+    const hold = reference('pi');
+    const operationId = randomUUID();
+    fake.scripts.releaseAuthorization.script(answer('SUCCEEDED', hold, job.price.amountMinor));
+    await callPaymentProvider(
+      db(),
+      fake.providers,
+      {
+        operation: 'releaseAuthorization',
+        input: { operationId, authorizationReference: hold, amount: job.price },
+      },
+      { correlationId: 'test', cancellation: NEVER_CANCELLED },
+    );
+    const legacy = await legacyFact({
+      subject: 'AUTHORIZATION_RELEASE',
+      reference: hold,
+      operationId,
+      paymentId,
+      amount: job.price,
+    });
+    await sweepLater(11);
+    expect(await sweptOf(legacy)).toMatchObject({
+      restored_ask_kind: 'RECORDED',
+      restored_operation_id: operationId,
     });
   });
 

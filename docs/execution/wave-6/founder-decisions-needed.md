@@ -174,6 +174,15 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Blocks.** Release of FIX-HO-013 to real people.
 - **Recommendation.** Engineering holds all wording as server data marked "not for release", as the Wave 2 safety text and OD-W5-04 did.
 - **Placeholder until decided (fails closed).** Wording shown only in Development and Staging, marked not for release; no receipt is sent (Engagement is Wave 7).
+- **Drafts added 2026-12-25 for the owners and counsel (FIX-HO-013 H-5, raising the hold after a new total was approved).** Shown in Development and Staging only, marked not for release:
+  1. "You approved a new total. Your card still holds the earlier amount. You can ask the card provider to hold the new total. A hold is not a charge." Button: "Hold the new total".
+  2. "Fixora asked the card provider to hold the new total and has no final answer yet. This request never charges your card."
+  3. "Fixora has no confirmation that the new total is held. Nothing was charged." Button: "Try again".
+  4. "Fixora did not get a clear answer about holding the new total. A person at Fixora is checking it. This request never charges your card."
+  5. After the button: "Fixora asked the card provider to hold the new total. This page shows its answer once Fixora has it."
+  6. No connection: "This needs a connection, and nothing was sent. Connect, then try again."
+  7. The answer was lost: "Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the new total, ask again; the same request is never sent twice."
+  8. Old sign-in: "For your security, holding a new total needs a sign-in from the last 15 minutes. Sign in again, then ask once more."
 
 ### OD-W6-13 Disputes, chargebacks and the evidence Fixora may send (counsel; privacy)
 
@@ -375,6 +384,7 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 - **Options.** (A) An equal price carries the existing hold over to the new scope version (an authorization record with no provider call). (B) A lower price captures only the new price under the existing hold (needs OD-COM-001-01 option B or C). (C) The existing hold is released and a new hold is taken for the new price.
 - **Recommendation.** None on the money: (A) for an equal price is mechanical; a lower price is a commercial choice about a partial capture, which is the founder's.
 - **Placeholder until decided (fails closed).** The raised hold is refused (`COMMERCE_AMOUNT_NOT_ALLOWED`, `HOLD_NOT_RAISED`), so the capture is refused (`HOLD_NOT_CURRENT`) and the case reaches a person through the OD-W6-08 path.
+- **On the homeowner's page (2026-12-25, FIX-HO-013 H-5).** After such a change the payment page offers nothing and says nothing about it: `hold_raise` is null. The homeowner sees the earlier hold beside the new total.
 
 ### OD-COM-003-03 States the specification gives no exit or no source (founder, with counsel for disputes; raised by the FIX-COM-003 plan; links OD-W6-06, OD-W6-07, OD-W6-13, FD-11 F-6)
 
@@ -1120,6 +1130,14 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed. The payout is `FAILED`, but staff cannot retry it (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is about Ben's request and says nothing about Ana's. **Now:** no money can go out twice; the payout waits, and no command pays it. **What would settle it:** Stripe's own record of every payout named for that request, read by Fixora, showing that each one failed. **Likely remedy:** the read and confirm of G-COM-005-9 (pull request #823). It covers only a payout that is still `RELEASE_PENDING`, so it must also take a `FAILED` one in this state. Not a looser guard. **Deadline:** before live keys. Owner: the lead.
 
+### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
+
+Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
+
+### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
+
+Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
+
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
 Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
@@ -1159,7 +1177,7 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** a hold that lapses creates no fact; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.
 
-**Changed 2026-12-25 (FIX-COM-004 box 11; ADR-0021 amendment of that date).** The endpoint now reads the cancellation event. A hold that a person cancelled on Stripe's dashboard opens one item on its payment, and nothing moves. A hold that Stripe ended by itself is acknowledged only, so this entry stays open for it and for the rule that must follow both.
+**Changed 2026-12-25 (FIX-COM-004 box 11; ADR-0021 amendment of that date).** The endpoint now reads the cancellation event. A hold that a person cancelled on Stripe's dashboard opens one item on its payment, and nothing moves. A hold that Stripe ended by itself is acknowledged only, so this entry stays open for it and for the rule that must follow both. The port also has the subject `AUTHORIZATION_RELEASE` (G-COM-004-1 step 2, built, not merged): it is the report of a release Fixora asked for, by its key, and opens nothing.
 
 ### G-COM-006-2 The webhook receipt-marker window for Stripe (lead item; adopted under the owner's standing rule; raised by ADR-0021 SC-9 and the FIX-COM-006 Part 2 plan, P2-D12)
 

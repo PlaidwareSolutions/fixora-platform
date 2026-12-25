@@ -16846,7 +16846,7 @@ paths:
     post:
       operationId: overrideTechnicianAvailability
       summary: 'Set the availability of a technician'
-      description: 'SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Permission technician.availability.override, a staff route.'
+      description: "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission technician.availability.override, a staff route."
       security:
         - bearerAuth: []
       parameters:
@@ -16924,8 +16924,10 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+        - SUPPLY_DECIDER_SCOPE_UNKNOWN
         - SUPPLY_IDEMPOTENCY_MISMATCH
         - SUPPLY_REQUEST_INVALID
+        - SUPPLY_SELF_APPROVAL_REFUSED
         - SUPPLY_TECHNICIAN_NOT_FOUND
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
@@ -41029,7 +41031,7 @@ components:
         work_order_id: { type: string, format: uuid }
         payment:
           type: [object, 'null']
-          required: [id, state, version, state_changed_at]
+          required: [id, state, version, state_changed_at, hold_raise]
           additionalProperties: false
           properties:
             id: { type: string, format: uuid }
@@ -41049,6 +41051,10 @@ components:
                 ]
             version: { type: integer, minimum: 1 }
             state_changed_at: { type: string, format: date-time }
+            hold_raise:
+              description: 'Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.'
+              type: [string, 'null']
+              enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
