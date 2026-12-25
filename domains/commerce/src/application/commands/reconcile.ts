@@ -19,6 +19,7 @@ import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
+import { isLastSignOfStuckRequest } from './stuck-requests.js';
 import type { CustomerReferenceRuntime } from './held-asks.js';
 import {
   type CommandResult,
@@ -223,9 +224,11 @@ export async function reconcilePaymentCommand(
  * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
- * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), and one that shows another captured
- * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it). Staff,
- * two factors within 15 minutes (the route); never the payer, never a member of the payee company.
+ * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
+ * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
+ * item that shows a hold or a charge whose payment did not move (`REQUEST_STUCK`, FIX-COM-005 box 4).
+ * Staff, two factors within 15 minutes (the route); never the payer, never a member of the payee
+ * company.
  * `expected_version` is the item's version (the record that changes).
  */
 export interface ResolveReconciliationItemInput {
@@ -275,11 +278,13 @@ export async function resolveReconciliationItemCommand(
       intents.find((intent) => intent.reconciliationItemId === itemId)?.operationId ??
       (await runtime.reconciliation.operationOfItem(tx, itemId));
     let operationId: string | null = null;
+    let request: ProviderCallIntent | undefined;
     if (linkedOperation !== undefined) {
       const locked = await runtime.intents.lockIntent(tx, linkedOperation);
       if (locked?.paymentId === paymentId) {
         if (locked.resolution === null) throw notApplicable('INTENT_OPEN');
         operationId = locked.operationId;
+        request = locked;
       } else if (locked === undefined) {
         // PR #579 HIGH review, finding 2: an item a payout release's advance opened names the
         // release intent's operation; it is locked as that advance locks it, and an open one refuses
@@ -307,6 +312,12 @@ export async function resolveReconciliationItemCommand(
     if (item?.paymentId !== paymentId) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw notApplicable('RESOLVED');
+    if (
+      request !== undefined &&
+      (await isLastSignOfStuckRequest(runtime, tx, payment, request, item))
+    ) {
+      throw notApplicable('REQUEST_STUCK');
+    }
     // G-COM-005-9: no payout is set up while the amounts differ, so this item is all that shows it
     if (showsDifference(item) && (await differingCapture(runtime, tx, paymentId)) !== undefined) {
       throw notApplicable('AMOUNT_DIFFERS');
