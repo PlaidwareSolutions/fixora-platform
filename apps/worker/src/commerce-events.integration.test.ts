@@ -7,6 +7,7 @@ import {
   platformFeePolicy,
   refundPolicy,
 } from '@fixora/domain-commerce/application';
+import { COMMERCE_PUBLISHED_EVENTS } from '@fixora/domain-commerce/events';
 import type { EventEnvelope } from '@fixora/event-types';
 import { type Money, money } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
@@ -43,7 +44,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
  *   later tick publishes nothing again.
  *
  * The list comes from `contracts/events/registry.json`: a Commerce event registered later, or a new
- * version of one, fails here until it has a case. The provider is the scripted one; the other domains'
+ * version of one, fails here until it has a case, or is named in `NOT_PUBLISHED_YET` while Commerce
+ * does not publish it. The provider is the scripted one; the other domains'
  * reads are stand-ins; test amounts only.
  */
 const databaseUrl = (): string => {
@@ -398,7 +400,13 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
 
   const OPENED_AT = new Date(Date.now() - 60_000);
 
-  /** What causes each event. The keys must be the registry's Commerce events, no more and no fewer. */
+  /** Registered so that its readers go live first; the change that publishes it moves it to `CASES`. */
+  const NOT_PUBLISHED_YET = [
+    // G-COM-004-9 step 1 registered it; step 2 publishes it (`docs/implementation/G-COM-004-9-plan.md`)
+    'fixora.commerce.reconciliation_exception_created@2',
+  ];
+
+  /** What causes each event. The keys must be the events Commerce publishes, no more and no fewer. */
   const CASES: Readonly<Record<string, (s: Stage) => Promise<Change>>> = {
     'fixora.commerce.payment_created@1': (s) => Promise.resolve(s.create),
     'fixora.commerce.payment_authorized@1': async (s) => {
@@ -502,9 +510,12 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     throw new Error('the outbox never drained');
   };
 
-  test('every registered Commerce event has a case, and no case names another', () => {
-    expect(REGISTERED.length).toBeGreaterThan(0);
-    expect(Object.keys(CASES).sort()).toEqual([...REGISTERED].sort());
+  test('every published event has a case, and every registered one is published or named as not yet', () => {
+    const published = COMMERCE_PUBLISHED_EVENTS.map(
+      (event) => `${event.eventType}@${String(event.version)}`,
+    );
+    expect(Object.keys(CASES).sort()).toEqual(published.sort());
+    expect([...published, ...NOT_PUBLISHED_YET].sort()).toEqual([...REGISTERED].sort());
   });
 
   test.each(Object.keys(CASES))(
