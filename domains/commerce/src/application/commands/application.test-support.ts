@@ -272,6 +272,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
     serviceRequestId: job.serviceRequestId,
     payerUserId: job.payerUserId,
     payeeOrganizationId: job.payeeOrganizationId,
+    assignmentStanding: 'LIVE',
   });
   return job;
 }

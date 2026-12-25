@@ -23,7 +23,7 @@ import { type IdentityApi, type Principal, startIdentityApi } from './test-suppo
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
- * G-COM-002-21 (OD-COM-004-01): a payment may be created, held and charged through completion and
+ * G-COM-002-21 and G-COM-002-22 (OD-COM-004-01): a payment may be created, held and charged through completion and
  * customer review, with the REAL Fulfillment, where the completion ends the assignment. Over HTTP on
  * real PostgreSQL: the work order is made, priced and completed through the Service Execution routes,
  * and Fulfillment's own `WORK_COMPLETED` consumer takes the event the completion wrote to the outbox.
@@ -278,6 +278,40 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     return version;
   }
 
+  const confirmed = (reference: string) =>
+    succeed({
+      status: 'SUCCEEDED' as const,
+      providerReference: reference,
+      amount: money(12_550n, 'USD'),
+      occurredAt: new Date(),
+    });
+  async function holdFor(id: string, version: number, reference: string): Promise<void> {
+    fake.scripts.authorize.script(confirmed(reference));
+    ok(
+      await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
+        expected_version: version,
+        payment_method_reference: 'pm_test_1',
+      }),
+    );
+    await inState(id, 'AUTHORIZED');
+  }
+  async function holdOn(job: Job, reference: string): Promise<string> {
+    const { id, version } = paymentOf(ok(await createPayment(job)));
+    await holdFor(id, version, reference);
+    return id;
+  }
+  async function chargeFor(id: string, reference: string): Promise<void> {
+    const version = await inState(id, 'AUTHORIZED');
+    fake.scripts.capture.script(confirmed(reference));
+    ok(
+      await post('capturePaymentV2', `/manage/payments/${id}/capture/v2`, staff.principal, {
+        expected_version: version,
+        reason: 'the work is done',
+      }),
+    );
+    await inState(id, 'CAPTURED');
+  }
+
   /** Commerce's own job reads the card fee of the one new charge and sets up its payout. */
   async function setUpPayout(reference: string): Promise<void> {
     fake.scripts.getPaymentStatus.script(
@@ -337,11 +371,12 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     const property = await createPropertyCall(a(), owner.principal, owner.householdId);
     propertyId = String(property.data.property_id);
     await grantHousehold(a(), propertyId, owner.householdId);
+    await sql(
+      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, payee_organization_id, provider_customer_reference)
+       VALUES ($1, $2, $3, 'cus_fixture')`,
+      [owner.userId, fake.providers.provider, first.company.id],
+    );
     await activatePolicyVersion(a(), 'commerce.platform-fee', { feeRateBps: 1_000 });
-    await activatePolicyVersion(a(), 'commerce.payout-release', {
-      requireCustomerSignoff: false,
-      reviewPeriodSeconds: 0,
-    });
     await activatePolicyVersion(a(), 'service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -361,35 +396,9 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     const { id, version } = paymentOf(created);
     expect(await payeeOf(id)).toBe(first.company.id);
 
-    // the hold, of the approved price, on the account of that company
-    await sql(
-      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, payee_organization_id, provider_customer_reference)
-       VALUES ($1, $2, $3, 'cus_fixture')`,
-      [owner.userId, fake.providers.provider, first.company.id],
-    );
-    const confirmed = () =>
-      succeed({
-        status: 'SUCCEEDED' as const,
-        providerReference: 'pi_after_completion',
-        amount: money(12_550n, 'USD'),
-        occurredAt: new Date(),
-      });
-    fake.scripts.authorize.script(confirmed());
-    ok(
-      await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
-        expected_version: version,
-        payment_method_reference: 'pm_test_1',
-      }),
-    );
-    const held = await inState(id, 'AUTHORIZED');
-    fake.scripts.capture.script(confirmed());
-    ok(
-      await post('capturePaymentV2', `/manage/payments/${id}/capture/v2`, staff.principal, {
-        expected_version: held,
-        reason: 'the work is done',
-      }),
-    );
-    await inState(id, 'CAPTURED');
+    // the hold and the charge, of the approved price
+    await holdFor(id, version, 'pi_after_completion');
+    await chargeFor(id, 'pi_after_completion');
     expect(fake.sentInputs('authorize')).toHaveLength(1);
     expect(fake.sentInputs('capture')).toHaveLength(1);
     // the provider's card fee is read once for each charge, in order
@@ -461,9 +470,9 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     await complete(done);
     await cancel(done);
     expect(await endOf(done)).toEqual({ ended: true, end_reason: 'WORK_COMPLETED' });
-    const created = await createPayment(done);
-    expect(created.status, JSON.stringify(created.body)).toBe(201);
-    expect(await payeeOf(paymentOf(created).id)).toBe(first.company.id);
+    const id = await holdOn(done, 'pi_cancelled_after');
+    expect(await payeeOf(id)).toBe(first.company.id);
+    await chargeFor(id, 'pi_cancelled_after');
   }, 60_000);
 
   test('the same request repeated with its key after the takeover answers what was stored and creates no second payment', async () => {
@@ -480,56 +489,74 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     ).toHaveLength(1);
   }, 60_000);
 
-  // G-COM-002-22, OPEN: this states what happens today, not what is right. Its fix turns it round.
   test.each([
     ['staff take the job over', 'takeover'],
     ['the homeowner cancels the job', 'cancel'],
   ])(
-    'open gap G-COM-002-22: %s after the payment was created: it is still held and charged for the company that lost the job; the payout never becomes payable',
+    'G-COM-002-22: %s after the payment was created: a new hold and a charge are refused, nothing is written and nothing is sent',
     async (_, end) => {
-      const requestId = await newRequest();
-      const job = await pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));
-      const { id, version } = paymentOf(ok(await createPayment(job)));
-      await (end === 'takeover' ? takeOver(job) : cancel(job));
-      const moved = () =>
-        succeed({
-          status: 'SUCCEEDED' as const,
-          providerReference: `pi_${end}`,
-          amount: money(12_550n, 'USD'),
-          occurredAt: new Date(),
-        });
-      fake.scripts.authorize.script(moved());
-      ok(
-        await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
-          expected_version: version,
-          payment_method_reference: 'pm_test_1',
-        }),
+      const jobOf = async () => {
+        const requestId = await newRequest();
+        return pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));
+      };
+      const takeBack = (job: Job) => (end === 'takeover' ? takeOver(job) : cancel(job));
+      const refusal = {
+        status: 409,
+        code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+        reason: 'ASSIGNMENT_TAKEN_BACK',
+      };
+      const refusalOf = (response: {
+        status: number;
+        code?: string | undefined;
+        body: unknown;
+      }) => ({
+        status: response.status,
+        code: response.code,
+        reason: (response.body as { error?: { details?: { reason?: string } } }).error?.details
+          ?.reason,
+      });
+      const calls = () =>
+        (['createPaymentEntry', 'authorize', 'capture'] as const).map(
+          (method) => fake.scripts[method].callCount,
+        );
+      const rowOf = async (id: string) =>
+        (await sql('SELECT state, version FROM commerce.payments WHERE id = $1', [id]))[0];
+
+      // no hold yet: neither the card entry nor the hold
+      const unpaid = await jobOf();
+      const { id, version } = paymentOf(ok(await createPayment(unpaid)));
+      await takeBack(unpaid);
+      let before = calls();
+      const entry = await post(
+        'preparePaymentEntry',
+        `/payments/${id}/payment-entry`,
+        owner.principal,
       );
-      const held = await inState(id, 'AUTHORIZED');
-      fake.scripts.capture.script(moved());
-      ok(
-        await post('capturePaymentV2', `/manage/payments/${id}/capture/v2`, staff.principal, {
-          expected_version: held,
-          reason: 'pressed by mistake',
-        }),
+      expect(refusalOf(entry)).toEqual(refusal);
+      const hold = await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
+        expected_version: version,
+        payment_method_reference: 'pm_test_1',
+      });
+      expect(refusalOf(hold)).toEqual(refusal);
+      expect(calls()).toEqual(before);
+      expect(await rowOf(id)).toMatchObject({ state: 'CREATED' });
+
+      // a hold made while the company had the job stays as it is here; staff cannot charge it
+      const held = await jobOf();
+      const heldId = await holdOn(held, `pi_${end}`);
+      await takeBack(held);
+      before = calls();
+      const row = await rowOf(heldId);
+      const charge = await post(
+        'capturePaymentV2',
+        `/manage/payments/${heldId}/capture/v2`,
+        staff.principal,
+        { expected_version: row?.version, reason: 'pressed by mistake' },
       );
-      await inState(id, 'CAPTURED');
-      expect(await payeeOf(id)).toBe(first.company.id);
-      // the payout is set up, and never becomes payable: that needs the completion of this work order,
-      // which can no longer come
-      await setUpPayout(`pi_${end}`);
-      const payoutOf = () => payoutsOf(id);
-      const [payout] = await payoutOf();
-      expect(payout?.state).toBe('NOT_ELIGIBLE');
-      ok(
-        await post(
-          'evaluatePayoutEligibility',
-          `/manage/payouts/${payout?.id ?? ''}/evaluate`,
-          staff.principal,
-          { expected_version: payout?.version },
-        ),
-      );
-      expect((await payoutOf())[0]?.state).toBe('NOT_ELIGIBLE');
+      expect(refusalOf(charge)).toEqual(refusal);
+      expect(calls()).toEqual(before);
+      expect(await rowOf(heldId)).toEqual(row);
+      expect(row).toMatchObject({ state: 'AUTHORIZED' });
     },
     60_000,
   );

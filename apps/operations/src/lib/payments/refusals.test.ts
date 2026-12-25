@@ -113,6 +113,8 @@ describe('payment refusals (D-8)', () => {
     ),
     ...[
       'WORK_ORDER_UNKNOWN',
+      'ASSIGNMENT_TAKEN_BACK',
+      'ASSIGNMENT_END_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
       'PRICE_NOT_RECORDED',
       'CHANGE_PENDING',

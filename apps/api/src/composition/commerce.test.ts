@@ -69,24 +69,31 @@ describe('createPaymentPartiesAdapter', () => {
   };
 
   test.each([
-    ['a live assignment', null, null],
-    ['one ended by the completion', ended, 'WORK_COMPLETED'],
-  ])('%s names its company', async (_, endedAt, reason) => {
+    ['a live assignment', null, null, 'LIVE'],
+    ['one ended by the completion', ended, 'WORK_COMPLETED', 'COMPLETED'],
+  ])('%s names its company', async (_, endedAt, reason, assignmentStanding) => {
     const { asked, read } = partiesWith(endedAt, reason);
     expect(await read()).toEqual({
       serviceRequestId: 'request',
       payerUserId: 'payer',
       payeeOrganizationId: 'company',
+      assignmentStanding,
     });
     expect(asked).toEqual(['assignment']);
   });
 
-  test.each(['STAFF_TAKEOVER', 'REQUEST_CANCELLED', 'UNRECORDED', null])(
+  test.each([
+    ['STAFF_TAKEOVER', 'TAKEN_BACK'],
+    ['REQUEST_CANCELLED', 'TAKEN_BACK'],
+    ['UNRECORDED', 'UNKNOWN'],
+    [null, 'UNKNOWN'],
+  ])(
     'one ended by %s names nobody, and the payer is still known',
-    async (reason) => {
+    async (reason, assignmentStanding) => {
       expect(await partiesWith(ended, reason).read()).toMatchObject({
         payerUserId: 'payer',
         payeeOrganizationId: null,
+        assignmentStanding,
       });
     },
   );
@@ -94,6 +101,7 @@ describe('createPaymentPartiesAdapter', () => {
   test('an assignment of another request, and an unknown one, name nobody', async () => {
     expect(await partiesWith(null, null, 'another').read()).toMatchObject({
       payeeOrganizationId: null,
+      assignmentStanding: 'UNKNOWN',
     });
     const unknown = createPaymentPartiesAdapter({
       requestFacts: () => Promise.resolve({ requesterUserId: 'payer' }),
@@ -102,6 +110,7 @@ describe('createPaymentPartiesAdapter', () => {
     });
     expect(await unknown.partiesOfRequest('request', 'gone')).toMatchObject({
       payeeOrganizationId: null,
+      assignmentStanding: 'UNKNOWN',
     });
   });
 });

@@ -2,6 +2,7 @@ import type { Money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import type { AssignmentStanding } from '../commands/assignment-standing.js';
 
 /**
  * The ports Commerce declares (FIX-COM-002 plan D-7, D-8, D-11, D-12, D-22; ADR-0011 S2, S3, P1;
@@ -50,6 +51,8 @@ export interface PaymentParties {
   readonly serviceRequestId: string;
   readonly payerUserId: string;
   readonly payeeOrganizationId: string | null;
+  /** How the work order's own assignment stands: nothing new is held, raised or charged once it was taken back (G-COM-002-22). */
+  readonly assignmentStanding: AssignmentStanding;
 }
 
 export interface PaymentPartiesPort {

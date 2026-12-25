@@ -97,16 +97,18 @@ export function createPaymentPartiesAdapter(sources: PartiesSources): PaymentPar
     partiesOfRequest: async (serviceRequestId: string, assignmentId: string) => {
       const facts = await sources.requestFacts(serviceRequestId);
       if (facts === undefined) return null;
-      const assignment = await sources.assignmentContext(assignmentId);
+      const read = await sources.assignmentContext(assignmentId);
+      const assignment = read?.serviceRequestId === serviceRequestId ? read : undefined;
+      const assignmentStanding = assignmentStandingOf(assignment);
       const affiliation =
-        assignment?.serviceRequestId === serviceRequestId &&
-        isPayable(assignmentStandingOf(assignment))
+        assignment !== undefined && isPayable(assignmentStanding)
           ? await sources.supply.technicianAffiliation(assignment.technicianId)
           : null;
       return Object.freeze({
         serviceRequestId,
         payerUserId: facts.requesterUserId,
         payeeOrganizationId: affiliation?.contractorId ?? null,
+        assignmentStanding,
       });
     },
   });

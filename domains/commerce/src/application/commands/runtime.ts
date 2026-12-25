@@ -25,6 +25,7 @@ import {
 import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
 import type { ApprovedPrice, TransitionRecord } from '../../domain/state-machines/common.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import { type AssignmentStanding, isPayable } from './assignment-standing.js';
 import type {
   ApprovedScopePort,
   ApprovedScopeView,
@@ -32,6 +33,7 @@ import type {
   CommerceFact,
   CommercePolicyPort,
   OrganizationMembershipPort,
+  PaymentParties,
   PaymentPartiesPort,
   TransitionSink,
 } from '../ports/ports.js';
@@ -254,12 +256,64 @@ export function approvedPriceFrom(
   return Object.freeze({ scopeVersionId: view.current.scopeVersionId, amount: total });
 }
 
+/** Who pays and who is paid, read from the work order's own assignment. */
+export async function partiesOf(
+  runtime: CommerceRuntime,
+  scope: ApprovedScopeView,
+): Promise<PaymentParties | null> {
+  if (runtime.parties === undefined) throw portUnavailable();
+  try {
+    return await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+const standingOf = async (
+  runtime: CommerceRuntime,
+  scope: ApprovedScopeView,
+): Promise<AssignmentStanding> =>
+  (await partiesOf(runtime, scope))?.assignmentStanding ?? 'UNKNOWN';
+
+/**
+ * The approved price of a request that asks for NEW money: a card entry, a hold, a raise, a charge.
+ * G-COM-002-22: refused also once the job was taken back from the company of the payment, or when
+ * Commerce cannot tell how its assignment ended. A payment names its company for good, and its work
+ * order stays open after a takeover or a cancellation until another replaces it or staff close it.
+ * Reads, confirmations, refunds and the release of a hold never ask this.
+ */
 export async function approvedPriceOf(
   runtime: CommerceRuntime,
   workOrderId: string,
   currency?: string,
 ): Promise<ApprovedPrice> {
-  return approvedPriceFrom(await approvedScopeOf(runtime, workOrderId), currency);
+  const scope = await approvedScopeOf(runtime, workOrderId);
+  const price = approvedPriceFrom(scope, currency);
+  const standing = scope === undefined ? 'UNKNOWN' : await standingOf(runtime, scope);
+  if (isPayable(standing)) return price;
+  throw priceUnavailable(
+    standing === 'TAKEN_BACK' ? 'ASSIGNMENT_TAKEN_BACK' : 'ASSIGNMENT_END_UNKNOWN',
+  );
+}
+
+/**
+ * The same question just before a call is sent: `REFUSED` when the work order is cancelled or closed,
+ * or the job was taken back; `UNKNOWN` when anything it reads is missing, unreadable or not known.
+ */
+export async function mayStillAskFor(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+): Promise<'CHARGEABLE' | 'REFUSED' | 'UNKNOWN'> {
+  try {
+    const scope = await approvedScopeOf(runtime, workOrderId);
+    if (scope === undefined || !WORK_ORDER_STATES_KNOWN.has(scope.workOrderState)) return 'UNKNOWN';
+    if (WORK_ORDER_STATES_REFUSING_CHARGE.has(scope.workOrderState)) return 'REFUSED';
+    const standing = await standingOf(runtime, scope);
+    if (standing === 'TAKEN_BACK') return 'REFUSED';
+    return isPayable(standing) ? 'CHARGEABLE' : 'UNKNOWN';
+  } catch {
+    return 'UNKNOWN';
+  }
 }
 
 export async function organizationsOf(
