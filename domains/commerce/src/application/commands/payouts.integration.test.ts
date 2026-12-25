@@ -62,6 +62,7 @@ import {
   racedDatabase,
   usd,
 } from './application.test-support.js';
+import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
 /**
  * FIX-COM-002 Part 3 on a real PostgreSQL with the scripted provider (plan P3-3; OD-W6-07 option A,
@@ -337,6 +338,45 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(world.recorded).toEqual([]);
     });
 
+    // G-COM-004-3: a claim whose event never reached Commerce, as one opened before the consumers ran
+    test.each([
+      ['Trust & Risk knows an open claim Commerce never heard of', 'OPEN', 'CLAIM_OPEN'],
+      ['Trust & Risk cannot say', 'UNKNOWN', 'CLAIM_STATUS_UNKNOWN'],
+      ['the answer is not one of the three', 'none', 'CLAIM_STATUS_UNKNOWN'],
+      ['the read fails', 'throws', 'CLAIM_STATUS_UNKNOWN'],
+    ] as const)('%s: not eligible, nothing moves', async (_name, answer, reason) => {
+      const s = await favourable();
+      if (answer === 'throws') {
+        world.claims.get = () => {
+          throw new Error('decision pool closed');
+        };
+      } else world.claims.set(s.workOrderId, answer as never);
+      const result = await evaluate(s.payout.id);
+      expect(result.data.eligibility).toMatchObject({ eligible: false, reasons: [reason] });
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+    });
+
+    test("G-COM-004-3: Commerce's own hold counts even when Trust & Risk says there is no claim", async () => {
+      const s = await favourable();
+      await openClaim(s);
+      world.claims.set(s.workOrderId, 'NONE');
+      expect((await evaluate(s.payout.id)).data.eligibility?.reasons).toEqual(['CLAIM_OPEN']);
+    });
+
+    test('no claims port composed: the claim status is unknown, never clear', async () => {
+      const s = await favourable();
+      const bare = composeFor(db(), world, fake.providers, { noClaimsPort: true });
+      const current = await payoutNow(s.payout.id);
+      const result = await inTx((tx) =>
+        bare.commands.evaluatePayoutEligibility(tx, {
+          actor: person(STAFF),
+          payoutId: s.payout.id,
+          expectedVersion: current.version,
+        }),
+      );
+      expect(result.data.eligibility?.reasons).toEqual(['CLAIM_STATUS_UNKNOWN']);
+    });
+
     test('no risk port composed: the risk hold is unknown, never clear', async () => {
       const s = await favourable();
       const bare = composeFor(db(), world, fake.providers, { noRiskPort: true });
@@ -525,6 +565,53 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
+    test('FIX-COM-004 Part 4: a release replayed after its key was deleted pays nothing more', async () => {
+      const s = await held();
+      const version = (await payoutNow(s.payout.id)).version;
+      const ask = (expectedVersion: number) =>
+        inTx((tx) =>
+          app.commands.releasePayout(tx, {
+            actor: person(STAFF),
+            payoutId: s.payout.id,
+            expectedVersion,
+            reason: 'test release',
+          }),
+        );
+      fake.scripts.createPayout.script(
+        released('SUCCEEDED', 8_700n),
+        released('SUCCEEDED', 8_700n),
+      );
+      const followUp = followUpOf(await ask(version));
+      expect((await app.payoutCalls.advance(followUp)).kind).toBe('APPLIED');
+      const after = await payoutNow(s.payout.id);
+      // the retention job, 31 days on: every key of this domain is gone
+      const asOf = new Date(Date.now() + 31 * 86_400_000);
+      await inTx((tx) =>
+        COMMERCE_AGGREGATE_OPERATION_RETENTION.expire(tx, {
+          actor: { type: 'system', id: RETENTION_EXPIRY_ACTOR_ID },
+          asOf,
+          cutoff: new Date(asOf.getTime() - 30 * 86_400_000),
+          batchSize: 1000,
+        }),
+      );
+      expect(
+        await rows('SELECT 1 FROM commerce.aggregate_operations WHERE aggregate_id = $1', [
+          s.payout.id,
+        ]),
+      ).toEqual([]);
+      // the same request again; the same one naming today's version; the same operation again
+      expect((await appRejection(ask(version))).code).toBe('VERSION_CONFLICT');
+      expect((await appRejection(ask(after.version))).code).toBe(
+        'COMMERCE_INVALID_STATE_TRANSITION',
+      );
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'APPLIED',
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      expect(await payoutNow(s.payout.id)).toEqual(after);
+    });
+
     // PR #579 HIGH review, finding 1: the first send re-reads the rule and the facts just before it
     test('a claim opened after the release committed (its after-commit advance never ran): a replay sends nothing and opens one item', async () => {
       const s = await held();
@@ -565,12 +652,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     test.each([
       ['a dispute', 'dispute'],
       ['a risk hold', 'risk'],
+      ['a claim only Trust & Risk knows', 'claim'],
     ] as const)(
       '%s recorded after the release committed: the advance sends nothing',
       async (_n, what) => {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));
         if (what === 'dispute') await openDispute(s);
+        else if (what === 'claim') world.claims.set(s.workOrderId, 'OPEN');
         else world.risk.set(s.payeeOrganizationId, 'BLOCKED');
         fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
         expect(await app.payoutCalls.advance(followUp)).toMatchObject({
@@ -725,6 +814,55 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         [s.payout.id],
       );
       expect(items).toHaveLength(1);
+    });
+
+    // G-COM-004-3 review: no answer just before the send is not a reason to end the request
+    test.each([
+      ['no answer about claims', 'claim'],
+      ['no answer about a risk hold', 'risk'],
+    ] as const)(
+      '%s just before the send: nothing is sent, a person has one item, the request stays open and is sent once Trust & Risk answers',
+      async (_n, what) => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const answers = (known: boolean) => {
+          if (what === 'claim') world.claims.set(s.workOrderId, known ? 'NONE' : 'UNKNOWN');
+          else world.risk.set(s.payeeOrganizationId, known ? 'CLEAR' : 'UNKNOWN');
+        };
+        answers(false);
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        // asked twice while there is no answer: still nothing sent, and still one item
+        for (let n = 0; n < 2; n += 1) {
+          expect(await app.payoutCalls.advance(followUp, { noResend: true })).toMatchObject({
+            kind: 'RECONCILIATION',
+            reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+            resolved: false,
+          });
+        }
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(await intents(s.payout.id)).toEqual([expect.objectContaining({ resolution: null })]);
+        answers(true);
+        expect((await app.payoutCalls.advance(followUp, { noResend: true })).kind).toBe('APPLIED');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        expect(
+          await rows('SELECT id FROM commerce.reconciliation_items WHERE payout_id = $1', [
+            s.payout.id,
+          ]),
+        ).toHaveLength(1);
+      },
+    );
+
+    test('no answer about claims, and a dispute: the dispute decides, so the request is closed and nothing is sent', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      await openDispute(s);
+      world.claims.set(s.workOrderId, 'UNKNOWN');
+      expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(0);
     });
 
     // PR #579 HIGH review, finding 2: a payout item is not closed by hand while its intent is open
@@ -1562,6 +1700,188 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await retry(failed.s.payout.id)).outcome).toBe('changed');
         });
       }
+
+      // review MAJOR 1: "pending" is no result, but it names the payout the provider took
+      for (const subject of ['PAYOUT_RELEASE', 'PAYOUT_PAID'] as const) {
+        for (const settles of [undefined, true] as const) {
+          const how = `${subject}, ${settles === true ? 'settled first' : 'not settled'}`;
+          const failedFirst = async () => {
+            const call = await inFlight();
+            await deliver({
+              subject,
+              outcome: 'DECLINED',
+              providerReference: call.reference,
+              amountMinor: null,
+              operationId: call.operationId,
+              ...(settles === undefined ? {} : { settles }),
+            });
+            expect((await payoutNow(call.s.payout.id)).state).toBe('FAILED');
+            return call;
+          };
+
+          test(`a failed report, then a pending answer about ANOTHER payout (${how}): one item, and no retry`, async () => {
+            const call = await failedFirst();
+            await call.answer(finalAnswer('PENDING', `${call.reference}_other`));
+            expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
+            await expect(retry(call.s.payout.id)).rejects.toMatchObject(retryRefused);
+            expect((await payoutNow(call.s.payout.id)).state).toBe('FAILED');
+          });
+
+          test(`the same, landing after the retry committed (${how}): one item, and the retry sends nothing`, async () => {
+            const call = await failedFirst();
+            const again = followUpOf(await retry(call.s.payout.id));
+            await call.answer(finalAnswer('PENDING', `${call.reference}_other`));
+            expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
+            expect(await app.payoutCalls.advance(again)).toMatchObject({
+              reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+              resolved: true,
+            });
+            expect(fake.scripts.createPayout.callCount).toBe(0);
+          });
+
+          test(`a pending answer about the SAME payout (${how}) is the ordinary flow: no item, before or after the retry`, async () => {
+            const before = await failedFirst();
+            await before.answer(finalAnswer('PENDING', before.reference));
+            expect(await itemsOf(before.s.payout.id)).toEqual([]);
+            expect((await retry(before.s.payout.id)).outcome).toBe('changed');
+
+            const after = await failedFirst();
+            const again = followUpOf(await retry(after.s.payout.id));
+            await after.answer(finalAnswer('PENDING', after.reference));
+            expect(await itemsOf(after.s.payout.id)).toEqual([]);
+            fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+            expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+          });
+        }
+      }
+
+      test('a conflict that opens between the last check and the claim: the claim sends nothing and the request is closed', async () => {
+        const call = await inFlight();
+        await failedReport(call);
+        const again = followUpOf(await retry(call.s.payout.id));
+        let claims = 0;
+        const raced = composeFor(
+          racedDatabase(db(), 'INSERT INTO platform.payment_provider_calls', async () => {
+            claims += 1;
+            await call.answer(finalAnswer('SUCCEEDED', call.reference));
+          }),
+          world,
+          fake.providers,
+        );
+        expect(await raced.payoutCalls.advance(again)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        expect(claims).toBe(1);
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(await inTx((tx) => readPaymentCall(tx, again.operationId))).toBeUndefined();
+      });
+
+      test('the same, and a person closes the conflict at once: nothing is sent, and the request waits', async () => {
+        const call = await inFlight();
+        const { s } = call;
+        await failedReport(call);
+        const again = followUpOf(await retry(s.payout.id));
+        const raced = composeFor(
+          racedDatabase(db(), 'INSERT INTO platform.payment_provider_calls', () =>
+            call.answer(finalAnswer('SUCCEEDED', call.reference)),
+          ),
+          world,
+          fake.providers,
+        );
+        // the second check reads the risk hold before it looks for the conflict
+        const get = world.risk.get.bind(world.risk);
+        world.risk.get = (async (id: string) => {
+          const [conflict] = await itemsOf(s.payout.id);
+          if (conflict?.status === 'OPEN') await closeItem(s, conflict.id);
+          return get(id);
+        }) as never;
+        expect(await raced.payoutCalls.advance(again)).toEqual({
+          kind: 'WAITING',
+          reason: 'IN_PROGRESS',
+        });
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect((await intents(s.payout.id)).at(-1)).toMatchObject({ resolution: null });
+      });
+
+      test('an open conflict comes before an unanswered claims read: the request is closed, not left waiting', async () => {
+        const call = await inFlight();
+        const { s } = call;
+        await failedReport(call);
+        const again = followUpOf(await retry(s.payout.id));
+        await call.answer(finalAnswer('SUCCEEDED', call.reference));
+        world.claims.set(s.workOrderId, 'UNKNOWN');
+        expect(await app.payoutCalls.advance(again)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        // the conflict is closed and the claims are known: the closed request still sends nothing
+        const conflict = (await itemsOf(s.payout.id)).find(
+          (item) => item.kind === 'PROVIDER_ANSWER_CONFLICT',
+        );
+        await closeItem(s, conflict?.id ?? '');
+        world.claims.set(s.workOrderId, 'NONE');
+        await app.payoutCalls.advance(again, { noResend: true });
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+      });
+
+      test('a lost call read and confirmed by staff, then its late answer agrees: no item', async () => {
+        const call = await inFlight();
+        const { s, operationId } = call;
+        await rows(
+          "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 minute' WHERE operation_id = $1",
+          [operationId],
+        );
+        const ask = async (action: 'READ' | 'CONFIRM') => {
+          const { version } = await payoutNow(s.payout.id);
+          return inTx((tx) =>
+            app.commands.reconcilePayout(tx, {
+              actor: person(STAFF),
+              payoutId: s.payout.id,
+              operationId,
+              action,
+              reason: 'the answer never came',
+              expectedVersion: version,
+            }),
+          );
+        };
+        const read = await ask('READ');
+        fake.scripts.getPayoutStatus.script(
+          succeed({
+            found: true,
+            subject: 'PAYOUT_RELEASE',
+            status: 'SUCCEEDED',
+            providerReference: call.reference,
+            amount: usd(8_700n),
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+        expect(await ask('CONFIRM')).toMatchObject({ data: { result: 'APPLIED' } });
+        const before = await itemsOf(s.payout.id);
+        await call.answer(finalAnswer('SUCCEEDED', call.reference));
+        expect(await itemsOf(s.payout.id)).toEqual(before);
+        expect(before.filter((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')).toEqual([]);
+      });
+
+      test('a release already with a person: its answer opens no second item', async () => {
+        const call = await inFlight();
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: call.reference,
+          amountMinor: 8_701n,
+          operationId: call.operationId,
+        });
+        expect((await intents(call.s.payout.id))[0]).toMatchObject({
+          resolution: 'RECONCILIATION',
+        });
+        await call.answer(finalAnswer('SUCCEEDED', call.reference));
+        expect((await itemsOf(call.s.payout.id)).map((item) => item.kind)).toEqual([
+          'PROVIDER_FACT_REFUSED',
+        ]);
+        expect((await payoutNow(call.s.payout.id)).state).toBe('RELEASE_PENDING');
+      });
 
       test('a created report, then the answer that the call was not taken: one item, the payout stays released', async () => {
         const call = await inFlight();

@@ -159,6 +159,7 @@ import {
   type PayoutRiskPort,
   type TechnicianWorkPort,
   type TransitionSink,
+  type WorkOrderClaimsPort,
 } from '../application/ports/ports.js';
 import type {
   PaymentDto,
@@ -230,6 +231,12 @@ export {
   type CommerceRetentionEntry,
   type HeldReport as CommerceHeldReport,
 } from '../application/commands/erasure-held-report.js';
+// FIX-COM-004 Part 4: the operation-key expiry, bound by fixora-worker (owner decision 2026-12-24)
+export {
+  COMMERCE_AGGREGATE_OPERATION_CLASS_ID,
+  COMMERCE_AGGREGATE_OPERATION_RETENTION,
+  createCommerceAggregateOperationRetention,
+} from '../application/commands/retention.js';
 export { COMMERCE_APPLICATION_ERRORS } from '../domain/errors/commerce-application-errors.js';
 export { COMMERCE_ERRORS } from '../domain/errors/commerce-errors.js';
 export { COMMERCE_RULE_ERRORS } from '../domain/errors/commerce-rule-errors.js';
@@ -313,6 +320,8 @@ export type {
   TechnicianWorkPort,
   TransitionContext,
   TransitionSink,
+  WorkOrderClaimState,
+  WorkOrderClaimsPort,
 } from '../application/ports/ports.js';
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
@@ -379,6 +388,11 @@ export interface CommerceApplicationDeps {
    * pool. Absent: every payout's risk hold is unknown, so nothing is eligible.
    */
   readonly riskHolds?: PayoutRiskPort;
+  /**
+   * G-COM-004-3: Trust & Risk's open-claim read of the work order, on the decision pool. Absent: every
+   * payout's claim status is unknown, so nothing is eligible.
+   */
+  readonly workOrderClaims?: WorkOrderClaimsPort;
   /**
    * FIX-COM-002 Part 11 (P11-D2): Marketplace Supply's `contractorExists`, on the decision pool.
    * Absent: starting a payee's onboarding is unavailable (fail closed).
@@ -617,6 +631,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeReferences: payeeReferenceRepository,
     releaseIntents: payoutReleaseIntentRepository,
     riskHolds: deps.riskHolds,
+    workOrderClaims: deps.workOrderClaims,
   });
   const entryRuntime: PaymentEntryRuntime = Object.freeze({
     ...runtime,

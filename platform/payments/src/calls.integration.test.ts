@@ -1048,32 +1048,36 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     );
   });
 
-  test('FIX-COM-002 Part 14: a pending answer after a settlement is no conflict, unless it names another reference', async () => {
-    for (const [reference, amount, conflict] of [
-      ['ch_evt_p14a', 1_310n, false],
-      ['ch_another', 1_320n, true],
-    ] as const) {
+  test.each([
+    // the event's outcome, the answer's reference and amount against it, whether they disagree
+    ['the same reference, no amount', 'CONFIRMED', '', null, false],
+    ['the same reference and amount', 'CONFIRMED', '', 0n, false],
+    ['the same reference, an amount after a report without one', 'DECLINED', '', 0n, false],
+    ['another reference', 'CONFIRMED', '_other', null, true],
+    ['another reference after a decline', 'DECLINED', '_other', null, true],
+    ['another amount', 'CONFIRMED', '', 1n, true],
+  ] as const)(
+    'FIX-COM-002 Part 14: a pending answer after a settlement, %s',
+    async (_name, outcome, suffix, over, conflict) => {
+      const event = `evt_p14_${randomUUID().slice(0, 8)}`;
       const fake = createScriptedPaymentProvider();
       fake.scripts.capture.script(
         succeed({
           status: 'PENDING',
-          providerReference: reference,
-          amount: null,
+          providerReference: `ch_${event}${suffix}`,
+          amount: over === null ? null : USD(1_310n + over),
           occurredAt: PROVIDER_TIME,
         }),
       );
-      const { call, claim } = await inFlightCapture(fake, amount);
-      const event = conflict ? 'evt_p14b' : 'evt_p14a';
-      expect((await early(event, call.input.operationId, 'CONFIRMED', amount)).settled).toBe(
-        'SETTLED',
-      );
+      const { call, claim } = await inFlightCapture(fake, 1_310n);
+      expect((await early(event, call.input.operationId, outcome, 1_310n)).settled).toBe('SETTLED');
       const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
       const done = await db().transaction((tx) => completeWithConflict(tx, dispatched));
       expect(done.conflict).toBe(conflict);
       // the event's result stands on the record
-      expect(done.result.status).toBe('SUCCEEDED');
-    }
-  });
+      expect(done.result.status).toBe(outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED');
+    },
+  );
 
   test('final check: a webhook for a call whose answer was already lost still needs a person', async () => {
     const fake = createScriptedPaymentProvider();

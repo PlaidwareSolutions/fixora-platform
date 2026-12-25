@@ -28,7 +28,9 @@ import type {
   WorkTask,
 } from '../../domain/aggregates/model.js';
 import { scopePrice } from '../../domain/value-objects/price.js';
-import { MACHINES } from '../../domain/state-machines/transitions.js';
+import { stripComments } from '../../domain/state-machines/strip-comments.test-support.js';
+import { MACHINES, WORK_ORDER_TRANSITIONS } from '../../domain/state-machines/transitions.js';
+import { CANCELLATION_CAUSES } from '../../domain/value-objects/vocabulary.js';
 import { EVENT_OF_RECORD, NO_EVENT, createOutboxTransitionSink } from './outbox-sink.js';
 import {
   completionEvidenceAttachedEvent,
@@ -41,6 +43,7 @@ import {
   technicianFindingRecordedEvent,
   workCompletedEvent,
   workOrderAcceptedEvent,
+  workOrderCancelledEvent,
   workOrderClosedEvent,
   workOrderCreatedEvent,
   workStartedEvent,
@@ -48,7 +51,7 @@ import {
 } from './service-events.js';
 
 /**
- * FIX-SVC-004 (plan sections 3 and 4, D-1 to D-3): the fifteen events are registered with strict
+ * FIX-SVC-004 (plan sections 3 and 4, D-1 to D-3; G-COM-004-1 step 1): the sixteen events are registered with strict
  * payloads of identifiers, closed codes, counts and instants; every builder output is a valid
  * envelope once the outbox wraps it; the table from transition records to events is exhaustive.
  */
@@ -241,6 +244,10 @@ const BUILT: readonly (readonly [string, OutboxEventInput])[] = [
   ['CUSTOMER_SIGNED_OFF', customerSignedOffEvent(context, signoff)],
   ['SERVICE_OUTCOME_RECORDED', serviceOutcomeRecordedEvent(context, outcome)],
   ['WORK_ORDER_CLOSED', workOrderClosedEvent(context, workOrder('CLOSED'))],
+  [
+    'WORK_ORDER_CANCELLED',
+    workOrderCancelledEvent(context, workOrder('CANCELLED'), 'ASSIGNMENT_ENDED'),
+  ],
 ];
 
 /** What the outbox does with an input: it adds the identity and the clock, then validates the whole envelope. */
@@ -276,8 +283,8 @@ const classificationOf = (constant: string, version: number) =>
     ? 'CONFIDENTIAL'
     : 'INTERNAL';
 
-describe('FIX-SVC-004: the fifteen Service Execution events', () => {
-  test('all fifteen are registered, owned by Service Execution, with the class and classification of the plan; two also at version 2 (FIX-SVC-006)', () => {
+describe('FIX-SVC-004: the sixteen Service Execution events', () => {
+  test('all sixteen are registered, owned by Service Execution, with the class and classification of the plan; two also at version 2 (FIX-SVC-006)', () => {
     const raw = JSON.parse(readFileSync(`${root}/contracts/events/registry.json`, 'utf8')) as {
       events: {
         owner: string;
@@ -295,7 +302,7 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     expect(registered.map(key).sort()).toEqual(
       [...SERVICE_EVENTS, ...RETIRED_SERVICE_EVENTS].map(key).sort(),
     );
-    expect(registered).toHaveLength(18);
+    expect(registered).toHaveLength(19);
     expect(SERVICE_EVENTS.filter((e) => e.version === 2).map((e) => e.constant)).toEqual(
       VERSION_2_EVENTS,
     );
@@ -485,6 +492,14 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
       ),
     ).toThrow(TypeError);
     expect(() => workOrderClosedEvent(context, workOrder('CUSTOMER_REVIEW'))).toThrow(TypeError);
+    expect(() => workOrderCancelledEvent(context, workOrder('CLOSED'), 'ASSIGNMENT_ENDED')).toThrow(
+      TypeError,
+    );
+    for (const cause of [undefined, 'HOMEOWNER_CANCELLED_MID_VISIT' as never]) {
+      expect(() => workOrderCancelledEvent(context, workOrder('CANCELLED'), cause)).toThrow(
+        TypeError,
+      );
+    }
     expect(() => scopeChangeRequestedEvent(context, change('APPROVED'))).toThrow(TypeError);
     expect(() => scopeChangeDecidedEvent(context, change('PENDING'))).toThrow(TypeError);
     // FIX-SVC-006: an approval names the version it approves; another one, or none, is refused
@@ -517,6 +532,33 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
       completed_at: T.toISOString(),
     });
   });
+
+  test.each([...CANCELLATION_CAUSES])(
+    'WORK_ORDER_CANCELLED carries exactly the five fields, cause %s; another cause or state is refused',
+    (cause) => {
+      const built = workOrderCancelledEvent(context, workOrder('CANCELLED'), cause);
+      expect(built).toMatchObject({
+        event_type: 'fixora.service_execution.work_order_cancelled',
+        event_version: 1,
+        aggregate_type: 'WorkOrder',
+        aggregate_id: id(30),
+        occurred_at: T,
+      });
+      expect(built.payload).toEqual({
+        work_order_id: id(30),
+        service_request_id: id(1),
+        state: 'CANCELLED',
+        cause,
+        cancelled_at: T.toISOString(),
+      });
+      expect(validateEvent(contracts, envelopeOf(built)).ok).toBe(true);
+      for (const bad of [{ cause: 'OTHER' }, { cause: null }, { state: 'CLOSED' }]) {
+        expect(validateEvent(contracts, envelopeOf(built, bad)).ok, JSON.stringify(bad)).toBe(
+          false,
+        );
+      }
+    },
+  );
 
   test('a sign-off says whether a person recorded it for the homeowner', () => {
     expect(customerSignedOffEvent(context, signoff).payload.recorded_for_homeowner).toBe(true);
@@ -581,9 +623,6 @@ describe('FIX-SVC-004 D-2: the table from transition records to events', () => {
         'ScopeVersion:requestScopeChange',
         'WorkOrder:approveScopeChange',
         'WorkOrder:beginTechnicianReview',
-        // OD-SVC-003-05 option A: the staff close in work names no event (OD-SVC-004-01, open)
-        'WorkOrder:cancelAfterAssignmentEnded',
-        'WorkOrder:cancelAfterRejection',
         'WorkOrder:openCustomerReview',
         'WorkOrder:recordTechnicianArrived',
         'WorkOrder:recordTechnicianEnRoute',
@@ -592,7 +631,6 @@ describe('FIX-SVC-004 D-2: the table from transition records to events', () => {
         'WorkOrder:requestScopeChange',
         'WorkOrder:resumeAfterRejection',
         'WorkOrder:resumeApprovedWork',
-        'WorkOrder:supersedeWorkOrder',
       ].sort(),
     );
   });
@@ -618,6 +656,84 @@ describe('FIX-SVC-004 D-2: the table from transition records to events', () => {
         { operation: 'Fixture', actor: USER },
       ),
     ).rejects.toThrow(TypeError);
+  });
+
+  // G-COM-004-1 step 1: no path into CANCELLED may be silent
+  const cancelling = WORK_ORDER_TRANSITIONS.filter((t) => t.to === 'CANCELLED');
+  const sinkOver = (state: WorkOrder['state'], appended: OutboxEventInput[]) =>
+    createOutboxTransitionSink({
+      outbox: {
+        append: (_tx: unknown, event: OutboxEventInput) => {
+          appended.push(event);
+          return Promise.resolve();
+        },
+      } as never,
+      readers: {
+        workOrders: { loadWorkOrder: () => Promise.resolve(workOrder(state)) },
+      } as never,
+    });
+  const cancelledRecord = (operation: string, from: string) => ({
+    aggregate: 'WorkOrder',
+    operation,
+    aggregateId: id(30),
+    versionRead: 3,
+    from,
+    to: 'CANCELLED',
+  });
+  const fixture = { operation: 'Fixture', actor: USER };
+
+  test('every row of the state table into CANCELLED announces WORK_ORDER_CANCELLED, with the cause of the record', async () => {
+    expect(cancelling.length).toBeGreaterThanOrEqual(11);
+    for (const { operation, from } of cancelling) {
+      expect(EVENT_OF_RECORD[`WorkOrder:${operation}`], operation).toBe('WORK_ORDER_CANCELLED');
+      for (const cause of CANCELLATION_CAUSES) {
+        const appended: OutboxEventInput[] = [];
+        await sinkOver('CANCELLED', appended).record(
+          {} as never,
+          [{ ...cancelledRecord(operation, from), cancellationCause: cause }],
+          fixture,
+        );
+        expect(
+          appended.map((e) => [e.event_type, e.payload.cause]),
+          `${from} ${operation}`,
+        ).toEqual([['fixora.service_execution.work_order_cancelled', cause]]);
+      }
+    }
+  });
+
+  test('a record into CANCELLED fails closed when its operation announces nothing, or when it states no cause', async () => {
+    const appended: OutboxEventInput[] = [];
+    const sink = sinkOver('CANCELLED', appended);
+    await expect(
+      sink.record({} as never, [cancelledRecord('resumeAfterRejection', 'CREATED')], fixture),
+    ).rejects.toThrow(/enters CANCELLED and announces NO_EVENT/);
+    await expect(
+      sink.record({} as never, [cancelledRecord('supersedeWorkOrder', 'CREATED')], fixture),
+    ).rejects.toThrow(/no known cause/);
+    expect(appended).toEqual([]);
+  });
+
+  test('the commands that call a cancelling rule are exactly the ones work-order-cancelled.integration.test.ts drives', () => {
+    // a rule that enters CANCELLED states a cause through `cancelling(`; a new caller, or a new
+    // rule, changes this list and owes a case in that suite
+    const rules = stripComments(
+      readFileSync(join(here, '../../domain/state-machines/work-order-operations.ts'), 'utf8'),
+    );
+    expect(rules.match(/\bcancelling\(/g)).toHaveLength(1 + 4);
+    const RULES =
+      /\b(cancelAfterRejection|supersedeWorkOrder|cancelAfterAssignmentEnded|closeAfterAssignmentEnded)\(/g;
+    const callers = readdirSync(here)
+      .filter((f) => f.endsWith('.ts') && !f.includes('.test'))
+      .flatMap((f) =>
+        [...stripComments(readFileSync(join(here, f), 'utf8')).matchAll(RULES)].map(
+          (m) => `${f}:${m[1] ?? ''}`,
+        ),
+      );
+    expect(callers.sort()).toEqual([
+      'ended-assignment-close.ts:closeAfterAssignmentEnded',
+      'staff-commands.ts:cancelAfterRejection',
+      'staff-commands.ts:supersedeWorkOrder',
+    ]);
   });
 
   test('a child record without its work order id is a TypeError (D-2)', async () => {

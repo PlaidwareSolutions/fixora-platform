@@ -25,6 +25,7 @@ import {
   type PayeeCompanyPort,
   type TechnicianWorkPort,
   type TransitionSink,
+  type WorkOrderClaimState,
   PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -80,6 +81,8 @@ export interface World {
    * not listed is UNKNOWN (fail closed), so a test names CLEAR explicitly.
    */
   readonly risk: Map<string, PayeeBlockState>;
+  /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
+  readonly claims: Map<string, WorkOrderClaimState>;
   failScope: boolean;
   /**
    * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
@@ -102,6 +105,7 @@ export function newWorld(): World {
     recorded: [],
     portCalls: [],
     risk: new Map(),
+    claims: new Map(),
     failScope: false,
     decisionOverrides: new Map(),
     now: new Date('2026-11-27T10:00:00.000Z'),
@@ -163,6 +167,7 @@ export function composeFor(
     readonly outbox?: CommerceOutbox;
     /** FIX-COM-002 Part 3: compose no risk-hold port (every payout's risk hold is unknown). */
     readonly noRiskPort?: boolean;
+    readonly noClaimsPort?: boolean;
     /** FIX-TECH-013: the caller's completed work in a company (absent: not composed). */
     readonly technicianWork?: TechnicianWorkPort;
     /** FIX-COM-006 Part 2 (P2-D13): a recording telemetry instead of none. */
@@ -213,6 +218,16 @@ export function composeFor(
             payeeBlockState: (payeeOrganizationId: string) => {
               note();
               return Promise.resolve(world.risk.get(payeeOrganizationId) ?? 'UNKNOWN');
+            },
+          },
+        }),
+    ...(options.noClaimsPort === true
+      ? {}
+      : {
+          workOrderClaims: {
+            openClaimState: (workOrderId: string) => {
+              note();
+              return Promise.resolve(world.claims.get(workOrderId) ?? 'NONE');
             },
           },
         }),

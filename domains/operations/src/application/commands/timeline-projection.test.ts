@@ -165,6 +165,31 @@ describe('FIX-OPS-004 D-15: the entries of one event', () => {
     }
   });
 
+  test('G-COM-004-1 step 1: a cancelled work order is on the request and the work order; its cause and state are not read', () => {
+    const source = sourceOf('fixora.service_execution.work_order_cancelled');
+    const entries = timelineEntriesOf(
+      source,
+      envelope(source.eventType, {
+        work_order_id: W,
+        service_request_id: R,
+        state: 'CANCELLED',
+        cause: 'ASSIGNMENT_ENDED',
+        cancelled_at: '2026-12-01T10:00:00.000Z',
+      }),
+    );
+    const common = {
+      eventId: EVENT,
+      eventType: source.eventType,
+      eventVersion: 1,
+      producer: 'service-execution',
+      occurredAt: new Date('2026-12-01T10:00:00.000Z'),
+    };
+    expect(entries).toEqual([
+      { ...common, subjectType: 'SERVICE_REQUEST', subjectId: R },
+      { ...common, subjectType: 'WORK_ORDER', subjectId: W },
+    ]);
+  });
+
   test('Part B (D-24): a payout fact is on the payout and its payment; no amount is read', () => {
     const source = sourceOf('fixora.commerce.payout_failed');
     const entries = timelineEntriesOf(

@@ -46,6 +46,7 @@ import {
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
 /**
  * FIX-COM-002 Part 1 on a real PostgreSQL with the scripted provider (plan section 6): the ask in
@@ -873,6 +874,59 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         .filter((row) => row.resource_id === paymentId && row.action === 'payment.refund')
         .map((row) => row.reason);
       expect(audit).toEqual(['test refund at the homeowner request']);
+    });
+
+    test('FIX-COM-004 Part 4: a refund replayed after its key was deleted refunds nothing more', async () => {
+      const job = seedJob(world);
+      const paymentId = await captured(job);
+      world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
+      const before = await paymentOf(paymentId);
+      fake.scripts.refund.script(
+        answer('SUCCEEDED', 're_1', 500n),
+        answer('SUCCEEDED', 're_2', 500n),
+      );
+      const ask = () =>
+        inTx((tx) =>
+          app.commands.refundPayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: before.version,
+            amount: { amount_minor: 500, currency: 'USD' },
+            reason: 'test refund',
+          }),
+        );
+      const first = await ask();
+      expect(await app.providerCalls.advance(followUpOf(first))).toMatchObject({ kind: 'APPLIED' });
+      const after = await paymentOf(paymentId);
+      // the retention job, 31 days on: every key of this domain is gone
+      const asOf = new Date(Date.now() + 31 * 86_400_000);
+      await inTx((tx) =>
+        COMMERCE_AGGREGATE_OPERATION_RETENTION.expire(tx, {
+          actor: { type: 'system', id: RETENTION_EXPIRY_ACTOR_ID },
+          asOf,
+          cutoff: new Date(asOf.getTime() - 30 * 86_400_000),
+          batchSize: 1000,
+        }),
+      );
+      expect(
+        await inTx(
+          async (tx) =>
+            (
+              await tx.query(
+                'SELECT 1 FROM commerce.aggregate_operations WHERE aggregate_id = $1',
+                [paymentId],
+              )
+            ).rows,
+        ),
+      ).toEqual([]);
+      // the same request again, and the same operation advanced again
+      expect((await appRejection(ask())).code).toBe('VERSION_CONFLICT');
+      expect(await app.providerCalls.advance(followUpOf(first))).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'APPLIED',
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+      expect(await paymentOf(paymentId)).toEqual(after);
     });
 
     test('a malformed amount or reason is the request-invalid answer', async () => {

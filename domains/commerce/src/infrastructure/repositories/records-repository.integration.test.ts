@@ -882,7 +882,7 @@ describe('FIX-COM-001: the record repositories', () => {
           ),
         ),
       ).rejects.toThrow(TypeError);
-      // no delete guard by design: FIX-COM-004's expiry removes keys 30 days old (FD-14 statement 8)
+      // no delete guard by design: FIX-COM-004's expiry removes keys 30 days old (owner decision 2026-12-24)
       await db().transaction((tx) =>
         tx.query('DELETE FROM commerce.aggregate_operations WHERE aggregate_id = $1', [
           aggregate.id,

@@ -766,6 +766,14 @@ export interface ProviderEventRepository {
       readonly providerReference: string;
     },
   ): Promise<readonly ProviderEventFact[]>;
+  /**
+   * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
+   * when it named none), as applied when it was received.
+   */
+  appliedPayoutReferences(
+    tx: Transaction,
+    input: { readonly provider: string; readonly operationId: string },
+  ): Promise<readonly (string | null)[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
@@ -956,6 +964,13 @@ export interface OperationRepository {
     aggregate: { readonly type: OperationAggregate; readonly id: string },
     operationId: string,
   ): Promise<string | undefined>;
+  /**
+   * FIX-COM-004 Part 4 (owner decision 2026-12-24): deletes, within one batch of at most `limit`, the keys
+   * recorded at or before `cutoff`; returns how many went. Only the retention operation calls it.
+   */
+  expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
+  /** The oldest stored key recorded at or before `cutoff` that is still held, or `null`. */
+  oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
 }
 
 // provider-call intent (FIX-COM-002 plan D-3) ---------------------------------------------------

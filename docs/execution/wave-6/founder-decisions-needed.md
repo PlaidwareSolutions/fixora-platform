@@ -194,6 +194,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
 
+**2026-12-24 (a part-owner), one table only:** the codes in `commerce.aggregate_operations`, saved so that a request for a charge, refund or payout is not done twice, are deleted after 30 days (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). FD-14 statement 8 names stored HTTP idempotency keys, not these; treating them alike was engineering's reading until this decision. Every other Commerce class stays open here.
+
 - **Question.** How long are payment, refund, payout, dispute, reconciliation and claims records kept, and what happens to them when a homeowner or technician erases their account (FD-14 statement 2 keeps records "the law or finance requires" with personal data removed)?
 - **Blocks.** The retention classes of the `commerce` tables and the claims tables; Commerce's part in account erasure (W6-C6).
 - **Recommendation.** Commerce stores no personal data beyond internal identifiers and provider references, so erasure needs no rewrite of financial rows; each table gets a deferred retention class until counsel and the CPA name periods.
@@ -683,6 +685,8 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Drafted 2026-12-24, not built:** `docs/implementation/G-COM-004-1-plan.md` and the proposed ADR-0023. Proposal: when a job is cancelled before the card is charged, the whole hold is released and nothing is charged (test money). **Decided 2026-12-24 (owner; `docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`):** the whole hold is released with nothing charged, Fixora does it by itself, and the cancellation may be announced to Commerce. ADR-0023 is accepted for test money. A cancellation fee stays open under OD-W6-06, and no amount is proposed.
 
+**Step 1 built, not merged (2026-12-24, pull request #753):** Service Execution publishes `WORK_ORDER_CANCELLED` version 1 (`docs/implementation/G-COM-004-1-step-1-plan.md`). (b) stays open until Commerce consumes it (step 3), and (c) until step 2. The residual risk above is unchanged: a hold already placed is still not released.
+
 ### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 review fix round, MAJOR-1; DECIDED 2026-11-28)
 
 **Decided 2026-11-28 (owner, question round; founder round 25, `docs/01-business/founder-decisions/founder-round-25.md`, item 7): creating a payment, holding or raising a hold, and capturing are allowed through completion and customer review, and refused once the work order is closed.** Options offered, in the round's words: through completion and customer review, refused once closed; allow in every state but cancelled; capture only after completion. Not chosen: allow in every state but cancelled; capture only after completion. The options were offered in those words and correspond to none of this entry's original lettered options A, B and C, which stay below as the record. **Built 2026-11-28 by FIX-COM-004 Part 1 (on its branch):** `CLOSED` refuses `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `CapturePayment` (`COMMERCE_APPROVED_PRICE_UNAVAILABLE`, `details.reason` `WORK_ORDER_CLOSED`) and withholds any call not yet sent (`WORK_ORDER_NOT_CHARGEABLE`); `COMPLETED` and `CUSTOMER_REVIEW` pass; an answer to a call sent before the close is still applied.
@@ -704,6 +708,8 @@ Not a founder decision by itself; the rule is OD-W6-07's. Commerce section 10 co
 Not a founder decision. The dispatcher completes an event with no consumer, so a `CLAIM_OPENED`, `WORK_COMPLETED` or `CUSTOMER_SIGNED_OFF` published before `fixora-worker` runs the Commerce consumers is never recorded in `commerce.payout_claim_holds` or `commerce.work_order_service_facts`. **Now:** no payout exists and no Staging claim is known; a claim closed later writes a released row, so nothing is held wrongly. The same holds for the three consumers that apply nothing by decision (`commerce.scope-confirmed`, `commerce.scope-change-approved`, `commerce.eligibility-block-created`): their processed markers are stored under their final names from the first delivery (review MINOR-3), so an effect added later needs a new consumer name or a backfill of what they skipped. **Remedy (Part 2):** `EvaluatePayoutEligibility` takes `claimOpen` true when Commerce's record or Trust & Risk's own read (a facade read of a work order's non-closed claims, the sync dependency "Trust & Risk for holds/claims") says so, and treats a missing completion or sign-off fact as unknown. Owner: the lead. **2026-11-28 (FIX-COM-004 Part 2):** not built there; its remedy lives in payout evaluation (`EvaluatePayoutEligibility`), which does not exist until FIX-COM-002 Part 2 creates payouts and OD-W6-07 is answered, so it moves to the payout part of FIX-COM-004.
 
 **Half built 2026-12-01 by FIX-COM-002 Part 3 (on its branch, P3-D3):** a missing completion or sign-off fact is unknown, never "not completed", so such a payout is never eligible. **Still open:** Trust & Risk's own read of a work order's non-closed claims, for a claim opened before the consumer was deployed; not reachable while no payout exists (G-COM-002-6).
+
+**Built 2026-12-24 (on its branch):** payout eligibility also asks Trust & Risk whether the work order has a claim that is not closed (`GetOpenClaimState`). Yes blocks the payout; no answer is unknown and blocks it too. **Still open, before real money:** a time limit for this read and for the risk-hold read beside it. Only the wait for a database connection is limited, so a query that hangs holds the payout command until the request or the job gives up; it can never release a payout. Owner: the lead.
 
 ### G-COM-004-5 A reconciliation item keeps the kind it was opened with (lead item; raised by the FIX-COM-004 review fix round, MAJOR-3)
 
@@ -787,10 +793,11 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Two rare refusals stay silent** (nothing is sent, and nobody is told): a second "won" report dated earlier than the first, which makes an update in between count as later than the win; and an update for the same dispute that names no charge, or one Fixora does not hold, which is kept without the payment. The remedy above should cover both.
 
-### G-COM-005-9 Two disputed payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
+### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
 2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
+3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 

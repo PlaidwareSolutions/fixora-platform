@@ -531,11 +531,13 @@ function answerConflicts(
   const settled = settledState(dispatched);
   // third review minor 2: an answer that itself is unknown cannot disagree with anything
   if (settled.state === 'UNKNOWN') return false;
-  // FIX-COM-002 Part 14 (P14-D4): "pending" is no result yet, so it does not disagree with one;
-  // its reference and amount are still compared
-  if (settled.state !== 'PENDING' && settled.state !== row.state) return true;
+  // FIX-COM-002 Part 14 (P14-D4; ADR-0019 PC-9, clarification 2026-12-24): "pending" is no result yet,
+  // so it does not disagree with one unless it names another reference or another amount
+  const pending = settled.state === 'PENDING';
+  if (!pending && settled.state !== row.state) return true;
   if (settled.reference !== null && settled.reference !== row.provider_reference) return true;
-  return settled.answered !== null && !sameMoney(answered, settled.answered);
+  if (settled.answered === null || (pending && answered === null)) return false;
+  return !sameMoney(answered, settled.answered);
 }
 
 /** Internal step (exported for this package's tests): the completion with its conflict check. */
