@@ -33,7 +33,8 @@ export const PAYOUT_STATES = Object.freeze([
 ] as const);
 export type PayoutState = (typeof PAYOUT_STATES)[number];
 
-export const REFUND_STATUSES = Object.freeze(['REQUESTED', 'COMPLETED'] as const);
+/** `FAILED` (FIX-COM-005, 2026-12-24): declined, and replaced by a new refund. It has no event. */
+export const REFUND_STATUSES = Object.freeze(['REQUESTED', 'COMPLETED', 'FAILED'] as const);
 export type RefundStatus = (typeof REFUND_STATUSES)[number];
 
 export const DISPUTE_STATUSES = Object.freeze(['OPENED', 'RESOLVED'] as const);
