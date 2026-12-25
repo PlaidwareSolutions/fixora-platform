@@ -159,7 +159,7 @@ describe('the retention statements', () => {
       "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id = $2 AND status = 'open'",
     );
     expect(UPSERT_JOB_FAILURE_SQL).toMatch(
-      /DO UPDATE SET [^;]*status = 'open', resolved_at = NULL$/,
+      /DO UPDATE SET [^;]*status = 'open', resolved_at = NULL RETURNING last_error_code$/,
     );
   });
 });

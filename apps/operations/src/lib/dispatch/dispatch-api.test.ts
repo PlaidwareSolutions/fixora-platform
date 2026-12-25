@@ -126,7 +126,7 @@ describe('the commands send what the contract defines (D-2, D-5)', () => {
     expect(seen[0]?.body).toEqual({ assignee_technician_id: TECHNICIAN_ID });
   });
 
-  it('take over: the version the list returned and the typed code', async () => {
+  it('take over: the version the read returned and the typed code', async () => {
     const { deps, seen } = await setup([
       ok({
         request: request('MANUAL_DISPATCH', 8),
@@ -227,38 +227,74 @@ describe('the reads (D-3)', () => {
     expect(seen[0]?.headers['idempotency-key']).toBeUndefined();
   });
 
-  it('the workbench reads the list, the candidates and the work orders, and finds its request in the list', async () => {
+  it('the workbench reads the one request, its candidates and its work orders, never the list (G-OPSW-006-2)', async () => {
     const { deps, seen } = await setup([
-      ok({ exceptions: [exception({ service_request_id: TECHNICIAN_ID }), exception()] }),
+      ok(exception({ state: 'ASSIGNED', version: 9 })),
       ok({ candidates: [candidate()] }),
       ok({ work_orders: [workOrder()] }),
     ]);
-    const result = await readDispatchWorkbench(deps, REQUEST_ID);
-    expect(result.ok ? result.data.entry?.service_request_id : 'refused').toBe(REQUEST_ID);
-    expect(seen.map((s) => new URL(s.url).pathname).sort()).toEqual(
-      [
-        '/api/v1/manage/dispatch-exceptions',
-        `/api/v1/manage/service-requests/${REQUEST_ID}/candidates`,
-        `/api/v1/manage/service-requests/${REQUEST_ID}/work-orders`,
-      ].sort(),
+    const result = await readDispatchWorkbench(deps, REQUEST_ID, true);
+    expect(result.ok ? result.data.request : 'refused').toEqual(
+      exception({ state: 'ASSIGNED', version: 9 }),
     );
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      `GET ${BASE}`,
+      `GET ${BASE}/candidates`,
+      `GET ${BASE}/work-orders`,
+    ]);
+    for (const read of seen) expect(read.headers['idempotency-key']).toBeUndefined();
   });
 
-  it('a request the list does not hold has no entry; one failed read fails the whole workbench', async () => {
-    const absent = await setup([
-      ok({ exceptions: [] }),
-      ok({ candidates: [] }),
-      ok({ work_orders: [] }),
-    ]);
-    const result = await readDispatchWorkbench(absent.deps, REQUEST_ID);
-    expect(result.ok && result.data.entry === undefined).toBe(true);
-
-    const failed = await setup([
-      ok({ exceptions: [exception()] }),
-      problem(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND'),
-      ok({ work_orders: [] }),
-    ]);
-    const refused = await readDispatchWorkbench(failed.deps, REQUEST_ID);
+  it('one failed read fails the whole workbench: an unknown request, and each of the three', async () => {
+    const unknown = () => problem(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND');
+    const down = () => problem(500, 'INTERNAL_UNEXPECTED');
+    const answers = [
+      () => ok(exception()),
+      () => ok({ candidates: [] }),
+      () => ok({ work_orders: [] }),
+    ];
+    const missing = await setup([unknown(), unknown(), ok({ work_orders: [] })]);
+    const refused = await readDispatchWorkbench(missing.deps, REQUEST_ID, true);
     expect(refused.ok ? 'ok' : refused.refusal.id).toBe('request_not_found');
+    for (let failing = 0; failing < answers.length; failing += 1) {
+      const { deps } = await setup(answers.map((answer, i) => (i === failing ? down() : answer())));
+      expect((await readDispatchWorkbench(deps, REQUEST_ID, true)).ok, String(failing)).toBe(false);
+    }
+  });
+
+  it('only the work orders may be hidden from an account: the same refusal of another read, and any other failure of this one, fail the workbench (G-OPSW-006-6)', async () => {
+    const forbidden = () => problem(403, 'AUTH_FORBIDDEN');
+    const readable = [() => ok(exception()), () => ok({ candidates: [candidate()] })];
+    const agent = await setup([...readable.map((answer) => answer()), forbidden()]);
+    const result = await readDispatchWorkbench(agent.deps, REQUEST_ID, true);
+    expect(result.ok ? result.data : 'refused').toEqual({
+      request: exception(),
+      candidates: [candidate()],
+      workOrders: 'not_permitted',
+    });
+    // without the key the work orders are never asked for (review of #839)
+    const without = await setup(readable.map((answer) => answer()));
+    const quiet = await readDispatchWorkbench(without.deps, REQUEST_ID, false);
+    expect(quiet.ok ? quiet.data.workOrders : 'refused').toBe('not_permitted');
+    expect(without.seen).toHaveLength(2);
+    for (let refused = 0; refused < readable.length; refused += 1) {
+      const answers = [...readable, forbidden];
+      const { deps } = await setup(
+        answers.map((answer, i) => (i === refused ? forbidden() : answer())),
+      );
+      const other = await readDispatchWorkbench(deps, REQUEST_ID, true);
+      expect(other.ok ? 'ok' : other.refusal.id, String(refused)).toBe('forbidden');
+    }
+    for (const failure of [
+      problem(401, 'AUTH_MULTI_FACTOR_REQUIRED'),
+      problem(401, 'AUTH_SESSION_TOO_OLD'),
+      problem(403, 'IDENTITY_ACCOUNT_RESTRICTED'),
+      problem(403, 'API_CORS_ORIGIN_NOT_ALLOWED'),
+      problem(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND'),
+      problem(500, 'INTERNAL_UNEXPECTED'),
+    ]) {
+      const { deps } = await setup([...readable.map((answer) => answer()), failure]);
+      expect((await readDispatchWorkbench(deps, REQUEST_ID, true)).ok).toBe(false);
+    }
   });
 });

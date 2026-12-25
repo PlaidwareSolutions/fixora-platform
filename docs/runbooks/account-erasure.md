@@ -77,6 +77,8 @@ ORDER BY occurred_at;
 - The retained count of the erasure pass summary; a `REQUESTED` intent older than the veto window with no decision row (the stranded symptom above, or an unreadable veto-window policy).
 - `platform.job_failures` rows `event-consumer:customer-identity.*`, `event-consumer:service-execution.erasure-held-report`, `event-consumer:operations.erasure-held-report`, `event-consumer:marketplace-fulfillment.erasure-held-report`, `event-consumer:marketplace-supply.erasure-held-report`, `event-consumer:commerce.erasure-held-report`, `event-consumer:ecosystem.erasure-held-report`, `event-consumer:trust-risk.identity-deletion-requested` and `event-consumer:engagement.deletion-*` / `engagement.erasure-requested` (a decision that arrived before its request retries as `ENGAGEMENT_ERASURE_OUT_OF_ORDER` until the request lands).
 
+- Finished queue jobs in Redis keep the account id after an erasure, for at most 30 days after each job ended: the worker's `finished-job-cleanup` removes them every hour (G-PROD-005-1). Runs that keep ending as `failed` or `interrupted` in the worker's logs mean they stay longer; a Redis that does not answer shows as `interrupted`.
+
 ## What not to do
 
 Edit `identity.deletion_intents`, `identity.deletion_requests` or `risk.deletion_decisions` by hand, or erase a user by hand: the guards refuse the first two and a hold could be lost by the last. A hold is placed through Trust & Risk (`PlaceRetentionHold`).
