@@ -1,6 +1,7 @@
 import type { AiRollout } from '../../domain/aggregates/ai-rollout.js';
 import type { ModelVersion, PromptVersion, RuleVersion } from '../../domain/aggregates/model.js';
 import type {
+  AiPurpose,
   AiRolloutEnvironment,
   AiRolloutKind,
   AiRolloutStatus,
@@ -35,6 +36,7 @@ export interface RuleVersionResponse {
 export interface AiRolloutResponse {
   readonly ai_rollout_id: string;
   readonly environment: AiRolloutEnvironment;
+  readonly purpose: AiPurpose;
   readonly kind: AiRolloutKind;
   readonly status: AiRolloutStatus;
   readonly model_version_id: string;
@@ -81,6 +83,7 @@ export const toRolloutResponse = (rollout: AiRollout): AiRolloutResponse =>
   Object.freeze({
     ai_rollout_id: rollout.id,
     environment: rollout.environment,
+    purpose: rollout.purpose,
     kind: rollout.kind,
     status: rollout.status,
     model_version_id: rollout.modelVersionId,

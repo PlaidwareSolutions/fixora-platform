@@ -14,6 +14,13 @@ export const AI_ROLLOUT_ENVIRONMENTS = Object.freeze([
 ] as const);
 export type AiRolloutEnvironment = (typeof AI_ROLLOUT_ENVIRONMENTS)[number];
 
+/**
+ * What a version set, and a provider call, is for (FIX-DIAG-013): the diagnosis analysis, or reading an
+ * equipment label. Each has its own rollout record; every rule applies within one purpose.
+ */
+export const AI_PURPOSES = Object.freeze(['DIAGNOSIS', 'LABEL_READING'] as const);
+export type AiPurpose = (typeof AI_PURPOSES)[number];
+
 export const AI_ROLLOUT_KINDS = Object.freeze(['ROLLOUT', 'ROLLBACK'] as const);
 export type AiRolloutKind = (typeof AI_ROLLOUT_KINDS)[number];
 
