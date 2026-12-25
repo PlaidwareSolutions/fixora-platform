@@ -6,8 +6,8 @@ import {
   EVENT_QUEUE_ROUTES,
   QUEUE_NAMES,
   isQueueName,
-  queueFor,
   queuePrefix,
+  queuesFor,
 } from './topology.js';
 
 describe('the queue topology', () => {
@@ -17,18 +17,20 @@ describe('the queue topology', () => {
     expect(Object.isFrozen(QUEUE_NAMES)).toBe(true);
     expect(isQueueName('core-jobs')).toBe(true);
     expect(isQueueName('bull')).toBe(false);
-    // FIX-DIAG-009 D-6: exactly the two events the AI worker consumes, both to ai-media
+    // FIX-DIAG-009 D-6, corrected by G-OPS-004-7: exactly the two events the AI worker consumes, and
+    // both also stay on core-jobs, where the timeline reads them
     expect(EVENT_QUEUE_ROUTES).toEqual({
-      'fixora.diagnosis_ai.media_uploaded': 'ai-media',
-      'fixora.diagnosis_ai.diagnostic_case_submitted': 'ai-media',
+      'fixora.diagnosis_ai.media_uploaded': ['core-jobs', 'ai-media'],
+      'fixora.diagnosis_ai.diagnostic_case_submitted': ['core-jobs', 'ai-media'],
     });
-    expect(queueFor('fixora.diagnosis_ai.media_uploaded')).toBe('ai-media');
-    expect(queueFor('fixora.diagnosis_ai.diagnostic_case_submitted')).toBe('ai-media');
-    expect(queueFor('fixora.diagnosis_ai.media_processing_completed')).toBe('core-jobs');
+    expect(queuesFor('fixora.diagnosis_ai.media_uploaded')).toEqual(['core-jobs', 'ai-media']);
+    expect(queuesFor('fixora.diagnosis_ai.media_processing_completed')).toEqual(['core-jobs']);
     expect(Object.isFrozen(EVENT_QUEUE_ROUTES)).toBe(true);
+    for (const route of Object.values(EVENT_QUEUE_ROUTES))
+      expect(Object.isFrozen(route)).toBe(true);
     expect(DEFAULT_EVENT_QUEUE).toBe('core-jobs');
-    expect(queueFor('fixora.customer_identity.consent_granted')).toBe('core-jobs');
-    expect(() => queueFor('')).toThrow(TypeError);
+    expect(queuesFor('fixora.customer_identity.consent_granted')).toEqual(['core-jobs']);
+    expect(() => queuesFor('')).toThrow(TypeError);
     expect(EVENT_DISPATCH_JOB).toBe('event.dispatch');
   });
 

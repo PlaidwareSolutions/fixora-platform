@@ -398,11 +398,23 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     eventId: string,
     plan: OrchestrationPlan,
     onStep: (step: OrchestratorStep) => void,
-  ): Promise<void> {
+  ): Promise<OrchestratorOutcome> {
     // the lease is held through the record (review m-3): a second delivery must not pay for a second
     // call while the first is between its answer and its commit. The record is a short transaction
     // inside the job bound that already covers every attempt
-    await withLease(plan.diagnostic_case_id, () => analyseLeased(eventId, plan, onStep));
+    return withLease(plan.diagnostic_case_id, async () => {
+      // G-OPS-004-7: the plan was read before the lease was held. Another delivery may have recorded
+      // its answer in between; without this second reading its paid call would be made again
+      if (options.lease !== undefined) {
+        const now = await readPlan(plan.diagnostic_case_id);
+        if (now.status !== plan.status || now.version !== plan.version) {
+          noted('RunMultimodalAnalysis', 'stale');
+          return 'skipped';
+        }
+      }
+      await analyseLeased(eventId, plan, onStep);
+      return 'analysed';
+    });
   }
 
   async function analyseLeased(
@@ -535,10 +547,7 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     commit,
     readPlan,
     noted,
-    analyse: async (eventId, plan, onStep) => {
-      await analyse(eventId, plan, onStep);
-      return 'analysed';
-    },
+    analyse,
   });
 }
 
