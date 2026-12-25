@@ -5856,6 +5856,12 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly retryDeclinedCapture: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CapturePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly capturePaymentV2: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;

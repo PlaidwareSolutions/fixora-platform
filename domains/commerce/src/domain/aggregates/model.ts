@@ -319,6 +319,15 @@ export interface PaymentRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly limit: number },
   ): Promise<readonly PaymentCapture[]>;
+  /**
+   * G-COM-005-9, rule E: the captures without a processing fee whose payment holds a
+   * `PAYOUT_NOT_CREATED` item, open or closed, and none that shows a difference: only their fee could
+   * not be read. By id, after `afterId`.
+   */
+  listCapturesWithUnreadableFee(
+    tx: Transaction,
+    input: { readonly provider: string; readonly afterId?: string; readonly limit: number },
+  ): Promise<readonly PaymentCapture[]>;
 
   requestRefund(
     tx: Transaction,
@@ -761,6 +770,21 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * FIX-COM-005 (a declined charge may be tried again, plan R-5): whether the provider ever reported
+   * a capture of this payment as anything but declined. Found by the payment, by one of the asks (the
+   * one joined or the one echoed) or by the hold's own reference; applied or not, joined or not, and
+   * whatever became of its item.
+   */
+  hasReportedCharge(
+    tx: Transaction,
+    input: {
+      readonly paymentId: string;
+      readonly provider: string;
+      readonly operationIds: readonly string[];
+      readonly holdReferences: readonly string[];
+    },
+  ): Promise<boolean>;
   /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
   hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
