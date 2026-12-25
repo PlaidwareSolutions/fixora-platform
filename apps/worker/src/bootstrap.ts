@@ -142,6 +142,7 @@ import {
   type KeepOutBefore,
   createRedispatchJob,
 } from './redispatch.js';
+import { REMOTE_DELIVERIES } from './remote-deliveries.js';
 import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
@@ -728,6 +729,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             : {
                 storage: privacyExport.runtime.storage,
                 storageTimeoutMs: privacyExport.runtime.storageTimeoutMs,
+                // G-PROD-004-1: whether the export still takes a section, asked of its owner in the
+                // writer's own transaction (ADR-0011 S4)
+                exportState: customerIdentity.exportSectionState,
               };
         // FIX-ECO-004 (plan D-13, D-18; OD-W10-16 A): the Ecosystem consumers (the held report and the
         // three delivery consumers, which only create deliveries) and the integration lane's six jobs,
@@ -863,6 +867,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           database,
           publisher,
           consumers: eventConsumers,
+          remoteDeliveries: REMOTE_DELIVERIES,
           logger,
           telemetry,
           settings: EVENT_REDISPATCH_SETTINGS,
@@ -877,6 +882,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           database,
           router,
           consumers: eventConsumers,
+          remoteDeliveries: REMOTE_DELIVERIES,
           logger,
           telemetry,
           settings: redeliverySettings,

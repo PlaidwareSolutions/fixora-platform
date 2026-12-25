@@ -18,6 +18,7 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { deliverEvent } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createPrivacyExportStorage } from '@fixora/platform-storage';
@@ -737,13 +738,16 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
       description: DESCRIPTION,
     });
     const storage = createPrivacyExportStorage(createMemoryObjectBytesStore());
-    const consumer = createPrivacyExportConsumer({ storage, storageTimeoutMs: 5_000 });
+    const consumer = createPrivacyExportConsumer({
+      storage,
+      storageTimeoutMs: 5_000,
+      exportState: () => Promise.resolve('open'),
+    });
     const exportId = newId();
-    await unitOfWork((tx) =>
-      consumer.handle(tx, {
-        payload: { export_id: exportId, user_id: h.actor.userId },
-      } as unknown as EventEnvelope),
-    );
+    await deliverEvent(unitOfWork, consumer, {
+      event_id: newId(),
+      payload: { export_id: exportId, user_id: h.actor.userId },
+    } as unknown as EventEnvelope);
     const bytes = await storage.read(exportId, 'home-intelligence.json', {
       correlationId: randomUUID(),
       cancellation: new AbortController().signal,

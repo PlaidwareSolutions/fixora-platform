@@ -54,6 +54,8 @@ const plan = (over: Partial<OrchestrationPlan> = {}): OrchestrationPlan => ({
 function rig(
   options: {
     plan?: OrchestrationPlan;
+    /** One reading of the case after another; the last one repeats. */
+    readings?: OrchestrationPlan[];
     consent?: boolean;
     lease?: boolean;
     answer?: unknown;
@@ -68,8 +70,11 @@ function rig(
   const logger = createLogger({ identity, sink });
   const recorded: { analysis: { kind: string; reason?: string } }[] = [];
   const providerCalls: Record<string, unknown>[] = [];
+  const readings = [...(options.readings ?? [options.plan ?? plan()])];
+  const read = (): OrchestrationPlan =>
+    (readings.length > 1 ? readings.shift() : readings[0]) ?? plan();
   const diagnosis = {
-    queries: { getOrchestrationPlan: () => Promise.resolve(options.plan ?? plan()) },
+    queries: { getOrchestrationPlan: () => Promise.resolve(read()) },
     commands: {
       recordAIAnalysis: (_tx: unknown, input: { analysis: { kind: string; reason?: string } }) => {
         recorded.push(input);
@@ -287,6 +292,19 @@ describe('AC-P2-04: at most one provider call per case is in flight', () => {
     expect(await first).toBe('analysed');
     expect(r.provider.calls()).toBe(1);
     expect(r.recorded).toHaveLength(1);
+  });
+
+  test('G-OPS-004-7: a delivery that read the case before another one finished it, and then got the lease, makes no second paid call', async () => {
+    const later = {
+      ...plan(),
+      status: 'PRELIMINARY_RESULT_READY',
+      version: 99,
+    } as OrchestrationPlan;
+    const r = rig({ lease: true, readings: [plan(), later] });
+    await expect(run(r)).resolves.toBe('skipped');
+    expect(r.provider.calls()).toBe(0);
+    expect(r.recorded).toEqual([]);
+    expect((await r.lease.acquire(CASE)).acquired).toBe(true); // given back
   });
 
   test('the lease is released after the call, after a failure, and after a blocked send', async () => {

@@ -25,7 +25,7 @@ const logger = createLogger({
 });
 
 /** A scripted queue factory: records what is created and added, fails on request. */
-function fakeQueues(failure?: Error, held: ReadonlySet<string> = new Set()) {
+function fakeQueues(failure?: Error, held: ReadonlySet<string> = new Set(), failingQueue?: string) {
   const created: { name: string; prefix: string }[] = [];
   const added: { queue: string; name: string; data: unknown; jobId: string }[] = [];
   const closed: string[] = [];
@@ -33,13 +33,17 @@ function fakeQueues(failure?: Error, held: ReadonlySet<string> = new Set()) {
     created.push({ name, prefix: options.prefix });
     const queue: QueueLike = {
       add: (jobName, data, opts) => {
-        if (failure !== undefined) return Promise.reject(failure);
+        if (failure !== undefined && (failingQueue ?? name) === name) {
+          return Promise.reject(failure);
+        }
         added.push({ queue: name, name: jobName, data, jobId: opts.jobId });
         return Promise.resolve({ id: opts.jobId });
       },
       getJob: (jobId) => {
         if (failure !== undefined) return Promise.reject(failure);
-        return Promise.resolve(held.has(jobId) ? { id: jobId } : undefined);
+        return Promise.resolve(
+          held.has(jobId) || held.has(`${name}|${jobId}`) ? { id: jobId } : undefined,
+        );
       },
       close: () => {
         closed.push(name);
@@ -76,7 +80,7 @@ describe('createBullmqEventPublisher over a scripted queue', () => {
       ['core-jobs', 'event.dispatch', '0f6a9a3e-6c2b-4f0e-9b1a-00000000e002'],
     ]);
     expect(queues.added[0]?.data).toBe(envelope);
-    expect(publisher.queueNameFor('fixora.commerce.payment_captured')).toBe('core-jobs');
+    expect(publisher.queueNamesFor('fixora.commerce.payment_captured')).toEqual(['core-jobs']);
     await publisher.close();
     await publisher.close();
     expect(queues.closed).toEqual(['core-jobs']);
@@ -91,25 +95,74 @@ describe('createBullmqEventPublisher over a scripted queue', () => {
       logger,
       createQueue: held.factory,
     });
-    await expect(publisher.hasJob(envelope)).resolves.toBe(true);
+    await expect(publisher.hasJob(envelope, 'core-jobs')).resolves.toBe(true);
     await expect(
-      publisher.hasJob({ ...envelope, event_id: '0f6a9a3e-6c2b-4f0e-9b1a-00000000e002' }),
+      publisher.hasJob(
+        { ...envelope, event_id: '0f6a9a3e-6c2b-4f0e-9b1a-00000000e002' },
+        'core-jobs',
+      ),
     ).resolves.toBe(false);
-    await expect(publisher.hasJob({ event_id: 'bad', event_type: 'x' } as never)).rejects.toThrow(
-      TypeError,
-    );
+    await expect(
+      publisher.hasJob({ event_id: 'bad', event_type: 'x' } as never, 'core-jobs'),
+    ).rejects.toThrow(TypeError);
     await publisher.close();
-    await expect(publisher.hasJob(envelope)).rejects.toThrow(TypeError);
+    await expect(publisher.hasJob(envelope, 'core-jobs')).rejects.toThrow(TypeError);
     const failing = createBullmqEventPublisher({
       connection,
       environment: 'development',
       logger,
       createQueue: fakeQueues(new Error('ECONNREFUSED 10.0.0.9:6379')).factory,
     });
-    const error = await failing.hasJob(envelope).catch((e: unknown) => e);
+    const error = await failing.hasJob(envelope, 'core-jobs').catch((e: unknown) => e);
     expect(isAppError(error) && error.code).toBe('REDIS_UNAVAILABLE');
     expect(JSON.stringify(error)).not.toContain('10.0.0.9');
     await failing.close();
+  });
+
+  test('G-OPS-004-7: a Diagnosis event goes to both its queues under the event id; the sweep names one queue, and a queue outside the route is refused', async () => {
+    const submitted = {
+      ...envelope,
+      event_type: 'fixora.diagnosis_ai.diagnostic_case_submitted',
+    };
+    const queues = fakeQueues(undefined, new Set([`ai-media|${ID}`]));
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: queues.factory,
+    });
+    await publisher.publish(submitted);
+    expect(queues.added.map((a) => [a.queue, a.jobId])).toEqual([
+      ['core-jobs', ID],
+      ['ai-media', ID],
+    ]);
+    // each queue is asked alone: a job held by one says nothing about the other
+    await expect(publisher.hasJob(submitted, 'ai-media')).resolves.toBe(true);
+    await expect(publisher.hasJob(submitted, 'core-jobs')).resolves.toBe(false);
+    await publisher.publish(submitted, 'core-jobs');
+    expect(queues.added.slice(2).map((a) => a.queue)).toEqual(['core-jobs']);
+    await expect(publisher.publish(submitted, 'payments')).rejects.toThrow(TypeError);
+    await expect(publisher.publish(envelope, 'ai-media')).rejects.toThrow(TypeError);
+    await expect(publisher.hasJob(envelope, 'ai-media')).rejects.toThrow(TypeError);
+    await expect(publisher.hasJob(submitted, undefined as never)).rejects.toThrow(TypeError);
+    expect(queues.added).toHaveLength(3);
+    await publisher.close();
+  });
+
+  test('G-OPS-004-7: a publish that reaches only one of the two queues fails, so the outbox publishes the event again', async () => {
+    const queues = fakeQueues(new Error('connection lost'), new Set(), 'ai-media');
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: queues.factory,
+    });
+    const error = await publisher
+      .publish({ ...envelope, event_type: 'fixora.diagnosis_ai.media_uploaded' })
+      .catch((e: unknown) => e);
+    expect(isAppError(error) && error.code).toBe('QUEUE_PUBLISH_FAILED');
+    expect(queues.added.map((a) => a.queue)).toEqual(['core-jobs']);
+    await publisher.close();
   });
 
   test('a queue failure is QUEUE_PUBLISH_FAILED with the cause kept off the wire; a bad envelope or connection is a TypeError', async () => {

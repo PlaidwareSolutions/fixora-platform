@@ -84,7 +84,9 @@ step. `main.ts` passes `composeMediaFromConfiguration` (`src/processing.ts`), wh
   to a person once its media settles, a refused one at once; a case whose check allows is not
   analysed and nothing false is written (it is recorded as `AI_ORCHESTRATOR_NO_PROVIDER`).
 
-Both Diagnosis events are routed to `ai-media` (`EVENT_QUEUE_ROUTES`). `src/media/toolkit/toolkit-stub.test.ts`
+Both Diagnosis events are routed to `ai-media` (`EVENT_QUEUE_ROUTES`), beside the main worker's
+`core-jobs`. When a delivery has ended, `src/finished.ts` writes its finished marker; the main worker's
+sweep reads it, so a lost job comes back and a finished one is never run again (G-OPS-004-7). `src/media/toolkit/toolkit-stub.test.ts`
 proves the toolkit's controls with stand-in binaries in every run; the real-binary suites run where
 FFmpeg is installed (CI installs it when this code changes).
 
@@ -125,8 +127,8 @@ operation id derived from the event id and the step (a duplicate delivery or a c
 Every operating value (`callTimeoutMs`, `providerAttempts`, `backoffMs`, `readLinkSeconds`) comes from
 the composition; none has a default, and the job bound must cover them. The only provider is a fake in
 `src/test-support/`; no vendor name or SDK exists, and the real adapter is Part 2 (OD-W2-01 and an
-Accepted AI provider ADR). It is composed only through `media.analysis`; no deployment passes it, no
-queue route sends `DIAGNOSTIC_CASE_SUBMITTED` to `ai-media`, and the placeholder start-up is unchanged.
+Accepted AI provider ADR). It is composed only through `media.analysis`; no deployment passes it, and
+the placeholder start-up is unchanged.
 Telemetry: `diagnosis.orchestrator_steps`, `diagnosis.ai_call_duration`, `diagnosis.ai_usage_units`
 (units, not money: no price list exists), `diagnosis.orchestrator_exhausted`.
 

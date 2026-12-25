@@ -541,13 +541,17 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Remedy (owed before any live provider key is composed):** the payments package saves the conflict with the call record, in the transaction that completes the call, and the sweep opens the item from it, for payouts and payments. **Not a remedy:** comparing at retry time. It misses (b) and blocks legitimate retries.
 
+**Built 2026-12-24 (plan `docs/implementation/G-COM-002-13-plan.md`, on its branch; not merged).** The provider's own answer is kept in the transaction that completes the call, for holds, raises, charges, refunds and payouts. The sweep compares each answer nobody compared and opens one item for a contradiction. A payout retry is refused as soon as a contradicting answer is saved, also before anyone was told; an answer that agrees delays no retry. The retry judges the saved answer, not the moment of the comparison, so (b) is covered and legitimate retries are not blocked.
+
+**What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys.
+
 ### G-COM-002-14 A second hold, raise or refund can be sent while the first may still succeed (lead item; raised by the follow-up to pull request #762). **Blocks live keys.**
 
 Not a founder decision. Example: a homeowner's card is asked for a $300 hold. Before Stripe answers, a report says it was declined. The homeowner enters a card again and a second $300 hold is sent. Then Stripe answers the first request: the hold was made. The card now carries two holds.
 
 Tested on `main` at 1ada59e00 with a scripted provider and a real test database: the second request was sent in 48 of 48 cases, 16 each for a hold, a raised hold and a partial refund. It was sent before and after the late answer, and also while an open `PROVIDER_ANSWER_CONFLICT` item said the two disagreed. A charge has no such path on `main`: a declined charge cannot be tried again there.
 
-**Payouts too.** #762 refuses a retry while a conflict item is open. A retry pressed after a declined report, but before the first call has answered for itself, is stopped only if that answer arrives before the send. Read in the code, not yet tested. It blocks live keys as well until it is fixed.
+**Payouts too.** #762 refuses a retry while a conflict item is open. A retry pressed after a declined report, but before the first call has answered for itself, is stopped only if that answer arrives before the send. Since proven by a test: **G-COM-002-19**.
 
 **Two more gaps found with it.** After a declined refund, a late answer that it succeeded opens no conflict item when the call record was not settled first. For a hold and a raise, a late "pending" about another reference tells nobody in the same situation.
 
@@ -556,10 +560,52 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 **Remedy (owed before any live provider key is composed):**
 
 1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
-2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Not built.**
-3. The same check for a payout retry. **Not built.**
+2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Built** (FIX-COM-002 plan, Part 17), with the limits below.
+3. The same check for a payout retry (**G-COM-002-19**). **Not built.**
+
+**Limits of item 2:**
+
+- News that arrives between the last check and the send itself is not seen. That window cannot be closed on Fixora's side.
+- A raise or refund Stripe answers with "pending" holds back the next one until Stripe reports the first. While the first is open, no person can clear it: **G-COM-002-16**.
+- A refund whose own answer was a decline and that is later reported as made opens no conflict item while its decline item is open, so a second refund is not held back by it. The change for a declined refund (OD-COM-003-03) adds that item. **Both must be on `main` before this entry can close.**
+- One person may close the item and then ask for the refund again (OD-COM-002-05, decided, not built). For a hold or a raise the homeowner asks, not the person who closed it.
+- The sweep looks back seven days for a request that is still in the way. If the worker stood still for longer, no item is opened by itself; the next request is still refused.
 
 **What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
+
+### G-COM-002-15 Staff could see an early report as the provider's own answer (lead item; raised by the follow-up to pull request #761). Built 2026-12-24.
+
+Not a founder decision. Example: Fixora asks for a $300 charge. Before the provider answers, a report says it was declined. The staff view then said `DECLINED`, with nothing to confirm, although the call was still running and could still answer something else. An early success had the same fault. It was a display fault only: it freed nothing and sent nothing.
+
+**Built:** the view says `IN_PROGRESS` until the call answers for itself or its lease of 120 seconds ends. From then it shows the answer, or the reported result. An answer that a person must confirm is still shown at once (`docs/implementation/FIX-OPSW-008-commerce-reads.md`, R-7b). The published contract is unchanged.
+
+### G-COM-002-16 A raise or refund whose answer is lost, and that Stripe does not know, can never be cleared (lead item; raised by the review of pull request #803). **Blocks live keys.**
+
+Not a founder decision. Example: staff refund $50 and Stripe's answer never arrives. Staff press READ, and Stripe has no record of the request. The refund stays open for good, and every later refund of that payment is refused.
+
+- **Why.** `READ` leaves the request open when Stripe shows nothing (ADR-0019 PC-5: a lookup that finds nothing is not a confirmation). `CONFIRM` is refused, because there is nothing to confirm. Closing the item is refused (`INTENT_OPEN`). A raise or refund that Stripe answered with "pending" and never reports on ends the same way. Before G-COM-002-14 a later refund was still possible, which is the risk that rule removes.
+- **Now.** Fails closed: a person has the item, and nothing more is sent. Test money only; an engineer must act.
+- **Remedy (owed before any live provider key is composed).** A staff command that ends such a request once Stripe itself confirms that it never took it, with a reason, audited, and with another person than the one who then asks again (OD-COM-002-05). **Not built.**
+
+### G-COM-002-17 After a stop, a refund's only item still says "declined" although Stripe answered that it was made (lead item; raised by the review of pull request #803). **Blocks live keys.**
+
+Not a founder decision. Example: staff refund $50. A report says it was declined, and a person gets the item "declined". Then Stripe's own answer says the $50 was refunded. Fixora saves that answer and stops before it compares the two. The item still says "declined" only.
+
+- **The risk.** Staff who close that item without looking at Stripe's records may then send the $50 a second time. A hold or a raise has no such item, so the sweep opens one that says the outcome is unclear.
+- **Remedy (owed before any live provider key is composed).** The sweep opens `PROVIDER_ANSWER_CONFLICT` for such a request, also beside the open "declined" item. **Not built;** it follows G-COM-002-14.
+
+### G-COM-002-18 The sweep's search for requests that hold back the next one is slow at volume (lead item; same review)
+
+Not a founder decision, and it does not block live keys. Measured by the reviewer: 382 ms for 72 requests beside 20,000 provider reports. It runs in the background job only, but shares that job's time limit with the payout evaluation, so it can delay it. **Likely remedy:** a `UNION` instead of the `OR` in `listDoubtfulRequests`, and an index on `commerce.provider_event_fact_sweeps.restored_operation_id` (a migration).
+
+### G-COM-002-19 A second payout is sent when a retry follows a reported failure before the first call has answered (lead item; proven while building G-COM-002-14). **Blocks live keys.**
+
+Not a founder decision. Example: Ali is owed $400 and staff press Pay. Before Stripe answers, a report says the payout failed. Staff retry, and a second $400 is sent. Then Stripe answers the first call: that $400 went out too. Ali was paid $800.
+
+- **Proven** with the payout code of `main` at 4b99c112e, a scripted provider and a real test database. The second payout was sent in both orders: with the first call's record settled before the retry, and after it. The payout ends as released, and the `PROVIDER_ANSWER_CONFLICT` item opens only afterwards.
+- **Now:** acceptable only while test money moves.
+- **Remedy (owed before any live provider key is composed).** The payout-retry guard: every retry waits until each earlier call has answered for itself, or until a person has checked it with Stripe. It is asked when staff press retry and again just before the send. **Not built;** the proof becomes its first test.
+- **Not known:** whether real Stripe ever sends a failure report before its answer.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
@@ -1002,7 +1048,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 | 6 | **B, a contractor company's account.** The same; the staff list names the company, and an item whose request has already ended can be closed | No | Pull request 4, #769, #761, #772 (announces items that name no payment) |
 
 - **Two lines can run side by side:** 1 to 3 (payouts) and 4 to 6 (records). #778 itself waits for #761 and #769; #772 waits for #761. #764 and #778 or #787 touch the same text; whichever merges second settles it. **None of the six needs #770.** It shows how to add an operation that does not change the state, which 2 and 3 also need.
-- **Migration numbers.** `main` ends at 0150, #770 holds 0151, A is planned as 0152, and card hold step 2 as 0153 and 0154. None of the six takes a number while it uses the existing permissions (`payout.release`, `payment.reconcile`, `payee.onboard`). A new permission needs a migration.
+- **Migration numbers.** `main` ends at 0150, #770 holds 0151, #815 holds 0152, A is planned as 0153, and card hold step 2 takes later numbers. None of the six takes a number while it uses the existing permissions (`payout.release`, `payment.reconcile`, `payee.onboard`). A new permission needs a migration.
 - **1 (E).** The database lets only a named person close an item, so Fixora sets the payout up and a staff member closes the item. A capture that stays unreadable must not take the place of newer ones in each run; a stored "next check" time would need a migration. An item that a person already closed does not stop the checks. If a later read shows another amount, the item must show it and the checks stop.
 - **2 (D).** The command reads the call records inside its own transaction, under the lock of the payout's requests, and closes the old item under the person who acts. Item 3 above is not covered.
 - **3 (C).** After A is built, a repeat can be refused or declined too. The command must then refuse: it reads the number of attempts on the call record and any repeat of A, and accepts one attempt only. The same holds for each earlier request, except a payout that Stripe made and then reported as failed. A fix that needs another account at Stripe is not covered: a company's recorded account is never replaced.
@@ -1045,7 +1091,7 @@ Not a founder decision by itself. Under OD-W6-03 the card is held at on-site sco
 
 ### G-COM-006-2 The webhook receipt-marker window for Stripe (lead item; adopted under the owner's standing rule; raised by ADR-0021 SC-9 and the FIX-COM-006 Part 2 plan, P2-D12)
 
-Not a founder decision; adopted 2026-12-01 by the lead under the owner's standing delegation (2026-11-03), the recommended option, the owner may overrule. FD-14 keeps a webhook receipt marker 30 days only if the provider's redelivery horizon is shorter. Stripe retries automatically for up to three days in live mode; manual resend reaches 15 days from the Dashboard and 30 days from the command line (evidence table criterion 5), so the command-line horizon is not shorter. **Adopted:** `webhook-receipt-marker` is activated at **30 days** by FIX-COM-006 Part 2 (a reviewed registry change citing the evidence table), with the operating rule that **the Stripe command-line resend is not used**; Dashboard resends stay within their 15 days. Commerce's own record of a provider event, unique per provider event id, is the second guard. **Until Part 2 merges:** the class stays deferred (markers keep a null `expires_at`, nothing purged). **Amended 2026-12-02 (Part 2 build):** the class covers every `webhook:*` marker (email and partner webhooks too) and no Stripe receipt exists while every manifest holds `PAYMENT_PROVIDER=unselected`, so the activation moves to the switch-on change that sets `stripe`, before any environment does (FIX-COM-006 plan P2-7). Owner: the lead.
+Not a founder decision; adopted 2026-12-01 by the lead under the owner's standing delegation (2026-11-03), the recommended option, the owner may overrule. FD-14 keeps a webhook receipt marker 30 days only if the provider's redelivery horizon is shorter. Stripe retries automatically for up to three days in live mode; manual resend reaches 15 days from the Dashboard and 30 days from the command line (evidence table criterion 5), so the command-line horizon is not shorter. **Adopted:** `webhook-receipt-marker` is activated at **30 days** by FIX-COM-006 Part 2 (a reviewed registry change citing the evidence table), with the operating rule that **the Stripe command-line resend is not used**; Dashboard resends stay within their 15 days. Commerce's own record of a provider event, unique per provider event id, is the second guard. **Until Part 2 merges:** the class stays deferred (markers keep a null `expires_at`, nothing purged). **Amended 2026-12-02 (Part 2 build):** the class covers every `webhook:*` marker (email and partner webhooks too) and no Stripe receipt exists while every manifest holds `PAYMENT_PROVIDER=unselected`, so the activation moves to the switch-on change that sets `stripe`, before any environment does (FIX-COM-006 plan P2-7). **Built 2026-12-24 (plan section P2-8, on its branch), ahead of the switch-on:** the class now covers payment receipts only (`webhook:payments.*`) and is active at 30 days; email and partner receipts are the new deferred class `other-webhook-receipt-marker`, because FD-14's condition needs their horizons and none is recorded. The operating rule is in `docs/runbooks/payment-webhook-resend.md`. Owner: the lead.
 
 ### G-COM-006-3 A verified Stripe event the verifier cannot read exactly reaches no person (lead item, with OD-W6-25; raised by the FIX-COM-006 Part 2 build, plan P2-7; narrowed by its independent review, 2026-12-02)
 

@@ -3,7 +3,10 @@ import {
   AI_WORKER_KEY,
   DIAGNOSIS_APPLICATION_ERRORS,
   type DiagnosisApplication,
+  MEDIA_DELIVERY,
+  MEDIA_ROUTER_JOB_TYPE,
   MEDIA_UPLOADED_CONSUMER,
+  mediaJobType,
 } from '@fixora/domain-diagnosis-ai/application';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
@@ -23,10 +26,11 @@ import type { EventJob } from '@fixora/platform-queues';
 import type { MediaJobStep } from '@fixora/domain-diagnosis-ai/application';
 import { MEDIA_JOB_STEPS } from '@fixora/domain-diagnosis-ai/application';
 import { createEventJobReader } from '../event-job.js';
+import { isFinished, markFinished } from '../finished.js';
 import { type MediaPipeline, type PipelineOutcome, isMediaStepError } from './pipeline.js';
 
 /** The consumed event (FIX-DIAG-004): its machine type. */
-export const MEDIA_UPLOADED_EVENT_TYPE = 'fixora.diagnosis_ai.media_uploaded';
+export const MEDIA_UPLOADED_EVENT_TYPE = MEDIA_DELIVERY.eventType;
 
 /**
  * Terminal failures and queue wait (FIX-DIAG-006 review, Observability). The alert on the terminal
@@ -53,8 +57,8 @@ export const MEDIA_JOB_WAIT = defineHistogram({
  * kept only as a guarded fail-safe for a composition passed by hand: the failure row is recorded and
  * the asset is left `UPLOADED` (never admitted, so nothing about it is final) instead of being failed
  * for good. It is **not** retried by itself: the job id is the event id, so re-adding the event is a
- * no-op while BullMQ keeps the failed job, and the redispatch sweep does not know this consumer (plan
- * H-2). A later delivery of the same event (an operator's re-publish once the failed job is gone)
+ * no-op while BullMQ keeps the failed job, and the redispatch sweep leaves a delivery with an open
+ * failure row to a person (G-OPS-004-7). A later delivery of the same event (an operator's re-publish once the failed job is gone)
  * admits it, and the first success resolves the row. Read from the domain's catalogue, so a renamed
  * code fails at load, not silently.
  */
@@ -67,10 +71,7 @@ export const MEDIA_CONFIGURATION_REFUSALS: readonly string[] = Object.freeze(
   }),
 );
 
-/** The `job_type` of a job failure of one step: `ai-media:ValidateMedia` and so on. */
-export const mediaJobType = (step: MediaJobStep): string => `ai-media:${step}`;
-/** The `job_type` of a job that is not a valid `MEDIA_UPLOADED` dispatch. */
-export const MEDIA_ROUTER_JOB_TYPE = 'ai-media-router';
+export { MEDIA_ROUTER_JOB_TYPE, mediaJobType };
 
 export interface MediaJobProcessorOptions {
   readonly database: { transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> };
@@ -100,7 +101,9 @@ const codeOf = (error: unknown): string => (isAppError(error) ? error.code : 'UN
  *    (`ai-media-router`, `EVENT_CONTRACT_VIOLATION`) and never applied or retried;
  * 2. the admission consumer `diagnosis.media-uploaded` runs under `consumeOnce` in a transaction of
  *    its own, continued from the event's correlation: a duplicate delivery admits nothing twice;
- * 3. the pipeline runs the jobs, outside any held transaction, resuming from what is recorded.
+ * 3. the pipeline runs the jobs, outside any held transaction, resuming from what is recorded;
+ * 4. the finished marker of the delivery is written (G-OPS-004-7), so the main worker's redispatch
+ *    sweep knows this half of the event is done; a delivery that has it runs nothing.
  *
  * A failure rethrows, so the event-job worker retries with its back-off and timeout. The last
  * attempt's failure, or the stall limit, reaches `onExhausted`, which in one transaction records the
@@ -177,6 +180,13 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
     async process(job: EventJob): Promise<void> {
       const event = await envelopeOf(job);
       if (event === undefined) return;
+      if (await isFinished(database, MEDIA_DELIVERY, event)) {
+        logger.info('media job already finished', {
+          event_id: event.event_id,
+          outcome: 'duplicate',
+        });
+        return;
+      }
       const { caseId, assetId } = ids(event);
       const attempt: Attempt = {};
       inflight.set(job.id, attempt);
@@ -229,18 +239,25 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
         throw error;
       }
       if (inflight.get(job.id) === attempt) inflight.delete(job.id);
-      // a cancelled or closed case ran nothing: there is no success to record
-      if (result === 'skipped') return;
+      // a cancelled or closed case ran nothing: there is no success to record, and nothing is owed
+      if (result === 'skipped') {
+        await database.transaction((tx) => markFinished(tx, MEDIA_DELIVERY, event));
+        return;
+      }
       // a run that outlived its job timeout can end after `onExhausted` failed the asset: that
       // failure row must stay open, so rows are resolved only when the asset did not fail
       const stored = await peek(caseId, assetId);
-      if (stored === undefined || stored.status === 'FAILED') return;
+      if (stored === undefined || stored.status === 'FAILED') {
+        await database.transaction((tx) => markFinished(tx, MEDIA_DELIVERY, event));
+        return;
+      }
       // a replayed parked job resolves its rows on the first success
       await database.transaction(async (tx) => {
         for (const step of MEDIA_JOB_STEPS) {
           await resolveJobFailure(tx, mediaJobType(step), event.event_id);
         }
         await resolveJobFailure(tx, consumerOperation(consumer.name), event.event_id);
+        await markFinished(tx, MEDIA_DELIVERY, event);
       });
     },
 
@@ -263,6 +280,8 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
             step,
             outcome: 'skipped',
           });
+          // no failure row owns this delivery, so its end is recorded here
+          await database.transaction((tx) => markFinished(tx, MEDIA_DELIVERY, event));
           return;
         }
         exhausted.add(1, { step });
