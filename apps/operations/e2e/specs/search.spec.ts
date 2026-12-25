@@ -34,7 +34,7 @@ async function search(page: Page, text: string) {
   await page.getByRole('button', { name: 'Search', exact: true }).click();
 }
 
-test('an identifier finds the case and a work order; each opens its own screen, others none', async ({
+test('an identifier finds the case, a work order and a payment; each opens its own screen', async ({
   page,
 }) => {
   const ss = new SearchStub();
@@ -48,9 +48,9 @@ test('an identifier finds the case and a work order; each opens its own screen, 
   );
   await search(page, WO_ID);
   await expect(results.locator('tbody tr')).toHaveCount(2);
-  await expect(results.getByRole('link')).toHaveCount(1);
-  await expect(results.getByRole('link')).toHaveAttribute('href', `/ops/dispatch/${SR_ID}`);
-  await expect(results).toContainText('No Operations screen');
+  await expect(results.getByRole('link')).toHaveCount(2);
+  await expect(results.getByRole('link').first()).toHaveAttribute('href', `/ops/dispatch/${SR_ID}`);
+  await expect(results.getByRole('link').last()).toHaveAttribute('href', `/ops/payments/${WO_ID}`);
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   // the text is sent as typed; the server trims and decides
   expect(ss.requests.map((r) => r.body)).toEqual([

@@ -11,7 +11,7 @@ export const READ_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800701';
 const other = (n: number): string => `0c1d2e3f-4a5b-4c6d-8e7f-0000008009${String(n)}`;
 const AT = '2026-12-20T10:00:00.000Z';
 
-export const usd = (amount_minor: number) => ({ amount_minor, currency: 'USD' });
+export const usd = (cents: number) => ({ amount_minor: cents, currency: 'USD' });
 
 export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPaymentResponse {
   return {
