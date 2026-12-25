@@ -546,6 +546,11 @@ export interface IdentityApi {
 const POOL = 120;
 
 export interface StartIdentityApiOptions {
+  /**
+   * FIX-PROD-004: the database URL of the API's two pools, for example an outage proxy in front of
+   * the test database; `DATABASE_URL` when absent.
+   */
+  readonly databaseUrl?: string;
   /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
   readonly labelReading?: LabelReadingComposition;
   /** FIX-DIAG-013: needed with a label reader, whose routes are counted. */
@@ -676,15 +681,16 @@ export async function startIdentityApi(
   options: StartIdentityApiOptions = {},
 ): Promise<IdentityApi> {
   const sink = createMemorySink();
+  const databaseUrl = options.databaseUrl ?? testDatabaseUrl();
   const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
   const database = createDatabase({
-    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     ...(options.requestPool === undefined ? {} : { pool: options.requestPool }),
   });
   // FIX-HOME-006 D7: the decision pool the consent port reads on (ADR-0011 P1)
   const decisionHandle = createDatabase({
-    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     pool: options.decisionPool ?? DECISION_POOL_SETTINGS,
   });
