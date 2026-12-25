@@ -304,21 +304,35 @@ export async function approvedPriceOf(
   );
 }
 
+type ChargeStanding = 'CHARGEABLE' | 'REFUSED' | 'TAKEN_BACK' | 'UNKNOWN';
+
+async function chargeStandingOf(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+): Promise<ChargeStanding> {
+  const scope = await approvedScopeOf(runtime, workOrderId);
+  if (scope === undefined || !WORK_ORDER_STATES_KNOWN.has(scope.workOrderState)) return 'UNKNOWN';
+  if (WORK_ORDER_STATES_REFUSING_CHARGE.has(scope.workOrderState)) return 'REFUSED';
+  const standing = await standingOf(runtime, scope);
+  if (standing === 'TAKEN_BACK') return 'TAKEN_BACK';
+  return isPayable(standing) ? 'CHARGEABLE' : 'UNKNOWN';
+}
+
 /**
  * The same question just before a call is sent: `REFUSED` when the work order is cancelled or closed,
  * or the job was taken back; `UNKNOWN` when anything it reads is missing, unreadable or not known.
+ * The work order is read before its assignment, and `REFUSED` ends the request for good. The work may
+ * be completed and the job cancelled between the two reads, so "taken back" counts only when the
+ * whole question, asked again after the assignment had ended, gives it again.
  */
 export async function mayStillAskFor(
   runtime: CommerceRuntime,
   workOrderId: string,
 ): Promise<'CHARGEABLE' | 'REFUSED' | 'UNKNOWN'> {
   try {
-    const scope = await approvedScopeOf(runtime, workOrderId);
-    if (scope === undefined || !WORK_ORDER_STATES_KNOWN.has(scope.workOrderState)) return 'UNKNOWN';
-    if (WORK_ORDER_STATES_REFUSING_CHARGE.has(scope.workOrderState)) return 'REFUSED';
-    const standing = await standingOf(runtime, scope);
-    if (standing === 'TAKEN_BACK') return 'REFUSED';
-    return isPayable(standing) ? 'CHARGEABLE' : 'UNKNOWN';
+    let standing = await chargeStandingOf(runtime, workOrderId);
+    if (standing === 'TAKEN_BACK') standing = await chargeStandingOf(runtime, workOrderId);
+    return standing === 'TAKEN_BACK' ? 'REFUSED' : standing;
   } catch {
     return 'UNKNOWN';
   }

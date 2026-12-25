@@ -1374,6 +1374,63 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         },
       );
 
+      describe('the work is completed and the job cancelled between the two reads of the last check', () => {
+        /** A charge whose last check read the work order before both, and its assignment after them. */
+        async function betweenTheReads(workOrderState: string, then: () => void = () => undefined) {
+          const { job, id, asked } = await askOf('charge');
+          const scope = world.scopes.get(job.workOrderId);
+          if (scope === undefined) throw new Error('no scope');
+          let reads = 0;
+          world.afterScopeRead = () => {
+            reads += 1;
+            if (reads > 1) return;
+            world.scopes.set(job.workOrderId, { ...scope, workOrderState });
+            world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
+            then();
+          };
+          fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+          const outcome = await app.providerCalls.advance(followUpOf(asked));
+          return { id, outcome, operationId: followUpOf(asked).operationId };
+        }
+
+        test.each(['COMPLETED', 'CUSTOMER_REVIEW'])(
+          '%s: the work was done, so the charge is sent and nothing is closed',
+          async (state) => {
+            const { id, outcome } = await betweenTheReads(state);
+            expect(outcome).toMatchObject({ kind: 'APPLIED' });
+            expect(fake.scripts.capture.callCount).toBe(1);
+            expect((await paymentOf(id)).state).toBe('CAPTURED');
+            expect(await itemsOf(id)).toEqual([]);
+          },
+        );
+
+        test.each([
+          ['still open, so the job was taken back', 'IN_PROGRESS'],
+          ['closed meanwhile, which refuses completed work too', 'CLOSED'],
+        ])('%s: nothing is sent and the request ends', async (_, state) => {
+          const { id, outcome, operationId } = await betweenTheReads(state);
+          expect(outcome).toMatchObject({
+            reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+            resolved: true,
+          });
+          expect(fake.scripts.capture.callCount).toBe(0);
+          expect(await intentOf(operationId)).toEqual([{ resolution: 'RECONCILIATION' }]);
+          expect(await itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE' }]);
+        });
+
+        test('the work order cannot be read again: nothing is sent and the request stays open for a person', async () => {
+          const { outcome, operationId } = await betweenTheReads('COMPLETED', () => {
+            world.failScope = true;
+          });
+          expect(outcome).toMatchObject({
+            reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+            resolved: false,
+          });
+          expect(fake.scripts.capture.callCount).toBe(0);
+          expect(await intentOf(operationId)).toEqual([{ resolution: null }]);
+        });
+      });
+
       test('a charge the provider did not take is not sent again by a staff READ once the job was taken back', async () => {
         const { job, id, asked } = await askOf('charge');
         fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));

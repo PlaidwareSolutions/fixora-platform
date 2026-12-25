@@ -45,6 +45,7 @@ import {
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
+import { assignmentStandingOf } from './assignment-standing.js';
 import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
 
 /**
@@ -85,6 +86,10 @@ export interface World {
   /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
   readonly claims: Map<string, WorkOrderClaimState>;
   failScope: boolean;
+  /** Runs once a work order was read, before its answer is used: what another domain commits then. */
+  afterScopeRead?: () => void;
+  /** Why the assignment of this request ended; its standing then follows the real rule. */
+  readonly assignmentEnds: Map<string, string>;
   /**
    * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
    * placeholder version label, or another policy's name); absent, the decision is the active one.
@@ -113,6 +118,7 @@ export function newWorld(): World {
     risk: new Map(),
     claims: new Map(),
     failScope: false,
+    assignmentEnds: new Map(),
     decisionOverrides: new Map(),
     decisions: [],
     previewFails: false,
@@ -214,13 +220,24 @@ export function composeFor(
       approvedScope: (workOrderId) => {
         note();
         if (world.failScope) return Promise.reject(new Error('service execution down'));
-        return Promise.resolve(world.scopes.get(workOrderId));
+        const scope = world.scopes.get(workOrderId);
+        world.afterScopeRead?.();
+        return Promise.resolve(scope);
       },
     },
     parties: {
-      partiesOfRequest: (id) => {
+      partiesOfRequest: (id, _assignmentId, workCompleted) => {
         note();
-        return Promise.resolve(world.parties.get(id) ?? null);
+        const parties = world.parties.get(id);
+        const endReason = world.assignmentEnds.get(id);
+        if (parties === undefined || endReason === undefined) {
+          return Promise.resolve(parties ?? null);
+        }
+        const ended = { endedAt: world.now, endReason };
+        return Promise.resolve({
+          ...parties,
+          assignmentStanding: assignmentStandingOf(ended, workCompleted),
+        });
       },
     },
     memberships: {
