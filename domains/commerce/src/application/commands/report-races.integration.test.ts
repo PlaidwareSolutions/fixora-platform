@@ -32,6 +32,7 @@ import {
   newWorld,
   person,
   seedJob,
+  settleOpenCaptures,
   seedProfile,
   usd,
 } from './application.test-support.js';
@@ -74,15 +75,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
     fake = createScriptedPaymentProvider();
     app = composeFor(handle.db(), world, fake.providers);
     // what an earlier test left goes to a person, so a run of a job sees only its own round
-    const other = createScriptedPaymentProvider();
-    other.scripts.getPaymentStatus.script(
-      ...Array.from({ length: 200 }, () => succeed({ found: false as const })),
-    );
-    await composeFor(handle.db(), world, other.providers).jobs.createCapturePayouts({
-      now: LATER(),
-      giveUpAfterMs: 0,
-      captureBatch: 200,
-    });
+    await inTx(settleOpenCaptures);
   });
 
   const rows = async <R>(sql: string, params: readonly unknown[]): Promise<R[]> =>
@@ -536,6 +529,8 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       const [reported, answered] = await Promise.allSettled([report(one.settled), read]);
       expect(reported).toMatchObject({ value: { disposition: 'APPLIED' } });
       expect(refusalOf(answered)).toBeOneOf([null, 'VERSION_CONFLICT']);
+      // a refused READ sent nothing: its scripted answer must not reach the next round
+      fake.scripts.refund.reset();
     });
   });
 
