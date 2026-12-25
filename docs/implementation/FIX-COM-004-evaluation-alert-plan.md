@@ -30,6 +30,8 @@ A look that is not a failure sets the count back to none.
 
 ## 4. What a person does with the item
 
+First make sure that no release request of the payout lists the item (section 5). If one does, the item is about sending the payout, not about this plan: ask the provider for the answer, and never pay outside Fixora.
+
 1. Open the payment. If the payout is `HOLD`, a later evaluation worked: close the item with a reason.
 2. If it is still `NOT_ELIGIBLE`, start `EvaluatePayoutEligibility` for it. The answer names what is missing, or fails.
 3. If it fails, or names `CLAIM_STATUS_UNKNOWN` or `RISK_HOLD_UNKNOWN`, tell the engineering lead. The fault is in Fixora, not in the payout. Keep the item open until it is mended.
@@ -45,7 +47,7 @@ The same steps for staff are in `docs/runbooks/payment-dispute-item.md`.
 
 - **While the item is open, a declined refund of that payment cannot be sent again** once pull request #795 is on `main`: it refuses while any other item of the payment is open. Closing the item ends that.
 
-- **The staff screen words this kind for both causes** ("Fixora could not finish a request by itself", pull request #757). The item names its payout, so the screen can tell the two apart. Its own words follow once #757 is on `main`.
+- **The staff screen words this kind the same for every cause** ("Fixora could not finish a request by itself", pull request #757). Naming a payout does not tell the causes apart: a release request that `ReconcilePayments` could not finish opens the same kind, also with its payout, and there the money may have left. **The difference: that item is listed at one of the payout's release requests; the item of this plan is listed at none.** The payout's state does not tell it, because the item of this plan stays open after a good evaluation. The runbook says so; the screen's words follow once #757 is on `main`.
 
 ## 6. Tests
 

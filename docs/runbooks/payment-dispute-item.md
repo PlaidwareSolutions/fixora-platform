@@ -62,11 +62,25 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
-## A payout that Fixora cannot check (`SWEEP_ADVANCE_FAILED` that names a payout)
+## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
+
+This kind of item (`SWEEP_ADVANCE_FAILED`) has three causes. Find out which one it is first:
+
+| What you see | What happened | What to do |
+| --- | --- | --- |
+| It names **no payout** | Fixora could not finish a request about the payment | Look at that request at the provider |
+| It names a payout, and **one of the payout's release requests lists this item** | Fixora could not finish **sending** the payout. **The money may already have left** | "The payout may have been sent", below |
+| It names a payout, and **no release request lists this item** | Fixora could not **check** whether the payout may wait for release. Nothing was sent because of it | "The check keeps failing", below |
+
+Open the payout to see its release requests; each shows the item that belongs to it, if there is one. **Do not go by the payout's state alone:** an item about the check stays open after a good check, so the payout can already be on its way while that item is still open.
+
+### The payout may have been sent
+
+Ask the provider for the answer: read the payout first, and confirm what it shows if a person has to (`ReconcilePayout`, `READ` and then `CONFIRM`). The item cannot be closed while the request is open (`INTENT_OPEN`). **Never pay the contractor outside Fixora:** the first payout may have arrived, and he would be paid twice.
+
+### The check keeps failing
 
 Fixora checks by itself whether a contractor's payout may wait for release. This item says that the check kept failing for two hours or more, or that Trust & Risk gave no answer about a claim or a risk hold in that time. Example: Ali's job is finished and he is owed $87, but the check breaks each time, so nobody can release his payout.
-
-The same kind without a payout means something else: Fixora could not finish a request about the payment. Look at that request at the provider.
 
 1. Open the payment and look at the payout.
 2. **It waits for release (`HOLD`):** a later check worked. Close the item and write that in the reason.
