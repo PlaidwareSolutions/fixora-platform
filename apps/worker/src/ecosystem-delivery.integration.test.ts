@@ -373,10 +373,13 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
         [eventId],
       );
       // only the finished job is removed, so BullMQ takes the same job id again
-      const queue = harness.createQueue(publisher.queueNameFor(String(row?.event_type)), {
-        connection: connection.client,
-        prefix: harness.prefix,
-      });
+      const queue = harness.createQueue(
+        publisher.queueNamesFor(String(row?.event_type))[0] ?? 'core-jobs',
+        {
+          connection: connection.client,
+          prefix: harness.prefix,
+        },
+      );
       const finished = (await queue.getJob(eventId)) as { remove(): Promise<void> } | undefined;
       await finished?.remove();
       await publisher.publish({

@@ -461,7 +461,7 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 
 | ID | Topic | Decision |
 | --- | --- | --- |
-| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute |
+| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute. An `UNMATCHED_DISPUTE` item, which names no payment, counts when its report is one of the payment's (added with G-COM-004-9) |
 | E-20 | Where | `askRelease`, so a release and a retry; after the eligibility rule and before any write. Eligibility needs every dispute item closed, so a close that races the release is either seen or refuses it. Again just before the call, for the person who released |
 | E-21 | The answer | `COMMERCE_PRECONDITION_NOT_MET`, `details.precondition: SECOND_PERSON_NEEDED`. A code of its own would be an added error code on two published operations; not needed |
 
