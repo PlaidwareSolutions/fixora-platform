@@ -459,6 +459,24 @@ describe('analyseDocument, idempotent operations (FIX-API-003)', () => {
     );
     expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.idempotent).toBe(false);
     expect(codes(doc)).toContain('OAS_SHAPE /paths/~1api~1v1~1things/put/parameters/0/required');
+    // FIX-DIAG-013: an operation no client repeats by itself, only where a key exists
+    const things = (paths(doc) as Record<string, { post: Doc; put: Doc }>)['/api/v1/things'];
+    if (things === undefined) throw new Error('no things');
+    expect(analysis.operations.find((o) => o.operationId === 'createThing')).not.toHaveProperty(
+      'singleAttempt',
+    );
+    const marks = () => codes(doc).filter((code) => code.endsWith('x-fixora-single-attempt'));
+    things.post['x-fixora-single-attempt'] = true;
+    expect(marks()).toEqual([]);
+    expect(
+      analyseDocument(doc).operations.find((o) => o.operationId === 'createThing')?.singleAttempt,
+    ).toBe(true);
+    things.post['x-fixora-single-attempt'] = 'yes';
+    things.put['x-fixora-single-attempt'] = true;
+    expect(marks()).toEqual([
+      'OAS_SHAPE /paths/~1api~1v1~1things/post/x-fixora-single-attempt',
+      'OAS_SHAPE /paths/~1api~1v1~1things/put/x-fixora-single-attempt',
+    ]);
     const misplaced = fixtureDocument();
     (paths(misplaced) as Doc)['/api/v1/items'] = {
       parameters: [key(true)],

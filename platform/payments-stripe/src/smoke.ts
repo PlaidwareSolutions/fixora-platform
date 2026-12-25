@@ -227,6 +227,41 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
         ),
       moneyOutcome,
     );
+    // ADR-0023 RH-10: what Stripe answers to a release, to a second one of the same hold, and to one
+    // of a hold already charged
+    const second = await step(
+      'authorize 3000, to be released',
+      () =>
+        gateway.authorize(
+          {
+            operationId: randomUUID(),
+            customerReference: customer.customerReference,
+            paymentMethodReference: method,
+            amount: USD(3_000n),
+          },
+          CONTEXT,
+        ),
+      moneyOutcome,
+    );
+    const release = (authorizationReference: string, amount: bigint) =>
+      gateway.releaseAuthorization(
+        { operationId: randomUUID(), authorizationReference, amount: USD(amount) },
+        CONTEXT,
+      );
+    const releaseOutcome = (answer: Awaited<ReturnType<typeof release>>) =>
+      `${moneyOutcome(answer)}; already ended: ${String(answer.holdAlreadyEnded ?? 'not said')}`;
+    const held = second.providerReference ?? '';
+    await step('releaseAuthorization of 3000', () => release(held, 3_000n), releaseOutcome);
+    await step(
+      'releaseAuthorization of the same hold again (expected: already ended)',
+      () => release(held, 3_000n),
+      releaseOutcome,
+    );
+    await step(
+      'releaseAuthorization of the charged payment (expected DECLINED)',
+      () => release(reference, 5_500n),
+      releaseOutcome,
+    );
     const intentId = reference.split('/')[1] ?? '';
     await step(
       'the application fee Stripe returned (expected 100 of 500 for 1100 of 5500)',

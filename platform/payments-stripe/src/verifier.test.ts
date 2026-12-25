@@ -415,37 +415,70 @@ describe('the mapping (SC-6)', () => {
     }
   });
 
-  test('a hold cancelled on the dashboard is reported without an amount; one Stripe ended is acknowledged only', async () => {
+  describe('a hold that ended (payment_intent.canceled): three meanings (ADR-0021, 2026-12-25)', () => {
+    const type = 'payment_intent.canceled';
     const canceled = (cancellation_reason: string | null) =>
       object('payment_intent_requires_capture', {
         status: 'canceled',
         amount_capturable: 0,
         cancellation_reason,
       });
-    for (const reason of [null, 'requested_by_customer', 'duplicate', 'fraudulent', 'abandoned']) {
-      expect(
-        await payloadOf(event('payment_intent.canceled', canceled(reason))),
-        String(reason),
-      ).toEqual({
-        subject: 'AUTHORIZATION',
-        outcome: 'CONFIRMED',
-        provider_reference: pi,
-        amount: null,
-        occurred_at: AT,
-        operation_id: null,
-      });
-    }
-    for (const reason of ['automatic', 'expired']) {
-      expect(await payloadOf(event('payment_intent.canceled', canceled(reason)))).toEqual({
-        acknowledged_only: 'HOLD_ENDED_BY_PROVIDER',
-      });
-    }
-    // Fixora sends no cancellation: a Fixora key on one is not read as anything
-    expect(
-      await codeOf(
-        verified(event('payment_intent.canceled', canceled(null), {}, `fixora.v1.authorize.${OP}`)),
-      ),
-    ).toBe('WEBHOOK_PAYLOAD_INVALID');
+
+    test("1. with the release's key: the report of that release, with the amount held, whatever the reason", async () => {
+      for (const reason of [null, 'automatic']) {
+        expect(
+          await payloadOf(
+            event(type, canceled(reason), {}, `fixora.v1.releaseAuthorization.${OP}`),
+          ),
+          String(reason),
+        ).toEqual({
+          subject: 'AUTHORIZATION_RELEASE',
+          outcome: 'CONFIRMED',
+          provider_reference: pi,
+          amount: { amount_minor: 12550, currency: 'USD' },
+          occurred_at: AT,
+          operation_id: OP,
+        });
+      }
+    });
+
+    test('2. with no Fixora key: a cancellation at Stripe, reported on the hold without an amount', async () => {
+      for (const reason of [
+        null,
+        'requested_by_customer',
+        'duplicate',
+        'fraudulent',
+        'abandoned',
+        'failed_invoice',
+      ]) {
+        expect(await payloadOf(event(type, canceled(reason))), String(reason)).toEqual({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          provider_reference: pi,
+          amount: null,
+          occurred_at: AT,
+          operation_id: null,
+        });
+      }
+    });
+
+    test('3. with no Fixora key and a reason of Stripe: the hold lapsed, acknowledged only', async () => {
+      for (const reason of ['automatic', 'expired']) {
+        expect(await payloadOf(event(type, canceled(reason))), reason).toEqual({
+          acknowledged_only: 'HOLD_ENDED_BY_PROVIDER',
+        });
+      }
+    });
+
+    test('the key of another operation, or a hold that has not ended, is refused', async () => {
+      for (const body of [
+        event(type, canceled(null), {}, `fixora.v1.authorize.${OP}`),
+        event(type, canceled('automatic'), {}, `fixora.v1.capture.${OP}`),
+        event(type, object('payment_intent_requires_capture')),
+      ]) {
+        expect(await codeOf(verified(body))).toBe('WEBHOOK_PAYLOAD_INVALID');
+      }
+    });
   });
 
   test('every subscribed type is mapped by a test above', () => {
@@ -506,6 +539,13 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         'CAPTURE',
         'CONFIRMED',
       ],
+      [
+        'payment_intent.canceled',
+        object('payment_intent_requires_capture', { status: 'canceled' }),
+        `fixora.v1.releaseAuthorization.${OP}`,
+        'AUTHORIZATION_RELEASE',
+        'CONFIRMED',
+      ],
       ['refund.updated', object('refund_succeeded'), null, 'REFUND', 'CONFIRMED'],
       [
         'charge.dispute.created',
@@ -524,7 +564,10 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
       // the dashboard's acts: unclear facts, which no rule can apply
       [
         'payment_intent.canceled',
-        object('payment_intent_requires_capture', { cancellation_reason: null }),
+        object('payment_intent_requires_capture', {
+          status: 'canceled',
+          cancellation_reason: null,
+        }),
         null,
         'AUTHORIZATION',
         'UNKNOWN',
