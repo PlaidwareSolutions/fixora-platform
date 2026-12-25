@@ -1541,7 +1541,12 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await ask(fake, unknown)).toMatchObject({ finding: 'SUCCEEDED' });
       expect(fake.sentInputs('getPaymentStatus')).toEqual([
         { providerReference: 're_known', subject: 'REFUND' },
-        { operationId: unknown, ...SCOPE, notBefore: expect.any(Date), subject: 'REFUND' },
+        {
+          operationId: unknown,
+          ...SCOPE,
+          notBefore: expect.any(Date) as unknown,
+          subject: 'REFUND',
+        },
       ]);
       expect((await latest(unknown))?.fact).toMatchObject({ providerReference: 're_found' });
     });
