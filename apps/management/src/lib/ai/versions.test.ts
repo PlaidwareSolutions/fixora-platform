@@ -74,6 +74,7 @@ const versions: AiVersionListResponse = {
 const rollout = (over: Partial<AiRolloutResponse>): AiRolloutResponse => ({
   ai_rollout_id: 'x',
   environment: 'staging',
+  purpose: 'DIAGNOSIS',
   kind: 'ROLLOUT',
   status: 'SUPERSEDED',
   model_version_id: 'm1',

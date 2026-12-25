@@ -61,6 +61,7 @@ export const ONBOARDING_ME: MeAnswer = {
         'organization-invitation.revoke',
         'risk.eligibility-block.create',
         'technician.skills.revise',
+        'technician.availability.override',
         'trade.manage',
         'ops-case.create',
         'ops-case.read',
@@ -77,6 +78,15 @@ export const credentialId = (n: number): string => uuid(700 + n);
 export const blockId = (n: number): string => uuid(800 + n);
 export const newCompanyId = (n: number): string => uuid(650 + n);
 export const invitationId = (n: number): string => uuid(1100 + n);
+export interface StubWindow {
+  starts_at: string;
+  ends_at: string;
+}
+/** Three to eleven in the evening, UTC, on a day of December 2026. */
+export const stubWindow = (day: number): StubWindow => ({
+  starts_at: `2026-12-${String(day)}T15:00:00.000Z`,
+  ends_at: `2026-12-${String(day)}T23:00:00.000Z`,
+});
 export const skillId = (n: number): string => uuid(1200 + n);
 export const caseId = (n: number): string => uuid(1300 + n);
 const newBlockId = (n: number): string => uuid(850 + n);
@@ -201,6 +211,7 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   'cancel-invitation': [],
   'place-block': ['subject_type', 'subject_id', 'reason'],
   skills: ['expected_version', 'skill_ids', 'reason_code'],
+  availability: ['expected_version', 'windows'],
   'open-case': ['case_kind', 'subject_type', 'subject_id'],
 };
 const STEP_FROM: Record<string, [TechStatus, TechStatus]> = {
@@ -292,6 +303,8 @@ export class CredentialStub {
   trades: StubTrade[] = [];
   /** The skill ids each technician holds. */
   skills = new Map<string, string[]>();
+  /** The times each technician can work. */
+  availability = new Map<string, StubWindow[]>();
   cases: { id: string; subject_type: string; subject_id: string }[] = [];
   /** The next answer to a path that matches is applied and then lost on its way back. */
   loseAnswerTo: RegExp | undefined;
@@ -449,9 +462,10 @@ export class CredentialStub {
         next_after: start + this.pageSize < all.length ? (page.at(-1)?.id ?? null) : null,
       });
     }
-    m = /^\/api\/v1\/technicians\/([0-9a-f-]{36})(\/credentials|\/eligibility|\/skills)?$/.exec(
-      path,
-    );
+    m =
+      /^\/api\/v1\/technicians\/([0-9a-f-]{36})(\/credentials|\/eligibility|\/skills|\/availability)?$/.exec(
+        path,
+      );
     if (m !== null) {
       const t = this.find(m[1] ?? '');
       if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
@@ -468,6 +482,13 @@ export class CredentialStub {
           technician_id: t.id,
           version: t.version,
           skill_ids: this.skills.get(t.id) ?? [],
+        });
+      }
+      if (m[2] === '/availability') {
+        return ok({
+          technician_id: t.id,
+          version: t.version,
+          windows: this.availability.get(t.id) ?? [],
         });
       }
       if (m[2] === '/eligibility') {
@@ -591,6 +612,13 @@ export class CredentialStub {
     if (path === `${base}/eligibility-blocks`) {
       if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
       return this.command('place-block', request, key, () => this.placeBlock(request.body));
+    }
+    m = new RegExp(`^${base}/technicians/([0-9a-f-]{36})/availability$`).exec(path);
+    if (m !== null) {
+      const id = m[1] ?? '';
+      return this.command('availability', request, key, () =>
+        this.overrideAvailability(id, request.body),
+      );
     }
     m = new RegExp(`^${base}/technicians/([0-9a-f-]{36})/skills$`).exec(path);
     if (m !== null) {
@@ -725,6 +753,28 @@ export class CredentialStub {
     if (listed.some((s) => s.retired_at !== null && wanted.includes(s.id) && !held.includes(s.id)))
       return err(422, 'SUPPLY_REFERENCE_RETIRED', { fields: ['skill_ids'] });
     this.skills.set(id, [...wanted]);
+    t.version += 1;
+    return ok(this.techView(t));
+  }
+
+  /** The complete list, with the shape checks of Supply's `replaceAvailability`. */
+  private overrideAvailability(id: string, rawBody: unknown): ApiAnswer {
+    const body = rawBody as Record<string, unknown>;
+    const t = this.find(id);
+    if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
+    const windows = body.windows as StubWindow[];
+    const wrong = windows.some(
+      (w) =>
+        Object.keys(w).sort().join() !== 'ends_at,starts_at' ||
+        !(Date.parse(w.ends_at) > Date.parse(w.starts_at)),
+    );
+    if (wrong || windows.length > 200) {
+      return err(400, 'SUPPLY_REQUEST_INVALID', { fields: ['windows'] });
+    }
+    const conflict = this.versioned(body, t.version);
+    if (conflict !== undefined) return conflict;
+    if (this.sameCompany) return err(403, 'SUPPLY_SELF_APPROVAL_REFUSED');
+    this.availability.set(id, [...windows]);
     t.version += 1;
     return ok(this.techView(t));
   }

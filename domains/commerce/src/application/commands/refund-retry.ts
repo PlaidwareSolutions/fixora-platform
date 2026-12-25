@@ -13,7 +13,7 @@ import {
   recordIntent,
   respond,
 } from './payment-commands.js';
-import { requireNoEarlierRequest } from './earlier-requests.js';
+import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { reasonText } from './reason-text.js';
 import { intentOfRefund, readRefundStanding } from './refund-attempts.js';
 import {
@@ -80,10 +80,12 @@ export async function retryDeclinedRefundCommand(
       throw precondition('DISPUTE_REPORTED');
     }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
+    // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
+    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
     const asked = retryDeclinedRefund(payment, {
       actor: personOf(actor),
       captures: await runtime.payments.listCaptures(tx, paymentId),
-      refunds,
+      refunds: refunds.filter((r) => r.id === refundId || !tookNothing.has(r.id)),
       refundId,
       standing: await readRefundStanding(runtime, tx, {
         paymentId,

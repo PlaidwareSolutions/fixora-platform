@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
+  closedCallLastShown,
   type PaymentCallStanding,
   readPaymentCallStanding,
   readUncomparedAnswer,
@@ -59,6 +60,13 @@ export async function requestInTheWay(
     return 'EARLIER_ANSWER_IN_CONFLICT';
   }
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
+  // G-COM-002-23: a report that does not say clearly what became of a refund that ended unpaid
+  if (
+    open.some((item) => item.kind === 'PROVIDER_OUTCOME_UNKNOWN') &&
+    (await runtime.providerEvents.hasReportedRefund(tx, { operationId, references: [] }))
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
+  }
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
   if (resolution === 'APPLIED') {
@@ -134,4 +142,31 @@ export async function requireNoEarlierRequest(
 ): Promise<void> {
   const reason = await earlierRequestInTheWay(...args);
   if (reason !== undefined) throw precondition(reason);
+}
+
+/**
+ * The refunds of a payment that ended and took nothing (G-COM-002-23), so they no longer count
+ * against what may still be refunded: the request is closed, which stops any later send
+ * (`intentStillOpen`), no provider report is about it, the provider's own record never showed it paid, and the
+ * call was never made, or its only attempt was answered as not taken. A declined refund still counts: it has rules of its own
+ * (OD-COM-003-03). So does one that is open, unclear or was tried more than once.
+ */
+export async function refundsThatTookNothing(
+  runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
+  tx: Transaction,
+  paymentId: string,
+): Promise<ReadonlySet<string>> {
+  const ids = new Set<string>();
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+    if (intent.refundId === null || intent.resolution !== 'RECONCILIATION') continue;
+    const call = await readPaymentCallStanding(tx, intent.operationId);
+    const neverTaken =
+      call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1);
+    if (!neverTaken) continue;
+    if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId)) continue;
+    // G-COM-005-13: the provider's own record showed it paid; it counts, also once a person recorded it
+    if ((await closedCallLastShown(tx, intent.operationId)) === 'SUCCEEDED') continue;
+    ids.add(intent.refundId);
+  }
+  return ids;
 }

@@ -85,6 +85,7 @@ interface StubRuleVersion {
 export interface StubAiRollout {
   ai_rollout_id: string;
   environment: 'staging';
+  purpose: 'DIAGNOSIS';
   kind: 'ROLLOUT' | 'ROLLBACK';
   status: 'PROPOSED' | 'ACTIVE' | 'SUPERSEDED' | 'DECLINED';
   model_version_id: string;
@@ -162,6 +163,8 @@ export interface StubCost {
   input_units: number;
   output_units: number;
   cost_micro_usd: number;
+  unanswered_calls: number;
+  label_reading_cost_micro_usd: number;
   monthly_ceiling_micro_usd: number;
 }
 export const COST = '/api/v1/manage/ai-cost';
@@ -222,6 +225,7 @@ export class AiStub {
     {
       ai_rollout_id: FIRST_ROLLOUT,
       environment: 'staging',
+      purpose: 'DIAGNOSIS',
       kind: 'ROLLOUT',
       status: 'ACTIVE',
       model_version_id: MODEL_1,
@@ -263,6 +267,8 @@ export class AiStub {
     input_units: 812_345,
     output_units: 94_321,
     cost_micro_usd: 12_345_678,
+    unanswered_calls: 3,
+    label_reading_cost_micro_usd: 345_678,
     monthly_ceiling_micro_usd: 50_000_000,
   };
   /** Answers the cost read instead of the sums: a refusal. */
@@ -353,6 +359,7 @@ export class AiStub {
     const made: StubAiRollout = {
       ai_rollout_id: newId(),
       environment: 'staging',
+      purpose: 'DIAGNOSIS',
       kind: 'ROLLOUT',
       status: 'ACTIVE',
       model_version_id: active?.model_version_id ?? MODEL_1,
@@ -390,6 +397,7 @@ export class AiStub {
       if (key !== undefined) this.violations.push(`${method} ${path}: a key on a read`);
       return ok({
         environment: 'staging',
+        purpose: 'DIAGNOSIS',
         active: this.active() ?? null,
         rollouts: [...this.rollouts].reverse(),
         next_after: this.more ? (this.rollouts[0]?.ai_rollout_id ?? null) : null,
@@ -588,6 +596,7 @@ export class AiStub {
     const made: StubAiRollout = {
       ai_rollout_id: newId(),
       environment: 'staging',
+      purpose: 'DIAGNOSIS',
       kind: body.kind === 'rollout' ? 'ROLLOUT' : 'ROLLBACK',
       status: 'PROPOSED',
       model_version_id: set.model,
