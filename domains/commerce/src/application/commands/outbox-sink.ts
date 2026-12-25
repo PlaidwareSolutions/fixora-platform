@@ -88,6 +88,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payment:endUntakenAuthorization': NO_EVENT,
   // G-COM-004-1 step 3 (ADR-0023): the ask is no fact yet; its end is announced
   'Payment:requestAuthorizationRelease': NO_EVENT,
+  'Payment:withdrawReleaseToHold': NO_EVENT,
+  'Payment:withdrawReleaseToCharge': NO_EVENT,
   'Payment:confirmAuthorizationRelease': PAYMENT_AUTHORIZATION_VOIDED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),

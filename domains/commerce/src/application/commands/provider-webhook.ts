@@ -22,6 +22,9 @@ import {
   UNTAKEN_ITEM_KINDS,
   type AdvanceRun,
   applyEstablished,
+  applyFact,
+  asksReconciliation,
+  auditAppliedAnswer,
   compareWithApplied,
   openReconciliation,
   openUnlinkedItem,
@@ -29,10 +32,11 @@ import {
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { tookNothing } from './capture-attempts.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
+import { readReleaseStanding } from './hold-release.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
-import type { CommerceRuntime } from './runtime.js';
+import { type CommerceRuntime, handOver } from './runtime.js';
 
 /**
  * `ProcessProviderWebhook` (FIX-COM-004 Part 2, plan P2-D2 to P2-D9; ADR-0019 PC-5a, PC-7, PC-9):
@@ -273,6 +277,50 @@ const contradictsUntaken = (
   UNTAKEN_ITEM_KINDS.has(kind);
 
 /**
+ * G-COM-004-1 step 3 (ADR-0023 RH-9): the provider refused the request to free a hold, and later
+ * reports that this very hold is gone, in full. The two do not disagree: the refusal says only that this
+ * request did nothing. A hold that is gone never comes back, so the payment ends as freed; waiting for a
+ * person would change nothing, and no command can settle it. The person's item stays open for them to
+ * close.
+ *
+ * `undefined`, and the ordinary rules, for anything else: the provider said that the hold was charged,
+ * the answer is unclear, a charge is reported or not ruled out, or the report is about another amount or
+ * another hold.
+ */
+async function freedAfterRefusal(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  providerEventId: string,
+  run: AdvanceRun,
+): Promise<Settled | undefined> {
+  if (intent.providerOperation !== 'releaseAuthorization') return undefined;
+  if (fact.outcome !== 'CONFIRMED' || fact.needsConfirmation) return undefined;
+  if (fact.origin.kind !== 'PROVIDER_EVENT') return undefined;
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (call?.status !== 'NOT_APPLIED' || call.retryable) return undefined;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment?.state !== 'VOID_PENDING' && payment?.state !== 'VOIDED') return undefined;
+  if (!(await readReleaseStanding(runtime, tx, payment)).chargeRuledOut) return undefined;
+  let applied;
+  try {
+    applied = await applyFact(runtime, tx, intent, fact, {
+      source: { kind: 'PROVIDER_EVENT', providerEventId, eventId: fact.origin.eventId },
+    });
+  } catch (error) {
+    if (asksReconciliation(error)) return undefined;
+    throw error;
+  }
+  // the same news once more
+  if (applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
+  if (applied === 'DIFFERS') throw new Error('freedAfterRefusal: an APPLY answered as a COMPARE');
+  await handOver(runtime, tx, intent.command, applied.transitions, run.actor, applied.facts);
+  await auditAppliedAnswer(runtime, tx, intent, payment, run.actor);
+  return settled('APPLIED', intent.reconciliationItemId);
+}
+
+/**
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
@@ -290,6 +338,8 @@ export async function onIntentWithPerson(
   providerEventId: string,
   run: AdvanceRun = RUN,
 ): Promise<Settled> {
+  const freed = await freedAfterRefusal(runtime, tx, intent, fact, providerEventId, run);
+  if (freed !== undefined) return freed;
   const linked =
     intent.reconciliationItemId === null
       ? undefined

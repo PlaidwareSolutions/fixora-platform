@@ -32,6 +32,7 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmAuthorizationRelease,
+  withdrawUnsentRelease,
   confirmCapture,
   endUntakenAuthorization,
   failAuthorization,
@@ -1196,7 +1197,8 @@ async function withholdIfNotChargeable(
 
 /**
  * G-COM-004-1 step 3: the same moment for a release, the other way round. It is sent only while the job
- * is ended and its work was not completed. Otherwise nothing is sent and a person gets the item; the
+ * is ended and its work was not completed. Otherwise nothing is sent and a person gets the item. Work
+ * that was completed first is charged as usual, so the ask is taken back (`withdrawRelease`); else the
  * request stays open, so their READ asks everything again. When another domain cannot be read, nothing
  * is sent and nobody is told yet: the next run tries again, and the record-only sweep tells a person
  * about a release that is still not sent after its margin.
@@ -1216,7 +1218,55 @@ async function withholdIfJobNotEnded(
     if (isAppError(error)) return IN_PROGRESS_ELSEWHERE;
     throw error;
   }
-  return end === 'ENDED' ? undefined : releaseNotSent(runtime, operationId, run);
+  if (end === 'ENDED') return undefined;
+  return end === 'COMPLETED_FIRST'
+    ? withdrawRelease(runtime, operationId, run)
+    : releaseNotSent(runtime, operationId, run);
+}
+
+/**
+ * The way back of a release that was never sent and never should be: the work was completed first, or the
+ * card may have been charged. In one transaction, under the request's lock and then the payment's, the
+ * request is closed and the payment stands again where it stood before the ask, so staff can charge the
+ * work or settle the charge. A person gets the item and closes it.
+ *
+ * Only while the call's record shows no attempt at all and no report is about this request. Any attempt,
+ * also one that says it did not reach the provider, leaves everything as it is. A claim commits its record
+ * under the same lock before it sends, so either it is seen here, or it finds the request closed.
+ */
+async function withdrawRelease(
+  runtime: CommerceRuntime,
+  operationId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome> {
+  const withdrawn = await requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    if (intent.resolution !== null) return undefined;
+    if ((await readPaymentCall(tx, operationId)) !== undefined) return undefined;
+    if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return undefined;
+    const before = await runtime.payments.lockPayment(tx, intent.paymentId);
+    if (before?.state !== 'VOID_PENDING') return undefined;
+    const intents = await runtime.intents.listIntentsForPayment(tx, intent.paymentId);
+    const back = withdrawUnsentRelease(before, {
+      chargeAsked: intents.some(isCaptureAttempt),
+    });
+    const opened = await openReconciliation(runtime, tx, intent, 'HOLD_NOT_RELEASED', {
+      resolve: true,
+      actor: run.actor,
+    });
+    const saved = await runtime.payments.savePayment(tx, back.change);
+    await handOver(runtime, tx, intent.command, back.transitions, run.actor);
+    await runtime.audit(tx, {
+      actor: { type: run.actor.type, id: run.actor.id },
+      action: 'payment.hold-release.withdraw',
+      resource: { type: 'payment', id: before.id },
+      before: { state: before.state, version: before.version },
+      after: { state: saved.state, version: saved.version, operation_id: operationId },
+    });
+    return opened;
+  });
+  return withdrawn ?? releaseNotSent(runtime, operationId, run);
 }
 
 /** Nothing was sent: the item for a person, with the request left open. */
@@ -1484,11 +1534,14 @@ async function advanceInContext(
         await requireReleaseStillSafe(runtime, tx, operationId);
       },
     }).catch((error: unknown) => {
-      if (error instanceof ReleaseBlocked) return 'RELEASE_BLOCKED' as const;
+      if (error instanceof ReleaseBlocked) {
+        return error.mayBeCharged ? ('MAY_BE_CHARGED' as const) : ('RELEASE_BLOCKED' as const);
+      }
       return error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
         ? ('RETRY_BLOCKED' as const)
         : answerWithheld(error);
     });
+    if (sent === 'MAY_BE_CHARGED') return withdrawRelease(runtime, operationId, run);
     if (sent === 'RELEASE_BLOCKED') return releaseNotSent(runtime, operationId, run);
     if (sent === 'RETRY_BLOCKED') {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did

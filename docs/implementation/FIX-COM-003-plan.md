@@ -59,6 +59,8 @@ The code tables are `domains/commerce/src/domain/state-machines/transitions.ts`;
 | `AUTHORIZED` | `requestAuthorizationRelease` | `VOID_PENDING` | `ReleaseAuthorization` | Added 2026-12-25 (G-COM-004-1 step 3; ADR-0023 RH-1, RH-5): the job ended before a charge, so the whole hold is freed. Fixora asks by itself, no person |
 | `CAPTURE_PENDING` | `requestAuthorizationRelease` | `VOID_PENDING` | `ReleaseAuthorization` | Added 2026-12-25 (same step): only when the charge was held back before it was sent, or the provider did not take it and none is reported |
 | `VOID_PENDING` | `confirmAuthorizationRelease` | `VOIDED` | `RecordProviderEvent`, `ReleaseAuthorization`, `ReconcilePayment` | Added 2026-12-25 (same step): a confirmed provider fact about the same hold, in full. A hold that had already lapsed ends here too (RH-9) |
+| `VOID_PENDING` | `withdrawReleaseToHold` | `AUTHORIZED` | `ReleaseAuthorization`, `ReconcilePayment` | Added 2026-12-25 (same step, review of #910): the way back, only while the request was never sent. The work was completed first, so it is charged as usual |
+| `VOID_PENDING` | `withdrawReleaseToCharge` | `CAPTURE_PENDING` | `ReleaseAuthorization`, `ReconcilePayment` | Added 2026-12-25 (same review): the same when a charge was asked for before, also when a report says that the card may have been charged |
 
 Initial `CREATED`. Terminal: `AUTH_FAILED`, `REFUNDED`, `DISPUTED` (the specification gives none of them an exit; section 7, OD-COM-003-03) and `VOIDED`.
 
