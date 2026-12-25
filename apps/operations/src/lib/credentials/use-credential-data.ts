@@ -6,6 +6,7 @@ import type {
   OverrideHistoryEntry,
   SupplyCredentialResponse,
   TechnicianActivationReviewResponse,
+  TechnicianAvailabilityResponse,
   TechnicianEligibilityResponse,
   TechnicianResponse,
   TradeResponse,
@@ -20,6 +21,7 @@ import {
   type CredentialDeps,
   type CredentialResult,
   type QueueStatus,
+  readAvailability,
   readBlocks,
   readCompany,
   readCompanyTechnicians,
@@ -440,6 +442,25 @@ export function useSkills(technicianId: string, technicianVersion: number): Read
         },
       };
     },
+    // the version is a reason to read again, not an input of the read
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [technicianId, technicianVersion],
+  );
+  return useRead(deps, read, '/ops/credentials');
+}
+
+// when the technician can work (AC-1) ----------------------------------------------------------------
+
+export type AvailabilityData = TechnicianAvailabilityResponse;
+
+/** Read again whenever the technician's own read shows another version. */
+export function useAvailability(
+  technicianId: string,
+  technicianVersion: number,
+): ReadState<AvailabilityData> {
+  const deps = useCredentialDeps();
+  const read = useCallback(
+    (d: CredentialDeps) => readAvailability(d, technicianId),
     // the version is a reason to read again, not an input of the read
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [technicianId, technicianVersion],

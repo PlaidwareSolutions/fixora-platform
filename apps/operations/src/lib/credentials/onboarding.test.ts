@@ -10,6 +10,7 @@ import {
   cancelInvitation,
   createCompany,
   inviteAdministrator,
+  overrideAvailability,
   placeBlock,
   readCompanyTechnicians,
   reviseSkills,
@@ -78,6 +79,25 @@ describe('AC-1: every onboarding leg of the staff script has its operation on th
     const legs = operations('**Trades, skills and a reviewed technician');
     // those two are the Management app's trades screen (FIX-MGMT-003), the plan's P2-1
     expect(legs.filter((leg) => !forwarded.includes(leg))).toEqual(['createTrade', 'createSkill']);
+  });
+
+  it('the staff side of a technician’s availability; the technician’s own calls are never sent', () => {
+    const paragraph = runbook
+      .split('\n')
+      .find((line) => line.startsWith('Per-trade licence, credential and insurance'));
+    const legs = [...(paragraph ?? '').matchAll(/`([a-z]+(?:[A-Z][a-z]*)+)`/g)]
+      .map((m) => m[1] ?? '')
+      .filter((name) => name !== 'technicianId');
+    expect(new Set(legs)).toEqual(
+      new Set([
+        'getMyAvailability',
+        'setMyAvailability',
+        'getTechnicianAvailability',
+        'overrideTechnicianAvailability',
+      ]),
+    );
+    expect(legs.filter((leg) => !leg.includes('My') && !forwarded.includes(leg))).toEqual([]);
+    expect(forwarded.filter((leg) => leg.includes('MyAvail'))).toEqual([]);
   });
 });
 
@@ -194,6 +214,28 @@ describe('what is sent', () => {
       path: `/api/v1/manage/technicians/${TECHNICIAN_ID}/skills`,
       body: { expected_version: 4, skill_ids: [SKILL(1)], reason_code: 'FIXTURE_REASON' },
     });
+  });
+
+  it('availability: the complete list at the version read, and a version conflict is never resent', async () => {
+    const windows = [
+      { starts_at: '2026-12-28T15:00:30.000Z', ends_at: '2026-12-28T23:00:00.000Z' },
+      { starts_at: '2026-12-29T15:00:00.000Z', ends_at: '2026-12-29T23:00:00.000Z' },
+    ];
+    const { deps, seen } = await recordedDeps([
+      problem(409, 'VERSION_CONFLICT'),
+      ok(technician({ version: 6 })),
+    ]);
+    const refused = await overrideAvailability(deps, 's', TECHNICIAN_ID, 4, windows);
+    expect(refused.ok ? 'ok' : refused.refusal.effect).toBe('refetch');
+    expect(seen).toHaveLength(1);
+    expect((await overrideAvailability(deps, 's', TECHNICIAN_ID, 5, windows)).ok).toBe(true);
+    expect(seen[0]).toMatchObject({
+      method: 'POST',
+      path: `/api/v1/manage/technicians/${TECHNICIAN_ID}/availability`,
+      body: { expected_version: 4, windows },
+    });
+    expect(seen[1]?.body).toEqual({ expected_version: 5, windows });
+    expect(seen[1]?.headers['idempotency-key']).not.toBe(seen[0]?.headers['idempotency-key']);
   });
 
   it('the technicians are paged with the server’s own cursor, and the pages are read together', async () => {

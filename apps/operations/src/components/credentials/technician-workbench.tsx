@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { availabilityOffered } from '../../lib/credentials/availability';
 import { UUID } from '../../lib/credentials/bodies';
 import { workbenchScope } from '../../lib/credentials/credential-api';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../../lib/credentials/offer';
 import { type WorkbenchData, useWorkbench } from '../../lib/credentials/use-credential-data';
 import { shortRef, when } from '../review/labels';
+import { AvailabilityPanel } from './availability-panel';
 import { BlockList, OverrideHistory, PlaceBlock } from './block-panel';
 import { CaseLinkSection } from './case-link-section';
 import { CredentialNotice } from './credential-notice';
@@ -23,7 +25,7 @@ import { SkillsPanel } from './skills-panel';
 /**
  * One technician's credential review workbench (FIX-OPSW-007 D-3 to D-12): the record, its own and
  * its company's credentials with the audited document read, the decisions the status allows, the
- * eligibility answer, the skills, the blocks, the override history and the Operations case.
+ * eligibility answer, the skills, the times the technician can work, the blocks, the override history and the Operations case.
  * Everything is the server's read; the offers are a presentation of the published transition table,
  * and the server decides each command.
  */
@@ -115,6 +117,13 @@ export function WorkbenchBody({
       </section>
       {skillsOffered(technician.status) ? (
         <SkillsPanel context={context} technicianId={technician.id} version={technician.version} />
+      ) : null}
+      {availabilityOffered(technician.status) ? (
+        <AvailabilityPanel
+          context={context}
+          technicianId={technician.id}
+          version={technician.version}
+        />
       ) : null}
       <section aria-labelledby="blocks-title" data-section="blocks">
         <h2 id="blocks-title">Eligibility blocks</h2>
