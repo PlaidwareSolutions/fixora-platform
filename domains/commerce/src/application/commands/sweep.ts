@@ -1,5 +1,6 @@
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
+import { readUncomparedAnswer } from '@fixora/platform-payments';
 
 import {
   type AdvanceOutcome,
@@ -161,7 +162,7 @@ async function sweep(runtime: CommerceRuntime, run: SweepRun): Promise<SweepSumm
 
 /**
  * G-COM-002-14: a hold, raise or refund that ended and is still in the way (its call never answered
- * for itself, its answer was saved and never compared, or its item was closed too early) holds back
+ * for itself, or its item was closed too early) holds back
  * every later request of its kind. One item tells a person, unless one about it is open already.
  * Nothing is sent or moved; closing the item is what lets a new request through. A run looks at every
  * such request of the window, a page at a time, so handled ones never crowd out a new one.
@@ -214,6 +215,9 @@ async function tellOnce(
     const intent = await runtime.intents.lockIntent(tx, operationId);
     if (intent === undefined) return false;
     if ((await requestInTheWay(runtime, tx, intent)) !== 'EARLIER_REQUEST_UNDECIDED') return false;
+    // G-COM-002-13: its own answer is saved and nobody compared it. `compareSavedAnswersSweep` does
+    // that, and opens the item when it is a contradiction; one here would be a second for one cause
+    if ((await readUncomparedAnswer(tx, operationId)) !== undefined) return false;
     const about = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     if (about.some((item) => item.status === 'OPEN')) return false;
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
