@@ -89,6 +89,8 @@ export async function isShownPaidOnly(
  * moved for another amount or under another reference. The latest answer may never have been compared,
  * and an alert about it may be closed, so the kept answers are read, not the alerts. An amount nobody
  * kept counts as another one when the answer contradicted what had settled the call.
+ * An answer "declined" saved after the read began is not looked for, unlike such a report: a read starts
+ * only when the call can answer no more.
  */
 async function ownAnswerDisagrees(
   tx: Transaction,
