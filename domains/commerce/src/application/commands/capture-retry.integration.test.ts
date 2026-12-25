@@ -286,6 +286,13 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     return error.details?.reason;
   }
 
+  /** Closes every open item but the last, which stays while a charge is reported and not recorded. */
+  async function closeAllButLast(paymentId: string): Promise<void> {
+    expect((await appRejection(closeItems(paymentId))).details?.reason).toBe('REQUEST_STUCK');
+    const kinds = await kindsOf(paymentId);
+    expect(kinds.filter((kind) => kind.endsWith(':OPEN'))).toHaveLength(1);
+  }
+
   async function reconcile(paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') {
     const { version } = await paymentOf(paymentId);
     return inTx((tx) =>
@@ -765,7 +772,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   });
 
-  describe('a hold, charge or refund of another amount than asked (box 4)', () => {
+  describe('a hold or charge of another amount than asked (box 4)', () => {
     const more = (price: Money) => usd(price.amountMinor + 1n);
 
     test('a charge: its last alert stays open, by the answer and by a report', async () => {
@@ -830,20 +837,20 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_FACT_REFUSED:RESOLVED']);
     });
 
-    test('a refund: the same; a declined refund can still be closed', async () => {
+    test('a refund is not held back: its alert is closed, and the rest can then be refunded', async () => {
       const p = await held();
       const ask = await captureAsked(p);
       fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
       await app.providerCalls.advance(ask);
       world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
-      const refund = async () =>
+      const refund = async (minor = 500) =>
         followUpOf(
           await inTx(async (tx) =>
             app.commands.refundPayment(tx, {
               actor: person(STAFF),
               paymentId: p.paymentId,
               expectedVersion: (await paymentOf(p.paymentId)).version,
-              amount: { amount_minor: 500, currency: 'USD' },
+              amount: { amount_minor: minor, currency: 'USD' },
               reason: 'part of it back',
             }),
           ),
@@ -853,9 +860,16 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       await app.providerCalls.advance(first);
       await closeItems(p.paymentId);
       const second = await refund();
-      fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 8)}`, usd(501n)));
+      fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 8)}`, usd(400n)));
       await app.providerCalls.advance(second);
-      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+      // G-COM-002-14: while its alert is open nothing more is refunded, so it must be possible to close
+      await expect(refund(100)).rejects.toMatchObject({
+        details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
+      });
+      await closeItems(p.paymentId);
+      const rest = `re_${randomUUID().slice(0, 8)}`;
+      fake.scripts.refund.script(answer('SUCCEEDED', rest, usd(100n)));
+      expect(await app.providerCalls.advance(await refund(100))).toMatchObject({ kind: 'APPLIED' });
     });
 
     test('only the last alert stays: another one about the same request can be closed, by two people at once too', async () => {
@@ -890,6 +904,69 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       );
       expect(closes.map((c) => c.status).sort()).toEqual(['fulfilled', 'rejected']);
       expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+    });
+  });
+
+  describe('a charge reported for an earlier attempt while the payment still waits (box 4)', () => {
+    /** Closes each open alert once, at the same moment; how many were closed. */
+    async function closeAll(paymentId: string): Promise<number> {
+      const open = (await paymentOf(paymentId)).reconciliation_items.filter(
+        (i) => i.status === 'OPEN',
+      );
+      const closes = await Promise.allSettled(
+        open.map((item) =>
+          inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId,
+              reconciliationItemId: item.id,
+              reason: 'looked at it',
+              expectedVersion: item.version,
+            }),
+          ),
+        ),
+      );
+      return closes.filter((c) => c.status === 'fulfilled').length;
+    }
+
+    async function firstRejected(): Promise<Declined> {
+      const p = await held();
+      const first = await captureAsked(p);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(first);
+      return { ...p, first };
+    }
+
+    test.each([
+      ['rejected', firstRejected],
+      ['declined', () => declined()],
+    ] as const)(
+      '%s, tried again and then reported: the last of all its alerts stays',
+      async (_name, first) => {
+        for (let round = 0; round < 6; round += 1) {
+          const p = await first();
+          const second = await retried(p.paymentId);
+          await report(p, { operationId: p.first.operationId });
+          await app.providerCalls.advance(second);
+          expect((await kindsOf(p.paymentId)).filter((k) => k.endsWith(':OPEN'))).toEqual([
+            'PROVIDER_ANSWER_CONFLICT:OPEN',
+            'PROVIDER_CALL_NOT_SENT:OPEN',
+          ]);
+          // two alerts about two requests, closed by two people at the same moment
+          expect(await closeAll(p.paymentId)).toBe(1);
+          expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+        }
+      },
+    );
+
+    test('not tried again: its last alert stays, and can be closed once the payment has moved', async () => {
+      const p = await declined();
+      await report(p, { operationId: p.first.operationId });
+      expect(await closeAll(p.paymentId)).toBe(1);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+      // no command moves it yet; the end is written by hand
+      await rows("UPDATE commerce.payments SET state = 'CAPTURED' WHERE id = $1", [p.paymentId]);
+      expect(await closeAll(p.paymentId)).toBe(1);
     });
   });
 
@@ -982,7 +1059,9 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
         await answers();
         expect(fake.scripts.capture.callCount).toBe(1);
-        await closeItems(p.paymentId);
+        // an answer that it charged, or that names another charge, keeps the last alert in sight
+        const inSight = late.startsWith('charged') || late === 'pending, under another reference';
+        await (inSight ? closeAllButLast : closeItems)(p.paymentId);
         expect(await refused(p.paymentId)).toMatchObject({
           code: 'COMMERCE_PRECONDITION_NOT_MET',
         });
@@ -1054,7 +1133,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       const p = await declined();
       await report(p, form(p));
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
-      await closeItems(p.paymentId);
+      await closeAllButLast(p.paymentId);
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
       expect(await paymentOf(p.paymentId)).toMatchObject({ state: 'CAPTURE_PENDING' });
     });
@@ -1130,7 +1209,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         'PROVIDER_DECLINED:OPEN',
       ]);
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
-      await closeItems(p.paymentId);
+      await closeAllButLast(p.paymentId);
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
     });
 
@@ -1144,7 +1223,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       });
       expect(fake.scripts.capture.callCount).toBe(1);
       expect(await inTx((tx) => readPaymentCall(tx, second.operationId))).toBeUndefined();
-      await closeItems(p.paymentId);
+      await closeAllButLast(p.paymentId);
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
       // and a later step sends nothing either
       expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'RESOLVED' });

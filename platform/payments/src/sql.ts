@@ -103,6 +103,10 @@ export const INSERT_PAYOUT_READ_SQL =
 export const LATEST_PAYOUT_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
 
+/** Whether the first claim of an operation id is younger than the given seconds (database clock). */
+export const IN_REPEAT_WINDOW_SQL =
+  'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
+
 /** G-COM-002-13: the provider's own answer to an attempt, kept once (`call-answers.ts`). */
 export const INSERT_CALL_ANSWER_SQL =
   'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
@@ -113,6 +117,10 @@ const NO_LATER_ANSWER =
 /** The answer to the latest answered attempt; an earlier one was not taken and is history. */
 export const READ_CALL_ANSWER_SQL =
   'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
+
+/** Every own answer the call gave, compared or not, by attempt. */
+export const LIST_CALL_ANSWERS_SQL =
+  'SELECT state, provider_reference FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt';
 
 /**
  * The mark, set once. `$2` null marks whatever is there; otherwise only the answer the caller holds:

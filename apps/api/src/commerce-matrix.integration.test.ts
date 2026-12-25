@@ -705,6 +705,19 @@ describe('FIX-COM-005 the Commerce authorization matrix (24 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 202 },
     },
     {
+      // G-COM-005-9: one more read of a capture whose amount differs; this payment has none
+      operationId: 'checkCaptureAgain',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/check-again`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix check' }),
+      // never a member of the payee company: staffPayeeMember is denied
+      allow: { who: ['staff'], status: 409, code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE' },
+    },
+    {
       operationId: 'resolveReconciliationItem',
       permission: 'payment.reconcile',
       staff: true,
@@ -763,6 +776,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (24 routes x 16 actor ki
       body: (s) => ({ ...onPayout(s), reason: 'matrix' }),
       // never a member of the payee company (OD-COM-002-03): staffPayeeMember is denied
       allow: { who: ['staff'], status: 202 },
+    },
+    {
+      // G-COM-005-9 (owner decision 2026-12-24): a second staff member repeats a release not taken
+      operationId: 'repeatPayoutRelease',
+      permission: 'payout.release',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}/repeat`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
     },
     {
       // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
@@ -878,9 +903,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (24 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 24 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 25 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(24);
+    expect(ROWS).toHaveLength(25);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

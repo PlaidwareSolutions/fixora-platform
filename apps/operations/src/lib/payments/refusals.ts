@@ -236,17 +236,32 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You closed an item of this payment about a dispute, or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who closed no such item. Nothing was sent.',
+        'You asked for this payout first, or you closed an item of this payment about a dispute or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who did not ask for this payout and closed no such item. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
         'The provider gave two different answers about an earlier request',
         'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
       ),
+      REPEAT_NOT_APPLICABLE: entry(
+        'refetch',
+        'This payout cannot be sent again',
+        `That is possible only while the provider was too busy or could not be reached, and nobody is already sending it again. ${READ_AGAIN} Nothing was sent.`,
+      ),
+      REPEAT_WINDOW_OVER: entry(
+        'refetch',
+        'It is too late to send this payout again',
+        'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise the first one, and the company could be paid twice. Tell the commerce lead. Nothing was sent.',
+      ),
+      PROVIDER_REPORTED: entry(
+        'refetch',
+        'The provider reported something about this payout',
+        'The money may already have been sent, so the payout cannot be sent again. A person must look it up in the provider’s own records first. Nothing was sent.',
+      ),
       EARLIER_REQUEST_UNDECIDED: entry(
         'refetch',
         'It is not certain what became of an earlier request',
-        `An earlier request of the same kind may still go through, so asking again could hold the card twice or refund twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
+        `An earlier request of the same kind may still go through, so asking again could hold the card, refund or pay out twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',
@@ -369,6 +384,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The payment behind this item is stuck',
         `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. A charge the provider rejected can be tried again, and that closes the item. In every other case tell the commerce lead. ${NOTHING}`,
+      ),
+      AMOUNT_DIFFERS: entry(
+        'refetch',
+        'The provider shows another amount for this charge',
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',

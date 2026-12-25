@@ -47,8 +47,8 @@ export async function tookNothing(
 }
 
 /** The items about one of these attempts: the one it names, and those recorded for it later. */
-async function itemsAbout(
-  runtime: CommerceRuntime,
+export async function itemsAbout(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
   tx: Transaction,
   attempts: readonly ProviderCallIntent[],
   items: readonly ReconciliationItem[],
@@ -61,6 +61,29 @@ async function itemsAbout(
     if (attempts.some((a) => a.operationId === operationId)) about.push(item);
   }
   return about;
+}
+
+/** Whether anything ever said that one of `attempts` charged the card. `about`: every item about them. */
+export async function isChargeReported(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  authorizations: readonly PaymentAuthorization[],
+  attempts: readonly ProviderCallIntent[],
+  about: readonly ReconciliationItem[],
+): Promise<boolean> {
+  return (
+    (await runtime.providerEvents.hasReportedCharge(tx, {
+      paymentId: payment.id,
+      provider: payment.provider,
+      operationIds: attempts.map((a) => a.operationId),
+      holdReferences: authorizations.flatMap((a) =>
+        a.providerReference === null ? [] : [a.providerReference],
+      ),
+    })) ||
+    // an answer of an attempt disagreed with its record, now or before (PC-9)
+    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT')
+  );
 }
 
 /** The standing of `attempts`, the payment's capture asks without the one being sent. */
@@ -87,17 +110,14 @@ export async function readCaptureStanding(
   const about = await itemsAbout(runtime, tx, attempts, items);
   const raisesNoDoubt = (i: ReconciliationItem): boolean =>
     i.kind === 'PROVIDER_DECLINED' || (i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id));
-  const chargeReported =
-    (await runtime.providerEvents.hasReportedCharge(tx, {
-      paymentId: payment.id,
-      provider: payment.provider,
-      operationIds: attempts.map((a) => a.operationId),
-      holdReferences: authorizations.flatMap((a) =>
-        a.providerReference === null ? [] : [a.providerReference],
-      ),
-    })) ||
-    // an answer of an attempt disagreed with its record, now or before (PC-9)
-    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT');
+  const chargeReported = await isChargeReported(
+    runtime,
+    tx,
+    payment,
+    authorizations,
+    attempts,
+    about,
+  );
   return Object.freeze({
     everyDeclineProven,
     chargeReported,

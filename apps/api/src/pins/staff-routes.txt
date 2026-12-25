@@ -13,6 +13,7 @@ assignTechnician
 authorizeOpsManualAction
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 closeClaim
 closeComplaint
 closeOpsCase
@@ -174,6 +175,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveComplaint

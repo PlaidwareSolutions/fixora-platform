@@ -2958,6 +2958,21 @@ export type ReconcilePayoutRequest = {
   readonly provider_read_id?: string;
 };
 
+/** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
+export type CheckCaptureAgainRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference. */
+export type CheckCaptureAgainResponse = {
+  readonly payment: PaymentResponse;
+  readonly request: {
+    readonly payment_capture_id: string;
+    readonly status: "WAITING";
+  };
+};
+
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
 export type ResolveReconciliationItemRequest = {
   readonly expected_version: number;
@@ -3103,7 +3118,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3117,6 +3132,7 @@ export type StaffPayoutResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
+  readonly unmatched_dispute_open: boolean;
 };
 
 /** The newest payment of a work order the caller's request created, or null. */
@@ -5859,6 +5875,12 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly checkCaptureAgain: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaptureAgainRequest;
+    readonly data: CheckCaptureAgainResponse;
+  };
   readonly retryDeclinedCapture: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -5908,6 +5930,12 @@ export interface OperationTypes {
     readonly data: PayoutCommandResponse;
   };
   readonly releasePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly repeatPayoutRelease: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: ReleasePayoutRequest;

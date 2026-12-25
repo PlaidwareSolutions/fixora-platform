@@ -14,6 +14,7 @@ import {
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { applyResult, openReconciliation } from './advance.js';
+import { differingCapture, showsDifference } from './capture-check.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
@@ -223,9 +224,11 @@ export async function reconcilePaymentCommand(
  * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
- * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), and the last item that shows a hold, a
- * charge or a refund whose answer moved nothing (`REQUEST_STUCK`, FIX-COM-005 box 4). Staff,
- * two factors within 15 minutes (the route); never the payer, never a member of the payee company.
+ * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
+ * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
+ * item that shows a hold or a charge whose payment did not move (`REQUEST_STUCK`, FIX-COM-005 box 4).
+ * Staff, two factors within 15 minutes (the route); never the payer, never a member of the payee
+ * company.
  * `expected_version` is the item's version (the record that changes).
  */
 export interface ResolveReconciliationItemInput {
@@ -314,6 +317,10 @@ export async function resolveReconciliationItemCommand(
       (await isLastSignOfStuckRequest(runtime, tx, payment, request, item))
     ) {
       throw notApplicable('REQUEST_STUCK');
+    }
+    // G-COM-005-9: no payout is set up while the amounts differ, so this item is all that shows it
+    if (showsDifference(item) && (await differingCapture(runtime, tx, paymentId)) !== undefined) {
+      throw notApplicable('AMOUNT_DIFFERS');
     }
     const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
       id: item.id,
