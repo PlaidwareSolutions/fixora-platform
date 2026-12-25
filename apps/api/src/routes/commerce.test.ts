@@ -370,10 +370,10 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'refundPayment',
       // FIX-COM-002 Part 3 (P3-D7): the release's createPayout call, never re-sent on a replay
       'releasePayout',
-      // FIX-COM-005: the second try's capture call, never re-sent on a replay
-      'retryDeclinedCapture',
       // G-COM-005-9: the repeat's createPayout call, never re-sent on a replay
       'repeatPayoutRelease',
+      // FIX-COM-005: the second try's capture call, never re-sent on a replay
+      'retryDeclinedCapture',
       // FIX-COM-005: the new refund's call, never re-sent on a replay
       'retryDeclinedRefund',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
