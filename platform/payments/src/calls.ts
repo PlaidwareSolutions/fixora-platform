@@ -812,6 +812,11 @@ export interface PaymentCallStanding {
   readonly answerExpected: boolean;
   /** When the lease of the latest attempt ends (database clock). */
   readonly leaseEndsAt: Date;
+  /**
+   * How many times the call was claimed: 1, and one more each time it was tried again after
+   * `PROVIDER_UNAVAILABLE`. `ownAnswer` is the answer to the latest attempt only.
+   */
+  readonly attempts: number;
 }
 
 /**
@@ -841,6 +846,7 @@ export async function readPaymentCallStanding(
     // an unknown outcome is what the caller recorded when it gave up: no answer follows it
     answerExpected: ownAnswer === null && state !== 'UNKNOWN' && row.in_lease,
     leaseEndsAt: row.lease_expires_at,
+    attempts: row.attempt,
   });
 }
 
