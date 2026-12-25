@@ -434,6 +434,11 @@ const BY_DETAIL: Readonly<
         'Another staff member must confirm this',
         `You closed an item about two answers that disagree on this same request. Ask a staff member who closed no such item. ${NOTHING}`,
       ),
+      REPORT_SINCE_READ: entry(
+        'refetch',
+        'Something new was reported since you asked',
+        `The provider reported something about this payout after the answer you saw. Ask the provider again, then confirm the new answer. ${NOTHING}`,
+      ),
       REPORT_DISAGREES: entry(
         'refetch',
         'The provider’s report says something else',

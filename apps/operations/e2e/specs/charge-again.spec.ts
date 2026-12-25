@@ -92,7 +92,7 @@ test('the amount and effect first, a reason, one request; then nothing is offere
 });
 
 for (const [precondition, title] of [
-  ['DECLINE_NOT_PROVEN', 'It is not certain that the earlier charge was declined'],
+  ['DECLINE_NOT_PROVEN', 'It is not certain that the earlier charge or refund took no money'],
   ['CHARGE_REPORTED', 'The provider reported that this charge was made'],
   ['HOLD_LAPSED', 'The hold on the card is too old to charge'],
   ['SECOND_PERSON_NEEDED', 'Another staff member must do this'],

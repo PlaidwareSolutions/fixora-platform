@@ -199,6 +199,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): starting a contractor company's provider
   // onboarding creates its account at the provider, a staff money action as releasePayout
   'startPayeeOnboarding',
+  // G-COM-005-9 (rules C and D of 2026-12-24; as releasePayout)
+  'startPayoutAgain',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',

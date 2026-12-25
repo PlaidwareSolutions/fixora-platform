@@ -263,6 +263,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
   world.scopes.set(job.workOrderId, {
     workOrderId: job.workOrderId,
     serviceRequestId: job.serviceRequestId,
+    assignmentId: job.serviceRequestId,
     workOrderState: 'SCOPE_CONFIRMED',
     current: { scopeVersionId: job.scopeVersionId, total: price },
     changePending: false,
@@ -281,6 +282,7 @@ export function approveChange(world: World, job: Job, price: Money): string {
   world.scopes.set(job.workOrderId, {
     workOrderId: job.workOrderId,
     serviceRequestId: job.serviceRequestId,
+    assignmentId: job.serviceRequestId,
     workOrderState: 'IN_PROGRESS',
     current: { scopeVersionId, total: price },
     changePending: false,

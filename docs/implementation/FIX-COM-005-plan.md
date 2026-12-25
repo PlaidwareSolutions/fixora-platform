@@ -116,7 +116,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | Version changes between authorization and capture | C "the fee split is computed from the version the ask took" (after the ask); PF new (between authorization and the ask; withdrawn between them) |
 | Fallback: unknown payment | R "a timeout, a bound read, then a staff confirmation"; PF new (audit actor, reason, before, after); M new (over HTTP, as the named person) |
 | Fallback: reconciliation mismatch | PW "Part 2: ResolveReconciliationItem closes an unlinked conflict item"; PF new (amount mismatch closed, audit shape) |
-| Fallback: failed payout | P "ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved"; PF new (audit shape). **Since 2026-12-24 (G-COM-005-9)** PF, "a failed payout release", proves the opposite for a payout Stripe did not take: the item stays open, and **no command resolves it yet** |
+| Fallback: failed payout | P "ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved"; PF new (audit shape). **Since 2026-12-24 (G-COM-005-9)** PF, "a failed payout release", proves the opposite for a payout Stripe did not take: the item stays open, and **no command resolves it yet**. A payout that Stripe named, by its answer or a report, can be read and confirmed (`G-COM-005-9-read-stuck-plan.md`) |
 | Fallback: refund request | C "a staff refund of part of the capture ... with the reason audited"; PF new (before, after, policy version) |
 | Fallback: dispute | Part 2b (section P2b-2) |
 | Confirmer is never the payer or a payee member | R "the payer and a member of the payee company may not confirm"; PW "Part 2: the payer and a member of the payee company may not confirm a webhook-settled fact"; P "a member of the payee company cannot release its own payout"; C "the payer may not press charge" |
@@ -132,7 +132,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | The matrix passes for every route; every refusal returns the non-participant answer where required | M (14 routes x 16 kinds, the inventory, the one-answer rule) |
 | No retry, replay or concurrent request creates a second authorization, capture, refund or payout | CC, PF concurrency (D-9), the replay rows of 4.2, the replay-path advance of every D-8 cell, which calls nothing (O-1) |
 | An unknown outcome is never reported as success in the API, the event stream or the audit | PF D-8 cells (no success fact, no success state, the advance's kind is never `APPLIED`); M fallback journey (the answer stays pending until the person confirms) |
-| Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; disputes in Part 2b (section P2b-2) |
+| Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; disputes in Part 2b (section P2b-2). **Not met (2026-12-24).** A stuck payout whose answers disagree can be read at Stripe and confirmed (`G-COM-005-9-read-stuck-plan.md`, way 1). Still open: a payout unclear after 24 hours (way 2, not built), and three endings no command resolves: Stripe paid another amount, two payouts of one request are both paid, or a reported payout cannot be found at Stripe |
 | No log line, event or audit row contains a card number, payment credential or provider secret | M secret scan (payments and payouts); the scan of the worker's payment jobs run with the scripted provider (`commerce-events.integration.test.ts`) |
 | Hand-off FIX-COM-003: who captures, refunds and releases is staff with the money-action sign-in | M (D-7) |
 | Hand-off FIX-COM-006: the confirmer is staff with a recent step-up, never the payer or a payee member | M (D-7, reconcile and resolve rows); R and PW tests cited |
@@ -577,7 +577,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | # | Decision | Rejected |
 | --- | --- | --- |
 | C-1 | `ReconcilePayment` serves it, with the same route, permission and actions as every other lost answer | A new command and route |
-| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0155), append only | Changing the call's row: it keeps the provider's first answer |
+| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0156), append only | Changing the call's row: it keeps the provider's first answer |
 | C-3 | `CONFIRM` names the read; the newest one counts | Confirming "whatever is latest": a colleague's newer read would be confirmed unseen |
 | C-4 | The request keeps `RECONCILIATION`; the completed refund itself says that the step is recorded (`isStepRecorded`), so later news is compared, not applied | Reopening a request: its resolution is written once |
 | C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
