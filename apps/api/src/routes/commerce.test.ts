@@ -41,6 +41,8 @@ const OPERATIONS = [
   // G-COM-005-9: one more read of a capture whose amount differs
   'checkCaptureAgain',
   'refundPayment',
+  // FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again
+  'retryDeclinedRefund',
   'reconcilePayment',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
@@ -54,6 +56,8 @@ const OPERATIONS = [
   'retryFailedPayout',
   // G-COM-005-9 (owner decision 2026-12-24): a second staff member repeats a release not taken
   'repeatPayoutRelease',
+  // G-COM-005-9 (rules C and D): a staff member starts a refused or withheld payout again
+  'startPayoutAgain',
   'getPayoutAsStaff',
   // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call
   'reconcilePayout',
@@ -152,6 +156,11 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // FIX-COM-005: a declined refund sent again requires one too
+    expect(requestSchema(operation('retryDeclinedRefund'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -167,8 +176,10 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
+    'retryDeclinedRefund',
     'retryFailedPayout',
     'repeatPayoutRelease',
+    'startPayoutAgain',
     'reconcilePayout',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
@@ -204,6 +215,10 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     });
     // G-COM-005-9: so is a repeat
     expect(access.repeatPayoutRelease).toMatchObject({
+      permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    expect(access.startPayoutAgain).toMatchObject({
       permission: { key: 'payout.release' },
       recentAuthentication: true,
     });
@@ -352,8 +367,12 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'repeatPayoutRelease',
       // FIX-COM-005: the second try's capture call, never re-sent on a replay
       'retryDeclinedCapture',
+      // FIX-COM-005: the new refund's call, never re-sent on a replay
+      'retryDeclinedRefund',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
       'retryFailedPayout',
+      // G-COM-005-9: the new request's createPayout call, never re-sent on a replay
+      'startPayoutAgain',
     ]);
   });
 });

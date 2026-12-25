@@ -190,6 +190,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
           Promise.resolve({
             workOrderId: job.workOrderId,
             serviceRequestId: job.serviceRequestId,
+            assignmentId: job.serviceRequestId,
             workOrderState: 'SCOPE_CONFIRMED',
             current: { scopeVersionId: job.serviceRequestId, total: PRICE },
             changePending: false,

@@ -55,6 +55,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -67,6 +68,7 @@ scheduleCampaign
 sendTestDelivery
 startCampaignRun
 startPayeeOnboarding
+startPayoutAgain
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest

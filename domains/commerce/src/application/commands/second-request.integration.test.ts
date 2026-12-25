@@ -412,25 +412,26 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       expect(await again(call)).toBe(1);
     });
 
-    // for a refund the report opens no item yet: OD-COM-003-03 adds it, on the provider-report side
-    test.skipIf(kind === 'refund')(
-      `${kind}: a contradicting report between the request and the send: nothing is sent, and a person is told`,
-      async () => {
-        const call = await inFlight(kind);
-        await call.answer(answered('DECLINED', call.reference, null));
-        const asked = await ask(kind, call.job, call.paymentId);
-        expect(await report(call, 'CONFIRMED', true)).not.toBe('APPLIED');
-        expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
-        const before = fake.scripts[kind].callCount;
-        const outcome = await app.providerCalls.advance(followUpOf(asked));
-        expect(outcome).toEqual({ kind: 'WAITING', reason: 'IN_PROGRESS' });
-        expect(fake.scripts[kind].callCount).toBe(before);
-        await anHourLater(call.operationId);
-        await sweep();
-        expect(await openKinds(asked.aggregateId)).toContain('PROVIDER_CALL_NOT_SENT');
-        expect(fake.scripts[kind].callCount).toBe(before);
-      },
-    );
+    test(`${kind}: a contradicting report between the request and the send: nothing is sent, and a person is told`, async () => {
+      const call = await inFlight(kind);
+      await call.answer(answered('DECLINED', call.reference, null));
+      const asked = await ask(kind, call.job, call.paymentId);
+      expect(await report(call, 'CONFIRMED', true)).not.toBe('APPLIED');
+      // a declined refund keeps its own item until staff send it again (FIX-COM-005)
+      expect([...(await openKinds(call.paymentId))].sort()).toEqual(
+        kind === 'refund'
+          ? ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_DECLINED']
+          : ['PROVIDER_ANSWER_CONFLICT'],
+      );
+      const before = fake.scripts[kind].callCount;
+      const outcome = await app.providerCalls.advance(followUpOf(asked));
+      expect(outcome).toEqual({ kind: 'WAITING', reason: 'IN_PROGRESS' });
+      expect(fake.scripts[kind].callCount).toBe(before);
+      await anHourLater(call.operationId);
+      await sweep();
+      expect(await openKinds(asked.aggregateId)).toContain('PROVIDER_CALL_NOT_SENT');
+      expect(fake.scripts[kind].callCount).toBe(before);
+    });
   }
 
   // a server clock a few seconds off the database's: a check counts by the database's time only
@@ -599,10 +600,15 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
         'PROVIDER_ANSWER_CONFLICT',
         'PROVIDER_DECLINED',
       ]);
-      await closeItems(call.paymentId);
+      // FIX-COM-005 box 4: the payment still waits for a charge that was made, so its last alert stays
+      await expect(closeItems(call.paymentId)).rejects.toMatchObject({
+        details: { reason: 'REQUEST_STUCK' },
+      });
+      const left = await openKinds(call.paymentId);
+      expect(left).toHaveLength(1);
       await anHourLater(call.operationId);
       await sweep();
-      expect(await openKinds(call.paymentId)).toEqual([]);
+      expect(await openKinds(call.paymentId)).toEqual(left);
     },
   );
 

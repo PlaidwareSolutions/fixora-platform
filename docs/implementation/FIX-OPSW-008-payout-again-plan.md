@@ -72,16 +72,14 @@ Hand breaks: the wrong button for each case; `way_out` worked out without one of
 ## 6. Order
 
 1. With #814 on `main`: the read of section 2 for `SEND_SAME_AGAIN`, and its button.
-2. With #811 on `main`: `START_NEW`, its button and its words.
-
-If both are on `main` first, this is one pull request.
+2. With #811 on `main`: `START_NEW`, its button and its words. **Not in this pull request** (G-OPSW-008-7): `way_out` stays null for such a payout.
 
 **As built, step 1:**
 
 - `mayRepeat` in `payout-repeat.ts` is the one rule for the command and for `way_out`.
-- `way_out` leaves out the release checks (amount, disputes, claims, risk, the rule). The page can therefore offer the button and the command still refuse, with each condition in words. The integration test compares the two in every case and allows only this difference and the second-person rule.
-- The general payout-retry guard (`earlierPayoutInTheWay`, G-COM-002-19) is asked in `mayRepeat` too. Every send asks it already. Asked here as well, a repeat that could not go out is refused at once and not recorded.
-- `START_NEW` is not in the published list of values until its command is.
+- `way_out` leaves out the release checks (amount, disputes, claims, risk, the rule). The page can therefore offer the button and the command still refuse, with each condition in words. The integration tests compare the two in every case, those of #811 and #853 too, and allows only this difference and the second-person rule.
+- The question about earlier requests is `earlierRequestsRefuse` (#811), asked once, inside `repeatRefusal`. The command, `way_out` and the claim before the send all go through it, so the page offers exactly what the command accepts, and a repeat that could not go out is refused at once and not recorded.
+- `START_NEW` is not in the published list of values until its button is built.
 - The payout's version does not move, so the page's key for "send the same" belongs to the time when the request last ended.
 
 ## 7. Not covered

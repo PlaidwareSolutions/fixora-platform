@@ -28,7 +28,7 @@ import {
 import { isProviderReference } from '../../domain/value-objects/checks.js';
 import { PLATFORM_FEE_POLICY_NAME } from '../../policies/platform-fee.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
-import type { PaymentParties } from '../ports/ports.js';
+import type { ApprovedScopeView, PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
@@ -75,7 +75,7 @@ export interface PaymentCommandData {
   readonly [record: string]: unknown;
 }
 
-async function respond(
+export async function respond(
   runtime: CommerceRuntime,
   tx: Transaction,
   outcome: CommandResult<unknown>['outcome'],
@@ -113,7 +113,7 @@ async function respond(
 }
 
 /** Records the intent under a fresh operation id, in the command's transaction (ADR-0019 PC-4). */
-async function recordIntent(
+export async function recordIntent(
   runtime: CommerceRuntime,
   tx: Transaction,
   input: Omit<NewProviderCallIntent, 'operationId' | 'askedAt'> & {
@@ -135,11 +135,11 @@ export interface CreatePaymentInput {
 
 async function partiesOf(
   runtime: CommerceRuntime,
-  serviceRequestId: string,
+  scope: ApprovedScopeView,
 ): Promise<PaymentParties | null> {
   if (runtime.parties === undefined) throw portUnavailable();
   try {
-    return await runtime.parties.partiesOfRequest(serviceRequestId);
+    return await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
   } catch {
     throw portUnavailable();
   }
@@ -148,7 +148,7 @@ async function partiesOf(
 /**
  * `CreatePayment` (plan D-7, D-8, D-10; OD-COM-002-01 placeholder A): the request's creator creates
  * the payment of a work order whose current scope version has an approved price; the payee is the
- * contractor company of the live assignment. At most one live payment per work order (the rule,
+ * contractor company of the work order's own assignment, live or ended by the completion. At most one live payment per work order (the rule,
  * then the partial unique index under a race). No provider call.
  */
 export async function createPaymentCommand(
@@ -162,7 +162,7 @@ export async function createPaymentCommand(
   return observed(runtime, name, undefined, async () => {
     const scope = await approvedScopeOf(runtime, workOrderId);
     if (scope === undefined) throw notParticipant();
-    const parties = await partiesOf(runtime, scope.serviceRequestId);
+    const parties = await partiesOf(runtime, scope);
     // the actor first: a non-payer learns nothing about the price or the payee
     if (parties?.payerUserId !== actor.userId) throw notParticipant();
     const price = approvedPriceFrom(scope);
@@ -337,7 +337,7 @@ const policyNotConfigured = (policy: string): AppError =>
  * changed); any other failure is the retryable port error, never a pass (S6). Returns the decided
  * version's number and values on an allow.
  */
-async function decidePolicy(
+export async function decidePolicy(
   runtime: CommerceRuntime,
   policyName: string,
   payment: Payment,
