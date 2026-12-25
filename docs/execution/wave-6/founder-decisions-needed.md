@@ -623,9 +623,13 @@ Not a founder decision. Example: Ali is owed $400 and staff press Pay. Before St
 
 Not a founder decision. Example: staff send Ali $400. Stripe's report says that payout failed. Another report, about the same request, says that a different payout of $400 was paid. The two do not fit: Ali may have the money.
 
-- **Now:** no second payout is sent (G-COM-002-19). But the report about the second payout can be kept without an item, so staff see a refused retry and not why.
-- **Not counted at all:** a "paid" report that carries no request id and names a payout only another report named. Fixora cannot join it to the request, so it does not hold the retry back either. Read in the code, not tested.
-- **Remedy (owed before any live provider key is composed).** Open one `PROVIDER_ANSWER_CONFLICT` item for such a report, at the receipt or in the sweep. **Not built.**
+- **Part 1, built 2026-12-25 (FIX-COM-002 plan, Part 19).** Stripe's own "paid" and "failed" reports can arrive without our request number. Such a report now counts for a request when it names exactly a payout that the request's own answer or another report named. "Paid" stops the retry; only a later "failed" about the same payout lets it go, not a person who closes the item. The background job opens one conflict item that names the payout. The report itself moves nothing.
+- **A report that does carry our request number but names another payout** is told to a person in the same way. One that arrives while the request is already with a person is kept with that person's item.
+- **Part 2, not built (owed before any live provider key is composed).** Every payout Fixora makes carries our request number in Stripe's own record of it. The webhook reader does not read it there (ADR-0021 SC-5). Reading it, for payout events only, needs a dated amendment of that decision record. It may stop a retry and name the request to staff; it may not move a payout until a sandbox run shows that the events carry it.
+- **Part 3, designed and not built (owed before any live provider key is composed).** A report that names neither a request nor a known payout still holds nothing back. Its item (`UNMATCHED_PAYOUT`) names no payout.
+  - **Design adopted 2026-12-25** by the engineering lead under a part-owner's standing instruction of 2026-12-24, not a separate answer; test money only. The payments port says whether a payout belongs to the paid company's account. A "paid" or "made" report for that company, not older than its earlier request, stops the retry. The amount need not match.
+  - **What ends it:** the report is joined to a request; or a person closes the item with a reason, and a different person retries. This changes rule D-4 of `docs/implementation/G-COM-004-9-plan.md` for payouts once it is built.
+  - **Risk:** a payout that Stripe makes by itself, or that somebody makes in Stripe's dashboard, stops that company's retries until a person looks.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
@@ -849,7 +853,7 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Drafted 2026-12-24, not built:** `docs/implementation/G-COM-004-1-plan.md` and the proposed ADR-0023. Proposal: when a job is cancelled before the card is charged, the whole hold is released and nothing is charged (test money). **Decided 2026-12-24 (owner; `docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`):** the whole hold is released with nothing charged, Fixora does it by itself, and the cancellation may be announced to Commerce. ADR-0023 is accepted for test money. A cancellation fee stays open under OD-W6-06, and no amount is proposed.
 
-**Step 1 built, not merged (2026-12-24, pull request #753):** Service Execution publishes `WORK_ORDER_CANCELLED` version 1 (`docs/implementation/G-COM-004-1-step-1-plan.md`). (b) stays open until Commerce consumes it (step 3), and (c) until step 2. The residual risk above is unchanged: a hold already placed is still not released.
+**Step 1 merged (2026-12-24, pull request #753):** Service Execution publishes `WORK_ORDER_CANCELLED` version 1 (`docs/implementation/G-COM-004-1-step-1-plan.md`). (b) stays open until Commerce consumes it (step 3), and (c) until step 2. The residual risk above is unchanged: a hold already placed is still not released.
 
 ### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 review fix round, MAJOR-1; DECIDED 2026-11-28)
 
@@ -903,13 +907,25 @@ Not a founder decision. The provider sweep records a fact it cannot tie to a pay
 
 **Sized 2026-12-24, not built.** No migration is needed (`reconciliation_items.payment_id` may already be empty), but published contracts change: version 2 of `RECONCILIATION_EXCEPTION_CREATED` with an optional payment, consumed by Operations before Commerce publishes it, and two new staff operations, one to list these items and one to close one (today's close route needs a payment id). It also touches the sweep that G-COM-005-2 changes, so it follows that merge.
 
-**Built 2026-12-24, not merged** (`docs/implementation/G-COM-004-9-plan.md`), in two pull requests. First (#760), the Operations timeline reads versions 1 and 2 of the event. Second, every such report opens one item that names no payment, Commerce publishes version 2, and a staff member closes the item with a reason. The gap above is closed only when the second one merges. **Deployment order:** the worker that reads version 2 must be live, and every older one stopped, in an environment before Commerce publishes it there; plan section 6 has the check.
+**Built 2026-12-24, on `main` since 2026-12-25 (#760, #772)** (`docs/implementation/G-COM-004-9-plan.md`), in two pull requests. First (#760), the Operations timeline reads versions 1 and 2 of the event. Second, every such report opens one item that names no payment, Commerce publishes version 2, and a staff member closes the item with a reason. With the second one the gap above is closed. **Deployment order:** the worker that reads version 2 must be live, and every older one stopped, in an environment before Commerce publishes it there; plan section 6 has the check.
 
 **Left open by it:** the list shows an item's kind and time, not which record at the provider it is about, nor the reported amount. Before a payment provider is composed, staff need enough to find it there. The same list does not say which payment's payout an open `UNMATCHED_DISPUTE` item holds; the refusal says only `DISPUTE_RECORDED`. Owner: the lead.
 
 ### G-COM-004-10 An unknown call is read at most three times by the sweep (lead item; raised by the FIX-COM-004 Part 3 plan, P3-D6, P3-D9)
 
 Not a founder decision. The provider sweep reads an unknown call (an intent with a person whose call record is unknown or lapsed) with `resolvePaymentCall`, at most three times, an hour apart, each read claimed under the intent's lock and committed before it is made, then its outcome recorded (`commerce.provider_call_read_attempts`, HIGH review M-1), so concurrent runs read once and a crash after a read still counts it. A call still unsettled after the third read is left to a person's `ReconcilePayment READ`; its item stays open. **Now:** engineering constants (no provider is composed, OD-W6-17). **Remedy:** before a provider is chosen, check the limit and the spacing against that provider's rate limits. Owner: the lead.
+
+### G-COM-004-11 The job that evaluates payouts was refused by Trust & Risk (lead item; found 2026-12-24 by the payment load run of FIX-PROD-003)
+
+Not a founder decision. Every five minutes the worker looks at the payouts that wait and puts the eligible ones on hold for a person to release. For that it asks Trust & Risk for the release rule, under its own system actor (`commerce.reconcile-payments`). Trust & Risk admits only the system actors it lists (ADR-0012), and this one was never listed. **So in the real composition every payout whose other conditions held failed its evaluation.** After five counted failures a person got an item. No money could move wrongly: the job never releases, and staff could still evaluate the payout by hand.
+
+**Why no test saw it.** Commerce's tests answered for Trust & Risk with a stand-in that admits everyone, and the worker's test with the real one had no payout to evaluate.
+
+**Built 2026-12-24.** Trust & Risk admits this actor for the payout release policy only; it is refused for any fee, hold, charge or refund policy. A worker test now runs the job with the real Trust & Risk over a real payout: with no active rule, with a rule that says "not yet", and with a rule that says yes (the payout is held). It is the recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.
+
+**The same gap was looked for elsewhere and not found.** The policy question is the only call of a Commerce job or consumer that names who asks. The payee's block and the open claims are read with no actor, and the new test reads both from the real Trust & Risk. The sweeps that finish provider calls work from Commerce's own records only (`recordOnly`), and the consumers write only Commerce's own tables. The matching job of Fulfillment and the two jobs of Growth were already listed.
+
+**Left open by it.** Each question to Trust & Risk is kept as a decision record. A payout whose other conditions hold and that still waits for the review period or the customer's sign-off is now asked about on every run, so one waiting payout adds up to 288 records a day. Nothing goes wrong with a few payouts. Before real volume, ask less often, for example once the review period can have ended. Owner: the lead.
 
 ### G-COM-005-1 A capture records no reason (lead item, with OD-W6-08; raised by the FIX-COM-005 Part 1 plan, section 6)
 
@@ -949,7 +965,7 @@ A dispute report finds its payment by the charge it names. One that names no cha
 
 **Decided 2026-12-24 for test money only, and built: (B).** Staff see a warning before they release any payout while a reported dispute matches no payment and nobody has closed its `UNMATCHED_DISPUTE` item (the warning does not wait for that item, which can open a day later); it does not block. It is the recommended option, taken under a part-owner's standing instruction of 2026-12-24, not a separate answer; pull request #764 holds the decision record. The payout's page and its confirmation show the warning. **It covers test money only: this gap is decided again before live keys.**
 
-**Built 2026-12-24, not merged (with G-COM-004-9):** a dispute that names no charge, or a charge no capture holds after a day, opens one `UNMATCHED_DISPUTE` item. Closing it never settles the dispute: when the capture arrives later, the dispute is joined and the payout is refused. After the dispute has ended, closing the last item can free the payout, and whoever closed it may not release it (G-COM-005-4).
+**Built 2026-12-24 (with G-COM-004-9, pull request #772):** a dispute that names no charge, or a charge no capture holds after a day, opens one `UNMATCHED_DISPUTE` item. Closing it never settles the dispute: when the capture arrives later, the dispute is joined and the payout is refused. After the dispute has ended, closing the last item can free the payout, and whoever closed it may not release it (G-COM-005-4).
 
 ### G-COM-005-5 A second dispute, and a changed outcome, are not recorded (lead item; raised by the ended-dispute amendment of 2026-12-24). **Blocks live keys.**
 

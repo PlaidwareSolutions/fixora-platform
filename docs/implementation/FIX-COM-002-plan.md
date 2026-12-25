@@ -587,7 +587,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 ## P9-3. Acceptance mapped to tests
 
 - Commerce `payouts.integration.test.ts`, "Part 9": an eligible payout is held under the job's actor with both events and the audit row; a payout whose inputs do not hold stays put and the reasons are counted; no rule version; an unreadable risk hold is a counted failure and the payout stays; batches walk by id, start again after the end, and stop before a run when asked.
-- Worker `commerce-worker.integration.test.ts`: the job's summary carries `evaluation_examined`; with the Trust & Risk reads composed a created payout is held by a job run; an interrupted run.
+- Worker `commerce-worker.integration.test.ts`: the job's summary carries `evaluation_examined`; with the Trust & Risk reads composed a created payout is held by a job run; an interrupted run. **Corrected 2026-12-24 (G-COM-004-11):** the first two were run, the held payout was not: that test had no payout, so it did not show that Trust & Risk refused the job's actor. `commerce-events.integration.test.ts`, "G-COM-004-11", now runs the job over a real payout with the real Trust & Risk.
 - `transaction-required.test.ts`: 64 repository methods. `sources.test.ts`: no state literal in the repository (the query binds the machine's initial state).
 
 ## P9-4. Still open
@@ -970,3 +970,31 @@ With the payout code of `main` at 4b99c112e: a release is asked, a report says t
 ## P18-4. Limits
 
 Those of the register entry G-COM-002-19. Starting a refused or withheld payout again (`StartPayoutAgain`) is another change and calls the same check. FIX-COM-002 stays IN PROGRESS.
+
+# Part 19: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; 2026-12-25)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field.
+
+## P19-1. Check before building
+
+Two payouts of one request were reported failed. A "paid" report about the second one followed, without the request's id. It was held, joined to nothing, and the retry was allowed. A database run on pull request #823 sent the second payout in the same order with one payout. The Stripe verifier passes no request id when the event names no request key (ADR-0021 SC-5).
+
+## P19-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P19-D1 | **When such a report is about a request** | It names, at the same provider, exactly a payout that a kept own answer, the call's record or a report with the request's id named | Company, amount or time: they do not prove whose payout it is (part 3 of the register entry) |
+| P19-D2 | **What it does** | It counts in the check of Part 18 like a report with the id: "paid" refuses, a later "failed" about the same payout allows. It never moves a payout (PC-7) | Counting only "paid", which would refuse for ever |
+| P19-D3 | **What a person sees** | The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, or joins the open one. Closing it does not free the retry, and who closed it may not retry (OD-COM-002-04) | `UNMATCHED_PAYOUT`, which names nothing |
+| P19-D4 | **When** | The check sees the report as soon as it is recorded; the item follows once the report has been held for the sweep's margin (10 minutes) | An item at the receipt: most held reports are joined within one run |
+
+## P19-3. Acceptance mapped to tests
+
+- `payouts.integration.test.ts`, "G-COM-002-20": at the request and in the claim of the send; a payout named by a report, or only by the call's own contradicting answer; the later failure that ends it; one item, on the payout, that does not free the retry; a payout known for another contractor payout or for none.
+- `calls.integration.test.ts` of the payments package, "G-COM-002-20": the call that named a provider object.
+
+**Broken by hand:** each rule, one at a time; the pull request lists the result.
+
+## P19-4. Limits
+
+Parts 2 and 3 of the register entry G-COM-002-20. The lookup reads every payout report of the database, as Part 18's did; it is slow at volume. FIX-COM-002 stays IN PROGRESS.
