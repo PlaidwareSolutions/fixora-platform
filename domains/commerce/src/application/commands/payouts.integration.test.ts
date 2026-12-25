@@ -2187,6 +2187,30 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         );
       }
 
+      test.each(noes)(
+        'G-COM-005-19: the same (%s), but the payout that failed was first reported as made: still no new id (a limit)',
+        async (_name, answer) => {
+          const { s, operationId } = await turnedDown(answer());
+          const providerReference = `po_${randomUUID().slice(0, 8)}`;
+          await deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome: 'CONFIRMED',
+            providerReference,
+            operationId,
+          });
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'DECLINED',
+            providerReference,
+            operationId,
+            occurredAt: new Date(EVENT_TIME.getTime() + 60_000),
+          });
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          await closeItems(s);
+          expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+        },
+      );
+
       test('the repeat was taken and that payout later fails: staff may retry under a new id', async () => {
         const { s, operationId } = await notTaken();
         const reference = `po_${randomUUID().slice(0, 8)}`;
