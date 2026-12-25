@@ -462,24 +462,33 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       });
     });
 
-    test('an answer and a confirmation of one record at the same moment: refused, or a conflict', async () => {
-      for (let round = 1; round <= 8; round += 1) {
-        const fake = createScriptedPaymentProvider();
-        const other = await lost(fake);
-        const own = request();
-        const claimed = await db().transaction((tx) =>
-          claimPaymentCall(tx, { provider: fake.providers.provider, call: own }),
-        );
-        if (claimed.kind !== 'DISPATCH') throw new Error('not claimed');
-        fake.scripts[operation].script(made(rec(round)));
-        const answer = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
-        const [confirmed, completed] = await Promise.all([
-          confirmCreatedRecord(db(), listing(fake, rec(round)), other, PROVIDER_TIME, CONTEXT),
-          db().transaction((tx) => completeWithConflict(tx, answer)),
-        ]);
-        expect(completed.result).toMatchObject({ providerReference: rec(round) });
-        expect(completed.conflict).toBe(confirmed.kind === 'RECORDED');
-      }
+    test('a confirmation waits for the answer that is being recorded, and is then refused', async () => {
+      const fake = createScriptedPaymentProvider();
+      const other = await lost(fake);
+      const own = request();
+      const claimed = await db().transaction((tx) =>
+        claimPaymentCall(tx, { provider: fake.providers.provider, call: own }),
+      );
+      if (claimed.kind !== 'DISPATCH') throw new Error('not claimed');
+      fake.scripts[operation].script(made(rec(1)));
+      const answer = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
+      let written = (): void => undefined;
+      const answerWritten = new Promise<void>((resolve) => {
+        written = resolve;
+      });
+      const confirming = answerWritten.then(() =>
+        confirmCreatedRecord(db(), listing(fake, rec(1)), other, PROVIDER_TIME, CONTEXT),
+      );
+      const completed = await db().transaction(async (tx) => {
+        const outcome = await completeWithConflict(tx, answer);
+        // not committed yet: the confirmation finds the reference free, and has time to record it
+        written();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return outcome;
+      });
+      expect(completed).toMatchObject({ conflict: false, result: { providerReference: rec(1) } });
+      expect(await confirming).toEqual({ kind: 'NOT_CONFIRMED', search: { kind: 'TAKEN' } });
+      expect(await recorded(other)).toMatchObject({ status: 'UNKNOWN' });
     });
 
     test("a defect of Fixora's own is thrown, not called an unreadable list", async () => {
