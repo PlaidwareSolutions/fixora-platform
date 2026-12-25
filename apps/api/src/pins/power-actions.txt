@@ -70,6 +70,7 @@ scheduleCampaign
 sendTestDelivery
 startCampaignRun
 startPayeeOnboarding
+startPayoutAgain
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest
