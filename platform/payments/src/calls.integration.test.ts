@@ -1197,7 +1197,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         [scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'), null],
       ] as const) {
         const asked = capture(USD(1_520n));
-        fake.scripts.capture.script(script as never);
+        fake.scripts.capture.script(script);
         await run(fake, asked);
         expect(await standing(asked.input.operationId)).toMatchObject({
           ownAnswer,
@@ -1257,6 +1257,23 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(done.conflict).toBe(false);
       expect(await settledRow(operationId)).toEqual(before);
       expect((await standing(operationId))?.ownAnswer).toBeNull();
+    });
+
+    test('a call tried again counts its attempts; its own answer is that of the latest', async () => {
+      const fake = createScriptedPaymentProvider();
+      const asked = capture(USD(1_538n));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await run(fake, asked);
+      expect(await standing(asked.input.operationId)).toMatchObject({
+        ownAnswer: 'NOT_APPLIED',
+        attempts: 1,
+      });
+      fake.scripts.capture.script(money('DECLINED', null, null));
+      await run(fake, asked);
+      expect(await standing(asked.input.operationId)).toMatchObject({
+        ownAnswer: 'DECLINED',
+        attempts: 2,
+      });
     });
 
     test('it is one plain read: it runs in the claim, and refuses a malformed id', async () => {

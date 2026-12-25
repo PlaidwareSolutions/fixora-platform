@@ -813,8 +813,8 @@ export interface PaymentCallStanding {
   /** When the lease of the latest attempt ends (database clock). */
   readonly leaseEndsAt: Date;
   /**
-   * How often the call was claimed: 1 after the first claim. More than 1 means that an attempt failed
-   * as unavailable, so the last answer says nothing about that attempt.
+   * How many times the call was claimed: 1, and one more each time it was tried again after
+   * `PROVIDER_UNAVAILABLE`. `ownAnswer` is the answer to the latest attempt only.
    */
   readonly attempts: number;
 }
