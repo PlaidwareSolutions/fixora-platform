@@ -48,7 +48,7 @@ const NAME: Readonly<Record<LostSubject, string>> = Object.freeze({
 export const lostName = (subject: LostSubject): string => NAME[subject];
 
 export const closingLostRecord = (subject: LostSubject): string =>
-  `This works only when the request has ended, which is after “The provider did not take the request”. Until then the server refuses it: closing would leave ${
+  `This is the last step after “The provider did not take the request”. Send it again first. Closing works once that is no longer possible: 23 hours after the first request, or at once if the provider refused it. Until then the server refuses it: closing would leave ${
     subject === 'customer' ? 'the customer' : 'the company'
   } held with nothing showing it.`;
 
@@ -93,13 +93,14 @@ export interface RecoveryAnswer {
 export const keepAnswer = ({ result, createdAt }: RecoveryAnswer): string =>
   createdAt === null ? result : `${result} ${createdAt}`;
 
-export type NextStep = 'confirm' | 'repeat';
+/** `answer`: confirm without a time, because the request has its answer already (L-9). */
+export type NextStep = 'confirm' | 'answer' | 'repeat';
 
 interface ResultText {
   readonly title: string;
   readonly body: string;
   /** What the page offers next, beside looking again. */
-  readonly next?: NextStep;
+  readonly next?: readonly NextStep[];
 }
 
 const TELL_LEAD = 'Do not send the request again: tell the commerce lead.';
@@ -112,20 +113,20 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
   FOUND: (name) => ({
     title: `One ${name} was found`,
     body: 'Nothing is stored yet. The time should be close to the time this item was opened, or a little before it. If it is, confirm it below.',
-    next: 'confirm',
+    next: ['confirm'],
   }),
   NONE: (name) => ({
     title: `No ${name} was found. That proves nothing`,
     body: `The provider may still have made it, and may show it later. Nothing was changed. You can look again, or send the same request again below. ${AGAIN_WINDOW}`,
-    next: 'repeat',
+    next: ['repeat'],
   }),
   SEVERAL: (name) => ({
     title: `More than one ${name} was found`,
     body: `Fixora cannot tell which one is right. Nothing was changed. ${TELL_LEAD}`,
   }),
   TAKEN: (name, subject) => ({
-    title: `The ${name} that was found cannot be used`,
-    body: `Fixora already holds it for another request, or holds another one for this ${subject}. Nothing was changed. ${TELL_LEAD}`,
+    title: `Fixora already holds a ${name} that is in the way`,
+    body: `It holds the one that was found for someone else, or it holds one for this ${subject} already. If you sent the request again, nothing was sent. Nothing was changed. ${TELL_LEAD}`,
   }),
   UNREADABLE: () => ({
     title: 'The provider’s list could not be read to its end',
@@ -133,17 +134,17 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
   }),
   ANSWERED: () => ({
     title: 'The provider has answered in the meantime',
-    body: `Its answer waits to be saved. Use “Send the same request again” below: it saves that answer, and nothing new is sent. ${AGAIN_WINDOW} If it says that it is too late, tell the commerce lead: looking again gives this same answer.`,
-    next: 'repeat',
+    body: 'Its answer waits to be saved. Confirm it below: nothing is sent. This has no time limit.',
+    next: ['answer'],
   }),
   NOT_TAKEN: (_, subject) => ({
     title: 'The provider did not take the request',
-    body: `So this request made nothing. You can send it again below. ${AGAIN_WINDOW} Or close the item: ${
+    body: `So this request made nothing. Send the same request again first. ${AGAIN_WINDOW} If it is too late, or if the provider refused the request, close the item: that ends the request, and ${
       subject === 'customer'
         ? 'the customer can then try again'
         : 'the company can then be set up again'
-    }. If the server refuses both, tell the commerce lead: looking again gives this same answer.`,
-    next: 'repeat',
+    }.`,
+    next: ['repeat', 'answer'],
   }),
   IN_PROGRESS: () => ({
     title: 'A request is on its way',
@@ -152,12 +153,12 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
   STILL_UNCLEAR: (name) => ({
     title: 'The answer was lost again',
     body: `It is still not known whether the ${name} was made. Look for it first. If none is found, you can send the same request again. ${AGAIN_WINDOW}`,
-    next: 'repeat',
+    next: ['repeat'],
   }),
   REPEAT_NOT_TAKEN: (name) => ({
     title: 'The provider did not take it this time',
     body: `That says nothing about the first request, which may have made the ${name}. Wait a moment, then look or send it again. ${AGAIN_WINDOW}`,
-    next: 'repeat',
+    next: ['repeat'],
   }),
   REPEAT_REFUSED: (name) => ({
     title: 'The provider refused it this time',
@@ -190,12 +191,12 @@ export function recoveryWords(
   };
 }
 
-/** What a person may do after the last answer (L-2). Without one, only looking. */
-export function nextStep(answer: RecoveryAnswer | undefined): NextStep | undefined {
-  if (answer === undefined) return undefined;
-  const { next } = RECOVERY_RESULT[answer.result](NAME.customer, 'customer');
-  // the server compares the time, so there is nothing to confirm without it
-  return next === 'confirm' && answer.createdAt === null ? undefined : next;
+/** What a person may do after the last answer (L-2), first things first. Without one, only looking. */
+export function nextSteps(answer: RecoveryAnswer | undefined): readonly NextStep[] {
+  if (answer === undefined) return [];
+  const { next = [] } = RECOVERY_RESULT[answer.result](NAME.customer, 'customer');
+  // the server compares the time of a found one, so there is nothing to confirm without it
+  return answer.createdAt === null ? next.filter((step) => step !== 'confirm') : next;
 }
 
 export function readAnswer(text: string): RecoveryAnswer | undefined {

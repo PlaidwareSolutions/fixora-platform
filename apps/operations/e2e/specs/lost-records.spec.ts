@@ -34,6 +34,7 @@ const MADE = '2026-12-21T09:58:41.507Z';
 const ADDRESS = 'https://setup.example.test/s/ONE-TIME-SECRET';
 const LOOK = `look-${itemId(1)}`;
 const CONFIRM = `confirm-${itemId(1)}`;
+const ANSWER = `answer-${itemId(1)}`;
 const REPEAT = `repeat-${itemId(1)}`;
 const CLOSE = `close-${itemId(1)}`;
 const REFUSED_STATUS = /Failed to load resource/;
@@ -168,7 +169,7 @@ test('another record than the one shown is not confirmed: the new time is shown 
 
 for (const [result, text] of [
   ['SEVERAL', 'More than one customer record was found'],
-  ['TAKEN', 'cannot be used'],
+  ['TAKEN', 'If you sent the request again, nothing was sent'],
   ['UNREADABLE', 'could not be read to its end'],
   ['IN_PROGRESS', 'A request is on its way'],
 ] as const) {
@@ -181,22 +182,56 @@ for (const [result, text] of [
   });
 }
 
-test('not taken: sent once more, then the item can be closed; before that the server says why not', async ({
+test('not taken: closing is refused until it is too late to send again, and then ends the request', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
-  const ps = await customer(page, { look: 'NOT_TAKEN', repeat: 'NOT_TAKEN' });
-  await expect(panel(page, CLOSE)).toContainText('works only when the request has ended');
-  await press(page, CLOSE);
-  await expect(refusal(page)).toContainText('The request behind this item is still open');
-  await expect(refusal(page)).toContainText('look for that record');
+  const ask: LostAsk = { look: 'NOT_TAKEN', repeat: 'NOT_TAKEN' };
+  const ps = await customer(page, ask);
   await press(page, LOOK);
   await expect(answer(page)).toContainText('The provider did not take the request');
+  await expect(answer(page)).toContainText('Send the same request again first');
+  await expect(page.locator('[data-lost] [data-action]')).toHaveCount(3);
+  await axe(page);
+  await expect(panel(page, CLOSE)).toContainText('Send it again first');
+  await press(page, CLOSE);
+  await expect(refusal(page)).toContainText('The request behind this item is still open');
+  await expect(refusal(page)).toContainText('send it again first');
+  ask.windowOver = true;
   await press(page, REPEAT);
-  await expect(answer(page)).toContainText('Or close the item');
+  await expect(refusal(page)).toContainText('It is too late to send this request again');
+  await expect(refusal(page)).toContainText('close the item');
   await press(page, CLOSE);
   await expect(done(page)).toHaveText('The item is closed.');
   expect(ps.payment(1).reconciliation_items[0]?.status).toBe('RESOLVED');
+  expect(ps.violations).toEqual([]);
+});
+
+test('not taken because the provider refused it: the answer is applied, and the item can be closed at once', async ({
+  page,
+}) => {
+  const ps = await company(page, { look: 'NOT_TAKEN', repeat: 'NOT_TAKEN', refused: true });
+  await press(page, LOOK);
+  await press(page, ANSWER);
+  await expect(answer(page)).toContainText('close the item');
+  await press(page, CLOSE);
+  await expect(page.getByTestId('open-items-empty')).toBeVisible();
+  expect(posts(ps).map((r) => r.body)).toEqual([
+    { expected_version: 2, action: 'LOOK', reason: REASON },
+    { expected_version: 2, action: 'CONFIRM', reason: REASON },
+    { expected_version: 2, reason: REASON },
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('sending again when a record is held already: nothing was sent, and the page says so', async ({
+  page,
+}) => {
+  const ps = await customer(page, { look: 'NONE', repeat: 'TAKEN' });
+  await press(page, LOOK);
+  await press(page, REPEAT);
+  await expect(answer(page)).toContainText('If you sent the request again, nothing was sent');
+  await expect(page.locator('[data-lost] [data-action]')).toHaveCount(1);
   expect(ps.violations).toEqual([]);
 });
 
@@ -206,7 +241,7 @@ test('two different answers: the item is replaced, and nobody is offered to look
   const ps = await customer(page, { look: 'ANSWERED', repeat: 'CONFLICT' });
   await press(page, LOOK);
   await expect(answer(page)).toContainText('The provider has answered in the meantime');
-  await press(page, REPEAT);
+  await press(page, ANSWER);
   await expect(done(page)).toContainText('The provider’s answers do not agree');
   await expect(done(page)).toContainText('tell the commerce lead');
   await expect(page.locator('[data-section="items"] li')).toHaveCount(2);
@@ -229,19 +264,31 @@ test('later than 23 hours: refused in words about the record, and looking stays'
   expect(ps.violations).toEqual([]);
 });
 
-test('answered, but later than 23 hours: the way ends at the commerce lead, never in a circle', async ({
-  page,
-}) => {
-  expectConsoleErrors(REFUSED_STATUS);
-  await customer(page, { look: 'ANSWERED', repeat: 'RECORDED', windowOver: true });
+test('answered: confirmed without a time, also later than 23 hours', async ({ page }) => {
+  const ps = await customer(page, { look: 'ANSWERED', repeat: 'RECORDED', windowOver: true });
   await press(page, LOOK);
-  await expect(answer(page)).toContainText(
-    'If it says that it is too late, tell the commerce lead',
-  );
-  await press(page, REPEAT);
-  await expect(refusal(page)).toContainText(
-    'If looking does not show one that you can confirm, tell the commerce lead',
-  );
+  await expect(answer(page)).toContainText('This has no time limit');
+  await expect(panel(page, REPEAT)).toHaveCount(0);
+  await axe(page);
+  await press(page, ANSWER);
+  await expect(done(page)).toContainText('The customer record is stored and the item is closed');
+  expect(posts(ps).map((r) => r.body)).toEqual([
+    { expected_version: 2, action: 'LOOK', reason: REASON },
+    { expected_version: 2, action: 'CONFIRM', reason: REASON },
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('unclear again before the answer was confirmed: only looking is offered', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ask: LostAsk = { look: 'NOT_TAKEN', repeat: 'RECORDED' };
+  await customer(page, ask);
+  await press(page, LOOK);
+  await expect(panel(page, ANSWER)).toBeVisible();
+  ask.look = 'NONE';
+  await press(page, ANSWER);
+  await expect(refusal(page)).toContainText('Look for the record again');
+  await expect(page.locator('[data-lost] [data-action]')).toHaveCount(1);
 });
 
 test('an item about something else is refused in words', async ({ page }) => {

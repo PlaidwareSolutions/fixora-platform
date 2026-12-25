@@ -14,7 +14,7 @@ import {
   isLostCompanyAccount,
   isLostCustomerRecord,
   keepAnswer,
-  nextStep,
+  nextSteps,
   readAnswer,
   recoveryWords,
 } from './lost-records';
@@ -78,14 +78,27 @@ describe('the answers about a lost record', () => {
     }
   });
 
-  it('an answer that looking again only repeats names the end and the commerce lead (no loop after 23 hours)', () => {
+  it('an answer that is here already is confirmed at any time, without the commerce lead (G-OPSW-008-9)', () => {
     for (const subject of SUBJECTS) {
-      for (const result of ['ANSWERED', 'NOT_TAKEN'] as const) {
-        expect(words(subject, result)).toContain('23 hours');
-        expect(words(subject, result)).toContain(
-          'tell the commerce lead: looking again gives this same answer',
-        );
-      }
+      expect(words(subject, 'ANSWERED')).toContain('This has no time limit');
+      expect(words(subject, 'ANSWERED')).not.toMatch(/23 hours|commerce lead/);
+    }
+  });
+
+  it('not taken: send again comes first, and closing only when that is no longer possible', () => {
+    for (const subject of SUBJECTS) {
+      const text = words(subject, 'NOT_TAKEN');
+      expect(text).toMatch(
+        /Send the same request again first\..*23 hours.*too late.*close the item/,
+      );
+      expect(text).not.toContain('commerce lead');
+    }
+  });
+
+  it('a record held already may answer a repeat too: then nothing was sent', () => {
+    for (const subject of SUBJECTS) {
+      expect(words(subject, 'TAKEN')).toContain('If you sent the request again, nothing was sent');
+      expect(recoveryWords(subject, 'TAKEN', null).title).not.toContain('found');
     }
   });
 
@@ -96,22 +109,18 @@ describe('the answers about a lost record', () => {
 });
 
 describe('what may follow (ADR-0019 B: look first)', () => {
-  it('nothing before a look; confirm after a found one; repeat only where none was found or an answer waits', () => {
-    expect(nextStep(undefined)).toBeUndefined();
-    const after = (step: string | undefined) =>
-      RESULTS.filter((result) => nextStep({ result, createdAt: AT }) === step).sort();
+  it('nothing before a look; confirm after a found one; repeat only where none was found or taken', () => {
+    expect(nextSteps(undefined)).toEqual([]);
+    const after = (step: 'confirm' | 'answer' | 'repeat') =>
+      RESULTS.filter((result) => nextSteps({ result, createdAt: AT }).includes(step)).sort();
     expect(after('confirm')).toEqual(['FOUND']);
-    expect(after('repeat')).toEqual([
-      'ANSWERED',
-      'NONE',
-      'NOT_TAKEN',
-      'REPEAT_NOT_TAKEN',
-      'STILL_UNCLEAR',
-    ]);
+    expect(after('answer')).toEqual(['ANSWERED', 'NOT_TAKEN']);
+    expect(nextSteps({ result: 'NOT_TAKEN', createdAt: null })).toEqual(['repeat', 'answer']);
+    expect(after('repeat')).toEqual(['NONE', 'NOT_TAKEN', 'REPEAT_NOT_TAKEN', 'STILL_UNCLEAR']);
   });
 
   it('a found record without its time cannot be confirmed', () => {
-    expect(nextStep({ result: 'FOUND', createdAt: null })).toBeUndefined();
+    expect(nextSteps({ result: 'FOUND', createdAt: null })).toEqual([]);
   });
 
   it('the last answer is kept as text and read back, and anything else is no answer', () => {
@@ -179,9 +188,11 @@ describe('which items are about a lost record (P-7)', () => {
     for (const text of Object.values(COMPANY_ITEM)) expect(text.before).not.toMatch(/payout/);
   });
 
-  it('closing says that it works only once the request has ended', () => {
+  it('closing says that sending again comes first, and when the server allows it', () => {
     for (const subject of SUBJECTS) {
-      expect(closingLostRecord(subject)).toMatch(/only when the request has ended/);
+      expect(closingLostRecord(subject)).toMatch(
+        /did not take the request.*Send it again first.*23 hours.*refused/,
+      );
     }
   });
 });

@@ -406,6 +406,7 @@ describe('a lost customer record or company account (section 4c, L-4)', () => {
       customer('NONE'),
       customer('RECORDED'),
       ok({ result: 'STILL_UNCLEAR' }),
+      ok({ result: 'RECORDED' }),
     ]);
     await recoverCustomerRecord(deps, PAYMENT_ID, ITEM_ID, 2, { action: 'LOOK' }, 'Lost');
     await recoverCustomerRecord(
@@ -417,6 +418,9 @@ describe('a lost customer record or company account (section 4c, L-4)', () => {
       'Seen',
     );
     await recoverPayeeAccount(deps, ITEM_ID, 4, { action: 'REPEAT' }, 'None found');
+    // the request has its answer: there is no time to send
+    const confirm = { action: 'CONFIRM', createdAt: null } as const;
+    await recoverPayeeAccount(deps, ITEM_ID, 4, confirm, 'Answered');
     const path = `${PAYMENT}/reconciliation-items/${ITEM_ID}/customer-record`;
     expect(seen.map((r) => [r.method, r.url, r.body])).toEqual([
       ['POST', path, { expected_version: 2, action: 'LOOK', reason: 'Lost' }],
@@ -430,8 +434,13 @@ describe('a lost customer record or company account (section 4c, L-4)', () => {
         `${BASE}/reconciliation-items/${ITEM_ID}/payee-account`,
         { expected_version: 4, action: 'REPEAT', reason: 'None found' },
       ],
+      [
+        'POST',
+        `${BASE}/reconciliation-items/${ITEM_ID}/payee-account`,
+        { expected_version: 4, action: 'CONFIRM', reason: 'Answered' },
+      ],
     ]);
-    expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined]);
+    expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined, undefined]);
     expect(items.size).toBe(0);
   });
 

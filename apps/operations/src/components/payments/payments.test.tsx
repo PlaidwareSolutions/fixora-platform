@@ -659,7 +659,7 @@ describe('a lost customer record or company account (section 4c)', () => {
     expect(actions(markup)).toEqual([`look-${ITEM_ID}`, `close-${ITEM_ID}`]);
     expect(markup).toContain('If none is found, that does not prove that none was made.');
     expect(markup).toContain('The answer about a customer record was lost');
-    expect(markup).toContain('works only when the request has ended');
+    expect(markup).toContain('Send it again first');
     const reader = paymentPage(created, { permissions: ['payment.staff-read', 'payee.onboard'] });
     expect(actions(reader)).toEqual([]);
     expect(reader).toContain('data-testid="not-your-action"');

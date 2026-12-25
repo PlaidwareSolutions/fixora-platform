@@ -1146,7 +1146,8 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 
 - **Gap.** `LOOK` can answer `ANSWERED` or `NOT_TAKEN`. Only `REPEAT` or `CONFIRM` then stores the answer or ends the request. `REPEAT` is refused after 23 hours, also when it would send nothing, and `CONFIRM` needs a `provider_created_at` that these two answers do not carry. The item cannot be closed either (`INTENT_OPEN`).
 - **What would close it.** `CONFIRM` without a time when the request already has its answer, or no window check for such a repeat.
-- **Placeholder (as built).** The page says that it is too late and sends staff to the commerce lead. It never makes up a time.
+- **Placeholder, until 2026-12-25.** The page said that it was too late and sent staff to the commerce lead.
+- **Built 2026-12-25.** The server confirms such an answer without a time, and closing the item ends a request that was not taken, once it can no longer be sent again. The page offers both (plan of FIX-OPSW-008, L-9). Closed when that pull request merges.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
