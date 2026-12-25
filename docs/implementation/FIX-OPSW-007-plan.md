@@ -221,4 +221,23 @@ Each rule was broken by hand once, and a test failed each time:
 
 **The screens.** The invitation of Part 2 already answers this refusal: the person signs in again and the same request is repeated (`onboarding.test`, "power actions"). The contractor application invites technicians only.
 
-Left open: G-OPSW-007-8, the same role given to an existing member (rule adopted, built next).
+The same role given to an existing member (G-OPSW-007-8) is section 12.
+
+## 12. Making a member an administrator (G-OPSW-007-8, 2026-12-25, its own pull request)
+
+Tier HIGH. No migration.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| A-1 | A role change that names `contractor_admin` needs a sign-in within 15 minutes, by the same rule as the invitation | A rule of its own |
+| A-2 | It asks for the complete set in the request, also when the member already holds the role | Looking up the member first: an old session would learn who is a member |
+| A-3 | The contractor app says why, keeps the review open and sends the same request again after the sign-in | A second sign-in screen: the app already offers one in place (FIX-CON-001) |
+
+**Tests.** API: `organization.integration` and `staff-routes`. Contractor app: `team.test` for the words, and in a browser `con-011-team-roles.spec` for the whole way: refused, signed in again on the same screen, the same request confirmed and accepted.
+
+| Broken by hand | Test that failed |
+| --- | --- |
+| The route does not declare the rule | `staff-routes`: "exactly these routes ask ..."; `organization.integration`: "G-OPSW-007-8: ..." |
+| It asks only when the role comes first; it asks for every change | `organization.integration`: "G-OPSW-007-8: ..." (both) |
+| The app has no words for the refusal | `team.test`: "names the stable codes ..." |
+| The app closes the review on the refusal | `con-011-team-roles.spec`: "G-OPSW-007-8: an old session signs in again ..." |
