@@ -1656,6 +1656,32 @@ export type ConfirmMediaUploadRequest = Readonly<Record<string, never>>;
 /** An empty body: the check reads the case, never an answer. */
 export type CheckCaseSafetyRequest = Readonly<Record<string, never>>;
 
+/** One photo of a label on the equipment of the caller. The purpose is a closed list, one value for each operation. */
+export type ReadEquipmentLabelRequest = {
+  readonly purpose: "HOMEOWNER_EQUIPMENT";
+  readonly photo_base64: string;
+};
+
+/** One photo of a label, for the work order. The purpose is a closed list, one value for each operation. */
+export type ReadEquipmentLabelAsTechnicianRequest = {
+  readonly purpose: "WORK_ORDER_EQUIPMENT";
+  readonly photo_base64: string;
+};
+
+/** One value a label showed; null when it does not show it, never a guess. UNSURE: ask the person to check it. */
+export type EquipmentLabelValueResponse = {
+  readonly value: string;
+  readonly confidence: "CLEAR" | "UNSURE";
+} | null;
+
+/** What one label showed. COULD_NOT_READ has all three values null. */
+export type EquipmentLabelReadResponse = {
+  readonly outcome: "READ" | "COULD_NOT_READ";
+  readonly make: EquipmentLabelValueResponse;
+  readonly model: EquipmentLabelValueResponse;
+  readonly serial_number: EquipmentLabelValueResponse;
+};
+
 /** The outcome of the pre-capture safety check (amendment A-18); nothing is stored. */
 export type CheckedSafetyResponse = {
   readonly diagnostic_case_id: string;
@@ -3059,6 +3085,7 @@ export type PayoutReleaseRequestStatus = {
     readonly found: "PAID" | "FAILED" | "NOTHING";
     readonly read_at: string;
   } | null;
+  readonly provider_answer: ProviderAnswer;
 };
 
 /** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
@@ -3156,6 +3183,7 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly id: string;
@@ -3175,6 +3203,39 @@ export type StaffPaymentResponse = {
     readonly opened_at: string;
     readonly resolved_at: string | null;
   }>;
+  readonly payouts: ReadonlyArray<{
+    readonly id: string;
+    readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+    readonly version: number;
+    readonly amount: Money;
+    readonly state_changed_at: string;
+  }>;
+  readonly payouts_truncated: boolean;
+};
+
+/** FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline; also when the recorded answer states another amount or operation than was asked. CONFIRMED and DECLINED: the recorded answer. It is the answer to the call itself: a report that comes later about a call the provider already answered (PENDING, then a webhook) does not change it, and shows in the state of the record and the resolution of the request. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text. */
+export type ProviderAnswer = {
+  readonly status: "NOT_ASKED" | "IN_PROGRESS" | "PENDING" | "NOT_APPLIED" | "UNKNOWN" | "CONFIRMED" | "DECLINED";
+  readonly amount: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
+  readonly needs_confirmation: boolean;
+};
+
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match. */
+export type ReconciliationItemListResponse = {
+  readonly items: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "OPEN" | "RESOLVED";
+    readonly difference: SignedMoney;
+    readonly detected_at: string;
+    readonly version: number;
+    readonly payment_id: string | null;
+    readonly payout_id: string | null;
+  }>;
+  readonly truncated: boolean;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -5783,6 +5844,12 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly retryDeclinedCapture: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CapturePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly capturePaymentV2: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -5908,6 +5975,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GrantPropertyAccessRequest;
     readonly data: PropertyAccessGrantResponse;
+  };
+  readonly listReconciliationItems: {
+    readonly params: undefined;
+    readonly query: { readonly status: "OPEN"; };
+    readonly body: undefined;
+    readonly data: ReconciliationItemListResponse;
   };
   readonly listRefusedCompletions: {
     readonly params: undefined;
@@ -6503,6 +6576,12 @@ export interface OperationTypes {
     readonly body: AddEquipmentRequest;
     readonly data: EquipmentAddedResponse;
   };
+  readonly readEquipmentLabel: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: undefined;
+    readonly body: ReadEquipmentLabelRequest;
+    readonly data: EquipmentLabelReadResponse;
+  };
   readonly getEquipment: {
     readonly params: { readonly propertyId: string; readonly equipmentId: string; };
     readonly query: undefined;
@@ -6784,6 +6863,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly readEquipmentLabelAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: ReadEquipmentLabelAsTechnicianRequest;
+    readonly data: EquipmentLabelReadResponse;
   };
   readonly getCompletionEvidence: {
     readonly params: { readonly workOrderId: string; };

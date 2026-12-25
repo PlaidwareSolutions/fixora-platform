@@ -24,6 +24,8 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 Whoever closes an item about a dispute can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
+**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it for good, and no command sends it later (G-COM-005-9). Let someone else close the item.
+
 ## The payout after a recorded dispute has ended
 
 This is the rule while we use test money (Commerce specification, amendment of 2026-12-24). The provider's words are from our side: `WON` means the homeowner lost, `LOST` means the homeowner won.
@@ -39,7 +41,22 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 **An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
 
-**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). The same holds for a `PAYOUT_NOT_CREATED` item: no command creates that payout later.
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
+
+## A payout that was never set up (`PAYOUT_NOT_CREATED`)
+
+Disputed or not, this item says that Fixora charged the homeowner but could not set up the contractor's payout. Look at the difference it shows.
+
+| Difference | What happened | What to do |
+| --- | --- | --- |
+| Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
+| Not zero | Stripe shows another amount, or the fee is larger than the contractor's share. Fixora does not try again | Tell the commerce lead. Staff decide case by case |
+| Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
+
+- **Setting the payout up pays nobody.** A person still releases it, after every check. A dispute, a refund or an open claim still blocks it.
+- **A staff member must close the item.** Fixora never does.
+- **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
+- **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 

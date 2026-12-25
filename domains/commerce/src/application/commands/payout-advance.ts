@@ -6,6 +6,7 @@ import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
   type PaymentCallRequest,
+  type PaymentCallResult,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
   callPaymentProvider,
@@ -27,6 +28,7 @@ import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   type AdvanceOutcome,
   IN_PROGRESS_ELSEWHERE,
+  SendWithheld,
   type ReconciliationKind,
   answerWithheld,
   asksReconciliation,
@@ -36,7 +38,12 @@ import {
   isWithheld,
   isWriteConflict,
 } from './advance.js';
-import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
+import {
+  type PayoutRuntime,
+  earlierAnswerInConflict,
+  eligibilityFactsOf,
+  releaseRuleOf,
+} from './payout-commands.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
@@ -149,6 +156,8 @@ export async function openItemForRelease(
     readonly actor: CommerceEventActor;
     readonly fact?: PaymentProviderFact | null;
     readonly providerEventId?: string;
+    /** The difference of an item shown again (G-COM-005-9), instead of the fact's. */
+    readonly difference?: Money;
   },
 ): Promise<string> {
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
@@ -157,7 +166,7 @@ export async function openItemForRelease(
     paymentId: release.payout.paymentId,
     payoutId: release.payout.id,
     ...(options.providerEventId === undefined ? {} : { providerEventId: options.providerEventId }),
-    difference: differenceOf(release.intent, options.fact ?? null),
+    difference: options.difference ?? differenceOf(release.intent, options.fact ?? null),
     detectedAt: runtime.clock(),
   });
   await runtime.reconciliation.recordItemOperation(tx, item.id, release.intent.operationId);
@@ -165,6 +174,89 @@ export async function openItemForRelease(
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
   return item.id;
+}
+
+/**
+ * FIX-COM-002 Part 14 (P14-D1, P14-D2; ADR-0019 PC-9; `answerOnResolvedIntent` of the payment side):
+ * what a call's outcome does to a release resolved meanwhile, under the release's lock the caller
+ * holds. A conflict the payments package reported, a call the provider did not take, or a final
+ * answer that disagrees with what was applied opens ONE item for a person. Nothing is moved and
+ * nothing is sent; an answer that agrees, is unknown, or is pending about the same payout changes
+ * nothing.
+ */
+async function answerOnResolvedRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  actor: CommerceEventActor,
+): Promise<void> {
+  if (outcome.kind !== 'RESULT') return;
+  const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+  if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+  const release = { intent, payout };
+  const disagrees =
+    outcome.conflict ||
+    (intent.resolution === 'APPLIED' &&
+      (await answerDisagrees(runtime, tx, release, outcome.result)));
+  if (!disagrees) return;
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  // one item, whoever compared first (the caller holds the release's lock)
+  const open = await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
+  if (open !== undefined) return;
+  await openItemForRelease(runtime, tx, release, kind, {
+    actor,
+    fact: 'fact' in outcome.result ? outcome.result.fact : null,
+  });
+}
+
+/** Whether the call's own answer disagrees with what an applied release recorded. */
+async function answerDisagrees(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  release: { readonly intent: PayoutReleaseIntent; readonly payout: Payout },
+  result: PaymentCallResult,
+): Promise<boolean> {
+  const { intent, payout } = release;
+  // the provider says it did not take a call whose step was applied
+  if (result.status === 'NOT_APPLIED') return true;
+  const attempts = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+  const replaced = attempts.at(-1)?.operationId !== intent.operationId;
+  if (result.status === 'PENDING') {
+    // review MAJOR 1: "pending" is no result, but it names the payout the provider took. Another one
+    // than the reports were about may still pay. A retry cleared the payout's reference, so a replaced
+    // attempt is compared with the reports that were applied to it
+    const { provider, operationId } = intent;
+    const named = replaced
+      ? await runtime.providerEvents.appliedPayoutReferences(tx, { provider, operationId })
+      : [payout.providerPayoutReference];
+    return named.length === 0 || named.some((reference) => reference !== result.providerReference);
+  }
+  if (result.status !== 'SUCCEEDED' && result.status !== 'DECLINED') return false;
+  const { fact } = result;
+  // a fact from a read or a late report is not the call's own answer (it always needs a person)
+  if (fact?.origin.kind !== 'PROVIDER_RESPONSE') return false;
+  if (replaced) {
+    // an attempt a retry replaced ended in failure (P10-D5); the payout belongs to the later one
+    return fact.outcome !== 'DECLINED';
+  }
+  const evidence = {
+    fact: {
+      evidence: fact,
+      source: { kind: 'PROVIDER_RESPONSE' as const, operationId: fact.origin.operationId },
+    },
+    askedUnder: intent.operationId,
+  };
+  try {
+    const compared =
+      fact.outcome === 'DECLINED'
+        ? failPayoutRelease(payout, evidence)
+        : confirmPayoutRelease(payout, evidence);
+    return compared.outcome !== 'ALREADY_APPLIED';
+  } catch (error) {
+    if (asksReconciliation(error)) return true;
+    throw error;
+  }
 }
 
 async function applyPayoutOutcome(
@@ -177,8 +269,9 @@ async function applyPayoutOutcome(
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
   if (intent === undefined) throw new Error('payout advance: the intent vanished');
-  // a later answer about a resolved intent reaches a person only (G-COM-002-8)
+  // a later answer about a resolved intent reaches a person only (G-COM-002-8; Part 14)
   if (intent.resolution !== null) {
+    await answerOnResolvedRelease(runtime, tx, intent, outcome, actor);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
@@ -338,7 +431,10 @@ async function withholdIfNotEligible(
       if (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId)) {
         return 'NOT_ELIGIBLE';
       }
-      // 3. G-COM-004-3: only reads that gave no answer are left
+      // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
+      // retry; known too, so it comes before an unanswered read: the first payout may have been made
+      if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
+      // 4. G-COM-004-3: only reads that gave no answer are left
       return eligible ? 'ELIGIBLE' : 'UNKNOWN';
     });
   } catch {
@@ -451,16 +547,25 @@ async function advanceInContext(
     const withheld = await withholdIfNotEligible(runtime, operationId, actor);
     if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context, {
-      beforeSend: intentStillOpen((tx) =>
-        runtime.releaseIntents.lockReleaseIntent(tx, operationId),
-      ),
+      beforeSend: async (tx) => {
+        await intentStillOpen((claim) =>
+          runtime.releaseIntents.lockReleaseIntent(claim, operationId),
+        )(tx);
+        // Part 14 (P14-D3): once more in the claim itself, the last moment before the send
+        const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+        if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
+          throw new SendWithheld();
+        }
+      },
     }).catch(answerWithheld);
     if (isWithheld(outcome)) {
       // FIX-COM-002 P3-7: closed by another advance before this claim; nothing was sent
       const closed = await database.transaction((tx) => prepare(runtime, tx, operationId));
-      if (closed.kind !== 'RESOLVED')
-        throw new Error('payout advance: a withheld send, intent open');
-      return Object.freeze(closed);
+      if (closed.kind === 'RESOLVED') return Object.freeze(closed);
+      // Part 14: withheld for the conflict that appeared since the check above; the same check now
+      // closes the request with an item. If a person closed the conflict in between, nothing was sent
+      // and the request waits: a repeated key or the sweep looks at it again
+      return (await withholdIfNotEligible(runtime, operationId, actor)) ?? IN_PROGRESS_ELSEWHERE;
     }
   }
   return applySettled(runtime, operationId, outcome, actor, false);

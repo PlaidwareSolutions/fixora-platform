@@ -64,3 +64,113 @@ Decided by a part-owner of Fixora. This answers G-COM-005-4.
 | Other option | "No, one person is enough" |
 
 **Consequences (engineering reading).** It applies from the start, also to test money, so both sides can be tested with two staff logins. A retry of a failed payout is a release, so the same person is refused it too. When several people each closed an alert about the dispute, each of them is refused.
+
+## Addition 2026-12-24: entering a card again when Stripe did not take the request (question card)
+
+Decided by a part-owner of Fixora. The engineering lead passed on the question and the answer. This answers question I of G-COM-002-2.
+
+| | |
+| --- | --- |
+| Question | "A homeowner enters a card for a $300 repair, but Stripe is down for a minute. As far as Fixora can tell, nothing was held on the card. Today that homeowner can never pay for this job. What should happen? The risk of letting them retry: if Fixora is wrong, two $300 holds could sit on the card until the bank drops one, about 7 days. Fixora would charge only one. (Test money only for now.)" |
+| Answer | "Enter a card again right away (Recommended)" |
+| What the chosen option said | "Only when Stripe clearly did not take the request. If Fixora is unsure, a staff member checks first, as today." |
+| Not chosen | A staff member must allow it each time |
+
+**Consequences (engineering reading).**
+
+- "Clearly did not take the request" means one of three things: Stripe itself refused it or said it was too busy; the connection to Stripe was never made; or Fixora never sent it. Every other case stays with a staff member.
+- **Two holds are possible.** If Fixora is wrong, the homeowner can have two holds on the card until the bank drops one. Fixora never charges the first one: a late report about it gives a staff member an item.
+- The homeowner is not reported to Trust & Risk, because a provider that is down is not their doing.
+- Test money only. It lifts nothing that blocks live keys.
+
+**Limit on repeated tries (added later on 2026-12-24). This is not a separate answer of a part-owner.** The lead took the recommended option under a part-owner's standing instruction of the same day, and tells them so. A part-owner may change it.
+
+- Without a limit, every further try could have left one more hold on the card, not only a second one. The question to the part-owner named two.
+- After two holds for one booking that Stripe did not take, a third card entry waits until a staff member has looked and closed the items. So the risk stays at the two holds that the question named, unless a staff member lets it go on.
+- A card the bank declined, a request Stripe refused and a request Fixora never sent do not count: nothing is held for them.
+- How many failed tries count as a sign of fraud (OD-RISK-011-01) is a different question and stays open.
+
+## Addition 2026-12-24: a payout that got stuck because Stripe was down (same session, a further question card)
+
+Decided by a part-owner of Fixora. Recorded later the same day; the engineering lead passed on the question and the answer.
+
+| | |
+| --- | --- |
+| Question | "Staff press Pay to send a contractor $400, but Stripe is down for a minute. Today that payment gets stuck for good, and no button can fix it. May staff send it again?" |
+| Answer | "Yes, once Stripe confirms (Recommended)" |
+| What the chosen option said | Staff give a reason, Fixora saves who did it, and it is for test money only |
+
+**What the answer covers.** Staff may send a stuck payout again once Stripe confirms that the first one never went out. Otherwise it stays blocked.
+
+**Not decided.** Sending it again within 24 hours without Stripe's confirmation goes further than this answer. It is question A of the proposed amendment of 2026-12-24 to ADR-0019, and it is open.
+
+**Consequences (engineering reading).** Nothing is built from this yet. Fixora looking the payout up and finding nothing is not a confirmation (ADR-0019 PC-5); Stripe has to say so.
+
+## Addition 2026-12-24: sending a stuck payout again within 24 hours (same session, a further question card)
+
+Decided by a part-owner of Fixora. The engineering lead passed on the question and the answer. This answers question A of the amendment of 2026-12-24 to ADR-0019.
+
+| | |
+| --- | --- |
+| Question | "Staff press Pay to send a contractor $400, but Stripe is too busy or can't be reached, so Fixora doesn't know if it went out. May staff send the same $400 again within 24 hours, without waiting for Stripe to confirm? The risk: if the first one did go out and Stripe doesn't recognise the repeat, the contractor is paid twice. (Test money only for now.)" |
+| Answer | "Yes, with a second person (Recommended)" |
+| What the chosen option said | "A different staff member must press it. The contractor isn't stuck waiting, and two people have looked at it." |
+| Other options | "Yes, same person may"; "No, wait for Stripe" (the earlier choice) |
+
+**What it changes.** Only the addition above, "a payout that got stuck because Stripe was down", and only for this case: Stripe was too busy or could not be reached, inside 24 hours, with a second person. There Stripe's confirmation is no longer needed first. The text above is unchanged. **After 24 hours, sending again without Stripe's confirmation stays refused.**
+
+**Consequences (engineering reading).**
+
+- The rule in full is part A of the amendment of 2026-12-24 to ADR-0019. The person who released cannot press the repeat; the server and the database both refuse it.
+- **An answer that got lost after Fixora sent the request is not covered.** The question names a Stripe that is too busy or cannot be reached. A timeout is a different case: it keeps its own rule (staff ask the provider, and a person confirms the answer), and Fixora does not send it again.
+- The window ends one hour before the 24 hours do, so that a slow request cannot arrive too late. That margin is engineering's choice, not the owner's.
+- **The wider case was not answered.** The question said that Fixora "doesn't know if it went out". The two causes it named, "too busy" and "can't be reached", are covered. A request whose answer was lost (a timeout) was not put to the owner as a case of its own, so it stays with a person.
+- Test money only. It lifts nothing that blocks live keys. Nothing is built from it yet.
+
+**Not decided by this answer.** Questions B, C, D and E. The two additions below settle them for test money.
+
+## Addition 2026-12-24, evening: a contractor's account whose answer was lost, and a payout Stripe refused (two further question cards)
+
+Decided by a part-owner of Fixora. The engineering lead passed on the questions and the answers. **Test money only. Both are looked at again before real money.**
+
+**Question B, a contractor's account**
+
+| | |
+| --- | --- |
+| Question | "A contractor is setting up their bank account so Fixora can pay them. Fixora asks Stripe to create the account, but the connection drops, so we don't know if Stripe created it. May staff press a button that looks for the account at Stripe or, within 24 hours, sends the same request again?" |
+| Answer | "Yes, staff may do it (Recommended)" |
+| What the part-owner was told | There is a small risk of two accounts. No money moves |
+| Example on the card, left out of the question above | A plumber taps "Set up payouts", the internet cuts out, and they are stuck |
+
+**Question C, a payout Stripe refused**
+
+| | |
+| --- | --- |
+| Question | "Stripe refuses a contractor's payout because something is wrong with their setup, so no money was sent. May staff then pay [the contractor] as a new payout?" The example said that the contractor fixes the details the next day |
+| Answer | "Yes, once it's fixed (Recommended)" |
+| What the part-owner was told | Only when Stripe clearly refused and nothing was sent. Every normal check runs again |
+
+**What the answers cover.** B names a contractor's account only, not a homeowner's customer record (see the next addition). C covers a clear refusal only: an unclear answer is not a refusal, and it stays with a person. Nor is the refusal of a repeat: it says nothing about the first attempt, so "nothing was sent" is not clear.
+
+**Consequences (engineering reading).** Part B of the amendment of 2026-12-24 to ADR-0019 is accepted for test money. It holds details that the card did not name: the window ends one hour early, and after it nothing is repeated until Stripe confirms in writing. The conditions for C are in the register, G-COM-005-9. Nothing is built by this, and nothing that blocks live keys is lifted.
+
+## Addition 2026-12-24, evening: recommended options taken under a part-owner's standing instruction
+
+**These are not separate answers of a part-owner.** On the card for question D the part-owner picked no option. They told the engineering lead to take the recommended option for the remaining questions and from then on, unless something really has to be asked. The lead then took the options below. A part-owner may change any of them. **Test money only. Each is looked at again before real money.**
+
+| Question | Option taken | Shown to the part-owner before it was taken? |
+| --- | --- | --- |
+| **D.** Fixora withheld a payout because a dispute arrived, nothing was ever sent, and the contractor then wins | Staff may start it again with every check, the two-person dispute rule included | Yes, on a card; no option was picked |
+| **D, for another reason.** Fixora withheld a payout for another reason, such as a new claim, nothing was ever sent, and that reason is then settled | The same rule as D | Not shown |
+| **E.** A payout was never set up because Fixora could not read Stripe's fee | Fixora keeps checking by itself and sets it up once Stripe's numbers match. A person still releases it. A different amount stays with a person | No |
+| **A homeowner's customer record** whose answer was lost | The same rule as B: staff look for it or, within 24 hours, repeat the request | Not shown. The card for B named only a contractor's account |
+| **OD-COM-002-04.** May the person who closed a payout conflict retry that payout? | Option B: no, another staff member must | No |
+| **The unmatched dispute** (G-COM-005-7): may a contractor be paid while a dispute that Fixora cannot match is open? | Option B: staff see a warning before they release any payout while such an item is open. It does not block | No |
+
+**Told afterwards.** On 2026-12-24, after choosing them, the lead told the part-owner in the same session, in plain words, that the recommended option had been taken for D, E, the unmatched dispute (a warning) and a payout on which Stripe contradicts itself (a second person), for test money only, and that they can change any of them. No separate answer was given. The homeowner's customer record and D for another reason were not in that message. The lead told the part-owner of those two in a later message the same evening, again with no separate answer given.
+
+**The unmatched dispute had no recommendation in the register.** The lead recommended B: with A a disputed job could be paid unnoticed, and with C one unknown report would stop every contractor.
+
+**Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. OD-COM-002-04: its register entry. The unmatched dispute is recorded only here for now; its register entry (G-COM-005-7) changes on the branch that holds it (pull request #772).
+
+**Consequences (engineering reading).** Nothing is built by this, and nothing that blocks live keys is lifted.

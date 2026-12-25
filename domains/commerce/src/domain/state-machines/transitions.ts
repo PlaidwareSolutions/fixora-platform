@@ -26,6 +26,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'requestAuthorization',
   'confirmAuthorization',
   'failAuthorization',
+  'endUntakenAuthorization',
   'requestCapture',
   'confirmCapture',
   'completeRefund',
@@ -60,6 +61,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('CAPTURE_PENDING', 'confirmCapture', 'CAPTURED'),
     // the branch under AUTHORIZATION_PENDING
     row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
+    // the same arrow, G-COM-002-2 (owner decision 2026-12-24): the provider clearly did not take the
+    // request, so nothing is held and the homeowner may enter a card again (a new payment, D-13)
+    row('AUTHORIZATION_PENDING', 'endUntakenAuthorization', 'AUTH_FAILED'),
     // the refund chain and the dispute branch from CAPTURED
     row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
@@ -94,6 +98,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
     'ReconcilePayment',
   ]),
   failAuthorization: Object.freeze(['RecordProviderEvent', 'AuthorizePayment', 'ReconcilePayment']),
+  endUntakenAuthorization: Object.freeze(['AuthorizePayment', 'ReconcilePayment']),
   requestCapture: Object.freeze(['CapturePayment']),
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
@@ -161,13 +166,15 @@ export function isLegalMove<State extends string, Operation extends string>(
  * The payment states in which each operation that moves no state may run (plan section 3). A raised
  * hold only while the payment is authorized (D-7); a refund request only once captured (D-9); a
  * refund completion that leaves the payment partially refunded (D-9); a dispute resolution only on a
- * disputed payment (D-10).
+ * disputed payment (D-10); a second try of a declined charge only while the capture is pending
+ * (owner's answer of 2026-12-24, OD-COM-003-03).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
   confirmAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
   prepareRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
   resolveDispute: Object.freeze(['DISPUTED'] as const),
+  retryDeclinedCapture: Object.freeze(['CAPTURE_PENDING'] as const),
 } satisfies Readonly<Record<string, readonly PaymentState[]>>);
 export type PaymentChildOperation = keyof typeof PAYMENT_CHILD_OPERATION_STATES;
 

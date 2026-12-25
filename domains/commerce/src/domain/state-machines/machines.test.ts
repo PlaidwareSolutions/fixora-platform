@@ -37,12 +37,14 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmCapture,
+  endUntakenAuthorization,
   failAuthorization,
   openDispute,
   prepareAuthorizationAdjustment,
   prepareRefund,
   requestAuthorization,
   requestCapture,
+  retryDeclinedCapture,
   resolveDispute,
 } from './payment-operations.js';
 import {
@@ -148,8 +150,10 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
       const table = (machine as MachineDefinition<string, string>).transitions.map(
         (t) => `${t.from}>${t.to}`,
       );
-      expect(new Set(table).size).toBe(table.length);
-      expect([...table].sort()).toEqual([...edges].sort());
+      // two operations use one arrow, each for its own reason (G-COM-002-2); no other arrow repeats
+      const shared =
+        machine === (PAYMENT_MACHINE as unknown) ? ['AUTHORIZATION_PENDING>AUTH_FAILED'] : [];
+      expect([...table].sort()).toEqual([...edges, ...shared].sort());
       const states = new Set(edges.flatMap((e) => e.split('>')));
       expect([...machine.states].sort()).toEqual([...states].sort());
     },
@@ -249,6 +253,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       askedUnder: OPERATION_ID,
       fact: declined({ subject: 'AUTHORIZATION' }),
     }),
+  endUntakenAuthorization: (p) => endUntakenAuthorization(p, { basis: 'NOT_TAKEN' }),
   requestCapture: (p) =>
     requestCapture(p, {
       actor: STAFF,
@@ -410,6 +415,7 @@ const PLANNED_CHILD_STATES = {
   confirmAuthorizationAdjustment: ['AUTHORIZED'],
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   resolveDispute: ['DISPUTED'],
+  retryDeclinedCapture: ['CAPTURE_PENDING'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
 describe('operations that move no state run only in their states', () => {
@@ -442,6 +448,15 @@ describe('operations that move no state run only in their states', () => {
         disputes: [dispute()],
         disputeId: dispute().id,
         fact: confirmed({ subject: 'DISPUTE' }),
+      }),
+    retryDeclinedCapture: (p) =>
+      retryDeclinedCapture(p, {
+        actor: STAFF,
+        authorizations: [authorization(1)],
+        currentApprovedPrice: PRICE_1,
+        amount: PRICE_1.amount,
+        standing: { everyDeclineProven: true, chargeReported: false, otherItemOpen: false },
+        now: authorization(1).authorizedAt,
       }),
   };
 

@@ -376,6 +376,136 @@
         ]
       }
     },
+    "/api/v1/manage/payments/{paymentId}/capture/retry": {
+      "post": {
+        "operationId": "retryDeclinedCapture",
+        "summary": "Try a declined charge again (staff)",
+        "description": "RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline (DECLINE_NOT_PROVEN, also after an unclear answer or a rejection for another reason), once any report said that an attempt charged the card (CHARGE_REPORTED), while another alert about the payment is open (RECONCILIATION_ITEM_OPEN), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapturePaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYMENT_NOT_FOUND",
+          "COMMERCE_POLICY_NOT_CONFIGURED",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/payments/{paymentId}/capture/v2": {
       "post": {
         "operationId": "capturePaymentV2",
@@ -666,7 +796,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -1002,6 +1132,91 @@
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "COMMERCE_PAYOUT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/reconciliation-items": {
+      "get": {
+        "operationId": "listReconciliationItems",
+        "summary": "List the open reconciliation items (staff)",
+        "description": "GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No provider reference and no person. Permission payment.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "description": "The item status; only OPEN is listed.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReconciliationItemListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
           "COMMERCE_PORT_UNAVAILABLE",
           "COMMERCE_REQUEST_INVALID",
           "DATABASE_COMMIT_UNKNOWN",
@@ -15965,6 +16180,259 @@
           "IDEMPOTENCY_KEY_REUSED",
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/properties/{propertyId}/equipment-label-reads": {
+      "post": {
+        "operationId": "readEquipmentLabel",
+        "summary": "Read an equipment label",
+        "description": "ExtractEquipmentIdentity (specification amendment A-55): reads make, model and serial number from one photo of a label on the caller's own equipment. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Needs the media capture consent of the caller. Permission diagnostic.media.upload.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "propertyId",
+            "in": "path",
+            "required": true,
+            "description": "The property the equipment is in.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadEquipmentLabelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the label showed; a proposal, not a saved value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EquipmentLabelReadResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_CHECK_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_PHOTO_REFUSED",
+          "DIAGNOSIS_LABEL_READING_NOT_AVAILABLE",
+          "DIAGNOSIS_LABEL_READ_FAILED",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RATE_LIMITED",
+          "RATE_LIMIT_UNAVAILABLE"
+        ]
+      }
+    },
+    "/api/v1/technician/work-orders/{workOrderId}/equipment-label-reads": {
+      "post": {
+        "operationId": "readEquipmentLabelAsTechnician",
+        "summary": "Read an equipment label on a job",
+        "description": "ExtractEquipmentIdentity (specification amendment A-55) for the technician the work order is assigned to now. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Until counsel answers OD-W12-04 it reads synthetic test photos only: everywhere else it answers 403 DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED. Needs the media capture consent of the homeowner who made the request. Permission technician.work-order.record.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadEquipmentLabelAsTechnicianRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the label showed; a proposal, not a saved value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EquipmentLabelReadResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_CHECK_UNAVAILABLE",
+          "DIAGNOSIS_LABEL_PHOTO_REFUSED",
+          "DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED",
+          "DIAGNOSIS_LABEL_READING_NOT_AVAILABLE",
+          "DIAGNOSIS_LABEL_READ_FAILED",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RATE_LIMITED",
+          "RATE_LIMIT_UNAVAILABLE"
         ]
       }
     },
@@ -41979,7 +42447,7 @@
       "get": {
         "operationId": "getCampaignAttributions",
         "summary": "Read a campaign recipient's attributions (staff)",
-        "description": "GetAttribution (Growth specification section 8; OD-W9-10 deferred): the observed events linked to the recipient, as facts only; no conversion is claimed while no attribution rule is decided. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "description": "GetAttribution (Growth specification section 8; OD-W9-10 A): the later service requests and completed jobs of the home a sent reminder was about, as facts only; no conversion is claimed. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
         "security": [
           {
             "bearerAuth": []
@@ -50345,6 +50813,105 @@
         "additionalProperties": false,
         "properties": {}
       },
+      "ReadEquipmentLabelRequest": {
+        "description": "One photo of a label on the equipment of the caller. The purpose is a closed list, one value for each operation.",
+        "type": "object",
+        "required": [
+          "purpose",
+          "photo_base64"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "HOMEOWNER_EQUIPMENT"
+            ]
+          },
+          "photo_base64": {
+            "description": "One JPEG or PNG photo, standard base64 with padding. Its position and device data are removed before anything reads it.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "ReadEquipmentLabelAsTechnicianRequest": {
+        "description": "One photo of a label, for the work order. The purpose is a closed list, one value for each operation.",
+        "type": "object",
+        "required": [
+          "purpose",
+          "photo_base64"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "WORK_ORDER_EQUIPMENT"
+            ]
+          },
+          "photo_base64": {
+            "description": "One JPEG or PNG photo, standard base64 with padding. Its position and device data are removed before anything reads it.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "EquipmentLabelValueResponse": {
+        "description": "One value a label showed; null when it does not show it, never a guess. UNSURE: ask the person to check it.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "value",
+          "confidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "CLEAR",
+              "UNSURE"
+            ]
+          }
+        }
+      },
+      "EquipmentLabelReadResponse": {
+        "description": "What one label showed. COULD_NOT_READ has all three values null.",
+        "type": "object",
+        "required": [
+          "outcome",
+          "make",
+          "model",
+          "serial_number"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "READ",
+              "COULD_NOT_READ"
+            ]
+          },
+          "make": {
+            "$ref": "#/components/schemas/EquipmentLabelValueResponse"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EquipmentLabelValueResponse"
+          },
+          "serial_number": {
+            "$ref": "#/components/schemas/EquipmentLabelValueResponse"
+          }
+        }
+      },
       "CheckedSafetyResponse": {
         "description": "The outcome of the pre-capture safety check (amendment A-18); nothing is stored.",
         "type": "object",
@@ -56320,7 +56887,8 @@
           "resolution",
           "resolved_at",
           "reconciliation_item_id",
-          "provider_read"
+          "provider_read",
+          "provider_answer"
         ],
         "additionalProperties": false,
         "properties": {
@@ -56386,6 +56954,9 @@
                 "format": "date-time"
               }
             }
+          },
+          "provider_answer": {
+            "$ref": "#/components/schemas/ProviderAnswer"
           }
         }
       },
@@ -56696,7 +57267,9 @@
           "fee_splits",
           "intents",
           "reconciliation_items",
-          "disputes"
+          "disputes",
+          "payouts",
+          "payouts_truncated"
         ],
         "additionalProperties": false,
         "properties": {
@@ -56850,7 +57423,8 @@
                 "asked_at",
                 "resolution",
                 "resolved_at",
-                "reconciliation_item_id"
+                "reconciliation_item_id",
+                "provider_answer"
               ],
               "additionalProperties": false,
               "properties": {
@@ -56902,6 +57476,9 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "provider_answer": {
+                  "$ref": "#/components/schemas/ProviderAnswer"
                 }
               }
             }
@@ -57019,6 +57596,180 @@
                 }
               }
             }
+          },
+          "payouts": {
+            "description": "FIX-OPSW-008: the payouts of this payment, oldest first, at most 50; getPayoutAsStaff has the rest of each.",
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "state",
+                "version",
+                "amount",
+                "state_changed_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_ELIGIBLE",
+                    "ELIGIBLE",
+                    "HOLD",
+                    "RELEASE_PENDING",
+                    "RELEASED",
+                    "PAID",
+                    "FAILED"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "state_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "payouts_truncated": {
+            "description": "True when the payment has more payouts than payouts lists.",
+            "type": "boolean"
+          }
+        }
+      },
+      "ProviderAnswer": {
+        "description": "FIX-OPSW-008: what the payment provider answered to one request, from the recorded call. NOT_ASKED: no call is recorded. IN_PROGRESS: the call is running. PENDING: the provider took the request and has not finished it. NOT_APPLIED: it was not sent, or the provider refused to take it. UNKNOWN: it was asked and the outcome is not known; never a success and never a decline; also when the recorded answer states another amount or operation than was asked. CONFIRMED and DECLINED: the recorded answer. It is the answer to the call itself: a report that comes later about a call the provider already answered (PENDING, then a webhook) does not change it, and shows in the state of the record and the resolution of the request. For a payout release CONFIRMED means that the provider took the payout, not that the money arrived. Never a provider reference or a provider text.",
+        "type": "object",
+        "required": [
+          "status",
+          "amount",
+          "needs_confirmation"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_ASKED",
+              "IN_PROGRESS",
+              "PENDING",
+              "NOT_APPLIED",
+              "UNKNOWN",
+              "CONFIRMED",
+              "DECLINED"
+            ]
+          },
+          "amount": {
+            "description": "The amount the provider confirmed, always the amount asked; null for every other status.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "amount_minor",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount_minor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          },
+          "needs_confirmation": {
+            "description": "True while a person must still confirm an answer that came after it had been lost, before it is applied (ADR-0019 PC-5a). False once the request is resolved.",
+            "type": "boolean"
+          }
+        }
+      },
+      "ReconciliationItemListResponse": {
+        "description": "The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match.",
+        "type": "object",
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "status",
+                "difference",
+                "detected_at",
+                "version",
+                "payment_id",
+                "payout_id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "RESOLVED"
+                  ]
+                },
+                "difference": {
+                  "$ref": "#/components/schemas/SignedMoney"
+                },
+                "detected_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "payment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "payout_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },

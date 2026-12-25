@@ -11,7 +11,7 @@
  * uses; packages can therefore run at the same time (`turbo run test:integration --concurrency=N`).
  *
  * The guard mirrors the schema guard: a database is created or dropped only on this machine
- * (`LOCAL_DATABASE_HOSTS`; no override), only when its name is the base name plus the `__` separator
+ * (`isLocalDatabaseHost`; no override), only when its name is the base name plus the `__` separator
  * and a slot (lower-case letters, digits and `_`, so the quoted identifier needs no escaping), and
  * dropped only when it carries exactly `ISOLATION_MARKER` as its PostgreSQL comment, which only this
  * setup writes, or is the unconnectable, unmarked leftover of a provision interrupted before its
@@ -19,7 +19,7 @@
  * alone. The maintenance connection is the base test database itself, which `DATABASE_URL` named and
  * which must already exist. One base database per lane: two runs of one package on one base would
  * replace each other's database. Test-only by contract: imported by no runtime code (a Vitest
- * `globalSetup` path in the integration configs, and the E2E guard's host allowlist).
+ * `globalSetup` path in the integration configs, and the E2E and load guards' address check).
  */
 import { Client, escapeLiteral } from 'pg';
 
@@ -34,28 +34,38 @@ const STATE_SQL = `
   SELECT shobj_description(d.oid, 'pg_database') AS comment, d.datallowconn AS connectable
   FROM pg_catalog.pg_database d WHERE d.datname = $1`;
 
-/**
- * The hosts a per-package database may be created on: this machine only (the allowlist of the E2E
- * composition's guard, which reads it from here). CI's PostgreSQL service is reached as `localhost`.
- * There is deliberately no override: a deployed database is never a target.
- */
-export const LOCAL_DATABASE_HOSTS: ReadonlySet<string> = new Set([
-  'localhost',
-  '127.0.0.1',
-  '[::1]',
-  '::1',
-  '',
-]);
+/** This machine only. CI's PostgreSQL service is reached as `localhost`. */
+const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/** Whether a connection URL names a database on this machine. */
-export function isLocalDatabaseHost(databaseUrl: string): boolean {
-  let host: string;
+/** Query parameters a driver may connect to instead of the address's own host. */
+const HOST_PARAMETERS: ReadonlySet<string> = new Set(['host', 'hostaddr']);
+
+/**
+ * Whether an address can only reach this machine: the one rule of this setup, of the E2E
+ * composition's guard and of the load runner. It names a local host and nothing that could replace
+ * it. The PostgreSQL driver lets `?host=` win over the address's host and fills an empty host from
+ * `PGHOST`, so both are refused, whatever they name. There is deliberately no override: a deployed
+ * service is never a target. A tunnel from this machine to another looks local and is not seen here.
+ */
+export function isLocalAddress(address: string): boolean {
+  let url: URL;
   try {
-    host = new URL(databaseUrl).hostname.toLowerCase();
+    url = new URL(address);
   } catch {
     return false;
   }
-  return LOCAL_DATABASE_HOSTS.has(host);
+  return (
+    LOCAL_HOSTS.has(url.hostname.toLowerCase()) &&
+    ![...url.searchParams.keys()].some((key) => HOST_PARAMETERS.has(key.toLowerCase()))
+  );
+}
+
+/**
+ * Whether a connection URL names a database on this machine. Only a PostgreSQL URL: the driver takes
+ * the host of a `socket:` address from its path, and from `PGHOST` when there is none.
+ */
+export function isLocalDatabaseHost(databaseUrl: string): boolean {
+  return /^postgres(?:ql)?:\/\//i.test(databaseUrl) && isLocalAddress(databaseUrl);
 }
 
 export interface IsolatedDatabaseTarget {
@@ -69,7 +79,7 @@ export interface IsolatedDatabaseTarget {
 export function isolatedDatabaseTarget(databaseUrl: string): IsolatedDatabaseTarget {
   if (!isLocalDatabaseHost(databaseUrl)) {
     throw new Error(
-      'refusing to provision or drop a per-package test database on a server that is not on this machine (localhost, 127.0.0.1 or ::1)',
+      'refusing to provision or drop a per-package test database on a server that is not on this machine (the host is localhost, 127.0.0.1 or [::1], and the query names no other)',
     );
   }
   const url = new URL(databaseUrl);

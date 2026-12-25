@@ -50,6 +50,7 @@ The code tables are `domains/commerce/src/domain/state-machines/transitions.ts`;
 | `CREATED` | `requestAuthorization` | `AUTHORIZATION_PENDING` | `AuthorizePayment` | OD-W6-03 (hold on site at scope confirmation), OD-W6-04 A (the approved price of a scope version), OD-W6-18 A (the payer only); D-6 |
 | `AUTHORIZATION_PENDING` | `confirmAuthorization` | `AUTHORIZED` | `RecordProviderEvent`, `AuthorizePayment`, `ReconcilePayment` | A confirmed provider fact (invariant 6, D-5); the confirmed hold is a new authorization row (FIX-COM-001 D-7) |
 | `AUTHORIZATION_PENDING` | `failAuthorization` | `AUTH_FAILED` | `RecordProviderEvent`, `AuthorizePayment`, `ReconcilePayment` | A declined provider fact (D-5) |
+| `AUTHORIZATION_PENDING` | `endUntakenAuthorization` | `AUTH_FAILED` | `AuthorizePayment`, `ReconcilePayment` | Added 2026-12-24 (owner decision, question I; G-COM-002-2): Fixora's own call record shows that the provider did not take the request, or that it was never sent. No provider fact, no `PAYMENT_AUTHORIZATION_FAILED` |
 | `AUTHORIZED` | `requestCapture` | `CAPTURE_PENDING` | `CapturePayment` | OD-W6-03 option D: a person presses charge, never a job; OD-COM-001-01 placeholder (exactly the held approved price); D-8 |
 | `CAPTURE_PENDING` | `confirmCapture` | `CAPTURED` | `RecordProviderEvent`, `CapturePayment`, `ReconcilePayment` | A confirmed provider fact (invariant 6); one capture per payment (D-8) |
 | `CAPTURED` | `completeRefund` | `PARTIALLY_REFUNDED` | `RecordProviderEvent`, `RefundPayment`, `ReconcilePayment` | A confirmed provider fact on a requested refund leaving part of the capture unrefunded (D-9) |
@@ -58,7 +59,7 @@ The code tables are `domains/commerce/src/domain/state-machines/transitions.ts`;
 
 Initial `CREATED`. Terminal: `AUTH_FAILED`, `REFUNDED`, `DISPUTED` (the specification gives none of them an exit; section 7, OD-COM-003-03).
 
-Operations that write a child record without moving the payment (no row; each refuses outside the states named, `COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE`): `prepareAuthorizationAdjustment` and `confirmAuthorizationAdjustment` (`AUTHORIZED`; `AdjustAuthorization`, D-7), `prepareRefund` (`CAPTURED`, `PARTIALLY_REFUNDED`; `RefundPayment`, D-9), `completeRefund` when the refund leaves the payment `PARTIALLY_REFUNDED` (`PARTIALLY_REFUNDED`), `resolveDispute` (`DISPUTED`; `ResolveDispute`, D-10). `preparePayment` (`CreatePayment`, D-13) creates the payment in `CREATED`.
+Operations that write a child record without moving the payment (no row; each refuses outside the states named, `COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE`): `prepareAuthorizationAdjustment` and `confirmAuthorizationAdjustment` (`AUTHORIZED`; `AdjustAuthorization`, D-7), `prepareRefund` (`CAPTURED`, `PARTIALLY_REFUNDED`; `RefundPayment`, D-9), `completeRefund` when the refund leaves the payment `PARTIALLY_REFUNDED` (`PARTIALLY_REFUNDED`), `resolveDispute` (`DISPUTED`; `ResolveDispute`, D-10), and since 2026-12-24 `retryDeclinedCapture` (`CAPTURE_PENDING`; `RetryDeclinedCapture`, OD-COM-003-03, FIX-COM-005 plan R-3). `preparePayment` (`CreatePayment`, D-13) creates the payment in `CREATED`.
 
 ### Payout
 

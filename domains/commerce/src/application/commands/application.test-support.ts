@@ -319,6 +319,31 @@ export function seedPayeeReference(
   });
 }
 
+/**
+ * Leaves every capture without a payout to a person for good (an item that shows a difference is not
+ * read again, G-COM-005-9 rule E), so a run of the payout job sees only the test's own captures.
+ */
+export async function settleOpenCaptures(tx: Transaction): Promise<void> {
+  const { rows } = await tx.query<{ payment_id: string }>(
+    `SELECT DISTINCT c.payment_id FROM commerce.payment_captures c
+      WHERE NOT EXISTS (SELECT 1 FROM commerce.processing_fees f WHERE f.payment_capture_id = c.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM commerce.reconciliation_items i
+           WHERE i.payment_id = c.payment_id AND i.kind = 'PAYOUT_NOT_CREATED'
+             AND i.difference_minor <> 0)`,
+    [],
+  );
+  for (const row of rows) {
+    await reconciliationRepository.createReconciliationItem(tx, {
+      id: randomUUID(),
+      kind: 'PAYOUT_NOT_CREATED',
+      paymentId: row.payment_id,
+      difference: usd(1n),
+      detectedAt: new Date(),
+    });
+  }
+}
+
 export const person = (userId: string): { readonly type: 'user'; readonly userId: string } =>
   Object.freeze({ type: 'user', userId });
 
@@ -363,5 +388,33 @@ export function runtimeFor(
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
     clock: () => new Date(world.now.getTime()),
     newId: randomUUID,
+  });
+}
+
+/**
+ * FIX-COM-002 Part 14: the same real database, with `before` run (and committed, by its own
+ * connection) between a transaction's reads and its first statement that starts with (or matches) `statement`.
+ * It gives a real lost race on every try, without a mocked repository.
+ */
+export function racedDatabase(
+  database: Database,
+  statement: string | RegExp,
+  before: () => Promise<unknown>,
+): Database {
+  return Object.freeze({
+    ...database,
+    transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      database.transaction((tx) =>
+        work({
+          ...tx,
+          query: async (sql: string, params?: readonly unknown[]) => {
+            const text = sql.trimStart();
+            const starts =
+              typeof statement === 'string' ? text.startsWith(statement) : statement.test(text);
+            if (starts) await before();
+            return tx.query(sql, params as never);
+          },
+        }),
+      ),
   });
 }

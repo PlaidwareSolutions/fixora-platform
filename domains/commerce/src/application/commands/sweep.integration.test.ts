@@ -151,7 +151,8 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
     });
     expect(calls()).toBe(0);
     const row = await intentRow(operationId);
-    expect(row?.resolution).toBeNull();
+    // G-COM-002-2: never sent, so the ask is closed and its payment ends; a new card may be entered
+    expect(row?.resolution).toBe('RECONCILIATION');
     expect(row?.reconciliation_item_id).toEqual(expect.any(String));
     // RECONCILIATION_EXCEPTION_CREATED under the job's actor, in the item's transaction
     expect(world.recorded.slice(recorded)).toEqual([
@@ -161,8 +162,13 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
           { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: row?.reconciliation_item_id },
         ],
       }),
+      expect.objectContaining({
+        actor: { type: 'system', id: JOB_ACTOR },
+        records: [expect.objectContaining({ operation: 'endUntakenAuthorization' })],
+        facts: [],
+      }),
     ]);
-    expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('AUTHORIZATION_PENDING');
+    expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('AUTH_FAILED');
     const again = await sweepLater(30);
     expect(again.examined).toBe(0);
     expect(calls()).toBe(0);

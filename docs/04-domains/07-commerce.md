@@ -637,6 +637,15 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
 
+# Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
+
+Three reads for the payment workbench, all on `payment.staff-read`. No command, event, state, table or key changes. Record: `docs/implementation/FIX-OPSW-008-commerce-reads.md`.
+
+- **`GetReconciliationStatus`** is built: `GET /api/v1/manage/reconciliation-items?status=OPEN`, oldest first, at most 50, and `truncated` when more exist. An item names a payment, a payout, both or neither (G-COM-004-9).
+- **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
+- **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline, and is also the answer when the provider reported another amount than was asked. `needs_confirmation` says that a person must still confirm the answer (ADR-0019 PC-5a); it is false once the request is resolved. It is the answer to the call itself: a later report about a call already answered (`PENDING`, then a webhook) shows in the state and the resolution, for payments and payouts alike.
+- **Never answered:** a provider reference, event or text, card data, a person's name.
+
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
 **Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
@@ -652,3 +661,67 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 - `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
 - No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
+
+# Amendment 2026-12-24: a declined charge may be tried again (OD-COM-003-03; sections 5, 7, 9, 15 and 17)
+
+**Status: in force for test money only, on a part-owner's answer of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`).** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined charge may be tried again". The text above is unchanged; this amendment adds to it.
+
+- **The invariant.** A payment has at most one successful capture, whatever order the answers and the reports arrive in. An unknown answer to any attempt blocks every further attempt.
+- **Section 5.** No state and no arrow is added. A declined capture stays `CAPTURE_PENDING`, and so does the payment while it is tried again.
+- **Section 7, Command contract.** `RetryDeclinedCapture` (Mutation): a staff member with two factors within 15 minutes, never the payer, asks for the same charge again with a reason. Route `POST /api/v1/manage/payments/{paymentId}/capture/retry`, permission `payment.capture`. **No job, consumer or sweep tries again.** Everything `CapturePayment` checks is checked again. It is the same hold and exactly the held amount, under a new operation id; earlier attempts keep their own records. It is refused unless all of these hold:
+  - a. The provider's own answer to every earlier attempt was a decline, and each was sent exactly once (`DECLINE_NOT_PROVEN`). When an earlier send of the same request failed as unavailable, the last answer says nothing about it, so the charge stays with a person. An unclear or missing answer, a rejection for another reason, and a decline learned only from a status read are not that. Neither is a report that says "declined" while the attempt is still on its way: it counts only once the attempt itself has answered the same.
+  - b. Nothing ever said that an attempt charged the card (`CHARGE_REPORTED`). Closing the alert does not change this.
+  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
+  - d. The hold is still the approved price (`HOLD_NOT_CURRENT`) and was made less than 7 days ago (`HOLD_LAPSED`). Seven days is how long the chosen provider keeps a hold (ADR-0021), not a business rule.
+- **Just before the call is sent, a, b and the hold's age are checked again,** because a call can be sent days after the press (a staff `READ`, or a replayed request). If one no longer holds, nothing is sent and the attempt is closed with an open item: `PROVIDER_CALL_NOT_SENT`, or the `PROVIDER_NOT_APPLIED` it already had. Once the hold has lapsed, a new try answers `HOLD_LAPSED`.
+- **The declined item.** The staff member who tries again closes it. A second decline opens its own.
+- **Section 9.** `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only, because Trust & Risk records a fraud signal for each one.
+- **Section 15.** `payment.capture.retry`: the reason, the new operation id, the one it follows, the attempt number, the closed item and the fee policy version. The platform fee is read again on each try, so the contractor's share can change if the fee rule changed in between; the audit records the version used.
+- **Section 17.** A charge reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, also while the declined one is open. Nothing is applied. This needs a report that names its attempt. After a second try, a report that names only the hold matches no single attempt: it is kept `HELD`, stops every further try, and opens no item (G-COM-004-9).
+- **Words for people.** "The charge did not go through". Nothing says that the bank declined it unless the provider's code says so.
+- **Not decided.** Another card, what follows when the second try fails too, and what the homeowner is told. No command yet records a charge that worked although its attempt reads declined (G-COM-005-12).
+
+# Amendment 2026-12-24: a stuck payout stays visible (G-COM-005-9; section 7)
+
+Recorded under the delegated authority of the engineering lead. Record: `docs/implementation/G-COM-005-9-plan.md`. No state, arrow, event or permission changes.
+
+- **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
+- **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
+- **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
+- **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
+
+# Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
+
+Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
+
+- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says nothing clear, opens none. "Pending" is no result, so it opens none when it names the same payout; when it names another payout, that payout may still pay, and a person gets the item.
+- **`RetryFailedPayout` waits for that person.** While such an item is open for any release request of the payout, a retry is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`): the first payout may have been made. The check is repeated just before the provider is called; when it fails there, nothing is sent and the new request is closed with an item. That payout stays `RELEASE_PENDING`.
+
+# Amendment 2026-12-24: an unclear customer-record or onboarding request reaches a person (G-COM-002-9, G-COM-002-11 b; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5 and `docs/implementation/FIX-COM-002-plan.md`, decisions P15-D1 to P15-D5. It changes "Not built (register G-COM-002-9 ...)" in the amendment of 2026-12-01: the item exists, the staff command does not yet. The rest of the text above is unchanged.
+
+- **Reconciliation item.** When it is not clear whether the provider created a payer's customer record or a company's account, a person gets one item (`PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_ANSWER_CONFLICT` or `PROVIDER_CALL_MISMATCH`). While it is open, nothing new is sent. The first call's own answer is still recorded when it arrives late: a success stores the reference and ends the request, and the item stays open for a person. After a late refusal, no new request is sent until a person closes the item.
+- **`ResolveReconciliationItem`** refuses the item of an open customer-record request.
+- **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
+- **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
+
+# Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
+
+Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
+
+- **`CreateCapturePayouts` keeps reading** a capture whose fee could not be read, on every run, also after its `PAYOUT_NOT_CREATED` item was opened or closed. When the provider's record shows the captured amount and a fee, the payout is set up as `NOT_ELIGIBLE`. A person releases it, after every check.
+- **Another amount, or a fee as large as the payee share, still ends it.** An item with the difference is opened and nothing is read again.
+- **The item is closed by a staff member only.** One closed while the fee is still unreadable is opened again by the next read that fails.
+- The payment is locked before the job decides, so two runs at once set up one payout.
+
+# Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
+
+**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "entering a card again when Stripe did not take the request"). Implementation record: `docs/implementation/G-COM-002-2-plan.md`.
+
+1. **The rule.** When the request for a hold clearly did nothing at the provider, its payment moves `AUTHORIZATION_PENDING -> AUTH_FAILED`, and the homeowner may start a new payment. No arrow is added; the cause is new.
+2. **"Clearly" means** that the call record says so: the provider did not take the call, or no call was ever claimed ten minutes after the request. An unclear answer, a call in flight, any provider report about the request, or an item of another kind leaves the payment as it is, with a person.
+3. **A person still gets one item** (`PROVIDER_NOT_APPLIED` or `PROVIDER_CALL_NOT_SENT`), because Fixora could be wrong.
+4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
+5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
+6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.

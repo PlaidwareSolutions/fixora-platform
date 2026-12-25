@@ -18,8 +18,10 @@ import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   fail,
+  lapseTestPaymentCall,
   scriptedFailure,
   succeed,
+  setTestPaymentCall,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -62,6 +64,8 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
   let supplyDown: boolean;
   let supplyAsked: number;
   let insideAtCall: boolean[];
+  /** What happens elsewhere while the next provider call is on its way. */
+  let duringCall: (() => Promise<void>) | undefined;
   let staff: string;
 
   const compose = (
@@ -71,8 +75,11 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     const payouts = Object.freeze({
       ...fake.payouts,
       provider: fake.payouts.provider,
-      onboardPayee: (...args: unknown[]) => {
+      onboardPayee: async (...args: unknown[]) => {
         insideAtCall.push(isInsideTransaction());
+        const meanwhile = duringCall;
+        duringCall = undefined;
+        await meanwhile?.();
         return onboard(...args);
       },
     }) as unknown as MarketplacePayoutProvider;
@@ -103,6 +110,7 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     supplyDown = false;
     supplyAsked = 0;
     insideAtCall = [];
+    duringCall = undefined;
     staff = randomUUID();
     app = compose();
   });
@@ -246,6 +254,207 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     expect(fake.scripts.onboardPayee.callCount).toBe(1);
     expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
     expect(await references(id)).toEqual([]);
+  });
+
+  describe('Part 15 (G-COM-002-11 b): an unclear onboarding reaches a person', () => {
+    const items = (id: string) =>
+      rows<{ id: string; kind: string; status: string; payment_id: string | null }>(
+        `SELECT i.id, i.kind, i.status, i.payment_id
+           FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+           JOIN commerce.payee_onboarding_intents a ON a.operation_id = o.operation_id
+          WHERE a.payee_organization_id = $1 ORDER BY i.detected_at, i.id`,
+        [id],
+      );
+    test('one item, with no payment, however often staff ask; nothing is sent again', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      // from the first request on, not only once somebody asks again
+      expect(await items(id)).toHaveLength(1);
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      }
+      expect(await items(id)).toEqual([
+        {
+          id: expect.any(String) as string,
+          kind: 'PROVIDER_OUTCOME_UNKNOWN',
+          status: 'OPEN',
+          payment_id: null,
+        },
+      ]);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
+      expect(await references(id)).toEqual([]);
+      // the event's version 1 needs a payment, so nothing is announced yet (P15-D3)
+      expect(world.recorded).toEqual([]);
+    });
+
+    test('an answer that disagrees with its call record (PC-9): one item, and no later request records either', async () => {
+      const id = company();
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), {
+            ANSWERED_BY_A_READ: 'acct_other',
+          }),
+        );
+      };
+      fake.scripts.onboardPayee.script(account('acct_own'));
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      }
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect(await references(id)).toEqual([]);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('a call whose process stopped, past its lease: one item, nothing sent again', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      await inTx(async (tx) =>
+        setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), 'STALLED'),
+      );
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('a request while the first call is still on its way is asked to try again, and no item is opened', async () => {
+      const id = company();
+      let second: string | undefined;
+      duringCall = async () => {
+        second = (await appRejection(start(id))).code;
+      };
+      fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
+      await start(id);
+      expect(second).toBe('COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE');
+      expect(await items(id)).toEqual([]);
+    });
+
+    test('eight requests held at once share one item, and nothing is sent again', async () => {
+      for (let round = 0; round < 3; round += 1) {
+        const id = company();
+        const calls = fake.scripts.onboardPayee.callCount;
+        fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+        await appRejection(start(id));
+        await inTx(async (tx) =>
+          setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), 'STALLED'),
+        );
+        const settled = await Promise.allSettled(Array.from({ length: 8 }, () => start(id)));
+        for (const one of settled) {
+          expect(one).toMatchObject({
+            status: 'rejected',
+            reason: { code: 'COMMERCE_PAYEE_ONBOARDING_HELD' },
+          });
+        }
+        expect(await items(id)).toHaveLength(1);
+        expect(fake.scripts.onboardPayee.callCount).toBe(calls + 1);
+      }
+    });
+
+    test('an ask resolved while its answer was lost needs no person: no item, and staff may try again', async () => {
+      const id = company();
+      duringCall = async () => {
+        await rows(
+          `UPDATE commerce.payee_onboarding_intents
+              SET resolution = 'NOT_APPLIED', resolved_at = asked_at
+            WHERE payee_organization_id = $1`,
+          [id],
+        );
+      };
+      fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+      expect(await appRejection(start(id))).toMatchObject({
+        code: 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
+        retryable: true,
+      });
+      expect(await items(id)).toEqual([]);
+    });
+
+    /** The first request's answer comes after its lease; another request opened the item meanwhile. */
+    async function lateAnswer(answer: ReturnType<typeof account>, refusedBefore = false) {
+      const id = company();
+      if (refusedBefore) {
+        fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'));
+        await appRejection(start(id));
+        expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
+        expect(await items(id)).toEqual([]);
+      }
+      let second: string | undefined;
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          lapseTestPaymentCall(tx, String((await asks(id)).at(-1)?.operation_id)),
+        );
+        second = (await appRejection(start(id))).code;
+      };
+      fake.scripts.onboardPayee.script(answer);
+      const first = await start(id).then(
+        () => 'ANSWERED',
+        (error: unknown) => (error as { code: string }).code,
+      );
+      expect(second).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      return { id, first };
+    }
+
+    test('a late success is recorded beside the open item', async () => {
+      const reference = `acct_${randomUUID()}`;
+      const { id, first } = await lateAnswer(account(reference));
+      expect(first).toBe('ANSWERED');
+      expect((await references(id)).map((one) => one.provider_payee_reference)).toEqual([
+        reference,
+      ]);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+      expect((await items(id)).map((item) => item.status)).toEqual(['OPEN']);
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('the newest request decides: a plain refusal before it does not let a third request through', async () => {
+      const { id } = await lateAnswer(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'), true);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED', 'NOT_APPLIED']);
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect(await asks(id)).toHaveLength(2);
+      expect(await items(id)).toHaveLength(1);
+      expect(fake.scripts.onboardPayee.callCount).toBe(2);
+    });
+
+    test('a late rejection closes the ask, but nothing new is sent while the item is open', async () => {
+      const { id, first } = await lateAnswer(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'));
+      expect(first).toBe('COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE');
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      }
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
+      expect(await items(id)).toHaveLength(1);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+      // nothing closes an onboarding item yet (register G-COM-002-11 b); once closed, staff may ask
+      await inTx((tx) =>
+        tx.query(
+          `UPDATE commerce.reconciliation_items i
+              SET status = 'RESOLVED', resolved_by_user_id = $2, resolved_at = now(),
+                  version = version + 1
+             FROM commerce.reconciliation_item_operations o
+             JOIN commerce.payee_onboarding_intents a ON a.operation_id = o.operation_id
+            WHERE o.reconciliation_item_id = i.id AND a.payee_organization_id = $1`,
+          [id, staff],
+        ),
+      );
+      fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
+      await start(id);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED', 'RECORDED']);
+    });
+
+    test('the id claimed with another request (MISMATCH): a stable code, one item, nothing sent', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      await inTx(async (tx) =>
+        setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), 'OTHER_REQUEST'),
+      );
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_CALL_MISMATCH']);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
   });
 
   test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {

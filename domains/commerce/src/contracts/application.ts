@@ -34,6 +34,7 @@ import {
   adjustAuthorizationCommand,
   authorizePaymentCommand,
   capturePaymentCommand,
+  retryDeclinedCaptureCommand,
   createPaymentCommand,
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
@@ -50,6 +51,7 @@ import {
   type StartPayeeOnboardingInput,
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
+import type { CustomerReferenceRuntime } from '../application/commands/held-asks.js';
 import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
 import {
@@ -60,7 +62,7 @@ import {
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   type PayoutCreationRun,
   type PayoutCreationSummary,
-  createCapturePayoutsSweep,
+  createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
@@ -187,6 +189,10 @@ import {
   getPaymentStatus,
   getRefund,
 } from '../application/queries/queries.js';
+import {
+  type ReconciliationItemsDto,
+  listReconciliationItems,
+} from '../application/queries/reconciliation-items.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
@@ -261,6 +267,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.platform-fee',
   // FIX-COM-002 Part 3 (P3-D2): the release rule's version values (OD-W6-07)
   'commerce.payout-release',
+  // a staff refund reads the values of the decided version too (OD-W6-06)
+  'commerce.refund',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
@@ -422,6 +430,8 @@ export interface CommerceApplication {
     readonly authorizePayment: Command<AuthorizePaymentInput>;
     readonly adjustAuthorization: Command<PaymentCommandInput>;
     readonly capturePayment: Command<CapturePaymentInput>;
+    /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
+    readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
@@ -500,6 +510,8 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
+    readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
     readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
     /**
@@ -644,6 +656,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     onboardingIntents: payeeOnboardingIntentRepository,
     payeeCompanies: deps.payeeCompanies,
   });
+  const resolveRuntime: PayoutRuntime & CustomerReferenceRuntime = Object.freeze({
+    ...payoutRuntime,
+    customerReferences: customerReferenceIntentRepository,
+  });
   return Object.freeze({
     paymentEntry: Object.freeze({
       prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
@@ -657,10 +673,11 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       authorizePayment: (tx, input) => authorizePaymentCommand(runtime, tx, input),
       adjustAuthorization: (tx, input) => adjustAuthorizationCommand(runtime, tx, input),
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
+      retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
-        resolveReconciliationItemCommand(payoutRuntime, tx, input),
+        resolveReconciliationItemCommand(resolveRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
@@ -712,7 +729,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     queries: Object.freeze({
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
-      getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
+      getPaymentAsStaff: (id: string) => getPaymentAsStaff(payoutRuntime, id),
+      listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
         getTechnicianEarnings(
@@ -752,8 +770,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
-      createCapturePayouts: (run?: PayoutCreationRun) =>
-        createCapturePayoutsSweep(payoutRuntime, run),
+      createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

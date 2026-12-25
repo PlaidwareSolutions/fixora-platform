@@ -1,0 +1,68 @@
+import { zero } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+
+import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
+import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import type { ReconciliationKind } from './advance.js';
+import { type CommerceRuntime, handOver } from './runtime.js';
+
+/**
+ * A provider call that moves no money and whose outcome is not clear (FIX-COM-002 Part 15, plan
+ * P15-D1 to P15-D4; G-COM-002-9, G-COM-002-11 (b); ADR-0019 PC-5): creating a payer's customer
+ * reference, or a payee company's account. A read never settles one and nothing sends it again, so
+ * its ask stays open and a person gets one reconciliation item.
+ */
+
+/** The kinds an unclear ask can be handed over as; one item per ask, whichever came first. */
+const HELD_KINDS = Object.freeze([
+  'PROVIDER_OUTCOME_UNKNOWN',
+  'PROVIDER_ANSWER_CONFLICT',
+  'PROVIDER_CALL_MISMATCH',
+] as const satisfies readonly ReconciliationKind[]);
+export type HeldKind = (typeof HELD_KINDS)[number];
+
+/** The open item a person has for the ask, if any. */
+export async function heldItemOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<string | undefined> {
+  for (const kind of HELD_KINDS) {
+    const id = await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind);
+    if (id !== undefined) return id;
+  }
+  return undefined;
+}
+
+/**
+ * Hands an unclear ask to a person, under the ask's lock the caller holds: one open item naming the
+ * call's operation. An ask with a payment announces its item; `RECONCILIATION_EXCEPTION_CREATED`
+ * version 1 needs a payment, so an onboarding's item is announced only once version 2 is read
+ * (P15-D3; G-COM-004-9).
+ */
+export async function openHeldItem(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  ask: { readonly operationId: string; readonly paymentId: string | null },
+  kind: HeldKind,
+  operation: string,
+): Promise<void> {
+  if ((await heldItemOf(runtime, tx, ask.operationId)) !== undefined) return;
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind,
+    ...(ask.paymentId === null ? {} : { paymentId: ask.paymentId }),
+    // no money: the mismatch is not an amount
+    difference: zero('USD'),
+    detectedAt: runtime.clock(),
+  });
+  await runtime.reconciliation.recordItemOperation(tx, item.id, ask.operationId);
+  if (ask.paymentId === null) return;
+  await handOver(runtime, tx, operation, [], PROVIDER_ANSWER_ACTOR, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+}
+
+export interface CustomerReferenceRuntime extends CommerceRuntime {
+  readonly customerReferences: CustomerReferenceIntentRepository;
+}

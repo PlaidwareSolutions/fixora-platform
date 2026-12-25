@@ -104,6 +104,23 @@ export function createCustomerReferenceIntentRepository(): CustomerReferenceInte
       return row === undefined ? undefined : toIntent(row);
     },
 
+    async loadLastIntent(tx: Transaction, payerUserId, provider, payeeOrganizationId) {
+      const operation = 'loadLastCustomerReferenceIntent';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payerUserId), operation, 'payerUserId', 'a lowercase uuid');
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      const row = (
+        await tx.query<IntentRow>(
+          `SELECT ${COLUMNS} FROM commerce.customer_reference_intents
+           WHERE payer_user_id = $1 AND provider = $2 AND payee_organization_id = $3
+           ORDER BY asked_at DESC, created_at DESC, operation_id DESC LIMIT 1`,
+          [payerUserId, provider, payeeOrganizationId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toIntent(row);
+    },
+
     async lockIntent(tx: Transaction, operationId) {
       const operation = 'lockCustomerReferenceIntent';
       assertTransaction(tx, operation);

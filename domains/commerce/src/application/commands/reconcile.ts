@@ -16,7 +16,9 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { applyResult, openReconciliation } from './advance.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
+import type { CustomerReferenceRuntime } from './held-asks.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -219,7 +221,8 @@ export async function reconcilePaymentCommand(
  * `OPEN` to `RESOLVED` by that person, with a reason in the audit row. An item whose intent is still
  * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
- * finding 2): the release call may still be on its way. Staff,
+ * finding 2): the release call may still be on its way. So is an item about the last release of a
+ * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9). Staff,
  * two factors within 15 minutes (the route); never the payer, never a member of the payee company.
  * `expected_version` is the item's version (the record that changes).
  */
@@ -244,7 +247,7 @@ export interface ResolveReconciliationItemData {
 }
 
 export async function resolveReconciliationItemCommand(
-  runtime: CommerceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
+  runtime: CustomerReferenceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
   tx: Transaction,
   input: ResolveReconciliationItemInput,
 ): Promise<CommandResult<ResolveReconciliationItemData>> {
@@ -285,7 +288,16 @@ export async function resolveReconciliationItemCommand(
             : await runtime.payoutRecords.loadPayout(tx, release.payoutId);
         if (release !== undefined && payout?.paymentId === paymentId) {
           if (release.resolution === null) throw notApplicable('INTENT_OPEN');
+          // G-COM-005-9: no command moves this payout any more, so its item is all that shows it
+          if (await isStuck(runtime, tx, payout, release)) throw notApplicable('PAYOUT_STUCK');
           operationId = release.operationId;
+        }
+        // FIX-COM-002 Part 15 (P15-D4): closing the item of an unclear customer-reference ask alone
+        // would leave the payer held with nothing showing it
+        const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
+        if (ask?.paymentId === paymentId) {
+          if (ask.resolution === null) throw notApplicable('INTENT_OPEN');
+          operationId = ask.operationId;
         }
       }
     }

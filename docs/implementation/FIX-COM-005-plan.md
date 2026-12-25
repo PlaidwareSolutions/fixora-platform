@@ -47,7 +47,7 @@ FIX-COM-005 is **not** marked DONE by Part 1. The requirement is IN PROGRESS.
 | D-8 | Provider failures at each mutating step (section 17; ADR-0019 PC-5) | One table-driven battery over **five steps** (`AuthorizePayment`, `AdjustAuthorization`, `CapturePayment`, `RefundPayment`, `ReleasePayout`) and **four failure codes** (`PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_INVALID_RESPONSE`). Each cell: the provider is called once; nothing reaches its success state; no success fact is handed over (no `PAYMENT_AUTHORIZED`, `PAYMENT_CAPTURED`, `REFUND_COMPLETED` or `PAYOUT_RELEASED`); exactly one reconciliation item of the expected kind (`PROVIDER_NOT_APPLIED` for unavailable and rejected, `PROVIDER_OUTCOME_UNKNOWN` for unknown and invalid); a second advance on the replay path (`afterReplay`, `noResend`) calls nothing and opens no second item; a default advance may re-send a call the provider did not take under the same operation id (O-1). **Cells already proved elsewhere are not run again** (coverage table, section 4) | Running all 20 cells (duplicates five existing tests) |
 | D-9 | Concurrency (section 13) | Two `CapturePayment` at one version: one intent, one call, the other a version conflict with nothing written. Two `RefundPayment` at one version: one refund row, one call. Two `ReleasePayout` at one version: one release intent, one call. Two advances of one capture intent at once: one call, one capture row | Locks asserted by reading SQL (behaviour is what matters) |
 | D-10 | Policy evidence (section 14) | Every decision keeps the policy name and version: capture (intent, audit row, fee split), refund (audit row; see F-1), evaluate and release (audit rows and the release intent). A missing version refuses before any write (existing). **A placeholder version refuses**: a decision whose version label is not `v<n>` with n at least 1 (`v0`, `draft`, `PLACEHOLDER`, empty) or that names another policy is refused (`COMMERCE_PORT_UNAVAILABLE`, retryable) with nothing written and nothing asked, on capture, refund and evaluate. **A version that changes between authorization and capture**: the capture uses and records the version active when it is asked; a version activated after the ask does not change its split (existing); a version withdrawn between authorization and capture refuses the capture with nothing written | Asserting policy rows in Trust & Risk tables (Commerce keeps its own evidence; Trust & Risk's decision log is that domain's proof) |
-| D-11 | The fallback (OD-W6-08 option A; requirement step 3) | Each exception that exists today is resolved through Commerce commands by a staff person, and each resolution's audit row carries the actor, the reason, `before` and `after`: (1) **unknown payment**: an authorization with an unknown outcome, a staff `READ` and a staff `CONFIRM` (`payment.reconcile.read`, `payment.reconcile.confirm` with `confirmed_by_user_id`); (2) **reconciliation mismatch**: an answer with another amount than asked, closed by `ResolveReconciliationItem` (`payment.reconciliation-item.resolve`); (3) **failed payout**: a release the provider did not take, its item closed by `ResolveReconciliationItem` (a `FAILED` payout's retry is Part 2); (4) **refund request**: `RefundPayment` with a reason (`payment.refund`). The same unknown-payment journey runs once over HTTP as the named person, with the staff refusals of D-7 shown on the same calls. **Dispute**: Part 2 (section 0) | An Operations screen (OD-W6-08 option B, before real money; FIX-OPSW-008) |
+| D-11 | The fallback (OD-W6-08 option A; requirement step 3) | Each exception that exists today is resolved through Commerce commands by a staff person, and each resolution's audit row carries the actor, the reason, `before` and `after`: (1) **unknown payment**: an authorization with an unknown outcome, a staff `READ` and a staff `CONFIRM` (`payment.reconcile.read`, `payment.reconcile.confirm` with `confirmed_by_user_id`); (2) **reconciliation mismatch**: an answer with another amount than asked, closed by `ResolveReconciliationItem` (`payment.reconciliation-item.resolve`); (3) **failed payout**: a release the provider did not take, its item closed by `ResolveReconciliationItem` (a `FAILED` payout's retry is Part 2) (**changed 2026-12-24, G-COM-005-9:** the item can no longer be closed while the payout is stuck, and no command resolves such a payout yet); (4) **refund request**: `RefundPayment` with a reason (`payment.refund`). The same unknown-payment journey runs once over HTTP as the named person, with the staff refusals of D-7 shown on the same calls. **Dispute**: Part 2 (section 0) | An Operations screen (OD-W6-08 option B, before real money; FIX-OPSW-008) |
 | D-12 | Secret scan (acceptance item 5) | After a full HTTP flow (create, authorize with a method and customer reference, an unknown outcome, a staff read and confirm), scan every audit row, outbox event and log line the harness captured for the payment method reference, the customer reference, the provider references, and any run of 13 to 19 digits (a card number shape) | A scan of the domain sink only (misses the pipeline's logs) |
 | D-13 | Jobs: terminal failure and escalation | Existing proofs cited (section 4): the record-only sweep hands an intent it cannot advance to a person after one failed attempt and never starves the batch; the provider sweep's write conflict is decided once more, then handed to a person; an unknown call is read at most the attempt limit; the worker's exhausted delivery is recorded in `platform.job_failures` (the FIX-SVC-005 worker battery shape). No new job test | A new job harness |
 | D-14 | Break by hand | Each key rule broken once in the source, the named test run, the file restored (section 7) | |
@@ -114,7 +114,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | Version changes between authorization and capture | C "the fee split is computed from the version the ask took" (after the ask); PF new (between authorization and the ask; withdrawn between them) |
 | Fallback: unknown payment | R "a timeout, a bound read, then a staff confirmation"; PF new (audit actor, reason, before, after); M new (over HTTP, as the named person) |
 | Fallback: reconciliation mismatch | PW "Part 2: ResolveReconciliationItem closes an unlinked conflict item"; PF new (amount mismatch closed, audit shape) |
-| Fallback: failed payout | P "ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved"; PF new (audit shape) |
+| Fallback: failed payout | P "ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved"; PF new (audit shape). **Since 2026-12-24 (G-COM-005-9)** PF, "a failed payout release", proves the opposite for a payout Stripe did not take: the item stays open, and **no command resolves it yet** |
 | Fallback: refund request | C "a staff refund of part of the capture ... with the reason audited"; PF new (before, after, policy version) |
 | Fallback: dispute | Part 2b (section P2b-2) |
 | Confirmer is never the payer or a payee member | R "the payer and a member of the payee company may not confirm"; PW "Part 2: the payer and a member of the payee company may not confirm a webhook-settled fact"; P "a member of the payee company cannot release its own payout"; C "the payer may not press charge" |
@@ -338,7 +338,28 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 
 **Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once. The lock of a joined report removed: "two refund reports" (a deadlock) and "a refund report and the creation of the payout" (a write conflict).
 
-**Not raced:** a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. G-COM-005-3 stays open for these two.
+**The last two pairs (2026-12-24, its own pull request, tests only).** First left unraced here: a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. Five tests in `report-races.integration`, 12 rounds each, found no defect, so no product source changes. The kept order above holds for both.
+
+| Raced | Always true |
+| --- | --- |
+| A raise reported twice, the first hold reported again, and the raise's own answer | One report applied, the others already applied; two holds, no item |
+| A raise reported while the sweep applies the report it held | Applied once; the sweep fails nothing |
+| A raise reported while staff ask for the capture and read the raise | The report is applied. In every round seen the capture was refused; if it is ever accepted, it must be for the raised amount |
+| A staff retry of a failed payout and the failed attempt's report again | The report is accepted; the retry stays open; one payout asked per attempt |
+| A retried payout: both attempts' reports, its own answer, the evaluation job, a refund report and a dispute | The second attempt is released, then paid, once; the replaced attempt's reports move nothing and reach a person |
+
+**Broken by hand, caught and restored.**
+
+| Broken | Caught by |
+| --- | --- |
+| The lock of the release's record | "a retried payout" |
+| The locks of the call's record and of the payment, both. With only one removed, the other still protects the raise | "a raise reported twice" |
+| The same two locks and the sweep's second try, with a pause before each save so that the two overlap | "a raise reported while the sweep applies the report it held". The pause alone fails nothing |
+| The comparison of the hold with the approved price | "a raise reported while staff ask for the capture" |
+
+No break makes the fourth row fail. The staff retry and the failed attempt's report share no row lock, so that test proves only that neither side is refused.
+
+**After the review.** The staff read in the third row may also be refused with `COMMERCE_RECONCILIATION_NOT_APPLICABLE`: it waited for the raise's lock and found the raise settled. That refusal is right, and the first version of the test did not allow it. Both payout tests now also check that the provider is asked for exactly one payout per attempt.
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 
@@ -356,10 +377,10 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 | E-6 | ADR-0019 PC-7 | The fact is still rebuilt only by `restoreRecordedWebhookFact`, from its one caller, and only with the platform receipt. It now also gives back the stage and the charge the webhook stated |
 | E-7 | Lock order | The sweep takes the kept fact, then the payment. No path takes them the other way round |
 | E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. **Usually** the next run joins it and the payment is `DISPUTED`, from which no refund is allowed. **No receipt, or five failures:** the payment stays `CAPTURED`, and refunds wait until a staff member closes the item. **A report the rules refuse:** the sweep concludes it, so refunds are allowed again from then on, while the payout stays refused until the item is closed. Corrected after the third review |
-| E-9 | A sweep that fails | A failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. **A failure counts only when no counted one is within 30 minutes of it**, before or after, so five take at least two hours, also when two workers' clocks disagree, and one failure recorded by a clock that was ahead cannot stop the count, and neither a short outage nor two runs at once can use them up; the dispute is still tried on every run. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
+| E-9 | A sweep that fails | A failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. **A failure counts only when no counted one is within 30 minutes of it**, before or after, so five take at least two hours when the workers' clocks agree, and at least one hour when two clocks disagree (corrected 2026-12-24, review of #744), and one failure recorded by a clock that was ahead cannot stop the count, and neither a short outage nor two runs at once can use them up; the dispute is still tried on every run. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
 | E-10 | No receipt | The dispute is never applied. The payment gets an item, and E-5 holds the payout until it is closed |
 | E-11 | An item of its own kind (third review) | A dispute Fixora could not record (E-9 at the limit, E-10) opens `DISPUTE_NOT_RECORDED`, not `PROVIDER_FACT_REFUSED`: the dispute may be real. Staff close it only after seeing at the provider that no dispute of the charge is open (`docs/runbooks/payment-dispute-item.md`). The kind is added to `RECONCILIATION_EXCEPTION_CREATED` version 1, as earlier kinds were. **Closing the item can still free the payout of a real dispute:** nothing checks the closer's word; since G-COM-005-4 another person must release |
-| E-11a | The card number rule (reviews of #739) | A reason is refused when it holds a card number of a known range and length whose check digit (Luhn) is valid: whole, or in groups of four or more digits split by one to three characters that are no letter and no digit (any run of spaces counts as one). Digits typed against the first group, an expiry typed against the last, and digits of any script count. The short groups of a **hyphenated** date or telephone number never take part; one typed as a single run of digits can, so it is sometimes refused by chance. The refusal carries `details.problem: REASON_LOOKS_LIKE_CARD_NUMBER`; `details` is an open object, so no published body changes. **Refused by chance** (random digits, measured): 5.0% at 16 digits, 13.9% at 20, 23.4% at 24, 35.1% at 30; four groups of four 3.5%; 5-4-4-4 digits 6.1%; two compact ten-digit telephone numbers 0.9%; two hyphenated or bracketed ones 0%. **Not detected:** cards in groups of three or fewer digits, cards split by letters or by more than three marks, some rare networks, and everything that is not a card number (bank account, social security, security code, key) |
+| E-11a | The card number rule (reviews of #739) | A reason is refused when it holds a card number of a known range and length whose check digit (Luhn) is valid: whole, or in groups of four or more digits split by one to three characters that are no letter and no digit (any run of spaces counts as one). Digits typed against the first group, an expiry typed against the last, and digits of any script count. The short groups of a **hyphenated** date or telephone number never take part; one typed as a single run of digits can, so it is sometimes refused by chance. The refusal carries `details.problem: REASON_LOOKS_LIKE_CARD_NUMBER`; `details` is an open object, so no published body changes. **Refused by chance** (random digits, measured): 5.0% at 16 digits, 13.9% at 20, 23.4% at 24, 35.1% at 30; four groups of four 3.5%; 5-4-4-4 digits 6.1%; six four-digit job numbers 10%, and three five-digit ones with a date 5.9% (added 2026-12-24, review of #744); two compact ten-digit telephone numbers 0.9%; two hyphenated or bracketed ones 0%. **Not detected:** cards in groups of three or fewer digits, cards split by letters or by more than three marks, some rare networks, and everything that is not a card number (bank account, social security, security code, key) |
 
 **Side effect.** A later report about a dispute already recorded (an update, for example) used to be concluded by the sweep as awaiting a person. It is now concluded as already applied, because the payment shows the dispute.
 
@@ -411,7 +432,7 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 
 **Limits.**
 
-- The payout must already exist. A payment disputed before its payout is created may get a `PAYOUT_NOT_CREATED` item instead, and neither this rule nor any command creates one later (G-COM-005-9).
+- The payout must already exist. A payment whose card fee could not be read, or did not fit, has a `PAYOUT_NOT_CREATED` item instead, disputed or not. This rule does not create the payout. Since 2026-12-24 Fixora reads a fee it could not read again, and sets the payout up once it can (rule E); no staff command does it, and a fee or an amount that does not fit stays with staff (G-COM-005-9; cause corrected 2026-12-24).
 - A payout withheld at the last check stays `RELEASE_PENDING`, and no command moves it (G-COM-005-9).
 - The last check runs just before the call. A report that arrives after it cannot stop that call.
 - Whoever closes an item cannot release the payout (G-COM-005-4, next section).
@@ -451,3 +472,71 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 **Broken by hand, each caught and restored (10).** No check at the release, at the retry, or before the call; each of the four kinds not counted; any refused report counted; any payment; any closer.
 
 **Leftovers of the reviews of #739 and #740, built here.** The failure count (E-9), the card number rule (E-11a), and one item instead of two when the sweep joins contradicting reports that all came before the capture: only reports already dealt with are compared, so the second of the two tells a person. **Broken by hand, each caught and restored (5):** reports not joined yet count; only the last failure is compared; the old separators; runs of spaces; digits against the first group.
+
+# A declined charge may be tried again (2026-12-24, its own pull request)
+
+Tier HIGH. Test money only. Part of OD-COM-003-03. Owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`.
+
+**Facts read first (`origin/main` at `0d91290a9`).**
+
+- A declined capture stays `CAPTURE_PENDING` with a `PROVIDER_DECLINED` item. No command leaves that state.
+- The chosen provider's adapter answers a card refused on capture as `PROVIDER_REJECTED`, the same as a wrong key or a bad request. So a card refusal cannot be told apart from Fixora's own mistake.
+- The provider's public documentation does not say what a refused capture does to the hold, or whether the same hold can be charged again. The command must be safe either way.
+- A status read of a capture without a provider reference finds nothing at the chosen provider (ADR-0021 SC-7), so a staff `READ` cannot settle an unknown capture there.
+- The Operations case intake keeps one case per payment while it is open. Trust & Risk records one fraud signal for every `PAYMENT_CAPTURE_FAILED` event, and never removes one.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| R-1 | The adapter (its own commit) | A capture answers `DECLINED` only for HTTP 402 with `card_error` whose error names the PaymentIntent being captured. Every other error keeps its answer. ADR-0021 SC-8 row, adopted by the lead for test money |
+| R-2 | The command | `RetryDeclinedCapture`, `POST /api/v1/manage/payments/{paymentId}/capture/retry`, body `expected_version` and `reason`. Permission and sign-in of `CapturePayment`. Staff of the contractor company may use it for now, as they may charge (part-owner, 2026-12-24, OD-COM-002-03); never the payer. No job retries |
+| R-3 | The state | The payment stays `CAPTURE_PENDING` (`retryDeclinedCapture`), by dated amendment. No arrow is drawn: the machines allow no arrow from a state to itself, and list such an operation with the states it runs in, as for a raise. Not back to `AUTHORIZED`: a raise could then change a hold that may be gone |
+| R-4 | A proven decline | Every earlier capture attempt of the payment is resolved and its call record holds the call's own answer `DECLINED`. A decline learned from a status read does not count: it means the hold was cancelled. Otherwise `DECLINE_NOT_PROVEN`. **Corrected after the review of 2026-12-24:** the call's own answer is read with `readPaymentCallStanding` (G-COM-002-14), not from the fact's origin; see below. **Added on the lead's ruling of 2026-12-24:** each attempt was sent exactly once (`attempts` is 1) |
+| R-5 | A reported success | Any capture report that is not a decline blocks a retry for good, matched by attempt, by payment or by the hold's reference, joined or not, its item open or closed: `CHARGE_REPORTED` |
+| R-6 | Open items | Any open item of the payment that is not a `PROVIDER_DECLINED` one refuses: `RECONCILIATION_ITEM_OPEN` |
+| R-7 | The hold | Exactly the held amount on the latest hold, which must still be the approved price. Refused 7 days after the hold was first made (`HOLD_LAPSED`): the provider's validity (ADR-0021; a raise does not extend it), not a business rule. A hold the provider ended earlier answers "unexpected state", which stays unknown and goes to a person |
+| R-8 | Locks | The earlier attempts, then the payment, then the new attempt. The version is compared under the payment's lock |
+| R-9 | The last check | R-4, R-5 and the age of R-7 run again in the transaction that claims the call. If one fails, nothing is sent, the attempt is closed and a person has its open item. The age was added after the independent review: a staff `READ` or a replayed request could send the call days after the press |
+| R-10 | The declined item | The staff member who retries closes the open declined item, with their reason in the audit. A declined retry opens a new one |
+| R-11 | Events | `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only. Otherwise each press would add a fraud signal against the homeowner. A declined retry is seen as its open item. If staff closed the Operations case before, no new case opens |
+| R-12 | A late success | A success reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, even while the declined item is open (before: kept silently with it) |
+| R-13 | Database | Migration 0151 adds a rule, it does not only widen: a unique index, at most one open capture request per payment. Existing data cannot break it: until now a payment left `AUTHORIZED` on its only capture request and nothing led back, so none has two; and no deployable composes a payment provider. A violation answers 409 `COMMERCE_WRITE_CONFLICT` |
+| R-14 | Text | "The charge did not go through". Nothing says that the bank declined it |
+
+**Invariant.** At most one successful capture for each payment, whatever order the answers and reports arrive in. An unknown answer to any attempt blocks every further attempt.
+
+**A second charge was possible (found by an independent probe, 2026-12-24; corrected).** A report "declined" that named the first attempt arrived while that charge was still out. It settled the call's record, and the old check took the record for the call's own answer. Staff could then send a second charge, and the first could still answer "charged". Who settled the record now decides:
+
+| Settled by | Proof of a decline? | Why |
+| --- | --- | --- |
+| The call's own answer (`ANSWER`), also when it agrees with an earlier report | Yes | The provider spoke about this very request, and the call is over |
+| A report ahead of the answer (`EARLY_EVENT`) | No | The call is still out and may yet answer that it charged |
+| A report after the answer was lost (`EVENT`), confirmed by a person or not | No | What the request did is still unknown |
+| A staff `READ` (`READ`), confirmed or not | No | As above, and at the chosen provider a declined read means that the hold was cancelled |
+
+At the chosen provider no webhook reports a declined capture (`verifier.ts` maps none), so this order could not happen there today. The rule does not rely on that.
+
+**Not solved here (register).** G-COM-005-12: a success reported for an attempt recorded as declined, and an unknown second attempt at the chosen provider, have no command that finishes the case. G-COM-005-11: the sandbox proof.
+
+**Tests.** `capture-retry.integration` (49 tests, real PostgreSQL, scripted provider) unless named otherwise. Each rule was broken by hand once, caught and restored.
+
+| Rule | Broken by hand | Caught by |
+| --- | --- | --- |
+| R-1 | The hold not compared; a rejection always; the error type ignored; the HTTP status ignored | `adapter.test` (examples written by hand from the error format, not seen from the provider) |
+| R-2 | The payer allowed; the reason not read | "to the payer, without a reason, ..." |
+| R-3 | Any payment state | "before any charge was asked, and after it worked" and five more |
+| R-4 | No proof asked; a decline from a status read counts | "after an unknown answer" and five more; "after a decline that only a status read showed" |
+| R-4, corrected | The first rule again (the fact's origin), at the press and in the claim; any recorded decline counts; the check left out of the claim only | "a report says declined while the first charge is still on its way" (12 cases); "checked again at the send: an earlier decline that is only a report"; "a declined report after the answer was lost" |
+| R-4, sent once | `attempts` not read | "a charge that was sent more than once and then declined" (two cases) |
+| R-5 | A reported charge ignored; the hold's reference not matched; another provider's reference counts; a conflicting answer not read | "stops every further try for good" (four forms); "a hold of the same reference at another payment provider"; "the attempt's own answer said charged" |
+| R-6 | Another open item ignored | "while the alert about an unclear answer is open" |
+| R-7 | Age ignored; the boundary moved by one; the approved price not compared | "once the hold is seven days old"; "... or its approved price changed" |
+| R-8 | The version not compared under the lock | "two staff members press at once" |
+| R-9 | No check at the send; no payment lock at the send; the age not checked at the send | "between the press and the send"; "being recorded at the moment of the send"; "the age of the hold is checked again" (both cases) |
+| R-10 | The declined item left open; the audit names the first attempt instead of the last | "declined again: one open item, ..." |
+| R-11 | The event for every attempt | the same |
+| R-12 | The late charge kept with the declined item | "opens an alert of its own" |
+| R-13 | An index that is not unique | "the database refuses a second open charge request" |
+
+Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
+
+**Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.

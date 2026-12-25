@@ -80,7 +80,7 @@ async function start(settings = { heartbeatMs: 60, maxLifetimeMs: 2000, maxStrea
       cors: parseCorsOrigins(APP_ORIGIN, 'development'),
     },
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const base = `http://127.0.0.1:${String(address.port)}`;
   const lines = () => sink.records.filter((record) => record.message === 'api request');
@@ -243,7 +243,7 @@ describe('a stream of a platform-wide key (FIX-OPSW-014 D-1)', () => {
       },
     });
     open.push(server);
-    const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+    const base = `http://127.0.0.1:${String((await server.listen(0, '127.0.0.1')).port)}`;
     const denied = await fetch(`${base}/api/v1/work-orders/wo-1/events`, {
       headers: { authorization: 'Bearer token-2' },
     });
@@ -328,7 +328,7 @@ describe('opening a stream (D3)', () => {
     });
     const server = createServer(listener);
     await new Promise<void>((resolve) => {
-      server.listen(0, resolve);
+      server.listen(0, '127.0.0.1', resolve);
     });
     const port = (server.address() as { port: number }).port;
     const pending = fetch(`http://127.0.0.1:${String(port)}/api/v1/work-orders/wo-1/events`, {
