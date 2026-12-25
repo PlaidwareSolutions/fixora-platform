@@ -2403,7 +2403,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             kind: 'PROVIDER_ANSWER_CONFLICT',
             paymentId: s.payout.paymentId,
             difference: usd(8_700n),
-            detectedAt: new Date(),
+            detectedAt: new Date(world.now.getTime() - 60_000),
           });
           await reconciliationRepository.recordItemOperation(tx, itemId, call.operationId);
         });
