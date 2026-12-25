@@ -20,7 +20,7 @@ The item opens after 24 hours as before. **Fixora now keeps reading, and sets th
 | E-2 | **A fee that stays unreadable must not hold up others** | The second pass walks the captures by id from where this process stopped, as the payout evaluation does (P9-D5). The position is in memory; a restart begins again and changes nothing | Oldest first: the same 100 captures would be read for ever and no other |
 | E-3 | **For how long** | Until the fee is read, or the record shows another amount. There is no end date: an end would bring the gap back | Stopping after a period nobody approved |
 | E-4 | **Which items** | Only those of an unreadable fee. An item that shows a difference (another amount) stops the reading for good, as today. So does a recorded fee (as large as the share or larger: staff decide, 2026-12-02) | Reading a different amount again: the rule leaves it with a person |
-| E-5 | **A later read shows another amount, or a fee as large as the share** | A new item that shows the difference, then no more reading. An item cannot be changed, so staff close both | Leaving only the first item, which shows no difference |
+| E-5 | **A later read shows another amount, or a fee as large as the share** | A new item that shows the difference, then no more reading. An item cannot be changed, so staff close both. **An item without a difference is not opened beside an open one** (review of #794): a fee exactly as large as the share is recorded, and the open item stays | Leaving only the first item, which shows no difference |
 | E-6 | **It is a read** | The bound read of the recorded capture that already exists. No call record, no operation id and no money call, so nothing can happen twice at the provider. It runs outside any transaction | |
 | E-7 | **Two sweeps at once** | The transaction locks the payment first (the order of G-COM-005-3), then looks again: a recorded fee or an item with a difference ends it. One fee and one payout. A read that failed cannot open an item for a payout another sweep has just set up | Relying on the version conflict: the loser counted as a failure and could open a false item |
 | E-8 | **A dispute, refund or open claim in between** | The payout is still set up, as it is today when the fee is read at once. It stays `NOT_ELIGIBLE`: evaluation and release check disputes, refunds and claims themselves | Holding the set-up back: a second place for the same rules |
@@ -38,7 +38,8 @@ The item opens after 24 hours as before. **Fixora now keeps reading, and sets th
 
 - Staff who close such an item too early get a new one within minutes. The runbook says to leave it open.
 - **Nobody may pay the contractor outside Fixora for such an item:** Fixora can still set the payout up later. The runbook says so.
-- A fee that is never readable is read every 5 minutes for good (one read for each capture and run, at most 100 a run).
+- A fee that is never readable is read every 5 minutes for good (one read for each capture and run, at most 100 a run). The contractor stays unpaid and no staff command settles it (register, G-COM-005-9, blocks live keys).
+- A record in another currency also shows no difference, so the reading goes on under the one open item. No test covers it: USD is the only currency.
 
 ## 4. Acceptance mapped to tests
 
@@ -50,14 +51,14 @@ All in `payout-creation.integration.test.ts`, "G-COM-005-9, rule E".
 | Still unreadable, or the read fails: the one open item stays | "a fee that stays unreadable ..." |
 | Closed too early: opened again; closed and then readable: set up | "an item closed too early ..." |
 | Another amount later: an item with the difference, then never read again | "a later read that shows another amount ..." |
-| A fee as large as the share later: the fee recorded, an item, no payout | "a later fee as large as the share ..." |
+| A fee as large as the share later: the fee recorded, one open item, no payout | "a later fee as large as the share ..." |
 | Two sweeps at once; one of them failing; one seeing another amount | "two sweeps at once ..." and "a read that failed or differed ..." |
 | More unreadable captures than one batch; new captures first; the stop signal | "captures that stay unreadable ..." |
 | A dispute, refund or open claim in between: set up, not eligible | "a dispute, a refund or an open claim ..." |
 
 ## 5. Broken by hand
 
-Fourteen rules, one at a time, each caught by `payout-creation.integration.test.ts` and restored: no lock on the payment; the difference, the recorded fee and the open item each ignored under the lock; a closed item never opened again; the walk not advanced, never starting over, and starting over after a stop; the second pass dropped, and not handing over; the list reading differing amounts, ignoring its position, and listing open items only; a fee as large as the share. The start after a stop was missed at first, so the test of the walk now covers it.
+Fifteen rules, one at a time, each caught by `payout-creation.integration.test.ts` and restored: no lock on the payment; the difference, the recorded fee and the open item each ignored under the lock; a closed item never opened again; the walk not advanced, never starting over, and starting over after a stop; the second pass dropped, and not handing over; the list reading differing amounts, ignoring its position, and listing open items only; a fee as large as the share; an item without a difference opened beside an open one. The start after a stop was missed at first, so the test of the walk now covers it.
 
 ## 6. Changed tests
 

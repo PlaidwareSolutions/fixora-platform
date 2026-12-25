@@ -41,7 +41,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 **An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
 
-**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9).
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
 
 ## A payout that was never set up (`PAYOUT_NOT_CREATED`)
 
@@ -51,7 +51,7 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 | --- | --- | --- |
 | Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
 | Not zero | Stripe shows another amount, or the fee is larger than the contractor's share. Fixora does not try again | Tell the commerce lead. Staff decide case by case |
-| Zero, and no payout after days | The fee may be exactly as large as the share, or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
+| Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
 
 - **Setting the payout up pays nobody.** A person still releases it, after every check. A dispute, a refund or an open claim still blocks it.
 - **A staff member must close the item.** Fixora never does.

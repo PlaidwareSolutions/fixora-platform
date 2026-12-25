@@ -483,6 +483,50 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
 
   // ---- D-9: concurrency ------------------------------------------------------------------------
   describe('D-9: racing money commands at one version', () => {
+    test('two raises of one hold: one intent, one provider call, the other a conflict with nothing written', async () => {
+      const raised = usd(15_000n);
+      for (let round = 0; round < 5; round += 1) {
+        const job = seedJob(world);
+        const paymentId = await authorized(job);
+        approveChange(world, job, raised);
+        const before = await staffView(paymentId);
+        fake.scripts.adjustAuthorization.reset();
+        const results = await Promise.allSettled(
+          [0, 1].map(() =>
+            inTx((tx) =>
+              app.commands.adjustAuthorization(tx, {
+                actor: person(job.payerUserId),
+                paymentId,
+                expectedVersion: before.version,
+              }),
+            ),
+          ),
+        );
+        const codes = results.map(codeOf).sort((a, b) => Number(b === 'OK') - Number(a === 'OK'));
+        expect(codes[0]).toBe('OK');
+        expect(CONFLICTS).toContain(codes[1]);
+        const winner = results.find((r) => r.status === 'fulfilled');
+        if (winner?.status !== 'fulfilled') throw new Error('no winner');
+        const intents = (view: Awaited<ReturnType<typeof staffView>>) =>
+          view.intents.filter((i) => i.command === 'AdjustAuthorization');
+        expect(intents(await staffView(paymentId))).toHaveLength(1);
+        fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', raised.amountMinor));
+        const followUp = followUpOf(winner.value);
+        await Promise.all([
+          app.providerCalls.advance(followUp),
+          app.providerCalls.advance(followUp),
+        ]);
+        await app.providerCalls.advance(followUp);
+        expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+        const now = await staffView(paymentId);
+        expect(now.state).toBe('AUTHORIZED');
+        // the first hold and one raise, whatever the two requests did
+        expect(now.authorizations).toHaveLength(2);
+        expect(intents(now)).toEqual([expect.objectContaining({ resolution: 'APPLIED' })]);
+        expect(now.reconciliation_items).toEqual([]);
+      }
+    });
+
     test('two captures: one intent, one provider call, the other a conflict with nothing written', async () => {
       const job = seedJob(world);
       const paymentId = await authorized(job);
@@ -829,28 +873,35 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       );
     });
 
-    test('a failed payout release: the person closes its item; the payout is left as it is (no retry, Part 2)', async () => {
+    test('a failed payout release: its item cannot be closed while no command moves the payout (G-COM-005-9)', async () => {
       const payout = await heldPayout();
       const released = await askRelease(payout.id);
       if (released.followUp === undefined) throw new Error('no follow-up');
       fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
       const outcome = await app.payoutCalls.advance(released.followUp);
       if (outcome.kind !== 'RECONCILIATION') throw new Error('no item');
-      await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
-          actor: person(STAFF),
-          paymentId: payout.paymentId,
-          reconciliationItemId: outcome.reconciliationItemId,
-          reason: 'the payee account was not ready; release asked again after onboarding',
-          expectedVersion: 1,
-        }),
+      const refused = await appRejection(
+        inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: payout.paymentId,
+            reconciliationItemId: outcome.reconciliationItemId,
+            reason: 'the payee account was not ready',
+            expectedVersion: 1,
+          }),
+        ),
       );
-      expectAudited(
-        (await auditOf(STAFF, payout.paymentId)).find(
+      expect(refused.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+      expect(refused.details).toMatchObject({ reason: 'PAYOUT_STUCK' });
+      // the refusal writes nothing: the item stays open and no audit row says it was closed
+      expect((await staffView(payout.paymentId)).reconciliation_items).toEqual([
+        expect.objectContaining({ id: outcome.reconciliationItemId, status: 'OPEN' }),
+      ]);
+      expect(
+        (await auditOf(STAFF, payout.paymentId)).filter(
           (r) => r.action === 'payment.reconciliation-item.resolve',
         ),
-        'the payee account was not ready; release asked again after onboarding',
-      );
+      ).toEqual([]);
       expectAudited(
         (await auditOf(OTHER_STAFF, payout.id)).find((r) => r.action === 'payout.release'),
         'test release by the named person',

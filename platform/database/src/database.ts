@@ -108,9 +108,11 @@ export function createDatabase(options: CreateDatabaseOptions): Database {
   const log = options.logger.child({ component: 'platform-database' });
   const driver = createPgDriver(
     options.config.DATABASE_URL.reveal(),
-    (error) => {
+    (error, use) => {
       log.warn(
-        'database idle connection failed',
+        use === 'idle'
+          ? 'database idle connection failed'
+          : 'database connection lost while in use',
         describeError(new AppError(DATABASE_UNAVAILABLE, { cause: error })),
       );
     },

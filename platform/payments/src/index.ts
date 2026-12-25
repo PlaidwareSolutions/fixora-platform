@@ -87,6 +87,7 @@ export {
   isPaymentCallInLease,
   paymentCallFingerprint,
   readPaymentCall,
+  readPaymentCallStanding,
   resolvePaymentCall,
 } from './calls.js';
 export type {
@@ -94,6 +95,7 @@ export type {
   PaymentCallOptions,
   PaymentCallRequest,
   PaymentCallResult,
+  PaymentCallStanding,
   PaymentCallState,
   ResolveOutcome,
 } from './calls.js';

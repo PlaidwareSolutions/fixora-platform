@@ -32,6 +32,7 @@ Every dependency is DONE. A decision named after `Part 2:` or `live:` gates only
 
 ## Business Rules / Invariants
 
+- **Hard condition (review of FIX-DIAG-013, 2026-12-24):** the read is sent with `runCommand(..., { attempts: 1 })`. Each repeat is a second paid read. The person may press again. A test counts one request when the connection drops and when it times out.
 - Nothing is recorded without the technician pressing record; the technician is the source of the saved value.
 - Offline, the button says it needs a connection and typing works as today. No photo waits in the offline queue for a read.
 - The label photo is not work-order evidence. Evidence stays the technician's own action on the evidence screen.
