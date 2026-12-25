@@ -398,10 +398,13 @@ describe('FIX-ECO-005: the failure battery through the real router, Redis and th
       'SELECT * FROM platform.outbox_events WHERE id = $1',
       [eventId],
     );
-    const queue = harness.createQueue(publisher.queueNameFor(String(row?.event_type)), {
-      connection: connection.client,
-      prefix: harness.prefix,
-    });
+    const queue = harness.createQueue(
+      publisher.queueNamesFor(String(row?.event_type))[0] ?? 'core-jobs',
+      {
+        connection: connection.client,
+        prefix: harness.prefix,
+      },
+    );
     const finished = (await queue.getJob(eventId)) as { remove(): Promise<void> } | undefined;
     await finished?.remove();
     await publisher.publish({

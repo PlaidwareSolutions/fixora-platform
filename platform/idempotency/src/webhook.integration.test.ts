@@ -100,11 +100,11 @@ describe('FIX-API-005 webhook receipts against a real PostgreSQL', () => {
       sameBody: false,
     });
     expect(await effects('evt_once')).toBe('1');
-    const marker = await adm().rows<{ status: string; request_hash: string; expires_at: unknown }>(
-      'SELECT status, request_hash, expires_at FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2',
+    const marker = await adm().rows<{ status: string; request_hash: string; stamped: boolean }>(
+      'SELECT status, request_hash, expires_at IS NOT NULL AS stamped FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2',
       [`webhook:${SOURCE}`, 'evt_once'],
     );
-    expect(marker).toEqual([{ status: 'completed', request_hash: HASH, expires_at: null }]);
+    expect(marker).toEqual([{ status: 'completed', request_hash: HASH, stamped: true }]);
   });
 
   test('AC-01: five parallel deliveries of one event produce one effect; none waits on another', async () => {
