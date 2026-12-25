@@ -130,7 +130,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(11);
+    expect(applicable).toHaveLength(12);
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {
