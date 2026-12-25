@@ -10,7 +10,7 @@ import {
   loadEventContracts,
   systemActorId,
 } from '@fixora/platform-events';
-import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
+import { type EventConsumer, deliverEvent } from '@fixora/platform-idempotency';
 import {
   type MemorySink,
   createLogger,
@@ -202,13 +202,10 @@ export function deliver(
   database: () => Database,
   consumer: EventConsumer,
   event: EventEnvelope,
-): ReturnType<typeof consumeOnce> {
+): ReturnType<typeof deliverEvent> {
   return inContext(() =>
-    database().transaction((tx) =>
-      consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
-        consumer.handle(handlerTx, event),
-      ),
-    ),
+    // the worker's own path: the consumer's transaction, and the step around it when it has one
+    deliverEvent((work) => database().transaction(work), consumer, event),
   );
 }
 
