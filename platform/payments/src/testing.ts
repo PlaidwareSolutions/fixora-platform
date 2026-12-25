@@ -290,3 +290,40 @@ export async function setTestPaymentCall(
   );
   if (rowCount !== 1) throw new Error('setTestPaymentCall: no such call');
 }
+
+/** G-COM-002-13: whether this statement saves the provider's own answer, for a test that stops there. */
+export const savesCallAnswer = (sql: string): boolean =>
+  sql.startsWith('INSERT INTO platform.payment_call_answers');
+
+/** G-COM-002-13: whether each kept answer of a call was compared, by attempt. */
+export async function keptCallAnswers(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly boolean[]> {
+  const { rows } = await tx.query<{ readonly compared: boolean }>(
+    'SELECT compared_at IS NOT NULL AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt',
+    [operationId],
+  );
+  return rows.map((row) => row.compared);
+}
+
+/**
+ * G-COM-002-13: makes a kept answer look like one recorded before answers were kept, saved at
+ * `savedAt`; `null` removes it. The table refuses both, so its triggers are off for these statements.
+ */
+export async function rewriteCallAnswer(
+  tx: Transaction,
+  operationId: string,
+  savedAt: Date | null,
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  await (savedAt === null
+    ? tx.query('DELETE FROM platform.payment_call_answers WHERE operation_id = $1::uuid', [
+        operationId,
+      ])
+    : tx.query(
+        'UPDATE platform.payment_call_answers SET compared_at = NULL, carried_over = true, saved_at = $2::timestamptz WHERE operation_id = $1::uuid',
+        [operationId, savedAt],
+      ));
+  await tx.query('SET LOCAL session_replication_role = origin');
+}

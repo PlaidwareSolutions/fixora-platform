@@ -28,6 +28,8 @@ import {
   lapseTestPaymentCall,
   recordTestWebhookReceipt,
   verifiedPaymentWebhook,
+  keptCallAnswers,
+  rewriteCallAnswer,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -64,6 +66,10 @@ import {
   person,
   racedDatabase,
   usd,
+  asCarriedOver,
+  failingDatabase,
+  pausedAfterAnswer,
+  sweepLater,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
@@ -1678,7 +1684,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
 
       /** A release whose call is with the provider and has not answered; `answer` lets it answer. */
-      async function inFlight() {
+      async function inFlight(database = db()) {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));
         let open: (value: Answer) => void = () => undefined;
@@ -1691,7 +1697,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         });
         let sent = 0;
         const waiting = composeFor(
-          db(),
+          database,
           world,
           registerPaymentProviders({
             gateway: fake.gateway,
@@ -2127,6 +2133,195 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await call.answer(finalAnswer('SUCCEEDED', call.reference));
         expect(await itemsOf(s.payout.id)).toHaveLength(1);
         expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+      });
+
+      describe('G-COM-002-13: a contradiction nobody was told about', () => {
+        const sweepAnswers = (using = app, marginMs?: number) =>
+          using.jobs.reconcilePayments({
+            now: sweepLater(),
+            ...(marginMs === undefined ? {} : { marginMs }),
+          });
+        const compared = (operationId: string) => inTx((tx) => keptCallAnswers(tx, operationId));
+
+        for (const how of ['STOP', 'ITEM'] as const) {
+          for (const settles of [undefined, true] as const) {
+            const when = settles === true ? 'the call record settled first' : 'not settled';
+            const what =
+              how === 'STOP'
+                ? 'the process stops after the answer is saved'
+                : 'the database fails on the item';
+            test(`a failed report, then "it was made", and ${what} (${when}): no retry, then one item from the sweep`, async () => {
+              const failing = failingDatabase(db(), how);
+              const call = await inFlight(failing.database);
+              const { s, operationId } = call;
+              await failedReport(call, settles);
+              const before = await payoutNow(s.payout.id);
+              failing.arm();
+              await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
+              expect(await itemsOf(s.payout.id)).toEqual([]);
+              expect(await compared(operationId)).toEqual([false]);
+              // nobody was told yet, and still no second payout can be asked for
+              await expect(retry(s.payout.id)).rejects.toMatchObject(retryRefused);
+
+              // two sweeps at once
+              await Promise.all([
+                sweepAnswers(),
+                sweepAnswers(composeFor(db(), world, fake.providers)),
+              ]);
+              const items = await itemsOf(s.payout.id);
+              expect(items).toEqual([conflictItem]);
+              expect(await compared(operationId)).toEqual([true]);
+              expect(await payoutNow(s.payout.id)).toEqual(before);
+              await expect(retry(s.payout.id)).rejects.toMatchObject(retryRefused);
+
+              // a person closes it: it stays closed, and only then may staff ask again
+              await closeItem(s, items[0]?.id ?? '');
+              await sweepAnswers();
+              expect(await itemsOf(s.payout.id)).toEqual([
+                expect.objectContaining({ id: items[0]?.id, status: 'RESOLVED' }),
+              ]);
+              expect(call.sent()).toBe(1);
+              expect((await retry(s.payout.id)).data.payout.state).toBe('RELEASE_PENDING');
+            });
+          }
+        }
+
+        test('the sweep tells a person and they close it before the answer\u2019s own step runs: nothing opens again', async () => {
+          let close = async (): Promise<void> => {
+            await Promise.resolve();
+          };
+          const call = await inFlight(pausedAfterAnswer(db(), () => close()));
+          await failedReport(call);
+          close = async () => {
+            await sweepAnswers();
+            const [item] = await itemsOf(call.s.payout.id);
+            await closeItem(call.s, item?.id ?? '');
+          };
+          await call.answer(finalAnswer('SUCCEEDED', call.reference));
+          await sweepAnswers();
+          expect((await itemsOf(call.s.payout.id)).map((item) => item.status)).toEqual([
+            'RESOLVED',
+          ]);
+        });
+
+        test('the answer\u2019s own step told a person, who closed it: the sweep opens nothing again', async () => {
+          const call = await inFlight();
+          await failedReport(call);
+          await call.answer(finalAnswer('SUCCEEDED', call.reference));
+          const [item] = await itemsOf(call.s.payout.id);
+          await closeItem(call.s, item?.id ?? '');
+          await sweepAnswers();
+          expect((await itemsOf(call.s.payout.id)).map((row) => row.status)).toEqual(['RESOLVED']);
+        });
+
+        test('an answer that agrees, whose comparison was lost, delays no retry and tells nobody', async () => {
+          const failing = failingDatabase(db(), 'STOP');
+          const call = await inFlight(failing.database);
+          await failedReport(call);
+          failing.arm();
+          await expect(call.answer(finalAnswer('DECLINED', call.reference))).rejects.toThrow();
+          expect(await compared(call.operationId)).toEqual([false]);
+          expect((await retry(call.s.payout.id)).data.payout.state).toBe('RELEASE_PENDING');
+          await sweepAnswers();
+          expect(await compared(call.operationId)).toEqual([true]);
+          expect((await itemsOf(call.s.payout.id)).map((item) => item.kind)).not.toContain(
+            'PROVIDER_ANSWER_CONFLICT',
+          );
+        });
+
+        test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
+          const replica = composeFor(db(), world, fake.providers);
+          for (let round = 0; round < 8; round += 1) {
+            const call = await inFlight();
+            await failedReport(call, round % 2 === 0 ? undefined : true);
+            await Promise.all([
+              call.answer(finalAnswer('SUCCEEDED', call.reference)),
+              sweepAnswers(app, 0),
+              sweepAnswers(replica, 0),
+            ]);
+            await sweepAnswers(app, 0);
+            expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
+            expect(await compared(call.operationId)).toEqual([true]);
+          }
+        });
+
+        test('answers from before the mark: an applied one and a closed conflict tell nobody again; one never told opens one item', async () => {
+          // applied by its own answer; the provider reported the payout failed later
+          const applied = await inFlight();
+          await applied.answer(finalAnswer('SUCCEEDED', applied.reference));
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'DECLINED',
+            providerReference: applied.reference,
+            amountMinor: null,
+            operationId: applied.operationId,
+          });
+          expect((await payoutNow(applied.s.payout.id)).state).toBe('FAILED');
+          // a person was told of the contradiction and closed the item
+          const closed = await inFlight();
+          await failedReport(closed);
+          await closed.answer(finalAnswer('SUCCEEDED', closed.reference));
+          const told = await itemsOf(closed.s.payout.id);
+          await closeItem(closed.s, told[0]?.id ?? '');
+          // nobody was ever told
+          const failing = failingDatabase(db(), 'STOP');
+          const untold = await inFlight(failing.database);
+          await failedReport(untold);
+          failing.arm();
+          await expect(untold.answer(finalAnswer('SUCCEEDED', untold.reference))).rejects.toThrow();
+          await inTx(async (tx) => {
+            await asCarriedOver(tx, applied.operationId, 'BEFORE_CLOSING');
+            await asCarriedOver(tx, closed.operationId, 'AFTER_CLOSING');
+            await asCarriedOver(tx, untold.operationId, 'AFTER_CLOSING');
+          });
+          // the retry of the payout that failed after it was made is not held by its old answer
+          expect((await retry(applied.s.payout.id)).data.payout.state).toBe('RELEASE_PENDING');
+
+          await sweepAnswers();
+          await sweepAnswers();
+          const kinds = async (id: string) =>
+            (await itemsOf(id))
+              .filter((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')
+              .map((item) => item.status);
+          expect(await kinds(applied.s.payout.id)).toEqual([]);
+          expect(await kinds(closed.s.payout.id)).toEqual(['RESOLVED']);
+          expect(await kinds(untold.s.payout.id)).toEqual(['OPEN']);
+          for (const call of [applied, closed, untold]) {
+            expect(await compared(call.operationId)).toEqual([true]);
+          }
+        });
+
+        test('a row that cannot be compared is counted and stops neither its page nor the next', async () => {
+          // a payout call no release asked for: a defect, saved before the good one
+          const stray = randomUUID();
+          fake.scripts.createPayout.script(
+            succeed({
+              status: 'PENDING',
+              providerReference: `po_${stray.slice(0, 8)}`,
+              amount: null,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          await callPaymentProvider(
+            db(),
+            fake.providers,
+            {
+              operation: 'createPayout',
+              input: { operationId: stray, payeeReference: 'acct_stray', amount: usd(100n) },
+            },
+            { correlationId: stray, cancellation: NEVER_CANCELLED },
+          );
+          const failing = failingDatabase(db(), 'STOP');
+          const call = await inFlight(failing.database);
+          await failedReport(call);
+          failing.arm();
+          await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
+          const summary = await app.jobs.reconcilePayments({ now: sweepLater(), batch: 1 });
+          expect(summary.outcomes.answer_failed).toBe(1);
+          expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
+          expect(await compared(stray)).toEqual([false]);
+          await inTx((tx) => rewriteCallAnswer(tx, stray, null));
+        });
       });
     });
 

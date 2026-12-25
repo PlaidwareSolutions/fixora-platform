@@ -28,6 +28,7 @@ import {
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
+  keptCallAnswers,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -59,6 +60,10 @@ import {
   seedJob,
   seedProfile,
   usd,
+  asCarriedOver,
+  failingDatabase,
+  pausedAfterAnswer,
+  sweepLater,
 } from './application.test-support.js';
 
 /**
@@ -605,6 +610,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     job: Job,
     answerOf: () => Record<string, unknown>,
     advanceOptions: { readonly resolverUserId?: string } = {},
+    database = db(),
   ): Promise<{
     readonly operationId: string;
     readonly held: CommerceApplication;
@@ -624,7 +630,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       },
     };
     const held = composeFor(
-      db(),
+      database,
       world,
       registerPaymentProviders({ gateway: gateway as never, payouts: fake.payouts }),
       { outbox },
@@ -710,6 +716,170 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       'fixora.commerce.reconciliation_exception_created',
     ]);
     expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+  });
+
+  describe('G-COM-002-13: a contradiction nobody was told about', () => {
+    const conflict = expect.objectContaining({
+      kind: 'PROVIDER_ANSWER_CONFLICT',
+      status: 'OPEN',
+    }) as unknown;
+    const sweepAnswers = (using = app, marginMs?: number) =>
+      using.jobs.reconcilePayments({
+        now: sweepLater(),
+        ...(marginMs === undefined ? {} : { marginMs }),
+      });
+    const compared = (operationId: string) => inTx((tx) => keptCallAnswers(tx, operationId));
+    const close = (paymentId: string, itemId: string) =>
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: itemId,
+          reason: 'checked at the provider',
+          expectedVersion: 1,
+        }),
+      );
+
+    for (const how of ['STOP', 'ITEM'] as const) {
+      for (const settled of [false, true]) {
+        const what =
+          how === 'STOP'
+            ? 'the process stops after the answer is saved'
+            : 'the database fails on the item';
+        test(`a charge reported made, then declined, and ${what} (settled first: ${String(settled)}): the sweep tells a person once`, async () => {
+          const failing = failingDatabase(db(), how);
+          const job = seedJob(world);
+          const early = await earlyWebhookApplied(
+            job,
+            answerWith(job, 'DECLINED', null),
+            {},
+            failing.database,
+          );
+          if (settled) expect(await settleCallFromWebhook(db(), early.delivery)).toBe('SETTLED');
+          failing.arm();
+          await expect(early.release()).rejects.toThrow();
+          expect(await itemsOf(early.paymentId)).toEqual([]);
+          expect(await compared(early.operationId)).toEqual([false]);
+
+          await Promise.all([
+            sweepAnswers(),
+            sweepAnswers(composeFor(db(), world, fake.providers, { outbox })),
+          ]);
+          const items = await itemsOf(early.paymentId);
+          expect(items).toEqual([conflict]);
+          expect(await compared(early.operationId)).toEqual([true]);
+          expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+
+          await close(early.paymentId, items[0]?.id ?? '');
+          await sweepAnswers();
+          expect(await itemsOf(early.paymentId)).toEqual([
+            expect.objectContaining({ id: items[0]?.id, status: 'RESOLVED' }),
+          ]);
+        });
+      }
+    }
+
+    test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
+      const replica = composeFor(db(), world, fake.providers, { outbox });
+      for (let round = 0; round < 8; round += 1) {
+        const job = seedJob(world);
+        const early = await earlyWebhookApplied(job, answerWith(job, 'DECLINED', null));
+        if (round % 2 === 1) await settleCallFromWebhook(db(), early.delivery);
+        await Promise.all([early.release(), sweepAnswers(app, 0), sweepAnswers(replica, 0)]);
+        await sweepAnswers(app, 0);
+        expect(await itemsOf(early.paymentId)).toEqual([conflict]);
+        expect(await compared(early.operationId)).toEqual([true]);
+      }
+    });
+
+    test('the sweep tells a person and they close it before the answer\u2019s own step runs: nothing opens again', async () => {
+      const job = seedJob(world);
+      const told: { step?: () => Promise<void> } = {};
+      const early = await earlyWebhookApplied(
+        job,
+        answerWith(job, 'DECLINED', null),
+        {},
+        // the hold's own answer pauses first, and there is nothing to tell about it
+        pausedAfterAnswer(db(), () => told.step?.() ?? Promise.resolve()),
+      );
+      let closed = 0;
+      told.step = async () => {
+        await sweepAnswers();
+        const [item] = await itemsOf(early.paymentId);
+        await close(early.paymentId, item?.id ?? '');
+        closed += 1;
+      };
+      await early.release();
+      expect(closed).toBe(1);
+      await sweepAnswers();
+      expect((await itemsOf(early.paymentId)).map((item) => item.status)).toEqual(['RESOLVED']);
+    });
+
+    test('the answer\u2019s own step told a person, who closed it: the sweep opens nothing again', async () => {
+      const job = seedJob(world);
+      const early = await earlyWebhookApplied(job, answerWith(job, 'DECLINED', null));
+      await early.release();
+      const [item] = await itemsOf(early.paymentId);
+      await close(early.paymentId, item?.id ?? '');
+      await sweepAnswers();
+      expect((await itemsOf(early.paymentId)).map((row) => row.status)).toEqual(['RESOLVED']);
+    });
+
+    test('every answer of an ordinary payment is marked by the step that applied it, and a sweep adds nothing', async () => {
+      const job = seedJob(world);
+      const early = await earlyWebhookApplied(job, answerWith(job, 'SUCCEEDED', 'ch_event'));
+      await early.release();
+      const asked = await rows<{ operation_id: string }>(
+        'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
+        [early.paymentId],
+      );
+      expect(asked).toHaveLength(2);
+      for (const { operation_id: id } of asked) expect(await compared(id)).toEqual([true]);
+      const before = appended.length;
+      await sweepAnswers();
+      expect(await itemsOf(early.paymentId)).toEqual([]);
+      expect(appended.length).toBe(before);
+    });
+
+    test('answers from before the mark: an applied hold and a closed conflict tell nobody again; one never told opens one item', async () => {
+      const job = seedJob(world);
+      const closed = await earlyWebhookApplied(job, answerWith(job, 'DECLINED', null));
+      await closed.release();
+      const told = await itemsOf(closed.paymentId);
+      await close(closed.paymentId, told[0]?.id ?? '');
+      const holdOf = async (paymentId: string) =>
+        (
+          await rows<{ operation_id: string }>(
+            "SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1 AND provider_operation = 'authorize'",
+            [paymentId],
+          )
+        )[0]?.operation_id ?? '';
+      const failing = failingDatabase(db(), 'STOP');
+      const other = seedJob(world);
+      const untold = await earlyWebhookApplied(
+        other,
+        answerWith(other, 'DECLINED', null),
+        {},
+        failing.database,
+      );
+      failing.arm();
+      await expect(untold.release()).rejects.toThrow();
+      const holds = [await holdOf(closed.paymentId), await holdOf(untold.paymentId)];
+      await inTx(async (tx) => {
+        await asCarriedOver(tx, holds[0] ?? '', 'BEFORE_CLOSING');
+        // clocks that disagree: judged again, against a payment that has moved on, and it agrees
+        await asCarriedOver(tx, holds[1] ?? '', 'AFTER_CLOSING');
+        await asCarriedOver(tx, closed.operationId, 'AFTER_CLOSING');
+        await asCarriedOver(tx, untold.operationId, 'AFTER_CLOSING');
+      });
+      await sweepAnswers();
+      await sweepAnswers();
+      expect((await itemsOf(closed.paymentId)).map((item) => item.status)).toEqual(['RESOLVED']);
+      expect(await itemsOf(untold.paymentId)).toEqual([conflict]);
+      for (const id of [...holds, closed.operationId, untold.operationId]) {
+        expect(await compared(id)).toEqual([true]);
+      }
+    });
   });
 
   test('review MAJOR-1: the answer agrees with the early webhook: nothing more', async () => {

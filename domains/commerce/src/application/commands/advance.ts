@@ -11,7 +11,9 @@ import {
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
+  markAnswerCompared,
   readPaymentCall,
+  readUncomparedAnswer,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -569,6 +571,25 @@ export async function answerOnResolvedIntent(
   outcome: CallOutcome,
   run: AdvanceRun,
 ): Promise<void> {
+  // G-COM-002-13: marked with what is done about it; an answer another advance or the sweep compared
+  // is not compared again, so an item a person closed meanwhile stays closed
+  if (
+    outcome.kind === 'RESULT' &&
+    (await markAnswerCompared(tx, intent.operationId, outcome)) === 'SEEN'
+  ) {
+    return;
+  }
+  await compareOnResolvedIntent(runtime, tx, intent, outcome, run);
+}
+
+/** The comparison itself; the caller holds the intent's lock and has marked the answer. True when an item tells a person. */
+export async function compareOnResolvedIntent(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  outcome: CallOutcome,
+  run: AdvanceRun,
+): Promise<boolean> {
   if (outcome.kind === 'RESULT' && outcome.conflict) {
     // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
     // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
@@ -578,6 +599,7 @@ export async function answerOnResolvedIntent(
       actor: run.actor,
       fact: 'fact' in outcome.result ? outcome.result.fact : null,
     });
+    return true;
   } else if (
     intent.resolution === 'APPLIED' &&
     outcome.kind === 'RESULT' &&
@@ -588,6 +610,7 @@ export async function answerOnResolvedIntent(
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: run.actor,
     });
+    return true;
   } else if (
     intent.resolution === 'APPLIED' &&
     outcome.kind === 'RESULT' &&
@@ -601,7 +624,7 @@ export async function answerOnResolvedIntent(
     // lost: the call's own answer is compared with what was applied. A replay of a record a person
     // confirmed (it needs a person) is that confirmation's own record and is not compared again
     const origin = outcome.result.fact.origin;
-    await compareWithApplied(
+    const compared = await compareWithApplied(
       runtime,
       tx,
       intent,
@@ -609,14 +632,16 @@ export async function answerOnResolvedIntent(
       { kind: 'PROVIDER_RESPONSE', operationId: origin.operationId },
       { actor: run.actor },
     );
+    return compared !== 'ALREADY_APPLIED';
   }
+  return false;
 }
 
 /**
  * Applies what the call answered (plan D-4), in the caller's transaction. A write conflict
  * propagates, so the caller re-reads and runs this again (once), then opens an item.
  */
-async function applyOutcome(
+export async function applyOutcome(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
@@ -629,6 +654,8 @@ async function applyOutcome(
     await answerOnResolvedIntent(runtime, tx, intent, outcome, run);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
+  // G-COM-002-13: marked in the transaction that applies the answer or hands it to a person
+  if (outcome.kind === 'RESULT') await markAnswerCompared(tx, operationId, outcome);
   const actor = run.actor;
   if (outcome.kind === 'MISMATCH') {
     return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_MISMATCH', {
@@ -959,12 +986,15 @@ export async function recordedOutcome(
     ) {
       return 'IN_LEASE' as const;
     }
-    return recorded;
+    if (recorded === undefined) return undefined;
+    // G-COM-002-13: the record does not show an answer that contradicts it
+    return { recorded, conflict: (await readUncomparedAnswer(tx, operationId))?.conflict === true };
   });
   if (result === undefined) return undefined;
   if (result === 'IN_LEASE') return Object.freeze({ kind: 'IN_PROGRESS' });
-  if (result.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result });
-  return Object.freeze({ kind: 'RESULT', result, replayed: true, conflict: false });
+  const { recorded, conflict } = result;
+  if (recorded.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result: recorded });
+  return Object.freeze({ kind: 'RESULT', result: recorded, replayed: true, conflict });
 }
 
 /**
@@ -1224,11 +1254,12 @@ async function advanceInContext(
       resolved = Object.freeze({ kind: 'UNRESOLVED' as const });
     }
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
+      const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
       outcome = Object.freeze({
         kind: 'RESULT',
         result: resolved.result,
         replayed: true,
-        conflict: false,
+        conflict: saved?.conflict === true,
       });
     }
   }

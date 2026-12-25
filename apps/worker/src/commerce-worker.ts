@@ -250,7 +250,10 @@ export function createCommerceWorker(deps: {
           ? undefined
           : await commerce.jobs.evaluatePayouts({ shouldStop });
         const failed =
-          (summary.outcomes.failed ?? 0) + (evaluated?.outcomes.evaluation_failed ?? 0);
+          (summary.outcomes.failed ?? 0) +
+          // G-COM-002-13: an answer nobody could compare is not a succeeded run
+          (summary.outcomes.answer_failed ?? 0) +
+          (evaluated?.outcomes.evaluation_failed ?? 0);
         const interrupted = summary.interrupted || evaluated?.interrupted === true;
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',

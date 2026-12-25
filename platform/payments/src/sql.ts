@@ -9,6 +9,7 @@
 export const PAYMENT_CALLS_TABLE = 'platform.payment_provider_calls';
 export const PAYMENT_CALL_AMOUNTS_TABLE = 'platform.payment_provider_call_amounts';
 export const PAYMENT_PAYOUT_READS_TABLE = 'platform.payment_payout_reads';
+export const PAYMENT_CALL_ANSWERS_TABLE = 'platform.payment_call_answers';
 
 const COLUMNS =
   "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, created_at AS claimed_at, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
@@ -99,3 +100,23 @@ export const INSERT_PAYOUT_READ_SQL =
   "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
 export const LATEST_PAYOUT_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+
+/** G-COM-002-13: the provider's own answer to an attempt, kept once (`call-answers.ts`). */
+export const INSERT_CALL_ANSWER_SQL =
+  'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
+
+const NO_LATER_ANSWER =
+  'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';
+
+/** The answer to the latest answered attempt; an earlier one was not taken and is history. */
+export const READ_CALL_ANSWER_SQL =
+  'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
+
+/**
+ * The mark, set once. `$2` null marks whatever is there; otherwise only the answer the caller holds:
+ * the conflict, or the agreeing answer whose state is still `$3` (a pending answer beside a report's
+ * final one agrees with it).
+ */
+export const MARK_ANSWER_COMPARED_SQL = `UPDATE platform.payment_call_answers a SET compared_at = clock_timestamp() WHERE a.operation_id = $1::uuid AND a.compared_at IS NULL AND ${NO_LATER_ANSWER} AND ($2::boolean IS NULL OR (a.conflict = $2::boolean AND ($2::boolean OR a.state IN ($3::text, 'PENDING'))))`;
+
+export const LIST_UNCOMPARED_ANSWERS_SQL = `SELECT a.operation_id::text AS operation_id, a.conflict, a.carried_over, a.saved_at, false AS compared, a.saved_at::text || '|' || a.operation_id::text AS cursor FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE a.compared_at IS NULL AND a.saved_at <= $2::timestamptz AND ($3::text IS NULL OR (a.saved_at, a.operation_id) > ($3::timestamptz, $4::uuid)) AND c.operation = ANY($1::text[]) AND ${NO_LATER_ANSWER} ORDER BY a.saved_at, a.operation_id LIMIT $5`;

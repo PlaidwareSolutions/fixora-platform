@@ -25,6 +25,7 @@ import {
   readPayeeOnboardingAnswer,
   readPaymentEntry,
 } from './answers.js';
+import { keepOwnAnswer, readUncomparedAnswer } from './call-answers.js';
 import {
   MONEY_OPERATION_SUBJECT,
   type MoneyCallAnswer,
@@ -575,6 +576,8 @@ export async function completeWithConflict(
   const conflict =
     updated.rowCount !== 1 &&
     answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
+  // G-COM-002-13: kept with the completion, so nothing that fails after it can lose the answer
+  await keepOwnAnswer(tx, claim, settled, conflict);
   if (updated.rowCount !== 1 && !conflict) {
     // G-COM-002-14: the answer says what the early webhook said, so the call has answered for itself.
     // The statement compares the state: an unknown or a pending answer says no such thing
@@ -651,14 +654,17 @@ export async function callPaymentProvider(
         narrowed.seal();
       }
     }
-    return outcome;
+    if (outcome.kind !== 'RECORDED') return outcome;
+    // G-COM-002-13: a contradiction saved by an advance that stopped before anyone compared it
+    const saved = await readUncomparedAnswer(tx, outcome.result.operationId);
+    return Object.freeze({ ...outcome, conflict: saved?.conflict === true });
   });
   if (claimed.kind === 'RECORDED') {
     return Object.freeze({
       kind: 'RESULT',
       result: claimed.result,
       replayed: true,
-      conflict: false,
+      conflict: claimed.conflict,
     });
   }
   if (claimed.kind !== 'DISPATCH') return claimed;

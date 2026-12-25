@@ -697,3 +697,10 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: an answer nobody compared is found again (G-COM-002-13; sections 7 and 16)
+
+Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementation/G-COM-002-13-plan.md`. No state, arrow, event or permission changes.
+
+- **`ReconcilePayments`** first compares every own answer of the provider that was saved and never compared, for a hold, a raise, a charge, a refund and a payout. A contradiction opens one `PROVIDER_ANSWER_CONFLICT` item. An answer is compared once, so an item a person closed is not opened again for it. An answer that cannot be compared is counted, and the run is reported as `partial`; the others are still compared.
+- **`RetryFailedPayout`** is refused (`EARLIER_ANSWER_IN_CONFLICT`) also when the contradicting answer is saved and the item is not open yet. Staff then see no item until the sweep has run. An answer that agrees delays nothing.

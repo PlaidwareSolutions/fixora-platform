@@ -5,13 +5,13 @@ The payments capability of the Fixora platform, created by **FIX-COM-006 Part 1*
 chosen (OD-W6-17), so this package imports no SDK, reads no configuration, holds no key and makes no
 network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, with PC-5a option B: a person confirms)**, the provider-call protocol of OD-W6-24.
 
-| Item         | Value                                                                                                                                                                                                                                                 |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                      |
-| Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                          |
-| Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                                 |
-| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10); retention deferred to OD-W6-14 |
-| Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`)       |
+| Item         | Value                                                                                                                                                                                                                                                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                                                                                                                       |
+| Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                                                                                                                           |
+| Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                                                                                                                                  |
+| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10), `platform.payment_call_answers` (migration `*_platform-payment-call-answers.sql`, G-COM-002-13); retention deferred to OD-W6-14 |
+| Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`)                                                                                                        |
 
 ## The ports
 
@@ -61,6 +61,12 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `PROVIDER_UNAVAILABLE`; an unknown money call is settled only by `resolvePaymentCall`, from a read
   bound to that operation (its recorded reference, else its operation id) of its own subject and
   exactly the asked amount, or by a joined verified webhook; never re-sent (PC-5).
+- The provider's own answer to each attempt of a money call is also kept in
+  `platform.payment_call_answers`, in the completion's transaction, even when it contradicts what had
+  settled the call (PC-9, clarification 2026-12-24, G-COM-002-13). The domain calls
+  `markAnswerCompared(tx, operationId, outcome)` in its own transaction, under its request's lock, when
+  it deals with the answer; `listUncomparedAnswers` gives its sweep the answers without a mark, and
+  `readUncomparedAnswer` tells whether one is waiting.
 
 ## Provider facts
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { rewriteCallAnswer, savesCallAnswer } from '@fixora/platform-payments/testing';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import {
   NOOP_TELEMETRY,
@@ -391,5 +392,91 @@ export function racedDatabase(
           },
         }),
       ),
+  });
+}
+
+/**
+ * G-COM-002-13: the same real database, failing once armed. `STOP`: when the transaction that saves the
+ * provider's answer has committed, every later one fails, as if the process had stopped there. `ITEM`:
+ * every attempt to open a reconciliation item fails.
+ */
+export function failingDatabase(database: Database, how: 'STOP' | 'ITEM') {
+  let armed = false;
+  let stopped = false;
+  const failing: Database = Object.freeze({
+    ...database,
+    transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+      if (stopped) throw new Error('the process stopped');
+      const answer = { saved: false };
+      const result = await database.transaction((tx) =>
+        work({
+          ...tx,
+          query: async (sql: string, params?: readonly unknown[]) => {
+            if (
+              armed &&
+              how === 'ITEM' &&
+              sql.includes('INSERT INTO commerce.reconciliation_items')
+            )
+              throw new Error('the database failed');
+            if (savesCallAnswer(sql)) answer.saved = true;
+            return tx.query(sql, params as never);
+          },
+        } as Transaction),
+      );
+      if (armed && how === 'STOP' && answer.saved) stopped = true;
+      return result;
+    },
+  });
+  return {
+    database: failing,
+    arm: () => {
+      armed = true;
+    },
+  };
+}
+
+/** Well past the sweep's margin on the database clock, whatever day the test's own clock shows. */
+export const sweepLater = (): Date => new Date(Date.now() + 3_600_000);
+
+/** Turns a kept answer back into one from before the mark existed; the table itself refuses this. */
+export async function asCarriedOver(
+  tx: Transaction,
+  operationId: string,
+  saved: 'BEFORE_CLOSING' | 'AFTER_CLOSING',
+): Promise<void> {
+  const { rows } = await tx.query<{ readonly resolved_at: Date | null }>(
+    `SELECT resolved_at FROM commerce.provider_call_intents WHERE operation_id = $1::uuid
+     UNION ALL
+     SELECT resolved_at FROM commerce.payout_release_intents WHERE operation_id = $1::uuid`,
+    [operationId],
+  );
+  const closed = rows[0]?.resolved_at;
+  if (closed === undefined || closed === null)
+    throw new Error('asCarriedOver: no closed request of this operation');
+  await rewriteCallAnswer(
+    tx,
+    operationId,
+    new Date(closed.getTime() + (saved === 'BEFORE_CLOSING' ? -1000 : 1000)),
+  );
+}
+
+/** The same real database; `between` runs right after each transaction that saved a provider's answer. */
+export function pausedAfterAnswer(database: Database, between: () => Promise<void>): Database {
+  return Object.freeze({
+    ...database,
+    transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+      const answer = { saved: false };
+      const result = await database.transaction((tx) =>
+        work({
+          ...tx,
+          query: async (sql: string, params?: readonly unknown[]) => {
+            if (savesCallAnswer(sql)) answer.saved = true;
+            return tx.query(sql, params as never);
+          },
+        } as Transaction),
+      );
+      if (answer.saved) await between();
+      return result;
+    },
   });
 }

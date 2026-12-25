@@ -190,6 +190,20 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return row?.id;
     },
 
+    async hasItemOfOperation(tx: Transaction, operationId, kind) {
+      const operation = 'hasItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+          WHERE o.operation_id = $1 AND i.kind = $2 LIMIT 1`,
+        [operationId, kind],
+      );
+      return rows.length > 0;
+    },
+
     async listReconciliationItemsForPayment(tx: Transaction, paymentId) {
       const operation = 'listReconciliationItemsForPayment';
       assertTransaction(tx, operation);
