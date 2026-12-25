@@ -20,7 +20,7 @@ import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
-import { openItemOfRelease } from './payout-stuck.js';
+import { openItemOfRelease, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
 
 /**
@@ -218,10 +218,7 @@ export async function applyPayoutFact(
     if (asksReconciliation(error)) return linked('PROVIDER_FACT_REFUSED', true);
     throw error;
   }
-  await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {
-    resolution: 'APPLIED',
-    resolvedAt: runtime.clock(),
-  });
+  await resolveApplied(runtime, tx, intent);
   if (applied.outcome === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
   let saved = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, 'ReleasePayout', applied.transitions, context.actor);

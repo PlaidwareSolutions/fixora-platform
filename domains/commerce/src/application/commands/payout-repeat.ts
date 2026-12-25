@@ -1,0 +1,156 @@
+import type { Transaction } from '@fixora/platform-database';
+import { isPaymentCallInRepeatWindow, readPaymentCall } from '@fixora/platform-payments';
+
+import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import { type Precondition, precondition } from '../../domain/state-machines/common.js';
+import { requireEligiblePayout } from '../../domain/state-machines/payout-operations.js';
+import {
+  type PayoutCommandResult,
+  type PayoutRuntime,
+  type ReleasePayoutInput,
+  auditPayout,
+  earlierAnswerInConflict,
+  eligibilityFactsOf,
+  loadPayoutForStaff,
+  releaseRuleOf,
+  toPayoutDto,
+} from './payout-commands.js';
+import { isStuck } from './payout-stuck.js';
+import { reasonText } from './reason-text.js';
+import {
+  notParticipant,
+  observed,
+  organizationsOf,
+  readId,
+  requireExpectedVersion,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+/**
+ * `RepeatPayoutRelease` (G-COM-005-9; owner decision 2026-12-24, test money only; ADR-0019, amendment
+ * 2026-12-24, part A): a second staff member asks the provider again for a payout it was too busy to
+ * take or could not be reached for. The SAME request goes out under the SAME operation id, and only
+ * while the provider still remembers that id, so if the first one did arrive, the provider answers
+ * with that payout instead of making another. Nothing repeats on its own.
+ */
+
+/**
+ * Why the request may not be sent again, from Fixora's own payment records only, or `null`. Asked by
+ * the command and once more inside the claim, the last moment before the send; it runs plain reads.
+ */
+export async function repeatRefusal(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  release: PayoutReleaseIntent,
+  payout: Payout,
+): Promise<Precondition | null> {
+  const { operationId } = release;
+  // the item says so until a person or a report says otherwise
+  const item = await runtime.reconciliation.findOpenItemOfOperation(
+    tx,
+    operationId,
+    'PROVIDER_NOT_APPLIED',
+  );
+  if (payout.state !== 'RELEASE_PENDING' || item === undefined) return 'REPEAT_NOT_APPLICABLE';
+  // a report of any kind: the provider may know the payout after all
+  for (const { operationId: asked } of await runtime.releaseIntents.listReleaseIntents(
+    tx,
+    payout.id,
+  )) {
+    if (await runtime.providerEvents.hasReportOfCall(tx, asked)) return 'PROVIDER_REPORTED';
+  }
+  if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
+  // G-COM-005-4, for both people: the one who released and the one who repeats
+  for (const userId of [release.askedByUserId, release.repeat?.askedByUserId]) {
+    if (
+      userId !== undefined &&
+      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId))
+    ) {
+      return 'SECOND_PERSON_NEEDED';
+    }
+  }
+  return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
+}
+
+export async function repeatPayoutReleaseCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReleasePayoutInput,
+): Promise<PayoutCommandResult> {
+  const name = 'RepeatPayoutRelease';
+  const actor = userActor(input.actor, name);
+  const payoutId = readId(input.payoutId, 'payout_id');
+  return observed(runtime, name, payoutId, async () => {
+    const reason = reasonText(input.reason);
+    const providers = requireProviders(runtime);
+    const asked = await loadPayoutForStaff(runtime, tx, payoutId);
+    requireExpectedVersion(asked.version, input.expectedVersion);
+    // never a member of the company being paid, and never the payer
+    if ((await organizationsOf(runtime, actor.userId)).includes(asked.payeeOrganizationId)) {
+      throw notParticipant();
+    }
+    const payment = await runtime.payments.loadPayment(tx, asked.paymentId);
+    if (payment === undefined) throw new Error(`${name}: the payout names no payment`);
+    if (actor.userId === payment.payerUserId) throw notParticipant();
+    if (asked.provider !== providers.provider) {
+      throw new TypeError(`${name}: the composed provider is not the payout provider`);
+    }
+    // the release rule, read again as for a release
+    const rule = await releaseRuleOf(runtime, asked, actor);
+    const facts = await eligibilityFactsOf(runtime, tx, asked);
+
+    const last = (await runtime.releaseIntents.listReleaseIntents(tx, payoutId)).at(-1);
+    // the request's lock, as every advance, report and sweep takes it; read again under it
+    const release =
+      last === undefined
+        ? undefined
+        : await runtime.releaseIntents.lockReleaseIntent(tx, last.operationId);
+    const payout = await loadPayoutForStaff(runtime, tx, payoutId);
+    requireExpectedVersion(payout.version, input.expectedVersion);
+    if (release === undefined || !(await isStuck(runtime, tx, payout, release))) {
+      throw precondition('REPEAT_NOT_APPLICABLE');
+    }
+    // only "too busy" and "could not be reached": the one result a call may be sent again after
+    const call = await readPaymentCall(tx, release.operationId);
+    if (call?.status !== 'NOT_APPLIED' || !call.retryable) {
+      throw precondition('REPEAT_NOT_APPLICABLE');
+    }
+    // the owner's rule: whoever released does not also repeat (the schema refuses it too)
+    if (
+      release.askedByUserId === actor.userId ||
+      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId))
+    ) {
+      throw precondition('SECOND_PERSON_NEEDED');
+    }
+    const refusal = await repeatRefusal(runtime, tx, release, payout);
+    if (refusal !== null) throw precondition(refusal);
+    requireEligiblePayout(payout, facts, rule, runtime.clock());
+
+    const repeated = await runtime.releaseIntents.recordReleaseRepeat(tx, release.operationId, {
+      askedByUserId: actor.userId,
+      askedAt: runtime.clock(),
+    });
+    await auditPayout(runtime, tx, {
+      actor,
+      action: 'payout.release.repeat',
+      before: payout,
+      after: payout,
+      reason,
+      extra: {
+        operation_id: release.operationId,
+        repeat_id: repeated.repeat?.id ?? null,
+        released_by_user_id: release.askedByUserId,
+      },
+    });
+    return Object.freeze({
+      outcome: 'changed' as const,
+      aggregateId: payoutId,
+      data: Object.freeze({
+        payout: toPayoutDto(payout),
+        request: Object.freeze({ operation_id: release.operationId, status: 'WAITING' as const }),
+      }),
+      followUp: Object.freeze({ operationId: release.operationId }),
+    });
+  });
+}

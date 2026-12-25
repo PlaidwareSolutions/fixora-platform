@@ -2,7 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
-import { RECONCILIATION_KINDS } from './advance.js';
+import { RECONCILIATION_KINDS, closeItem } from './advance.js';
 import { openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { requireDatabase } from './runtime.js';
@@ -68,4 +68,32 @@ export async function showStuckPayout(
     });
     return 'payout_item_stuck_shown_again';
   });
+}
+
+/** The release request is applied. A person who repeated it settled the item that let them (G-COM-005-9). */
+export async function resolveApplied(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+): Promise<void> {
+  await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {
+    resolution: 'APPLIED',
+    resolvedAt: runtime.clock(),
+  });
+  await closeRepeatedItem(runtime, tx, intent);
+}
+
+/** Closes the item a repeat was asked from, under the person who repeated. */
+export async function closeRepeatedItem(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+): Promise<void> {
+  if (intent.repeat === null) return;
+  const item = await runtime.reconciliation.findOpenItemOfOperation(
+    tx,
+    intent.operationId,
+    'PROVIDER_NOT_APPLIED',
+  );
+  if (item !== undefined) await closeItem(runtime, tx, item, intent.repeat.askedByUserId);
 }
