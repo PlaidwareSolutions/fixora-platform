@@ -61,7 +61,9 @@ export function createApiServer(deps: PipelineDependencies): ApiServer {
     deps.logger.warn('malformed http request refused', { reason: error.code ?? 'HPE_UNKNOWN' });
     socket.end(`${statusLineFor(error.code)}Connection: close\r\n\r\n`);
   });
-  server.on('request', (_request, response: ServerResponse) => {
+  // Before the pipeline's own listener: it may answer at once, and a header set after an answer throws
+  // outside every handler, which ends the process and every request still running.
+  server.prependListener('request', (_request, response: ServerResponse) => {
     // During shutdown no connection is kept alive: a response written while closing is the last on
     // its connection, and a connection that becomes idle is closed at once, so `close` converges
     // as soon as the in-flight requests have finished rather than at the grace cutoff.
