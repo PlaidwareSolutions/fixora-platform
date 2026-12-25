@@ -110,6 +110,6 @@ Each: a production rule changed, the packages of the API and the worker rebuilt,
 
 Branch `req/FIX-VS-007-part1`, runs on `main` `ddcb79c20` joined with #860 (`3709509bc`, merged since), PostgreSQL and Redis on a developer's Mac.
 
-- `apps/api/src/vs-007-payment-payout.integration.test.ts`: 14 of 14 passed in one run before the hand breaks and in three more runs after them.
+- `apps/api/src/vs-007-payment-payout.integration.test.ts`: 14 of 14 passed in one run before the hand breaks and in three more runs after them. Joined with `main` `a747f500f`: 14 of 14 in two more runs, `test:architecture` and `workspace:test` passed.
 - The evidence table (test 13): 214 recorded steps in a run, 65 of them refusals with their exact code.
 - No product code changed, and no real fault was found.

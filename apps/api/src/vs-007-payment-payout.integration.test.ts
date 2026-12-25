@@ -6,7 +6,7 @@ import {
   technicianComplianceContextSchema,
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
-import { money } from '@fixora/money';
+import { type WireInteger, money } from '@fixora/money';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { SecretValue } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
@@ -471,7 +471,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     /** The work order's version, kept from the last answer. */
     version: number;
     /** What the homeowner has approved and Commerce must charge. */
-    price: number;
+    price: WireInteger;
     paymentId: string;
     payoutId: string;
   }
