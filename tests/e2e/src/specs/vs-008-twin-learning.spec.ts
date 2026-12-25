@@ -163,6 +163,7 @@ test.describe
   const stamp = String(Date.now());
   const OLD_SERIAL = `HOME-${stamp}`;
   const SERIAL = `TECH-${stamp}`;
+  const OTHER_SERIAL = `OTHER-${stamp}`;
   const MODEL = `BM-${stamp}`;
   const tabs: Tab[] = [];
   let owner: TestPrincipal;
@@ -177,6 +178,7 @@ test.describe
   let jobB: Job;
   const finding = `Cracked inducer housing ${stamp}`;
   const part = `Inducer motor ${stamp}`;
+  const findingB = `Loose flue joint ${stamp}`;
 
   const tab = async (browser: Browser, origin: string, token: string, small = false) => {
     const made = await openTab(browser, origin, token, small);
@@ -233,8 +235,8 @@ test.describe
     const starts = Date.parse(windows[0]?.starts_at ?? '') + 30 * 60_000;
     const { appointment } = data<{ appointment: { id: string } }>(
       await api(technician, 'POST', `/technician/service-requests/${requestId}/appointment`, {
-        window_starts_at: new Date(starts).toISOString(),
-        window_ends_at: new Date(starts + 120 * 60_000).toISOString(),
+        starts_at: new Date(starts).toISOString(),
+        ends_at: new Date(starts + 120 * 60_000).toISOString(),
       }),
       201,
       'scheduleAppointment',
@@ -282,6 +284,67 @@ test.describe
     await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.', SLOW);
     await page.getByTestId('start-work').click();
     await expect(page.getByTestId('scope-result')).toContainText('Work started.', SLOW);
+  };
+
+  /** The Technician, on the parts screen: a part fitted to the furnace, with what its plate says. */
+  const fitPart = async (
+    job: Job,
+    words: string,
+    plate: { readonly model?: string; readonly serial: string },
+    name: string,
+  ) => {
+    const { page } = job.tab;
+    await page.goto(`${TECHNICIAN_WEB_ORIGIN}/jobs/${job.requestId}/parts`);
+    await page.getByTestId('part-description').fill(words);
+    await page.getByTestId('part-quantity').fill('1');
+    if (plate.model !== undefined) await page.getByTestId('part-model').fill(plate.model);
+    await page.getByTestId('part-serial').fill(plate.serial);
+    const furnace = page.locator('label').filter({ hasText: 'Equipment item 1, furnace' });
+    await furnace.click();
+    await expect(page.getByTestId('part-equipment-1')).toBeChecked();
+    await page.getByTestId('record-part').click();
+    await expect(page.getByTestId('part-result')).toContainText('Part recorded.', SLOW);
+    expect((await posted(job.posts, '/parts', `${name}: part`, 'Technician')).events).toEqual([
+      'part_installed',
+    ]);
+  };
+
+  /**
+   * The Homeowner's equipment page: one serial number and one model, the first technician's, with
+   * the source in their detail; and the two statements the serial number has ever had, the replaced
+   * one marked and shown without the technician's number.
+   */
+  const furnaceShowsTheLearnedFacts = async (page: Page) => {
+    await page.goto(`${WEB_ORIGIN}/property/equipment/${equipmentId}?property=${propertyId}`);
+    const facts = page.locator('details');
+    const serial = facts.filter({ hasText: 'Serial number' });
+    const model = facts.filter({ hasText: 'Model' });
+    for (const [fact, value] of [
+      [serial, SERIAL],
+      [model, MODEL],
+    ] as const) {
+      await expect(fact).toHaveCount(1, SLOW);
+      await expect(fact.locator('summary')).toContainText(value);
+      await expect(fact.locator('summary')).toContainText('Confirmed');
+      await fact.locator('summary').click();
+      await expect(fact.locator('dd').first()).toHaveText('Confirmed by a technician');
+    }
+    const item = page
+      .locator('li')
+      .filter({ has: serial })
+      .filter({ has: page.getByRole('button', { name: 'Show history' }) });
+    await item.getByRole('button', { name: 'Show history' }).click();
+    const past = page
+      .getByRole('list', { name: 'History of this fact, oldest first' })
+      .locator('li');
+    await expect(past).toHaveCount(2);
+    await expect(past.nth(0)).toHaveAttribute('data-superseded', 'true');
+    await expect(past.nth(0)).toContainText('Provided by you');
+    // the Homeowner never said the technician's number: it must not stand beside their name
+    await expect(past.nth(0)).not.toContainText(SERIAL);
+    await expect(past.nth(1)).toHaveAttribute('data-superseded', 'false');
+    await expect(past.nth(1)).toContainText(SERIAL);
+    await expect(past.nth(1).locator('summary')).toContainText('Confirmed');
   };
 
   /** The Technician, on the screens: the after-work photo, then complete. */
@@ -381,7 +444,7 @@ test.describe
     if (failures.length > 0) throw failures[0];
   });
 
-  test('1. before the job the history is empty and the serial number is the Homeowner’s own word; the Technician records a finding and a part fitted to the furnace and completes on the screens', async ({
+  test('1. before the job the history is empty and the serial number is the Homeowner’s own word; the Technician records a finding and a part fitted to the furnace and completes on the screens, and the Homeowner signs the work off', async ({
     browser,
   }) => {
     await home.page.goto(historyUrl());
@@ -393,20 +456,7 @@ test.describe
 
     jobA = await book(browser, 0, 'job A');
     await begin(jobA, finding, 'job A');
-    const { page } = jobA.tab;
-    await page.goto(`${TECHNICIAN_WEB_ORIGIN}/jobs/${jobA.requestId}/parts`);
-    await page.getByTestId('part-description').fill(part);
-    await page.getByTestId('part-quantity').fill('1');
-    await page.getByTestId('part-model').fill(MODEL);
-    await page.getByTestId('part-serial').fill(SERIAL);
-    const furnace = page.locator('label').filter({ hasText: 'Equipment item 1, furnace' });
-    await furnace.click();
-    await expect(page.getByTestId('part-equipment-1')).toBeChecked();
-    await page.getByTestId('record-part').click();
-    await expect(page.getByTestId('part-result')).toContainText('Part recorded.', SLOW);
-    expect((await posted(jobA.posts, '/parts', 'job A: part', 'Technician')).events).toEqual([
-      'part_installed',
-    ]);
+    await fitPart(jobA, part, { model: MODEL, serial: SERIAL }, 'job A');
 
     // the work is not completed yet, so the history still shows nothing
     await drainOutbox();
@@ -414,10 +464,22 @@ test.describe
     await expect(home.page.getByTestId('history-empty')).toBeVisible(SLOW);
     await complete(jobA, 'job A');
     await drainOutbox();
+
+    // the Homeowner accepts the finished work on their own screen
+    await home.page.goto(`${WEB_ORIGIN}/service/${jobA.requestId}/complete`);
+    await home.page.getByTestId('completion-signoff-choose').click(SLOW);
+    await home.page.getByTestId('completion-signoff-send').click();
+    await expect(home.page.getByTestId('completion-action-notice')).toHaveText(
+      'Fixora recorded your sign-off.',
+      SLOW,
+    );
+    await posted(homePosts, '/signoff', 'job A: sign off', 'Homeowner');
+    expect(await workState(jobA)).toBe('CUSTOMER_REVIEW');
+    await drainOutbox();
   });
 
   for (const size of ['desktop', 'phone'] as const) {
-    test(`2. the Homeowner reads what the job taught the home (${size}): one visit with the finding and the part, confirmed by the technician, no outcome and no price; the furnace shows the confirmed serial and model, and the old serial stays in its history`, async () => {
+    test(`2. the Homeowner reads what the job taught the home (${size}): one visit with the finding and the part, confirmed by the technician, no outcome and no price; the furnace shows the confirmed serial and model, and the statement it replaced stays in its history`, async () => {
       const { page } = size === 'phone' ? phone : home;
       await page.goto(historyUrl());
       const entry = page.getByTestId('history-entry');
@@ -433,24 +495,7 @@ test.describe
       await expect(entry).toContainText('No outcome is recorded yet.');
       await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD|125\.50/i);
 
-      await page.goto(`${WEB_ORIGIN}/property/equipment/${equipmentId}?property=${propertyId}`);
-      const facts = page.locator('summary');
-      const serial = facts.filter({ hasText: 'Serial number' });
-      await expect(serial).toHaveCount(1, SLOW);
-      await expect(serial).toContainText(SERIAL);
-      await expect(serial).toContainText('Confirmed by a technician');
-      const model = facts.filter({ hasText: 'Model' });
-      await expect(model).toContainText(MODEL);
-      await expect(model).toContainText('Confirmed by a technician');
-      // the old statement is replaced, never erased
-      const item = page.locator('li').filter({ has: serial }).last();
-      await item.getByRole('button', { name: 'Show history' }).click();
-      const past = page.getByRole('list', { name: 'History of this fact, oldest first' });
-      await expect(past.locator('li')).toHaveCount(2);
-      await expect(past.locator('li').nth(0)).toHaveAttribute('data-superseded', 'true');
-      await expect(past.locator('li').nth(0)).toContainText('Provided by you');
-      await expect(past.locator('li').nth(1)).toHaveAttribute('data-superseded', 'false');
-      await expect(past.locator('li').nth(1)).toContainText('Confirmed by a technician');
+      await furnaceShowsTheLearnedFacts(page);
     });
   }
 
@@ -470,22 +515,42 @@ test.describe
       }
     }
     const { page } = await tab(browser, WEB_ORIGIN, stranger.token);
-    const read = page.waitForResponse((r) => r.url().includes('/service-history'));
+    // the screen reads the home before its history; the server refuses that, and it stops there (the
+    // history's own refusal is read above)
+    const read = page.waitForResponse(
+      (r) => r.url() === `${API_ORIGIN}/api/v1/properties/${propertyId}`,
+      SLOW,
+    );
     await page.goto(historyUrl());
     expect((await read).status()).toBe(404);
-    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('main [data-state="not_found"]')).toBeVisible(SLOW);
     await expect(page.getByTestId('history-entry')).toHaveCount(0);
     for (const words of [finding, part]) {
       await expect(page.locator('body')).not.toContainText(words);
     }
   });
 
-  test('4. forced failure: the second visit cannot be written to the history, and the completed work stands; a platform administrator finds the failure and sends the event again with a reason; the visit then appears', async ({
+  test('4. a fact that is not good enough is not learned: on a second visit another technician states a different serial number for the furnace; the home keeps the confirmed one, once, and the difference is left for a person', async ({
     browser,
   }) => {
-    const words = `Loose flue joint ${stamp}`;
     jobB = await book(browser, 1, 'job B');
-    await begin(jobB, words, 'job B');
+    expect(jobB.technician.token).not.toBe(jobA.technician.token);
+    await begin(jobB, findingB, 'job B');
+    await fitPart(jobB, `Igniter ${stamp}`, { serial: OTHER_SERIAL }, 'job B');
+    await drainOutbox();
+    // the learning did run and refused: without this, "unchanged" below could mean "not yet read"
+    const stated = jobB.posts.findLast((p) => p.path.endsWith('/parts'));
+    const left = await hop('job B: the difference', 'learning consumer', stated?.correlation);
+    expect(left.audit).toContain('home.equipment-fact.needs-person');
+    expect(left.audit).not.toContain('home.equipment-fact.confirm');
+    expect(await failuresOf(FACTS, 'open')).toEqual([]);
+    for (const { page } of [home, phone]) {
+      await furnaceShowsTheLearnedFacts(page);
+      await expect(page.locator('body')).not.toContainText(OTHER_SERIAL);
+    }
+  });
+
+  test('5. forced failure: the second visit cannot be written to the history, and the completed work stands; a platform administrator finds the failure and sends the event again with a reason; the visit then appears, once', async () => {
     await setHomeConsumers(true, COMPLETED);
     await complete(jobB, 'job B');
     await drainOutbox();
@@ -499,7 +564,7 @@ test.describe
     );
     await home.page.goto(historyUrl());
     await expect(home.page.getByTestId('history-entry')).toHaveCount(1, SLOW);
-    await expect(home.page.locator('body')).not.toContainText(words);
+    await expect(home.page.locator('body')).not.toContainText(findingB);
 
     // the runbook's step 1: the open failure names the consumer and the event, and no case
     const open = await failuresOf(COMPLETED, 'open');
@@ -510,10 +575,21 @@ test.describe
     const ask = { event_id: eventId, consumer: COMPLETED, reason: 'The history was repaired' };
 
     // only a platform administrator may read the failure or ask
+    // (ADR-0014: a staff route asks for the second factor before it looks at the permission, so the
+    // two people of the job are stopped there; two people who hold the factor meet the permission)
     const agent = await mintOpsAgent();
-    for (const other of [owner, jobB.technician, agent.principal]) {
-      expect((await api(other, 'GET', '/manage/job-failures?status=open')).status).toBe(403);
-      expect((await api(other, 'POST', '/manage/event-redeliveries', ask)).status).toBe(403);
+    const outsider = await mintPrincipal('homeowner-two-factor');
+    await registerFor(outsider);
+    for (const [other, status, code] of [
+      [owner, 401, 'AUTH_MULTI_FACTOR_REQUIRED'],
+      [jobB.technician, 401, 'AUTH_MULTI_FACTOR_REQUIRED'],
+      [outsider, 403, 'AUTH_FORBIDDEN'],
+      [agent.principal, 403, 'AUTH_FORBIDDEN'],
+    ] as const) {
+      const read = await api(other, 'GET', '/manage/job-failures?status=open');
+      expect([read.status, read.body.error?.code]).toEqual([status, code]);
+      const sent = await api(other, 'POST', '/manage/event-redeliveries', ask);
+      expect([sent.status, sent.body.error?.code]).toEqual([status, code]);
     }
 
     /** Ask, run the job once, and read the request's outcome, as the runbook does. */
@@ -551,7 +627,7 @@ test.describe
       await page.goto(historyUrl());
       await expect(page.getByTestId('history-entry')).toHaveCount(2, SLOW);
       // newest first: the repaired visit leads, with the finding recorded before the failure
-      await expect(page.getByTestId('history-entry').first()).toContainText(words);
+      await expect(page.getByTestId('history-entry').first()).toContainText(findingB);
     }
     // a third request changes nothing
     expect(await redeliver('ask once more')).toBe('ALREADY_APPLIED');
