@@ -14,7 +14,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
-import { isShownDoneOnly } from './provider-record.js';
+import { isHoldReportedCharged, isShownDoneOnly } from './provider-record.js';
 import { wasRefundReported } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -146,6 +146,9 @@ export async function earlierRequestInTheWay(
         return 'EARLIER_REQUEST_UNDECIDED';
       }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      // G-COM-005-15: a hold Fixora never recorded was reported as charged: a new card could be
+      // charged a second time, whatever became of the item
+      if (await isHoldReportedCharged(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }
   return undefined;

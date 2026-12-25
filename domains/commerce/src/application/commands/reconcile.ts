@@ -30,6 +30,7 @@ import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
   holdReportedSince,
+  isHoldReportedCharged,
   isShownDoneOnly,
   itemsAboutRequest,
   providerReadStanding,
@@ -147,7 +148,8 @@ interface ConfirmReadInput {
 /**
  * CONFIRM of a hold of another amount than asked (G-COM-005-15): the read this person saw showed it
  * gone, so the payment ends and a card may be entered again. The word of a person alone is never
- * enough: without such a read, or when a report told of the hold since, nothing moves. No card was
+ * enough: without such a read, when a report told of the hold since, or when one ever told of a charge
+ * of it, nothing moves. No card was
  * declined, so nothing is announced about the homeowner.
  */
 async function confirmHoldGone(
@@ -161,6 +163,8 @@ async function confirmHoldGone(
   if (holdReference === undefined || read.finding !== 'DECLINED') {
     throw notApplicable('NOTHING_TO_CONFIRM');
   }
+  // the customer may have paid with this hold: whenever that was reported, no newer read answers it
+  if (await isHoldReportedCharged(runtime, tx, intent)) throw notApplicable('CHARGE_REPORTED');
   if (
     await holdReportedSince(runtime, tx, {
       provider: payment.provider,
@@ -483,8 +487,8 @@ export async function reconcilePaymentCommand(
  * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
  * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
  * item that tells of a refund or charge the provider shows as made and nobody recorded
- * (`CONFIRMATION_WAITING`, G-COM-005-13) or shows a hold or a charge whose payment did not move
- * (`REQUEST_STUCK`, FIX-COM-005 box 4). The first is judged first: it names the way out.
+ * (`CONFIRMATION_WAITING`, G-COM-005-13) or shows a hold or a charge whose payment did not move, or a
+ * charge of a hold Fixora never recorded (`REQUEST_STUCK`, FIX-COM-005 box 4). The first is judged first: it names the way out.
  * Staff, two factors within 15 minutes (the route); never the payer, never a member of the payee
  * company.
  * `expected_version` is the item's version (the record that changes).

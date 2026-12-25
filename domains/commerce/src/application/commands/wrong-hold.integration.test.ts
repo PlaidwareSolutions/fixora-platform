@@ -1,18 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import {
-  NEVER_CANCELLED,
-  PROVIDER_OUTCOME_UNKNOWN,
-  PROVIDER_UNAVAILABLE,
-} from '@fixora/platform-adapters';
+import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type StatusAnswer,
-  readClosedCall,
   readPaymentWebhook,
   registerPaymentProviders,
   settleCallFromWebhook,
@@ -23,6 +18,7 @@ import {
   createScriptedPaymentProvider,
   keepLateTestAnswer,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
@@ -154,6 +150,20 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     return of;
   }
 
+  /** The request's own answer was lost, and a report then told of the hold. */
+  async function lostAnswer(): Promise<Asked> {
+    const of = await asked();
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+    await app.providerCalls.advance(of.ask);
+    await report(of);
+    // an open request is first asked about by its own id, which finds nothing
+    fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+    return of;
+  }
+  /** A charge of the hold is reported, as the provider does it: by the hold's reference only. */
+  const charged = (of: Asked, over: Parameters<typeof report>[1] = {}) =>
+    report(of, { subject: 'CAPTURE', joined: false, ...over });
+
   const shows = (
     of: Asked,
     status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
@@ -205,13 +215,17 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       readonly reference?: string;
       readonly amount?: Money | null;
       readonly joined?: boolean;
+      /** What the report is about: the hold, or a charge of it. */
+      readonly subject?: 'AUTHORIZATION' | 'CAPTURE';
+      readonly outcome?: 'CONFIRMED' | 'DECLINED';
     } = {},
   ) {
+    const eventId = `evt_${randomUUID().slice(0, 12)}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID().slice(0, 12)}`,
+      eventId,
       paymentWebhookData({
-        subject: 'AUTHORIZATION',
-        outcome: 'CONFIRMED',
+        subject: over.subject ?? 'AUTHORIZATION',
+        outcome: over.outcome ?? 'CONFIRMED',
         providerReference: over.reference ?? of.hold,
         amount: over.amount === undefined ? wrong(of) : over.amount,
         occurredAt: REPORTED,
@@ -219,6 +233,8 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       }),
     );
     return inTx(async (tx) => {
+      // as the route does: the sweep takes only a report with its receipt
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
       return { ...(await app.providerWebhooks.record(tx, delivery)), delivery };
     });
@@ -502,25 +518,225 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     },
   );
 
-  test('own answer lost: a read kept after the confirmed one, and that shows nothing, keeps a new card away', async () => {
-    // a READ of a colleague that was still on its way when the payment ended
-    const of = await asked();
-    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
-    await app.providerCalls.advance(of.ask);
-    await report(of);
-    fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
-    const read = await look(of, shows(of, 'DECLINED'));
-    await confirm(of, read.id);
-    fake.scripts.getPaymentStatus.script(shows(of, 'PENDING'));
-    await readClosedCall(
-      db(),
-      fake.providers,
-      of.ask.operationId,
-      { correlationId: randomUUID(), cancellation: NEVER_CANCELLED },
-      { holdReference: of.hold },
+  /** A colleague's READ is on its way when `meanwhile` happens; then the provider answers it. */
+  async function readAcross(
+    of: Asked,
+    meanwhile: () => Promise<unknown>,
+    step: ScriptedOutcome<StatusAnswer>,
+  ) {
+    let started: () => void = () => undefined;
+    let answerNow: () => void = () => undefined;
+    const sending = new Promise<void>((done) => (started = done));
+    const gate = new Promise<void>((done) => (answerNow = done));
+    const { gateway, payouts } = fake.providers;
+    const slow = registerPaymentProviders({
+      gateway: Object.freeze({
+        ...gateway,
+        getPaymentStatus: async (...args: Parameters<typeof gateway.getPaymentStatus>) => {
+          if ('providerReference' in args[0]) {
+            started();
+            await gate;
+          }
+          return gateway.getPaymentStatus(...args);
+        },
+      }),
+      payouts,
+    });
+    const result = await reconcile(of, 'READ', { actor: OTHER_STAFF });
+    const outcome = composeFor(db(), world, slow, { outbox }).providerCalls.advance(
+      followUpOf(result),
+      { resolverUserId: OTHER_STAFF },
     );
-    const error = await appRejection(asked(of.job));
-    expect(error.details).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+    await sending;
+    await meanwhile();
+    fake.scripts.getPaymentStatus.script(step);
+    answerNow();
+    return outcome;
+  }
+
+  describe('a colleague’s READ was still on its way when the payment ended', () => {
+    const arrange = async (lost: boolean, step: (of: Asked) => ScriptedOutcome<StatusAnswer>) => {
+      const of = lost ? await lostAnswer() : await wronglyHeld();
+      const read = await look(of, shows(of, 'DECLINED'));
+      // the colleague's question about an open request first asks by its own id, too
+      if (lost) fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+      await readAcross(of, () => confirm(of, read.id), step(of));
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+      return of;
+    };
+
+    test.each([
+      ['failed', true, () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus')],
+      ['shows it still there', true, (of: Asked) => shows(of, 'PENDING')],
+      ['failed', false, () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus')],
+      ['shows it still there', false, (of: Asked) => shows(of, 'PENDING')],
+    ] as const)(
+      'it %s (own answer lost: %s): no new card, and a person has one open item, whose closing lets it through',
+      async (_name, lost, step) => {
+        const of = await arrange(lost, step);
+        expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([
+          'PROVIDER_OUTCOME_UNKNOWN:OPEN',
+        ]);
+        const error = await appRejection(asked(of.job));
+        expect(error.details).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+        // a person looked at the provider and says so
+        await closeItem(of, 'PROVIDER_OUTCOME_UNKNOWN');
+        await expect(asked(of.job)).resolves.toBeDefined();
+      },
+    );
+
+    test('it was asked before the confirmed read: it is older news, so nobody is told and a new card works', async () => {
+      const of = await wronglyHeld();
+      const colleague = async () => {
+        const read = await look(of, shows(of, 'DECLINED'));
+        await confirm(of, read.id);
+      };
+      await readAcross(of, colleague, scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'));
+      expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+      await expect(asked(of.job)).resolves.toBeDefined();
+    });
+
+    test('it shows the hold gone as well: nobody is told and a new card works', async () => {
+      const of = await arrange(true, (it) => shows(it, 'DECLINED'));
+      expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+      await expect(asked(of.job)).resolves.toBeDefined();
+    });
+  });
+
+  describe('the provider reported that the hold was charged', () => {
+    const sweepLater = () =>
+      app.jobs.reconcileProviderFacts({
+        now: new Date(world.now.getTime() + 3_600_000),
+        factBatch: 1000,
+        intentBatch: 1000,
+      });
+    const unmatched = async () =>
+      inTx(async (tx) => {
+        const { rows } = await tx.query<{ readonly count: string }>(
+          "SELECT count(*)::text AS count FROM commerce.reconciliation_items WHERE kind = 'UNMATCHED_CAPTURE'",
+        );
+        return rows[0]?.count;
+      });
+    const told = async (of: Asked) =>
+      (await kindsOf(of)).filter((kind) => kind === 'PROVIDER_ANSWER_CONFLICT:OPEN');
+
+    test.each([
+      ['before the read', false],
+      ['before the read', true],
+      ['after the read', false],
+      ['after the read', true],
+    ] as const)(
+      '%s (own answer lost: %s): the payment cannot end, and the payment has an item that says so',
+      async (when, lost) => {
+        const of = lost ? await lostAnswer() : await wronglyHeld();
+        if (when === 'before the read') await charged(of);
+        let read = await look(of, shows(of, 'DECLINED'));
+        if (when === 'after the read') await charged(of);
+        expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+        expect(await told(of)).toHaveLength(1);
+        // a newer read does not talk the charge away, and the same report again adds no second item
+        if (lost) fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+        read = await look(of, shows(of, 'DECLINED'));
+        await charged(of);
+        expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+        expect(await told(of)).toHaveLength(1);
+        expect((await appRejection(asked(of.job))).code).toBe('COMMERCE_LIVE_PAYMENT_EXISTS');
+        if (lost) return;
+        // the item about the wrong hold stays, so this one may be closed; the sweep opens no new one
+        await closeItem(of, 'PROVIDER_ANSWER_CONFLICT');
+        await sweepLater();
+        expect(await kindsOf(of)).toEqual([
+          'PROVIDER_ANSWER_CONFLICT:RESOLVED',
+          'PROVIDER_FACT_REFUSED:OPEN',
+        ]);
+      },
+    );
+
+    test.each([
+      ['with its amount', {}],
+      ['without an amount', { amount: null }],
+    ] as const)(
+      'after the payment ended, %s: no new card, and the item that says so stays',
+      async (_name, over) => {
+        for (const lost of [false, true]) {
+          const of = lost ? await lostAnswer() : await wronglyHeld();
+          const read = await look(of, shows(of, 'DECLINED'));
+          await confirm(of, read.id);
+          const before = await unmatched();
+          expect(await charged(of, over)).toMatchObject({ disposition: 'HELD' });
+          expect(await told(of)).toHaveLength(1);
+          // the sweep finds it told already: no second item, and none that names no payment
+          await sweepLater();
+          expect(await told(of)).toHaveLength(1);
+          expect(await unmatched()).toBe(before);
+          expect((await appRejection(asked(of.job))).details).toMatchObject({
+            precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+          });
+          const error = await appRejection(closeItem(of, 'PROVIDER_ANSWER_CONFLICT'));
+          expect(error.details).toMatchObject({ reason: 'REQUEST_STUCK' });
+        }
+      },
+    );
+
+    test('its item is closed all the same (as before this rule): the report alone refuses a new card', async () => {
+      const of = await wronglyHeld();
+      const read = await look(of, shows(of, 'DECLINED'));
+      await confirm(of, read.id);
+      await charged(of);
+      const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
+        (i) => i.status === 'OPEN',
+      );
+      if (item === undefined) throw new Error('no open item');
+      // past the command, which refuses it
+      await inTx((tx) =>
+        reconciliationRepository.resolveReconciliationItem(tx, {
+          id: item.id,
+          version: item.version,
+          resolvedByUserId: STAFF,
+          resolvedAt: world.now,
+        }),
+      );
+      expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+      expect((await appRejection(asked(of.job))).details).toMatchObject({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+    });
+
+    test('before Fixora knew the hold: refused all the same, and the sweep names the payment', async () => {
+      const of = await asked();
+      await charged(of);
+      expect(await told(of)).toEqual([]);
+      fake.scripts.authorize.script(answer(of.hold, wrong(of)));
+      await app.providerCalls.advance(of.ask);
+      const read = await look(of, shows(of, 'DECLINED'));
+      expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+      await sweepLater();
+      expect(await told(of)).toHaveLength(1);
+    });
+
+    test('a report that the charge was declined, or about another hold, stops nothing', async () => {
+      const of = await wronglyHeld();
+      await charged(of, { outcome: 'DECLINED', amount: null });
+      await charged(of, { reference: 'pi_somebody_else' });
+      expect(await told(of)).toEqual([]);
+      const read = await look(of, shows(of, 'DECLINED'));
+      await confirm(of, read.id);
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+      expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+      await expect(asked(of.job)).resolves.toBeDefined();
+    });
+  });
+
+  test('own answer lost: a report that names only the hold, since the read, refuses it until a newer read', async () => {
+    const of = await lostAnswer();
+    const old = await look(of, shows(of, 'DECLINED'));
+    // it joins no request: only the hold's reference ties it to this one
+    await report(of, { joined: false });
+    expect(await refused(of, () => confirm(of, old.id))).toBe('REPORT_DISAGREES');
+    fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+    const fresh = await look(of, shows(of, 'DECLINED'));
+    await confirm(of, fresh.id);
+    expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
   });
 
   test('a hold that only a report told of, its own answer lost, ends the same way', async () => {
