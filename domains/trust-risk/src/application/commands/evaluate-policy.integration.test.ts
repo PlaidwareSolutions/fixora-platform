@@ -43,7 +43,11 @@ import {
   walk,
   auditReads,
 } from './application.integration.test-support.js';
-import { type EvaluatePolicyRequest, createEvaluatePolicy } from './evaluate-policy.js';
+import {
+  COMMERCE_RECONCILE_PAYMENTS_POLICIES,
+  type EvaluatePolicyRequest,
+  createEvaluatePolicy,
+} from './evaluate-policy.js';
 import { type Observed, observed, operations } from './operations.test-support.js';
 
 /**
@@ -627,6 +631,26 @@ describe('FIX-RISK-002 EvaluatePolicy against a real PostgreSQL', () => {
     expect(error.code).toBe('RISK_ACTOR_NOT_PERMITTED');
     expect(error.details).toEqual({ operation: 'evaluate', actorType: 'system' });
     expect(await decisionRows(input.operationId)).toEqual([]);
+  });
+
+  test("G-COM-004-11: the payout evaluation's actor may evaluate the payout release policy only; any other is refused, nothing written", async () => {
+    const { policy, declared } = await activePolicy();
+    const seen = observed();
+    const production = createEvaluatePolicy({
+      logger: seen.logger,
+      telemetry: seen.telemetry,
+      declared,
+      serviceVersion: SERVICE_VERSION,
+      audit: capturingAudit().audit,
+    });
+    const input = request(policy, 9, {
+      actor: { type: 'system', id: systemActorId('commerce.reconcile-payments') },
+    });
+    const error = await appRejection(inUnitOfWork(() => production.evaluate(db(), input)));
+    expect(error.code).toBe('RISK_ACTOR_NOT_PERMITTED');
+    expect(error.details).toEqual({ operation: 'evaluate', actorType: 'system' });
+    expect(await decisionRows(input.operationId)).toEqual([]);
+    expect(COMMERCE_RECONCILE_PAYMENTS_POLICIES).toEqual(['commerce.payout-release']);
   });
 
   test('a registered system caller is recorded as the actor; its deny audit input names it (D5)', async () => {
