@@ -1,6 +1,13 @@
 import { AppError } from '@fixora/platform-errors';
 
-import type { Dispute, Payment, Payout, PayoutChange, Refund } from '../aggregates/model.js';
+import type {
+  Dispute,
+  DisputeReport,
+  Payment,
+  Payout,
+  PayoutChange,
+  Refund,
+} from '../aggregates/model.js';
 import { COMMERCE_PAYOUT_NOT_ELIGIBLE } from '../errors/commerce-rule-errors.js';
 import {
   assertThat,
@@ -30,6 +37,7 @@ import {
   sameAsRecorded,
 } from './common.js';
 import { mintChange } from './changes.js';
+import { disputeStands } from './dispute-result.js';
 import { PAYOUT_MACHINE, type PayoutOperation } from './transitions.js';
 
 /**
@@ -68,6 +76,8 @@ export interface PayoutEligibilityFacts {
      * with: not joined to the payment yet, or refused and still with a person (its item is open).
      */
     readonly disputeReported: boolean;
+    /** Every dispute report held for the payment (the ended-dispute amendment, 2026-12-24). */
+    readonly disputeReports: readonly DisputeReport[];
   } | null;
   /** Service Execution's completion fact (`WORK_COMPLETED`), never a work-order state (invariant 4). */
   readonly workCompletion: { readonly completedAt: Date } | 'NOT_COMPLETED' | null;
@@ -156,7 +166,6 @@ export function evaluatePayoutEligibility(
     }
     assertOwnRows(records.refunds, records.payment, operation, 'facts.paymentRecords.refunds');
     assertOwnRows(records.disputes, records.payment, operation, 'facts.paymentRecords.disputes');
-    if (records.payment.state !== 'CAPTURED') reasons.add('PAYMENT_NOT_CAPTURED');
     // a refund changes what the share should be, and its apportionment is undecided (OD-W6-06)
     if (records.refunds.length > 0) reasons.add('REFUND_RECORDED');
     assertThat(
@@ -165,7 +174,20 @@ export function evaluatePayoutEligibility(
       'facts.paymentRecords.disputeReported',
       'a boolean',
     );
-    if (records.disputes.length > 0 || records.disputeReported) reasons.add('DISPUTE_RECORDED');
+    assertThat(
+      Array.isArray(records.disputeReports),
+      operation,
+      'facts.paymentRecords.disputeReports',
+      'a list',
+    );
+    // amendment 2026-12-24 (test money): a dispute the homeowner lost refuses nothing, and its
+    // payment, still `DISPUTED`, counts as captured. `disputeReports` holds every report that
+    // `disputeReported` counts, which is also true for a later report kept with the dispute
+    const stands = disputeStands(records.payment, records.disputes, records.disputeReports);
+    if (records.payment.state !== 'CAPTURED' && !stands) reasons.add('PAYMENT_NOT_CAPTURED');
+    if ((records.disputes.length > 0 || records.disputeReported) && !stands) {
+      reasons.add('DISPUTE_RECORDED');
+    }
   }
 
   const completion = facts.workCompletion;

@@ -1729,9 +1729,15 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
           reason: 'TEST_REASON_A',
         });
         expect(audit[0]?.request_id).not.toBeNull();
-        // section 9 names no event for a cancelled work order (OD-SVC-004-01)
-        const outbox = (text: string) => JSON.parse(text) as { outbox: unknown[] };
-        expect(outbox(await fingerprint(r)).outbox).toEqual(outbox(before).outbox);
+        // G-COM-004-1 step 1: the close announces the cancellation, once, and nothing else
+        const outbox = (text: string) => (JSON.parse(text) as { outbox: unknown[] }).outbox;
+        expect(outbox(await fingerprint(r))).toEqual([
+          ...outbox(before),
+          {
+            event_type: 'fixora.service_execution.work_order_cancelled',
+            aggregate_id: r.workOrderId,
+          },
+        ]);
         const lists = await sql<{ n: string }>(
           "SELECT count(*)::text AS n FROM platform.audit_events WHERE actor_id = $1 AND action = 'work-order.ended-assignment.list'",
           [person('staff').userId],

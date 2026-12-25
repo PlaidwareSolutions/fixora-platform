@@ -1,0 +1,1925 @@
+{
+  "about": "The gates and placeholders the release gate check knows (FIX-PROD-007, scripts/README.md section release-gates). A change that adds, lifts or edits one updates this file and the checklist together. No values here: a site is a file with a code line or a setting name.",
+  "entries": [
+    {
+      "id": "PM-01",
+      "class": "permanent",
+      "title": "An injected AI provider is refused in Production",
+      "why": "Outline section 5: a test seam, closed for good.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/bootstrap.ts",
+          "text": "if (context.environment === 'production') {"
+        },
+        {
+          "file": "apps/ai-worker/src/bootstrap.ts",
+          "text": "throw new TypeError('fixora-ai-worker: an injected AI provider is refused in production');"
+        }
+      ]
+    },
+    {
+      "id": "PM-02",
+      "class": "permanent",
+      "title": "The controlled real-provider run is refused in Production",
+      "why": "Outline section 5: a one-request test run, closed for good.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/controlled-run.ts",
+          "text": "if (appEnv === undefined || appEnv === '' || appEnv === 'production') {"
+        },
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/controlled-run.ts",
+          "text": "throw new RealRunRefusal('REAL_RUN_PRODUCTION_REFUSED');"
+        }
+      ]
+    },
+    {
+      "id": "RG-01",
+      "class": "gate",
+      "title": "Production does not exist: no project, no region, no budget",
+      "who": "Owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-1; OD-W11-03. The tools refuse to apply a Production configuration with an unset ID, region or budget.",
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "workspace.*"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "project.id"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "environment.id"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "budget"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].region"
+        }
+      ]
+    },
+    {
+      "id": "RG-02",
+      "class": "gate",
+      "title": "Production backups are not decided",
+      "who": "Owner, with counsel on deleted data",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-W11-05, H-8. No real file may be stored before the protection is chosen.",
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "recovery.*"
+        }
+      ]
+    },
+    {
+      "id": "RG-03",
+      "class": "gate",
+      "title": "No product domain and no public addresses",
+      "who": "Owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-W11-04, H-3. Every host name is unset.",
+      "settings": [
+        {
+          "file": "deploy/cloudflare/production.json",
+          "path": "zone.*"
+        },
+        {
+          "file": "deploy/cloudflare/production.json",
+          "path": "hosts.*"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].customDomains"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.PORT"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.PUBLIC_API_BASE_URL"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[contractor-web].variables.PUBLIC_TECHNICIAN_APP_ORIGIN"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].variables.API_CORS_ALLOWED_ORIGINS"
+        }
+      ]
+    },
+    {
+      "id": "RG-04",
+      "class": "gate",
+      "title": "No Production file storage and no storage keys",
+      "who": "Owner; engineering for the narrower key",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-W11-03, H-12, TM-I-03.",
+      "settings": [
+        {
+          "file": "deploy/cloudflare/r2/production.json",
+          "path": "account.id"
+        },
+        {
+          "file": "deploy/cloudflare/r2/production.json",
+          "path": "bucket.locationHint"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.R2_*"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.STORAGE_SIGNED_URL_TTL_SECONDS"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.PUBLIC_STORAGE_ORIGIN"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].sealedVariables.R2_*"
+        }
+      ]
+    },
+    {
+      "id": "RG-05",
+      "class": "gate",
+      "title": "The public edge protection does not cover Production",
+      "who": "Owner (thresholds); engineering (change)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "G-DEP-003-1; the open thresholds are OD-SEC-002-01 to -15.",
+      "code": [
+        {
+          "file": "platform/security/src/edge-baseline.ts",
+          "text": "export const EDGE_ENVIRONMENTS = Object.freeze(['development', 'staging'] as const);"
+        },
+        {
+          "file": "platform/security/src/edge-validate.ts",
+          "text": "`only ${EDGE_ENVIRONMENTS.join(' and ')}, each once; production is FIX-DEP-003's and the owner's`,"
+        }
+      ],
+      "settings": [
+        {
+          "file": "platform/security/edge/baseline.json",
+          "path": "environments"
+        },
+        {
+          "file": "platform/security/edge/baseline.json",
+          "path": "unresolved.*"
+        }
+      ]
+    },
+    {
+      "id": "RG-06",
+      "class": "gate",
+      "title": "The restore drill refuses Production",
+      "who": "Engineering, after RG-01 and RG-02",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-1; FIX-PROD-001 runs the first Production restore.",
+      "code": [
+        {
+          "file": "scripts/recovery/restore-drill-rules.mjs",
+          "text": "export const DRILL_ENVIRONMENTS = Object.freeze(['development', 'staging']);"
+        },
+        {
+          "file": "scripts/recovery/restore-drill-rules.mjs",
+          "text": "export const REFUSED_ENVIRONMENTS = Object.freeze(['production']);"
+        }
+      ]
+    },
+    {
+      "id": "RG-07",
+      "class": "gate",
+      "title": "The audited staff script and staff sign-in tool have no Production target",
+      "who": "Engineering, after RG-01",
+      "stage": "unpaid beta and paid pilot",
+      "why": "G-PROD-006-1.",
+      "code": [
+        {
+          "file": "scripts/staff/staff-call.mjs",
+          "text": "export const ENVIRONMENTS = Object.freeze(['development', 'staging']);"
+        },
+        {
+          "file": "scripts/staff/staff-sign-in.mjs",
+          "text": "export const ENVIRONMENTS = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
+      "id": "RG-08",
+      "class": "gate",
+      "title": "No approved Production release",
+      "who": "Owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "FIX-DEP-008; OD-W11-15 names who approves a release.",
+      "settings": [
+        {
+          "file": "deploy/railway/promotions/production",
+          "path": "approval"
+        }
+      ]
+    },
+    {
+      "id": "RG-09",
+      "class": "gate",
+      "title": "No live sign-in service",
+      "who": "Owner (live environment, terms, keys)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-8, H-15. A Production process must use the live environment of the provider.",
+      "code": [
+        {
+          "file": "platform/auth-stytch/src/config.ts",
+          "text": "if (appEnv === 'production' && environment === 'test') {"
+        },
+        {
+          "file": "platform/auth-stytch/src/config.ts",
+          "text": "message: 'must be live when APP_ENV is production',"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[homeowner-web].variables.PUBLIC_AUTH_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[technician-web].variables.PUBLIC_AUTH_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[contractor-web].variables.PUBLIC_AUTH_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].variables.AUTH_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].sealedVariables.STYTCH_*"
+        }
+      ]
+    },
+    {
+      "id": "RG-10",
+      "class": "gate",
+      "title": "The staff applications are not open for real data",
+      "who": "Owner (staff addresses, access list, support contact); engineering (live proof)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-14, H-16, ADR-0015 rule R-1, OD-W8-13.",
+      "code": [
+        {
+          "file": "apps/management/src/components/common/not-for-real-data.tsx",
+          "text": "not done yet (rule R-1). Placeholder text, not for release."
+        },
+        {
+          "file": "apps/management/src/components/management-home.tsx",
+          "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
+        },
+        {
+          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
+          "text": "routes and the staff session transport is not decided (rule R-1). Placeholder text, not for"
+        },
+        {
+          "file": "packages/staff-shell/src/second-factor.tsx",
+          "text": "(support path). Who to contact: a placeholder, not for release."
+        },
+        {
+          "file": "packages/staff-shell/src/state-view.tsx",
+          "text": "<p className=\"notice\">Who to contact: a placeholder, not for release.</p>"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[operations-web].variables.PUBLIC_AUTH_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[management-web].variables.PUBLIC_AUTH_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.STAFF_*"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.REDIS_URL"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[operations-web].sealedVariables.STYTCH_*"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[management-web].sealedVariables.STYTCH_*"
+        }
+      ]
+    },
+    {
+      "id": "RG-11",
+      "class": "gate",
+      "title": "Diagnosis safety values, questions and wording are placeholders",
+      "who": "Counsel and the owner; engineering records them",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-3, R-11; OD-W2-03, -04, -05, -07. A release composition refuses them when the process starts.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/bootstrap.ts",
+          "text": "release: config.runtime.APP_ENV === 'production',"
+        },
+        {
+          "file": "apps/api/src/composition/diagnosis.ts",
+          "text": "release: deps.environment === 'production',"
+        },
+        {
+          "file": "apps/homeowner/src/components/capture/capture-views.tsx",
+          "text": "if (status !== 'NOT_FOR_RELEASE') return null;",
+          "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/capture/capture-views.tsx",
+          "text": "<p data-testid=\"not-for-release\" className=\"state\" role=\"note\">"
+        },
+        {
+          "file": "apps/homeowner/src/components/capture/capture-views.tsx",
+          "text": "The consent, people and guidance wording on this page is placeholder text and is not for"
+        },
+        {
+          "file": "apps/homeowner/src/components/diagnose/diagnose-views.tsx",
+          "text": "if (status !== 'NOT_FOR_RELEASE') return null;",
+          "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/diagnose/diagnose-views.tsx",
+          "text": "<p data-testid=\"not-for-release\" className=\"state\" role=\"note\">"
+        },
+        {
+          "file": "apps/homeowner/src/components/diagnose/diagnose-views.tsx",
+          "text": "The questions and sentences on this page are placeholders and are not for release. The real"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/queries/dto.ts",
+          "text": "readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';",
+          "count": 2,
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "placeholderGovernance,",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "const governance = options.governance ?? placeholderGovernance();"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "if (options.release === true) {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "assertReleaseSettings(governance.settings);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "assertReleaseMediaLimits(governance.mediaLimits);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "assertReleaseIntakeQuestions(governance.intakeQuestions);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "assertReleaseCaptureWording(governance.captureWording);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "assertReleaseStatusWording(governance.statusWording);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "assertReleaseResultWording(governance.resultWording);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "release: options.release === true,",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "const PLACEHOLDER_RECOMMENDATION_CODE = 'RECOMMENDATION_CODE_PLACEHOLDER_NOT_FOR_RELEASE';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "const PLACEHOLDER_GUIDANCE_ID = 'SAFETY_GUIDANCE_PLACEHOLDER_NOT_FOR_RELEASE';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "export function assertReleaseSettings(settings: DiagnosisSettings): void {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "'assertReleaseSettings: maxEvidenceReturns is the OD-DIAG-003-01 placeholder and is not for release',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "'assertReleaseSettings: approvedSafetyGuidance is empty or holds the placeholder reference and is not for release (OD-W2-04, counsel)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "'assertReleaseSettings: approvedRecommendationCodes holds the placeholder code and is not for release',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "export function placeholderGovernance(): DiagnosisGovernance {"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "export function assertReleaseMediaLimits(limits: MediaLimits | null): void {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "'assertReleaseMediaLimits: the media limits are the OD-W2-02 placeholder and are not for release',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "const base = placeholderGovernance();"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "return Object.freeze({ ...placeholderGovernance(), mediaLimits: limits });"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "export type CaptureReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "const PLACEHOLDER_SET_ID = 'capture-placeholder-not-for-release';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by counsel (OD-W2-07).`;"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "release_status: 'NOT_FOR_RELEASE' as const,"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "if (s.release_status !== 'NOT_FOR_RELEASE' && s.release_status !== 'GOVERNED') {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "export function assertReleaseCaptureWording(set: CaptureWording | undefined): void {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "'assertReleaseCaptureWording: no governed capture wording was supplied and the placeholder is not for release (OD-W2-07)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
+          "text": "'assertReleaseCaptureWording: the capture wording is marked not for release (OD-W2-07)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "export type IntakeReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "const PLACEHOLDER_SET_ID = 'intake-placeholder-not-for-release';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by ${decision}.`;"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "release_status: 'NOT_FOR_RELEASE' as const,"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "if (s.release_status !== 'NOT_FOR_RELEASE' && s.release_status !== 'GOVERNED') {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "export function assertReleaseIntakeQuestions(set: IntakeQuestionSet | undefined): void {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "'assertReleaseIntakeQuestions: no governed intake question set was supplied and the placeholder is not for release (OD-W2-03, OD-W2-04)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
+          "text": "'assertReleaseIntakeQuestions: the intake question set is marked not for release (OD-W2-03, OD-W2-04)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "export type ResultReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "const PLACEHOLDER_SET_ID = 'result-placeholder-not-for-release';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-04, OD-W2-07).`;"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "release_status: 'NOT_FOR_RELEASE' as const,"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "if (s.release_status !== 'NOT_FOR_RELEASE' && s.release_status !== 'GOVERNED') {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "export function assertReleaseResultWording(set: ResultWording | undefined): void {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "'assertReleaseResultWording: no governed result wording was supplied and the placeholder is not for release (OD-W2-04, OD-W2-07)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
+          "text": "'assertReleaseResultWording: the result wording is marked not for release (OD-W2-04, OD-W2-07)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "export type StatusReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "const PLACEHOLDER_SET_ID = 'status-placeholder-not-for-release';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-05, OD-W2-07).`;"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "release_status: 'NOT_FOR_RELEASE' as const,"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "if (s.release_status !== 'NOT_FOR_RELEASE' && s.release_status !== 'GOVERNED') {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "export function assertReleaseStatusWording(set: StatusWording | undefined): void {",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "'assertReleaseStatusWording: no governed status wording was supplied and the placeholder is not for release (OD-W2-05)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
+          "text": "'assertReleaseStatusWording: the status wording is marked not for release (OD-W2-05)',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/reviewer-result-commands.ts",
+          "text": "throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/reviewer-result-commands.ts",
+          "text": "if (runtime.release) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/worker-commands.ts",
+          "text": "throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/worker-commands.ts",
+          "text": "if (hasScope && runtime.release) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);",
+          "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/safety-operations.ts",
+          "text": "throw new AppError(DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED);",
+          "support": true
+        }
+      ]
+    },
+    {
+      "id": "RG-12",
+      "class": "gate",
+      "title": "The real AI provider is refused in Production",
+      "who": "Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
+          "text": "export const PRODUCTION_PROVIDER_TERMS_SIGNED = false;"
+        },
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
+          "text": "termsSigned: boolean = PRODUCTION_PROVIDER_TERMS_SIGNED,",
+          "support": true
+        },
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
+          "text": "if (appEnv === 'production' && !termsSigned) {"
+        },
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
+          "text": "'is refused in production until the signed vendor terms are recorded (OD-W2-09, ADR-0016)',"
+        },
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/index.ts",
+          "text": "PRODUCTION_PROVIDER_TERMS_SIGNED,",
+          "support": true
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-ai-worker].variables.DIAGNOSIS_AI_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-ai-worker].sealedVariables.DIAGNOSIS_ANTHROPIC_API_KEY"
+        }
+      ]
+    },
+    {
+      "id": "RG-13",
+      "class": "gate",
+      "title": "Photo and video processing is refused in Production",
+      "who": "Owner; engineering (confinement of the media tool)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-4, TM-I-04, beta entry item 19.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/media/processing-config.ts",
+          "text": "if (input.environment === 'production') {"
+        },
+        {
+          "file": "apps/ai-worker/src/media/processing-config.ts",
+          "text": "'must not be on in production: Production is unchanged (founder round 20 D-3); a Production activation is a later, reviewed change',"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-ai-worker].variables.DIAGNOSIS_PROCESSING"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.DIAGNOSIS_PROCESSING_*"
+        }
+      ]
+    },
+    {
+      "id": "RG-14",
+      "class": "gate",
+      "title": "Automatic matching is refused in Production",
+      "who": "Owner",
+      "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
+      "why": "R-5. Staff match jobs by hand without it; the owner says whether the pilot needs it (OD-W11-13).",
+      "code": [
+        {
+          "file": "apps/worker/src/fulfillment-config.ts",
+          "text": "'Whether the worker matches booked requests and offers them by itself (true) or leaves matching to staff (false, the default); refused as true in production',"
+        },
+        {
+          "file": "apps/worker/src/fulfillment-config.ts",
+          "text": "if (enabled && environment === 'production') {"
+        },
+        {
+          "file": "apps/worker/src/fulfillment-config.ts",
+          "text": "'automatic matching is not switched on in production by a variable (FIX-FUL-009 D-2); leave it unset or false',"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-worker].variables.FULFILLMENT_MATCHING_ENABLED"
+        }
+      ]
+    },
+    {
+      "id": "RG-15",
+      "class": "gate",
+      "title": "The contractor agreement is not available in Production",
+      "who": "Counsel",
+      "stage": "paid pilot",
+      "why": "R-6; OD-W3-01, FD-05.",
+      "code": [
+        {
+          "file": "apps/api/src/composition/supply.ts",
+          "text": "return appEnv === 'production' ? null : INTERIM_AGREEMENT_VERSION;"
+        }
+      ]
+    },
+    {
+      "id": "RG-16",
+      "class": "gate",
+      "title": "Background checks refuse everywhere",
+      "who": "Owner (vendor); counsel; engineering (adapter)",
+      "stage": "paid pilot",
+      "why": "R-7; OD-W3-04, FD-08.",
+      "code": [
+        {
+          "file": "apps/api/src/composition/supply.ts",
+          "text": "refusingBackgroundCheckPort,",
+          "support": true
+        },
+        {
+          "file": "apps/api/src/composition/supply.ts",
+          "text": "backgroundCheck: refusingBackgroundCheckPort,"
+        },
+        {
+          "file": "domains/marketplace-supply/src/application/ports/background-check.ts",
+          "text": "export const refusingBackgroundCheckPort: BackgroundCheckPort = Object.freeze({"
+        },
+        {
+          "file": "domains/marketplace-supply/src/contracts/application.ts",
+          "text": "refusingBackgroundCheckPort,",
+          "support": true
+        }
+      ]
+    },
+    {
+      "id": "RG-17",
+      "class": "gate",
+      "title": "Job sign-off, problem and feedback wording is interim",
+      "who": "Counsel",
+      "stage": "paid pilot",
+      "why": "R-9; OD-W7-13.",
+      "code": [
+        {
+          "file": "apps/api/src/composition/service-execution.ts",
+          "text": "return appEnv === 'production' ? null : INTERIM_SIGNOFF_STATEMENT_VERSION;"
+        },
+        {
+          "file": "apps/homeowner/src/lib/service-work/completion-actions.ts",
+          "text": "return appEnv === 'development' || appEnv === 'staging';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/service-work/completion-actions.ts",
+          "text": "notForRelease: 'Placeholder text, not for release.',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/service-work/feedback.ts",
+          "text": "notForRelease: 'Placeholder text, not for release.',"
+        },
+        {
+          "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
+          "text": "\"OD-W7-13: the homeowner's sign-off statement is interim wording pending counsel review; a composition that serves no statement version refuses every homeowner sign-off. The person path of OD-W5-09 is unchanged.\","
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/homeowner-commands.ts",
+          "text": "if (statementVersion === null) throw new AppError(SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED);",
+          "support": true
+        }
+      ]
+    },
+    {
+      "id": "RG-18",
+      "class": "gate",
+      "title": "Warranty and maintenance screens are closed: interim wording",
+      "who": "Counsel",
+      "stage": "paid pilot",
+      "why": "R-10; FD-13.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/lib/records/release.ts",
+          "text": "return appEnv === 'development' || appEnv === 'staging';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/records/words.ts",
+          "text": "export const INTERIM_LABEL = 'INTERIM — pending counsel review';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/records/words.ts",
+          "text": "'The words on this page are interim and are shown in test environments only. They are not for release.',"
+        }
+      ]
+    },
+    {
+      "id": "RG-19",
+      "class": "gate",
+      "title": "No approved terms of service, privacy or waitlist wording",
+      "who": "Counsel",
+      "stage": "unpaid beta and paid pilot",
+      "why": "H-22; OD-ID-001-01, FD-14 F-1.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/app/onboarding/terms/page.tsx",
+          "text": "<strong>Placeholder — not for release.</strong> The terms of service are being prepared."
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "NOT_FOR_RELEASE,",
+          "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "<p>{NOT_FOR_RELEASE}</p>",
+          "count": 4
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "<p data-testid=\"not-for-release\">{NOT_FOR_RELEASE}</p>"
+        },
+        {
+          "file": "apps/homeowner/src/lib/onboarding-property/waitlist-copy.ts",
+          "text": "export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-0-not-for-release';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/onboarding-property/waitlist-copy.ts",
+          "text": "'Placeholder wording, not for release; for counsel review under FD-14 F-1.';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/onboarding.ts",
+          "text": "version: 'placeholder-0-not-for-release',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "export const NOT_FOR_RELEASE = 'Placeholder text, not for release.';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "purpose: 'Placeholder purpose for photos and video. The approved wording replaces it.',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "purpose: 'Placeholder purpose for audio narration. The approved wording replaces it.',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "'Placeholder purpose for AI training and evaluation. The approved wording replaces it.',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "purpose: 'Placeholder purpose for marketing messages. The approved wording replaces it.',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "purpose: 'Placeholder purpose for the waitlist. The approved wording replaces it.',"
+        }
+      ]
+    },
+    {
+      "id": "RG-20",
+      "class": "gate",
+      "title": "The homeowner support page has no contact",
+      "who": "Owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "FD-15, OD-W11-09.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/app/support/page.tsx",
+          "text": "<strong>Placeholder — not for release.</strong> Support contact details are being set up. If"
+        }
+      ]
+    },
+    {
+      "id": "RG-21",
+      "class": "gate",
+      "title": "No real payment is possible",
+      "who": "Owner (live account, keys); CPA and counsel",
+      "stage": "paid pilot",
+      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/lib/payment/entry.ts",
+          "text": "return appEnv === 'production' ? 'unavailable' : 'ask';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/payment/entry.ts",
+          "text": "return appEnv === 'development' ? 'fixture' : 'unavailable';"
+        },
+        {
+          "file": "platform/payments-stripe/src/config.ts",
+          "text": "export const LIVE_KEY_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze([]);"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.PAYMENT_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].sealedVariables.PAYMENT_*"
+        }
+      ]
+    },
+    {
+      "id": "RG-22",
+      "class": "gate",
+      "title": "Paying contractors is switched off",
+      "who": "Owner; CPA and counsel",
+      "stage": "paid pilot",
+      "why": "R-15; OD-W6-07, OD-W6-11.",
+      "code": [
+        {
+          "file": "platform/payments-stripe/src/compose.ts",
+          "text": "export const DEPLOYED_PAYEE_ONBOARDING: StripePayeeOnboarding | null = null;"
+        },
+        {
+          "file": "platform/payments-stripe/src/compose.ts",
+          "text": "export const DEPLOYED_PAYOUTS: 'withheld' | 'enabled' = 'withheld';"
+        }
+      ]
+    },
+    {
+      "id": "RG-23",
+      "class": "gate",
+      "title": "Price, payment and scope-change wording is placeholder text",
+      "who": "Counsel",
+      "stage": "paid pilot",
+      "why": "OD-W6-12.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
+          "text": "import { NOT_FOR_RELEASE, type Offer, STATUS_COPY, copyKey } from '../../lib/payment/status';",
+          "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
+          "text": "<p role=\"note\" data-testid=\"payment-not-for-release\">"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
+          "text": "{NOT_FOR_RELEASE}"
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
+          "text": "export const DECISION_NOT_FOR_RELEASE = 'Placeholder text, not for release.';"
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
+          "text": "<p data-testid=\"not-for-release\" role=\"note\">",
+          "count": 2
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
+          "text": "{DECISION_NOT_FOR_RELEASE}",
+          "count": 2
+        },
+        {
+          "file": "apps/homeowner/src/lib/payment/status.ts",
+          "text": "export const NOT_FOR_RELEASE = 'Placeholder payment wording, not for release (OD-W6-12).';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/payment/status.ts",
+          "text": "return appEnv === 'development' || appEnv === 'staging';"
+        },
+        {
+          "file": "apps/technician/src/components/price-fields.tsx",
+          "text": "PRICE_NOT_FOR_RELEASE,",
+          "support": true
+        },
+        {
+          "file": "apps/technician/src/components/price-fields.tsx",
+          "text": "<strong>{PRICE_NOT_FOR_RELEASE}</strong>"
+        },
+        {
+          "file": "apps/technician/src/components/price-fields.tsx",
+          "text": "<NotForRelease testId={`${testId}-not-for-release`} />"
+        },
+        {
+          "file": "apps/technician/src/components/price-fields.tsx",
+          "text": "<NotForRelease testId={`${idPrefix}-price-not-for-release`} />"
+        },
+        {
+          "file": "apps/technician/src/components/scope-change.tsx",
+          "text": "{refusedPrice(settled) ? <NotForRelease testId=\"change-refused-not-for-release\" /> : null}"
+        },
+        {
+          "file": "apps/technician/src/components/scope-change.tsx",
+          "text": "<NotForRelease testId=\"change-confirm-not-for-release\" />"
+        },
+        {
+          "file": "apps/technician/src/components/scope.tsx",
+          "text": "{refusedPrice(settled) ? <NotForRelease testId=\"scope-refused-not-for-release\" /> : null}"
+        },
+        {
+          "file": "apps/technician/src/components/scope.tsx",
+          "text": "<NotForRelease testId=\"scope-confirm-not-for-release\" />"
+        },
+        {
+          "file": "apps/technician/src/lib/price-entry.ts",
+          "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
+        }
+      ]
+    },
+    {
+      "id": "RG-24",
+      "class": "gate",
+      "title": "No amount set above which a second person approves money",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "OD-W8-04, OD-W11-11.",
+      "code": [
+        {
+          "file": "domains/operations/src/domain/state-machines/separation-of-duties.ts",
+          "text": "export const MONEY_SECOND_PERSON_AMOUNT = null;"
+        }
+      ]
+    },
+    {
+      "id": "RG-25",
+      "class": "gate",
+      "title": "Email is switched off",
+      "who": "Counsel (wording and consent); owner (keys)",
+      "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
+      "why": "R-13; OD-W7-12, -13, -15. Notices stay in the app without it; the owner says whether the pilot needs it.",
+      "code": [
+        {
+          "file": "domains/engagement/src/domain/value-objects/email-switch.ts",
+          "text": "export const EMAIL_SWITCH_ON: EmailSwitchOn | null = null;"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].variables.EMAIL_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].sealedVariables.EMAIL_*"
+        }
+      ]
+    },
+    {
+      "id": "RG-26",
+      "class": "gate",
+      "title": "Marketing messages are switched off",
+      "who": "Counsel; owner",
+      "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
+      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it.",
+      "code": [
+        {
+          "file": "apps/worker/src/growth-composition.ts",
+          "text": "const refusingRegion: GrowthPorts['region'] = Object.freeze({"
+        },
+        {
+          "file": "apps/worker/src/growth-composition.ts",
+          "text": "const refusingStaffGrants: GrowthPorts['staffGrants'] = Object.freeze({"
+        },
+        {
+          "file": "apps/worker/src/growth-composition.ts",
+          "text": "region: options.fixtures?.region ?? refusingRegion,"
+        },
+        {
+          "file": "apps/worker/src/growth-composition.ts",
+          "text": "staffGrants: refusingStaffGrants,"
+        },
+        {
+          "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
+          "text": "export const PROMOTIONAL_SWITCH_ON: PromotionalSwitchOn | null = null;"
+        },
+        {
+          "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
+          "text": "export const UNSUBSCRIBE_FOOTER_WORDING: string | null = null;"
+        },
+        {
+          "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
+          "text": "'Interim wording, not for production (OD-W9-22). To stop marketing messages, open this link:';"
+        }
+      ]
+    },
+    {
+      "id": "RG-27",
+      "class": "gate",
+      "title": "Technician location sharing and arrival estimates are undecided",
+      "who": "Owner, with counsel",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-W4-05, OD-W4-06: to be asked again before the beta.",
+      "code": [
+        {
+          "file": "domains/marketplace-fulfillment/src/application/commands/deferred.ts",
+          "text": "export const ETA_SOURCE: UnresolvedValue = unresolved('OD-W4-06');"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/domain/value-objects/decisions.ts",
+          "text": "export const LOCATION_CAPTURE_DECIDED = false as boolean;"
+        }
+      ]
+    },
+    {
+      "id": "RG-28",
+      "class": "gate",
+      "title": "The staff override of a matching rule is not authorized",
+      "who": "Owner",
+      "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
+      "why": "The path is closed in code; staff use the ordinary path.",
+      "code": [
+        {
+          "file": "domains/marketplace-fulfillment/src/domain/state-machines/override-path.ts",
+          "text": "export const OVERRIDE_PATH_AUTHORIZED = false as boolean;"
+        }
+      ]
+    },
+    {
+      "id": "RG-29",
+      "class": "gate",
+      "title": "What a homeowner may see about the technician is not decided",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "OD-W4-09. The list is empty, so nothing is shown.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/lib/tracking/technician.ts",
+          "text": "export const TECHNICIAN_FIELDS: readonly TechnicianField[] = Object.freeze([]);"
+        }
+      ]
+    },
+    {
+      "id": "RG-30",
+      "class": "gate",
+      "title": "No automatic process may confirm a contact address",
+      "who": "Owner",
+      "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
+      "why": "OD-ID-008-01.",
+      "code": [
+        {
+          "file": "domains/customer-identity/src/application/commands/contact-addresses.ts",
+          "text": "export const VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);"
+        }
+      ]
+    },
+    {
+      "id": "RG-31",
+      "class": "gate",
+      "title": "How long records are kept is undecided for many record types",
+      "who": "Counsel, with the CPA; owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "FD-14; OD-W3-09, OD-W5-11, OD-W6-14, OD-W7-14, OD-W8-12, OD-FUL-RET-01, OD-SUP-RET-01. Records are kept until decided.",
+      "code": [
+        {
+          "file": "domains/commerce/src/application/commands/erasure-held-report.ts",
+          "text": "readonly status: 'deferred';",
+          "support": true
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "readonly status: 'deferred';",
+          "support": true
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "status: 'deferred',",
+          "count": 20
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "status: 'deferred' as const,",
+          "count": 7
+        }
+      ]
+    },
+    {
+      "id": "RG-32",
+      "class": "gate",
+      "title": "Account and media erasure is switched off",
+      "who": "Owner, after counsel; engineering",
+      "stage": "unpaid beta and paid pilot",
+      "why": "R-12, H-11; the steps are in the account-erasure runbook.",
+      "code": [
+        {
+          "file": "domains/customer-identity/src/application/commands/account-deletion-workflow.ts",
+          "text": "export const ACCOUNT_DELETION_DELAY: UnresolvedValue = unresolved(DELETION_TIMING_DECISION);"
+        },
+        {
+          "file": "domains/customer-identity/src/application/ports/retention-holds.ts",
+          "text": "export const UNRESOLVED_RETENTION_HOLDS: RetentionHoldPort = Object.freeze({"
+        },
+        {
+          "file": "domains/customer-identity/src/contracts/application.ts",
+          "text": "UNRESOLVED_RETENTION_HOLDS,",
+          "support": true
+        },
+        {
+          "file": "domains/home-intelligence/src/application/commands/waitlist-commands.ts",
+          "text": "export const REMOVE_USER_WAITLIST_ENTRIES_KEYS: readonly string[] = Object.freeze([]);",
+          "support": true
+        }
+      ]
+    },
+    {
+      "id": "RG-33",
+      "class": "gate",
+      "title": "Reminder and stale-work times are not set",
+      "who": "Owner",
+      "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
+      "why": "OD-W4-07, OD-W4-10, OD-W5-06, OD-W5-09. Nothing expires or reminds by itself.",
+      "code": [
+        {
+          "file": "domains/marketplace-fulfillment/src/application/commands/deferred.ts",
+          "text": "export const UNFULFILLED_AFTER: UnresolvedValue = unresolved('OD-W4-10');"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/application/commands/deferred.ts",
+          "text": "export const REMINDER_LEAD: UnresolvedValue = unresolved('OD-W4-07');"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/deferred.ts",
+          "text": "export const STALE_SCOPE_CHANGE_AFTER: UnresolvedValue = unresolved('OD-W5-06');"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/deferred.ts",
+          "text": "export const SIGNOFF_REMINDER_AFTER: UnresolvedValue = unresolved('OD-W5-09');"
+        }
+      ]
+    },
+    {
+      "id": "RG-34",
+      "class": "gate",
+      "title": "Every AI model switch is refused, the first one included",
+      "who": "Engineering",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-DIAG-011-01, decided in founder round 34 and not built (hand-off H-2 of FIX-DIAG-011); ADR-0016. A database trigger repeats the refusal.",
+      "code": [
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/ai-rollout-commands.ts",
+          "text": "if (change.modelSwitch) throw new AppError(DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED);"
+        }
+      ]
+    },
+    {
+      "id": "RG-35",
+      "class": "gate",
+      "title": "Recording the result of a job is refused",
+      "who": "Engineering",
+      "stage": "paid pilot",
+      "why": "OD-SVC-002-02, decided 2026-12-24 and not built. The API passes no outcome codes, so the domain falls back to a list that holds none. Closing a job does not need a result. The check watches the fallback line, so it stays open after the results are built: whoever builds them updates this entry by hand.",
+      "code": [
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,"
+        },
+        {
+          "file": "domains/service-execution/src/application/ports/governed-configuration.ts",
+          "text": "export const UNCONFIGURED: ServiceOutcomeCodesPort = Object.freeze({",
+          "support": true
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "UNCONFIGURED,",
+          "support": true
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };",
+          "support": true
+        }
+      ]
+    },
+    {
+      "id": "PR-01",
+      "class": "protection",
+      "title": "A Production process refuses to start on a database ahead of its build",
+      "why": "FIX-DEP-008 D-3.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/bootstrap.ts",
+          "text": "refuseAhead: config.runtime.APP_ENV === 'production',"
+        },
+        {
+          "file": "apps/api/src/bootstrap.ts",
+          "text": "refuseAhead: config.runtime.APP_ENV === 'production',"
+        },
+        {
+          "file": "apps/worker/src/bootstrap.ts",
+          "text": "refuseAhead: config.runtime.APP_ENV === 'production',"
+        }
+      ]
+    },
+    {
+      "id": "PR-02",
+      "class": "protection",
+      "title": "Production migrations need the separate migration login",
+      "why": "FIX-DEP-008 D-2.",
+      "code": [
+        {
+          "file": "platform/database/src/cli.ts",
+          "text": "' print the two Production logins and their grants (FIX-DEP-008); connects to nothing',"
+        },
+        {
+          "file": "platform/database/src/cli.ts",
+          "text": "io.stdout('-- FIX-DEP-008 D-2: the Production migration and application logins.');"
+        },
+        {
+          "file": "platform/database/src/cli.ts",
+          "text": "'-- Run once, as the database administrator, on the empty Production database, before the',"
+        },
+        {
+          "file": "platform/database/src/cli.ts",
+          "text": "if (appEnv === 'production') {"
+        },
+        {
+          "file": "platform/database/src/cli.ts",
+          "text": "'db:migrate: production migrates with the migration login only: DATABASE_MIGRATION_URL is not set (FIX-DEP-008 D-2)',"
+        },
+        {
+          "file": "platform/database/src/cli.ts",
+          "text": "'db:migrate: DATABASE_MIGRATION_URL names the same login as DATABASE_URL; production needs the migration login (FIX-DEP-008 D-2)',"
+        }
+      ]
+    },
+    {
+      "id": "PR-03",
+      "class": "protection",
+      "title": "Test fixtures are never composed in Production",
+      "why": "FIX-PLAT-011.",
+      "code": [
+        {
+          "file": "apps/worker/src/fixture-config.ts",
+          "text": "'Whether the worker composes the vs011.fixture-* inputs of the FIX-VS-011 Staging run (true) or the deployed composition (false, the default); refused as true in production',"
+        },
+        {
+          "file": "apps/worker/src/fixture-config.ts",
+          "text": "if (environment === 'production') {"
+        },
+        {
+          "file": "apps/worker/src/fixture-config.ts",
+          "text": "'the fixture composition is never composed in production (FIX-PLAT-011); leave it unset or false',"
+        }
+      ]
+    },
+    {
+      "id": "PR-04",
+      "class": "protection",
+      "title": "The scripted test partner is never composed in Production",
+      "why": "FIX-ECO partner contract tests only.",
+      "code": [
+        {
+          "file": "platform/integrations/src/composition.ts",
+          "text": "const NOT_IN_PRODUCTION: ReadonlySet<string> = new Set(["
+        },
+        {
+          "file": "platform/integrations/src/composition.ts",
+          "text": "if (environment === 'production' && names.some((name) => NOT_IN_PRODUCTION.has(name))) {"
+        },
+        {
+          "file": "platform/integrations/src/composition.ts",
+          "text": "`partner composition refused: ${SCRIPTED_PARTNER_ADAPTER_KEY} and ${TEST_RECEIVER_PARTNER} are never composed in production`,"
+        }
+      ]
+    },
+    {
+      "id": "PR-05",
+      "class": "protection",
+      "title": "The marketing test mode is refused in Production",
+      "why": "FIX-ENG-007 D-12.",
+      "code": [
+        {
+          "file": "apps/worker/src/engagement-promotional-config.ts",
+          "text": "'How the worker rechecks promotional notices: off (the default: every one is refused), test (refused in production) or live (refused until the switch-on is recorded)',"
+        },
+        {
+          "file": "apps/worker/src/engagement-promotional-config.ts",
+          "text": "production: environment === 'production',"
+        },
+        {
+          "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
+          "text": "readonly production: boolean;"
+        },
+        {
+          "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
+          "text": "if (mode === 'TEST' && context.production) {"
+        },
+        {
+          "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
+          "text": "'ENGAGEMENT_PROMOTIONAL_DELIVERY=test is refused in production (FIX-ENG-007 D-12)',"
+        }
+      ]
+    },
+    {
+      "id": "PR-06",
+      "class": "protection",
+      "title": "Production refuses test values, self-approval and deciding a claim one opened",
+      "why": "Trust & Risk separation of duties; Development or Staging only relax it.",
+      "code": [
+        {
+          "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
+          "text": "import { relaxesProductionRules } from '../../domain/value-objects/deployment-environment.js';"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
+          "text": "function productionOutcomeReads(runtime: CommandRuntime, deps: ClaimCommandDeps) {"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
+          "text": "const reads = deps.outcomeReads ?? productionOutcomeReads(runtime, deps);"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
+          "text": "if (claim.openedBy.id === actor.id && !relaxesProductionRules(fields.environment)) {",
+          "count": 2
+        },
+        {
+          "file": "domains/trust-risk/src/domain/state-machines/policy-version-transitions.ts",
+          "text": "import { holdsTestValue, relaxesProductionRules } from '../value-objects/deployment-environment.js';"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/state-machines/policy-version-transitions.ts",
+          "text": "if (!relaxesProductionRules(input.environment) && holdsTestValue(version.conditions)) {",
+          "count": 2
+        },
+        {
+          "file": "domains/trust-risk/src/domain/state-machines/separation-of-duties.ts",
+          "text": "if (input.environment !== 'development') {"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/value-objects/deployment-environment.ts",
+          "text": "export function relaxesProductionRules(environment: unknown): boolean {"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/value-objects/deployment-environment.ts",
+          "text": "return environment === 'development' || environment === 'staging';"
+        }
+      ]
+    },
+    {
+      "id": "PR-07",
+      "class": "protection",
+      "title": "The fixture sign-in and unprotected staff access work in local Development only",
+      "why": "FIX-SEC-004, FIX-SEC-005.",
+      "code": [
+        {
+          "file": "apps/contractor/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return undefined;"
+        },
+        {
+          "file": "apps/contractor/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
+        },
+        {
+          "file": "apps/homeowner/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return undefined;"
+        },
+        {
+          "file": "apps/homeowner/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
+        },
+        {
+          "file": "apps/management/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
+        },
+        {
+          "file": "apps/operations/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
+        },
+        {
+          "file": "apps/technician/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
+        },
+        {
+          "file": "platform/auth-stytch/src/staff-app.ts",
+          "text": "(appEnv !== 'development' || runsOnHostingPlatform(source))"
+        },
+        {
+          "file": "platform/security/src/edge-access.ts",
+          "text": "return context.appEnv === 'development' && !context.deployed"
+        }
+      ]
+    },
+    {
+      "id": "PR-08",
+      "class": "protection",
+      "title": "Outside Production, email goes to the provider simulator only",
+      "why": "FIX-ENG-006.",
+      "code": [
+        {
+          "file": "platform/notifications/src/resend/provider.ts",
+          "text": "const simulatorOnly = appEnv !== 'production';"
+        }
+      ]
+    },
+    {
+      "id": "PR-09",
+      "class": "protection",
+      "title": "Plain local addresses are accepted in Development only",
+      "why": "CORS rule of the API.",
+      "code": [
+        {
+          "file": "apps/api/src/http/cors.ts",
+          "text": "url.protocol === 'http:' && environment === 'development' && LOOPBACK_HOSTS.has(url.hostname);"
+        }
+      ]
+    },
+    {
+      "id": "OUT-01",
+      "class": "outside",
+      "title": "Policies that need an approved, active version in the Production database",
+      "why": "The repository declares a policy; its value is approved and activated in a database. With no active version each fails closed.",
+      "code": [
+        {
+          "file": "domains/commerce/src/policies/payout-release.ts",
+          "text": "name: 'commerce.payout-release',"
+        },
+        {
+          "file": "domains/commerce/src/policies/platform-fee.ts",
+          "text": "name: 'commerce.platform-fee',"
+        },
+        {
+          "file": "domains/commerce/src/policies/refund.ts",
+          "text": "name: 'commerce.refund',"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/policies/safety-check.ts",
+          "text": "name: 'diagnosis.safety-check',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/booking-blocks.ts",
+          "text": "name: 'fulfillment.booking-blocks',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/eligibility-freshness.ts",
+          "text": "name: 'fulfillment.eligibility-freshness',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/matching.ts",
+          "text": "name: 'fulfillment.matching',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/scheduling.ts",
+          "text": "name: 'fulfillment.scheduling',"
+        },
+        {
+          "file": "domains/marketplace-supply/src/policies/onboarding-approval.ts",
+          "text": "name: 'supply.onboarding.approval.staff-attestation',"
+        },
+        {
+          "file": "domains/marketplace-supply/src/policies/onboarding-documents.ts",
+          "text": "name: 'supply.onboarding.documents.staff-attestation',"
+        },
+        {
+          "file": "domains/marketplace-supply/src/policies/onboarding-identity.ts",
+          "text": "name: 'supply.onboarding.identity.staff-attestation',"
+        },
+        {
+          "file": "domains/marketplace-supply/src/policies/onboarding-sandbox.ts",
+          "text": "name: 'supply.onboarding.sandbox.staff-attestation',"
+        },
+        {
+          "file": "domains/marketplace-supply/src/policies/onboarding-training.ts",
+          "text": "name: 'supply.onboarding.training.staff-attestation',"
+        },
+        {
+          "file": "domains/service-execution/src/policies/completion-evidence.ts",
+          "text": "name: 'service.completion-evidence',"
+        },
+        {
+          "file": "domains/trust-risk/src/policies/claim-outcomes.ts",
+          "text": "name: 'trust-risk.claim-outcomes',"
+        },
+        {
+          "file": "domains/trust-risk/src/policies/complaint-categories.ts",
+          "text": "name: 'trust-risk.complaint-categories',"
+        },
+        {
+          "file": "domains/trust-risk/src/policies/deletion-veto-window.ts",
+          "text": "name: 'trust-risk.deletion-veto-window',"
+        },
+        {
+          "file": "domains/trust-risk/src/policies/incident-reasons.ts",
+          "text": "name: 'trust-risk.incident-reasons',"
+        },
+        {
+          "file": "domains/trust-risk/src/policies/technician-compliance.ts",
+          "text": "name: 'trust-risk.technician-compliance',"
+        }
+      ]
+    },
+    {
+      "id": "OUT-02",
+      "class": "outside",
+      "title": "Approved lists of claim outcomes, complaint categories and incident reasons",
+      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses.",
+      "code": [
+        {
+          "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
+          "text": "const notApproved = (): AppError => new AppError(CLAIM_OUTCOMES_NOT_APPROVED);"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/open-complaint.ts",
+          "text": "const notApproved = (): AppError => new AppError(COMPLAINT_CATEGORIES_NOT_APPROVED);"
+        },
+        {
+          "file": "domains/trust-risk/src/application/commands/open-incident.ts",
+          "text": "const notApproved = (): AppError => new AppError(INCIDENT_REASONS_NOT_APPROVED);"
+        }
+      ]
+    },
+    {
+      "id": "N-01",
+      "class": "neutral",
+      "title": "Development-only logging and runtime switches",
+      "why": "Chooses a log target or a development runtime; refuses nobody.",
+      "code": [
+        {
+          "file": "apps/contractor/src/lib/app-context.tsx",
+          "text": "const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "const development = input.PUBLIC_APP_ENV === 'development';"
+        },
+        {
+          "file": "apps/contractor/src/proxy.ts",
+          "text": "developmentRuntime: process.env.NODE_ENV === 'development',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/app-context.tsx",
+          "text": "settings.appEnv === 'development' ? consoleSink : silentSink,"
+        },
+        {
+          "file": "apps/homeowner/src/lib/server-settings.ts",
+          "text": "BUILT_RUNTIME: source.NODE_ENV === 'production',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "const development = input.PUBLIC_APP_ENV === 'development';"
+        },
+        {
+          "file": "apps/homeowner/src/proxy.ts",
+          "text": "developmentRuntime: process.env.NODE_ENV === 'development',"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "const development = input.PUBLIC_APP_ENV === 'development';"
+        },
+        {
+          "file": "apps/management/src/proxy.ts",
+          "text": "developmentRuntime: process.env.NODE_ENV === 'development',"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "const development = input.PUBLIC_APP_ENV === 'development';"
+        },
+        {
+          "file": "apps/operations/src/proxy.ts",
+          "text": "developmentRuntime: process.env.NODE_ENV === 'development',"
+        },
+        {
+          "file": "apps/technician/src/lib/app-context.tsx",
+          "text": "settings.appEnv === 'development' ? consoleSink : silentSink,"
+        },
+        {
+          "file": "apps/technician/src/lib/server-settings.ts",
+          "text": "BUILT_RUNTIME: source.NODE_ENV === 'production',"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "const development = input.PUBLIC_APP_ENV === 'development';"
+        },
+        {
+          "file": "apps/technician/src/proxy.ts",
+          "text": "developmentRuntime: process.env.NODE_ENV === 'development',"
+        },
+        {
+          "file": "packages/staff-shell/src/services.tsx",
+          "text": "const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);"
+        }
+      ]
+    },
+    {
+      "id": "N-02",
+      "class": "neutral",
+      "title": "Lists of environment names, help texts and messages",
+      "why": "Names an environment; refuses nobody.",
+      "code": [
+        {
+          "file": "apps/ai-worker/src/analysis/real-provider/controlled-run.ts",
+          "text": "NODE_ENV: 'production',"
+        },
+        {
+          "file": "apps/management/src/components/policies/lifecycle-forms.tsx",
+          "text": "'A version is approved by an administrator other than its author. In Staging and Production the author is always refused; in Development an administrator who is the only one allowed to approve may approve their own version, and the reason is recorded.';"
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-forms.tsx",
+          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-forms.tsx",
+          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "const showScope = settings.appEnv !== 'production';"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/contracts/application.ts",
+          "text": "throw new TypeError(`${owner}: environment must be development, staging or production`);"
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/ai-rollout.ts",
+          "text": "export const AI_ROLLOUT_ENVIRONMENTS = Object.freeze(["
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/ai-rollout.ts",
+          "text": "'production',"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/errors/risk-errors.ts",
+          "text": "'details.reason is self-approval-environment (Staging or Production) or self-approval-not-sole-holder (Development, where the approver is not the sole holder of the approve permission).',"
+        },
+        {
+          "file": "platform/config/src/environments.ts",
+          "text": "export const APP_ENVIRONMENTS = Object.freeze(['development', 'staging', 'production'] as const);"
+        },
+        {
+          "file": "platform/config/src/environments.ts",
+          "text": "export const NODE_ENVIRONMENTS = Object.freeze(['development', 'test', 'production'] as const);"
+        }
+      ]
+    },
+    {
+      "id": "N-03",
+      "class": "neutral",
+      "title": "Empty values that mean empty",
+      "why": "An empty list, draft or error set in ordinary logic.",
+      "code": [
+        {
+          "file": "apps/api/src/flag-definitions.ts",
+          "text": "export const FLAG_DEFINITIONS: readonly FlagDefinition[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/api/src/http/router.ts",
+          "text": "const EMPTY_ERRORS: readonly ErrorDefinition[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/technician/src/components/tasks.tsx",
+          "text": "export const EMPTY_DRAFT: Draft = '';"
+        },
+        {
+          "file": "apps/technician/src/lib/pwa/replay-gate.ts",
+          "text": "const NOTHING: readonly ReplayResult[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/worker/src/flag-definitions.ts",
+          "text": "export const FLAG_DEFINITIONS: readonly FlagDefinition[] = Object.freeze([]);"
+        },
+        {
+          "file": "domains/home-intelligence/src/domain/state-machines/operation-support.ts",
+          "text": "const NONE: readonly string[] = Object.freeze([]);"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/application/queries/queries.ts",
+          "text": "const NO_ACTIONS: ReadonlySet<VisitAction> = new Set<VisitAction>();"
+        }
+      ]
+    },
+    {
+      "id": "N-04",
+      "class": "neutral",
+      "title": "Names that match a search word only",
+      "why": "A parameter, label, column condition or type; not a refusal.",
+      "code": [
+        {
+          "file": "apps/operations/src/lib/cases/audit-history.ts",
+          "text": "export const WITHHELD = 'withheld';"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "productionKeys: readonly string[],"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "const keys = runtime.systemActors?.keys[operation] ?? productionKeys;"
+        },
+        {
+          "file": "domains/engagement/src/application/commands/jobs.ts",
+          "text": "done.outcome === 'withheld'"
+        },
+        {
+          "file": "domains/home-intelligence/src/application/commands/command-support.ts",
+          "text": "productionKeys: readonly string[],"
+        },
+        {
+          "file": "domains/home-intelligence/src/application/commands/command-support.ts",
+          "text": "const keys = runtime.systemActors?.keys[operation] ?? productionKeys;"
+        },
+        {
+          "file": "domains/home-intelligence/src/infrastructure/repositories/geography-repository.ts",
+          "text": "const UNRESOLVED_COVERED_CONDITION = `p.market_id IS NULL AND p.status <> 'ARCHIVED'"
+        },
+        {
+          "file": "domains/home-intelligence/src/infrastructure/repositories/geography-repository.ts",
+          "text": "WHERE ${UNRESOLVED_COVERED_CONDITION}"
+        },
+        {
+          "file": "domains/home-intelligence/src/infrastructure/repositories/geography-repository.ts",
+          "text": "WHERE p.id = ANY($2::uuid[]) AND a.property_id = p.id AND ${UNRESOLVED_COVERED_CONDITION}"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/state-machines/policy-values.ts",
+          "text": "const PROBE = unresolved('PE-15');"
+        },
+        {
+          "file": "platform/payments-stripe/src/adapter.ts",
+          "text": "if (payoutMode !== 'withheld' && payoutMode !== 'enabled') {"
+        },
+        {
+          "file": "platform/policy/src/version.ts",
+          "text": "export function unresolved(decision: string): UnresolvedValue {"
+        }
+      ]
+    },
+    {
+      "id": "N-05",
+      "class": "neutral",
+      "title": "Refusing defaults the deployed application replaces",
+      "why": "A stand-in for tests or a missing reader; the start-up code composes the real one.",
+      "code": [
+        {
+          "file": "apps/api/src/composition/block-subject.ts",
+          "text": "export const REFUSING_BLOCK_SUBJECT: BlockSubjectReader = Object.freeze((): Promise<boolean> =>"
+        },
+        {
+          "file": "apps/api/src/composition/override-scope.ts",
+          "text": "export const REFUSING_OVERRIDE_SCOPE: OverrideScopeReader = Object.freeze((): Promise<null> =>"
+        },
+        {
+          "file": "apps/api/src/composition/trust-risk.ts",
+          "text": "export const REFUSING_SOLE_HOLDER_QUERY: SoleHolderQuery = Object.freeze((): Promise<boolean> =>"
+        },
+        {
+          "file": "domains/service-execution/src/application/ports/governed-configuration.ts",
+          "text": "export const UNCONFIGURED_CLOSE_REASONS: ServiceCloseReasonsPort = Object.freeze({"
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "UNCONFIGURED_CLOSE_REASONS,"
+        },
+        {
+          "file": "domains/service-execution/src/contracts/application.ts",
+          "text": "closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,"
+        }
+      ]
+    },
+    {
+      "id": "N-06",
+      "class": "neutral",
+      "title": "Settings that are empty on purpose",
+      "why": "A service without a pre-deploy command or a health address; Staging has the same.",
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].deploy.preDeployCommand"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].deploy.healthcheckPath"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[*].deploy.healthcheckTimeout"
+        }
+      ]
+    },
+    {
+      "id": "N-07",
+      "class": "neutral",
+      "title": "An approval step for one record",
+      "why": "A person approves one technician's service profile; the refusal is the ordinary rule before that step, not a missing decision.",
+      "code": [
+        {
+          "file": "domains/marketplace-supply/src/application/commands/technician-commands.ts",
+          "text": "throw new AppError(SUPPLY_SERVICE_PROFILE_NOT_APPROVED);"
+        }
+      ]
+    }
+  ]
+}

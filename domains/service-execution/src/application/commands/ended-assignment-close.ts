@@ -114,9 +114,9 @@ export async function closeReasonsOf(runtime: ServiceRuntime): Promise<ServiceCl
 
 /**
  * `CloseWorkOrderAfterAssignmentEnded`, in the order of plan D-6. Every port read happens before the
- * first write; the operation claim, the save under the version read, the transition record (no
- * event: specification section 9 names none for a cancelled work order, OD-SVC-004-01) and the audit
- * row are written in the caller's transaction.
+ * first write; the operation claim, the save under the version read, the transition record (which
+ * announces `WORK_ORDER_CANCELLED`, cause `ASSIGNMENT_ENDED`: G-COM-004-1 step 1) and the audit row
+ * are written in the caller's transaction. The staff reason is in the audit row, never in the event.
  */
 export async function closeWorkOrderAfterAssignmentEndedCommand(
   runtime: ServiceRuntime,

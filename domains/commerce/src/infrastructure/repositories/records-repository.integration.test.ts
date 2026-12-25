@@ -314,13 +314,46 @@ describe('FIX-COM-001: the record repositories', () => {
 
       test('G-COM-005-2: failed sweeps of a fact are numbered in order, append only', async () => {
         const id = await keptFact();
-        const failed = (errorCode: string) =>
+        const failed = (errorCode: string, minutes = 20) =>
           inTx((tx) =>
-            events.recordSweepFailure(tx, { providerEventId: id, errorCode, failedAt: later(20) }),
+            events.recordSweepFailure(tx, {
+              providerEventId: id,
+              errorCode,
+              failedAt: later(minutes),
+              spacingMs: 10 * 60_000,
+            }),
           );
         expect(await failed('INTERNAL')).toBe(1);
-        expect(await failed('DATABASE_SERIALIZATION_FAILURE')).toBe(2);
+        // less than the spacing from the last one recorded, on either side: not counted
+        expect(await failed('INTERNAL', 29)).toBe(1);
+        expect(await failed('INTERNAL', 11)).toBe(1);
+        expect(await failed('DATABASE_SERIALIZATION_FAILURE', 30)).toBe(2);
+        expect(await failed('INTERNAL', 39)).toBe(2);
+        // recorded by a clock that was a year ahead: the count goes on from the right time
+        expect(await failed('INTERNAL', 365 * 24 * 60)).toBe(3);
+        expect(await failed('INTERNAL', 50)).toBe(4);
+        expect(await failed('INTERNAL', 59)).toBe(4);
+        expect(await failed('INTERNAL', 60)).toBe(5);
         await expect(failed('not a code')).rejects.toThrow(/errorCode/);
+        // two workers whose clocks are 15 minutes apart, failing in turns every 3 minutes
+        const other = await keptFact();
+        const counts: number[] = [];
+        for (const minute of [0, 3, 6, 9, 12]) {
+          for (const clock of [0, 15]) {
+            counts.push(
+              await inTx((tx) =>
+                events.recordSweepFailure(tx, {
+                  providerEventId: other,
+                  errorCode: 'INTERNAL',
+                  failedAt: later(minute + clock),
+                  spacingMs: 10 * 60_000,
+                }),
+              ),
+            );
+          }
+        }
+        // each clock's first one counts, and later ones only when far from every counted one
+        expect(counts).toEqual([1, 2, 2, 2, 2, 2, 2, 2, 2, 3]);
         for (const sql of [
           'UPDATE commerce.provider_event_fact_sweep_failures SET attempt = 9 WHERE provider_event_id = $1',
           'DELETE FROM commerce.provider_event_fact_sweep_failures WHERE provider_event_id = $1',
