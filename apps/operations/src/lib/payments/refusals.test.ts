@@ -139,8 +139,10 @@ describe('payment refusals (D-8)', () => {
       api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' }),
     );
     expect(refusal.effect).toBe('keep');
-    expect(titleOf(refusal)).toBe('Another staff member must send this payout');
-    expect(paymentCopy(refusal.id).body).toContain('closed none of its dispute items');
+    expect(titleOf(refusal)).toBe('Another staff member must do this');
+    // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
+    expect(paymentCopy(refusal.id).body).toMatch(/payout, or charge the card again/);
+    expect(paymentCopy(refusal.id).body).toContain('closed no such item');
   });
 
   it('every eligibility reason has its text, and one it does not know is named', () => {

@@ -2,7 +2,12 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { COMMAND_LABEL, DISPUTE_CLOSE_EFFECT, itemKind } from '../../lib/payments/labels';
+import {
+  COMMAND_LABEL,
+  DISPUTE_CLOSE_EFFECT,
+  beforeClosing,
+  itemKind,
+} from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
 import type { CallAction, PaymentIntent, PaymentItem } from '../../lib/payments/offer';
 import {
@@ -253,13 +258,14 @@ export function CloseItemForm({
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
   const text = itemKind(item.kind);
+  const before = beforeClosing(item);
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}`}
-      statement={`${text.before} ${text.dispute ? `${DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      statement={`${before} ${text.dispute ? `${DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
       onOk={() => {
@@ -269,7 +275,7 @@ export function CloseItemForm({
       }}
     >
       <p>Opened {when(item.detected_at)}.</p>
-      <p>{text.before}</p>
+      <p>{before}</p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

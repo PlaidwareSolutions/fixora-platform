@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { intent, item, payment, payout, release } from './fixtures';
-import { ITEM_KIND, PAYMENT_STATE, PAYOUT_STATE, itemKind, requestInWords } from './labels';
+import {
+  ITEM_KIND,
+  PAYMENT_STATE,
+  PAYOUT_STATE,
+  beforeClosing,
+  itemKind,
+  requestInWords,
+} from './labels';
 import {
   type PaymentState,
   type PayoutState,
@@ -197,7 +204,7 @@ describe('an item', () => {
     expect(itemKind('UNMATCHED_SOMETHING').dispute).toBe(true);
   });
 
-  it('the four kinds of the dispute runbook are treated as about a dispute', () => {
+  it('the five kinds of the dispute runbook are treated as about a dispute', () => {
     expect(
       Object.entries(ITEM_KIND)
         .filter(([, text]) => text.dispute)
@@ -208,7 +215,28 @@ describe('an item', () => {
       'DISPUTE_NOT_RECORDED',
       'DISPUTE_OPENED',
       'PROVIDER_FACT_REFUSED',
+      'UNMATCHED_DISPUTE',
     ]);
+  });
+
+  it('a payout not set up: no promise without the exception, and none at all beside a difference', () => {
+    const zero = beforeClosing(item({ kind: 'PAYOUT_NOT_CREATED' }));
+    expect(zero).toMatch(/^Never pay the company outside Fixora/);
+    expect(zero).toContain('Leave it open until this page shows a payout');
+    expect(zero).toContain('usually could not read the card fee yet, and then it keeps trying');
+    expect(zero).toContain('exactly as large as the company’s share, it has stopped');
+    for (const amount_minor of [1, -1]) {
+      const shown = beforeClosing(
+        item({ kind: 'PAYOUT_NOT_CREATED', difference: { amount_minor, currency: 'USD' } }),
+      );
+      expect(shown).toContain('Fixora does not try again');
+      expect(shown).not.toContain('keeps trying');
+    }
+    // a difference the page cannot read promises nothing either
+    expect(beforeClosing({ kind: 'PAYOUT_NOT_CREATED', difference: null })).not.toContain(
+      'keeps trying',
+    );
+    expect(beforeClosing(item())).toBe(itemKind('DISPUTE_OPENED').before);
   });
 });
 
