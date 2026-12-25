@@ -91,7 +91,7 @@ export function isRepeatTurnedDown(
   if (answer.status === 'NOT_APPLIED') return !answer.retryable;
   if (answer.status !== 'DECLINED') return false;
   const { fact } = answer;
-  return fact?.origin.kind === 'PROVIDER_RESPONSE' && fact.providerReference === null;
+  return fact.origin.kind === 'PROVIDER_RESPONSE' && fact.providerReference === null;
 }
 
 export async function repeatPayoutReleaseCommand(

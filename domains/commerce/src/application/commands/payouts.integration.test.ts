@@ -1938,6 +1938,59 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         );
       });
 
+      test('the database keeps each repeat: what was asked is fixed, the result is written once, one is open at a time, nothing is deleted', async () => {
+        const { s, operationId } = await notTaken();
+        const third = randomUUID();
+        const insert = () =>
+          rows(
+            `INSERT INTO commerce.payout_release_repeats
+               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
+             VALUES ($1, 2, $2, $3, now()) RETURNING id`,
+            [operationId, OTHER_STAFF, third],
+          );
+        const change = (what: string) =>
+          rows(
+            `UPDATE commerce.payout_release_repeats SET ${what} WHERE operation_id = $1 RETURNING id`,
+            [operationId],
+          );
+        const asked = await repeat(s.payout.id);
+        await expect(insert()).rejects.toMatchObject({
+          cause: { constraint: 'payout_release_repeats_open_key' },
+        });
+        for (const what of [
+          'asked_by_user_id = gen_random_uuid()',
+          "asked_at = asked_at + interval '1 day'",
+          'sequence_number = 7',
+        ]) {
+          await expect(change(what), what).rejects.toMatchObject({
+            cause: { constraint: 'payout_release_repeats_ask_fixed' },
+          });
+        }
+        fake.scripts.createPayout.script(taken());
+        await app.payoutCalls.advance(followUpOf(asked));
+        await expect(change("resolution = 'RECONCILIATION'")).rejects.toMatchObject({
+          cause: { constraint: 'payout_release_repeats_resolved_fixed' },
+        });
+        await expect(
+          rows('DELETE FROM commerce.payout_release_repeats WHERE operation_id = $1', [
+            operationId,
+          ]),
+        ).rejects.toThrow();
+        // a request still on its way is never repeated
+        const open = await held();
+        const waiting = followUpOf(await release(open.payout.id));
+        await expect(
+          rows(
+            `INSERT INTO commerce.payout_release_repeats
+               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
+             VALUES ($1, 1, $2, $3, now()) RETURNING id`,
+            [waiting.operationId, OTHER_STAFF, STAFF],
+          ),
+        ).rejects.toMatchObject({
+          cause: { constraint: 'payout_release_repeats_request_ended' },
+        });
+      });
+
       test('a replayed key sends nothing', async () => {
         const { s } = await notTaken();
         const asked = await repeat(s.payout.id);

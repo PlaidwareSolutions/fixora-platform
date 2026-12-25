@@ -1,6 +1,6 @@
 # G-COM-005-9: a stuck payout stays visible (plan)
 
-**Status:** sections 1 to 4 built. Sections 5 and 6 are preparation; nothing in them is built. **Question A was answered on 2026-12-24: A1, for test money** (record: pull request #764).
+**Status:** sections 1 to 4 built. Sections 5 and 6 were preparation. **A1 is built since 2026-12-24** (`G-COM-005-9-repeat-plan.md`); the path "Stripe confirmed" is not. **Question A was answered on 2026-12-24: A1, for test money** (record: pull request #764).
 **Register:** G-COM-005-9. **Follows:** OD-W6-08 option A, OD-W6-25 option A (a person resolves every mismatch), ADR-0019.
 **Review tier:** HIGH (payments). Test money only. No deployed service composes a payment provider.
 
@@ -73,7 +73,7 @@ Question A of the proposed amendment to ADR-0019 (pull request #764) asked when 
 
 1. The migration for the new record.
 2. The checks and the application of the answer, shared by both paths.
-3. The path "Stripe confirmed".
+3. The path "Stripe confirmed" (not built; A1 was built without it).
 4. The window, the same request id and the second person (A1).
 
 It waits for #749 (merged) and #762.
