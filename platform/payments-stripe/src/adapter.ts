@@ -363,6 +363,19 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       return rethrow(operation)(meaning);
     };
 
+  /**
+   * A card refused on a capture (SC-8, the row of 2026-12-24): an answer only when Stripe's 402
+   * `card_error` names the very intent being captured. It says that this capture took no money, not
+   * that the hold still stands. An error naming no intent, or another one, proves nothing about this
+   * capture and stays a rejection for a person.
+   */
+  const refusedCapture =
+    (hold: { readonly account: string; readonly objectId: string }, operation: string) =>
+    (meaning: Meaning): MoneyCallAnswer =>
+      meaning.kind === 'CARD_DECLINED' && meaning.paymentIntentId === hold.objectId
+        ? moneyAnswer('DECLINED', composite(hold.account, hold.objectId), null, clock())
+        : rethrow(operation)(meaning);
+
   /** The call's idempotency key (SC-4); an operation id that is not a uuid sends nothing. */
   const keyFor = (operation: MutatingOperation, operationId: string): string => {
     if (!UUID.test(operationId)) throw failure('PROVIDER_REJECTED', operation);
@@ -521,20 +534,26 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (hold === null || amount === null || fee === null) {
         throw failure('PROVIDER_REJECTED', operation);
       }
-      const intent = await send(operation, context, () =>
-        stripe.paymentIntents.capture(
-          hold.objectId,
-          {
-            amount_to_capture: amount.value,
-            application_fee_amount: fee,
-            expand: ['latest_charge.balance_transaction'],
-          },
-          {
-            idempotencyKey: key,
-            stripeAccount: hold.account,
-          },
-        ),
+      const sent = await attempt(
+        operation,
+        context,
+        () =>
+          stripe.paymentIntents.capture(
+            hold.objectId,
+            {
+              amount_to_capture: amount.value,
+              application_fee_amount: fee,
+              expand: ['latest_charge.balance_transaction'],
+            },
+            {
+              idempotencyKey: key,
+              stripeAccount: hold.account,
+            },
+          ),
+        refusedCapture(hold, operation),
       );
+      if (!sent.ok) return sent.answer;
+      const intent = sent.value;
       const reference = referenceOf(hold.account, intent, PAYMENT_INTENT, operation);
       const at = answeredAt(intent, clock);
       if (intent.status === 'processing') return moneyAnswer('PENDING', reference, null, at);
