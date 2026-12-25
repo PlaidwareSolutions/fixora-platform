@@ -28,6 +28,7 @@ describe('the entry points', () => {
       'createBullmqEventPublisher',
       'createCache',
       'createEventJobWorker',
+      'createFinishedJobCleaner',
       'createLock',
       'createLoggedQueueFactory',
       'createQueueConnection',

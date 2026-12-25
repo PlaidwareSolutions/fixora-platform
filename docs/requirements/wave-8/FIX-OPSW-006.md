@@ -55,6 +55,8 @@ Server-side. The access gate admits only a staff account the server approves (FI
 
 `listOpenDispatchExceptions`, `startMatching`, `generateMatchCandidates`, `getMatchCandidates`, `offerJob`, `assignTechnician`, `escalateManualDispatch`, `takeOverServiceRequest`, `listWorkOrdersForServiceRequestAsStaff` (all under `/api/v1/manage/`). No new route unless the plan shows one is needed (a server change in Fulfillment, recorded).
 
+> **Note (Part 3a, 2026-12-24).** One was needed: `getDispatchRequest` (`GET /api/v1/manage/service-requests/{requestId}`), one request in any state, so that a takeover a person decides on can be done from the screen (G-OPSW-006-2; plan section 12).
+
 ## Events Published
 
 None (the server publishes).

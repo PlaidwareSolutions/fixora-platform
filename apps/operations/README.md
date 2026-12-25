@@ -131,13 +131,13 @@ access is refused for the person. The last access grant is kept when a re-ask en
 Not available to a reviewer through any route yet: the model output, the property context, the approved lists,
 a single-review read, reassignment. A review whose named reviewer is gone cannot be finished by this screen (plan M-8).
 
-## The credential review queue and workbench (FIX-OPSW-007 Part 1)
+## The credential review queue and workbench (FIX-OPSW-007)
 
 `/ops/credentials` lists the technicians a staff step is open for (`listTechnicianActivationReview`, paged
-with "Show more", filtered by status), and opens any technician by identifier (an active one is in no
-list, G-OPSW-007-2). `/ops/credentials/{technicianId}` reads the technician, its own and its company's
+with "Show more", filtered by status), and opens any technician by identifier (an active one is listed
+on its company's page only, G-OPSW-007-2). `/ops/credentials/{technicianId}` reads the technician, its own and its company's
 credentials, the eligibility answer, and the blocks and override history of the technician and of its
-company, all or nothing. Nineteen Supply and Trust & Risk operations are called, only from
+company, all or nothing. The Supply, Identity and Trust & Risk operations are called only from
 `src/lib/credentials/credential-api.ts`, with the review screens' mechanics (one `Idempotency-Key` per
 submission, the expected version the last read returned, renewal once).
 
@@ -158,29 +158,49 @@ a report, an address, a log or storage (`src/lib/source-scan.test.ts`).
 Clearing a block (`overrideEligibilityBlock`) is a staff power action: when the server answers
 `AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate
 shows the sign-in form in place (the FIX-MGMT-001 D10 precedent); what was typed is kept and the same request
-is sent again after the sign-in. The link to an operations case is Part 2 (FIX-OPS-002) and is shown as not
-available (`src/lib/credentials/case-link.ts`). Rule R-1 applies: on stubs only.
+is sent again after the sign-in. Rule R-1 applies: on stubs only.
+
+### The onboarding legs around the review (FIX-OPSW-007 Part 2)
+
+Every staff leg of the onboarding part of `docs/runbooks/staff-script.md` has its place on these screens;
+`src/lib/credentials/onboarding.test.ts` reads the runbook's table and fails when a leg has none. Creating a
+trade or a skill stays on the Management app, and the technician's own two steps on the technician app.
+
+- **Create a company** (`/ops/credentials`). A repeat is safe only while the page is open: the server holds no
+  rule against two companies of one name and no read finds one by its name (G-OPSW-007-4), so the page warns
+  before every creation that the company may already exist.
+- **One company** (`/ops/credentials/companies/{contractorId}`): its technicians in every status, its
+  credentials, its blocks and their history, its case, and the invitation of its administrator.
+- **The invitation's one-time link** is shown once and lives in one component's memory. It goes when the person
+  puts it away, leaves the page, signs out, or is signed out from another tab. The server side does not keep or
+  write it: the forwarder answers `no-store`, holds no cache and logs nothing. With
+  `PUBLIC_CONTRACTOR_APP_ORIGIN` (optional; exactly an https origin) the whole address is shown; without it, or
+  with a value that is not one, the page shows the path and says where to open it.
+- **Place a staff block** and **change a technician's skills** are power actions, with the fresh sign-in above.
+  The skills are sent as the complete set, at the version that set was read at.
+- **The case link** opens the credential case of the technician or the company, or shows the one that exists
+  (`src/lib/credentials/case-link.ts`).
+
+Each control is shown only with its own key (`src/lib/credentials/permissions.ts`), as presentation; the server
+decides.
 
 ## The dispatch exception list and workbench (FIX-OPSW-006 Part 1)
 
 `/ops/dispatch` lists the open dispatch exceptions as the server returns them
 (`listOpenDispatchExceptions`: at most 50, oldest state change first, no paging; no age band is
-invented). `/ops/dispatch/{requestId}` reads that list, the request's candidates (`getMatchCandidates`)
-and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing. Nine Fulfillment and
-Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with the review
-screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
+invented). Any other request is opened there by its full identifier. `/ops/dispatch/{requestId}` reads the
+request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
+(`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing. Ten
+Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
+the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
 What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
 `MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
 candidate or a technician by identifier; eligibility is checked again by the server, never waived);
-`ASSIGNED` and `SCHEDULED` the takeover. The state and version are the list's; while the list cannot
-show the request (a `MATCHING` request, or `OFFERING` with a live offer) the request the server returned
-to this screen's last command stands in. Any later successful read that lists the request, or that does
-not list an answered `MANUAL_DISPATCH` request (a state the list holds unless it is full: the server caps
-it), drops that answer, as does a refusal that re-reads; the
-takeover is offered only from the list, never from an answer. A request in neither has no action
-(G-OPSW-006-2). Every action states its effect before "Confirm"; every refusal has its own text
+`ASSIGNED` and `SCHEDULED` the takeover. The state and version are always those of the latest read of the
+request, never of an earlier answer: after a command everything is read again, and actions are off while a
+read is in flight, after a failed one and offline. Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
 Each reason is chosen from the owner's approved list (`src/lib/reason-codes.ts`; founder round 34 item
 4, G-OPSW-006-1 A), and Fulfillment refuses any other code from a person.
@@ -259,8 +279,9 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Eight Commerce staff commands are called,
-only from `src/lib/payments/payment-api.ts`; none names a state. What is offered is
+Staff act straight from the payment (owner decision 2026-12-24). Nine Commerce staff commands are called,
+only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has one: closing a report
+that matches no payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`). What is offered is
 `src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
 `offer.test.ts`: charge, refund, ask the provider, confirm its answer, close an item; check, send and
 retry a payout. Every action states its amount and effect before "Confirm". Every one but the payout
@@ -293,9 +314,11 @@ Rule R-1 applies: on stubs only, test money only.
 Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
 service carries them yet (hand-off H-3; FIX-SEC-005 plan section 7, owner actions). Public:
 `PUBLIC_API_BASE_URL` (the API origin; with the identity provider only this application's server
-calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider) and
+calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider),
 `PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11: the origin of the signed evidence links; without
-it the review screens show counts and types, not media). Server only, required together with the
+it the review screens show counts and types, not media) and `PUBLIC_CONTRACTOR_APP_ORIGIN`
+(FIX-OPSW-007: the contractor application's origin, before the path of an invitation link; without it the
+screen shows the path only). Server only, required together with the
 identity provider (FIX-SEC-005): `STAFF_APP_ORIGIN` (this application's exact public origin),
 `STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local machine
 and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API,
@@ -394,67 +417,68 @@ server's events and audit rows stay the record of what happened. `report-catalog
 names and the action names below with the source: none missing here, none left over. It does not compare the
 kind, the route, the time or the state.
 
-| Name                              | Kind   | Route                   | When                                                                                                                                   | State                                  |
-| --------------------------------- | ------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `access_denied`                   | error  | first path segment      | the gate refused the person (shell)                                                                                                    | the refusal                            |
-| `access_check_failed`             | error  | first path segment      | the gate could not ask the server (shell)                                                                                              | the failure                            |
-| `sign_in_failed`                  | error  | `/`                     | a sign-in step was refused (shell)                                                                                                     | the failure                            |
-| `second_factor_enrolled`          | funnel | `/ops`                  | an authenticator was set up (shell)                                                                                                    |                                        |
-| `second_factor_verified`          | funnel | `/ops`                  | the second factor was confirmed (shell)                                                                                                |                                        |
-| `second_factor_failed`            | error  | `/ops`                  | a second-factor step was refused (shell)                                                                                               | the reason                             |
-| `session_limit_reached`           | error  | first path segment      | the server ended a staff session for its age (shell)                                                                                   |                                        |
-| `queue_opened`                    | funnel | the list's route        | a list screen opened (section 15): AI review, credentials, dispatch, exceptions, a queue, claims, complaints, incidents, payments      |                                        |
-| `case_opened`                     | funnel | the record's list route | a record screen opened (section 15): a review, a technician, a request, a case, a claim, a complaint, an incident, a payment, a payout |                                        |
-| `queue_list_load_failed`          | error  | `/ops`                  | the home's queue counts could not be read                                                                                              | the refusal                            |
-| `review_count_load_failed`        | error  | `/ops`                  | the home's AI review count could not be read                                                                                           | the refusal                            |
-| `queue_load_failed`               | error  | `/ops/queues`           | a queue's cases could not be read                                                                                                      | the refusal                            |
-| `case_take_submitted`             | funnel | `/ops/queues`           | a take from the queue was accepted                                                                                                     | `take:ok`                              |
-| `case_take_refused`               | error  | `/ops/queues`           | a take from the queue was refused or failed                                                                                            | `take:refused` or `:failed`            |
-| `case_load_failed`                | error  | `/ops/cases`            | the case could not be read                                                                                                             | the refusal                            |
-| `manual_actions_load_failed`      | error  | `/ops/cases`            | the case's manual actions could not be read                                                                                            | the refusal                            |
-| `timeline_load_failed`            | error  | `/ops/cases`            | the timeline, or a later page of it, could not be read                                                                                 | the refusal                            |
-| `case_age_load_failed`            | error  | `/ops/cases`            | the case's age could not be read                                                                                                       | the refusal                            |
-| `staff_list_load_failed`          | error  | `/ops/cases`            | the assignee list could not be read                                                                                                    | the refusal                            |
-| `audit_trail_load_failed`         | error  | `/ops/cases`            | an audit trail could not be read                                                                                                       | the refusal                            |
-| `case_assigned`                   | funnel | `/ops/cases`            | a take or an assignment was accepted (section 15)                                                                                      | `<action>:ok`                          |
-| `case_action`                     | both   | `/ops/cases`            | another case command was accepted (funnel); any case command was refused or failed (error)                                             | `<action>:ok`, `:refused` or `:failed` |
-| `manual_action_started`           | funnel | `/ops/cases`            | a manual action was proposed or authorized (section 15)                                                                                | `<action>:ok`                          |
-| `manual_action_execution_sent`    | funnel | `/ops/cases`            | the server accepted an execution; its outcome is not known yet                                                                         | `execute:ok`                           |
-| `manual_action_rejected`          | error  | `/ops/cases`            | a manual action step was refused or failed (section 15)                                                                                | `<action>:refused` or `:failed`        |
-| `review_load_failed`              | error  | `/ops/ai-review`        | the review lists could not be read                                                                                                     | the refusal                            |
-| `ai_review_completed`             | funnel | `/ops/ai-review`        | an action that ends a review was accepted (section 15)                                                                                 | `<action>:ok`                          |
-| `review_action`                   | both   | `/ops/ai-review`        | a review was started or routed (funnel); any review action was refused or failed (error)                                               | `<action>:ok`, `:refused` or `:failed` |
-| `credential_load_failed`          | error  | `/ops/credentials`      | the queue, a later page of it, or a technician's record could not be read                                                              | the refusal                            |
-| `credential_review_completed`     | funnel | `/ops/credentials`      | a credential decision was accepted (section 15)                                                                                        | `<action>:ok`                          |
-| `credential_action`               | error  | `/ops/credentials`      | a credential decision was refused or failed                                                                                            | `<action>:refused` or `:failed`        |
-| `dispatch_load_failed`            | error  | `/ops/dispatch`         | the exceptions or a request could not be read                                                                                          | the refusal                            |
-| `dispatch_override_completed`     | funnel | `/ops/dispatch`         | a dispatch command was accepted (section 15)                                                                                           | `<action>:ok`                          |
-| `dispatch_action`                 | both   | `/ops/dispatch`         | a case was opened about a request (funnel); any dispatch command was refused or failed (error)                                         | `<action>:ok`, `:refused` or `:failed` |
-| `needs_person_load_failed`        | error  | `/ops/exceptions`       | the needs-person records could not be read                                                                                             | the refusal                            |
-| `refused_completions_load_failed` | error  | `/ops/exceptions`       | the refused completions could not be read                                                                                              | the refusal                            |
-| `rejection_paths_load_failed`     | error  | `/ops/exceptions`       | the rejection paths could not be read                                                                                                  | the refusal                            |
-| `ended_assignments_load_failed`   | error  | `/ops/exceptions`       | the ended assignments could not be read                                                                                                | the refusal                            |
-| `job_failures_load_failed`        | error  | `/ops/exceptions`       | the job failures could not be read                                                                                                     | the refusal                            |
-| `search_performed`                | funnel | `/ops/search`           | a search was answered (section 15)                                                                                                     | `<key kind>:ok`, never the text        |
-| `search_refused`                  | error  | `/ops/search`           | a search was refused or failed                                                                                                         | `search:refused` or `:failed`          |
-| `claim_load_failed`               | error  | `/ops/claims`           | the claims or a claim could not be read                                                                                                | the refusal                            |
-| `claim_action_completed`          | funnel | `/ops/claims`           | a claim command was accepted (section 15 `claim_state_changed`)                                                                        | `<action>:ok`                          |
-| `claim_action`                    | error  | `/ops/claims`           | a claim command was refused or failed                                                                                                  | `<action>:refused` or `:failed`        |
-| `complaint_load_failed`           | error  | `/ops/complaints`       | the complaints or a complaint could not be read                                                                                        | the refusal                            |
-| `complaint_action_completed`      | funnel | `/ops/complaints`       | a complaint command was accepted                                                                                                       | `<action>:ok`                          |
-| `complaint_action`                | error  | `/ops/complaints`       | a complaint command was refused or failed                                                                                              | `<action>:refused` or `:failed`        |
-| `incident_load_failed`            | error  | `/ops/incidents`        | the incidents or an incident could not be read                                                                                         | the refusal                            |
-| `incident_action_completed`       | funnel | `/ops/incidents`        | an incident was opened                                                                                                                 | `open_incident:ok`                     |
-| `incident_action`                 | error  | `/ops/incidents`        | opening an incident was refused or failed                                                                                              | `open_incident:refused` or `:failed`   |
-| `payment_load_failed`             | error  | `/ops/payments`         | the open items, the payment cases, a payment or a payout could not be read                                                             | the refusal                            |
-| `payment_action_submitted`        | funnel | `/ops/payments`         | a payment or payout command was accepted; an accepted request to the provider is not its outcome                                       | `<action>:ok`                          |
-| `payment_action`                  | error  | `/ops/payments`         | a payment or payout command was refused or failed                                                                                      | `<action>:refused` or `:failed`        |
-| `payment_exception_resolved`      | funnel | `/ops/payments`         | an item was closed, or a confirmed provider answer was applied (section 15)                                                            |                                        |
-| `live_refresh_connected`          | funnel | the screen's route      | a queue's or a case's status stream connected                                                                                          |                                        |
-| `live_refresh_lost`               | error  | the screen's route      | a status stream was lost; Refresh still reads                                                                                          |                                        |
+| Name                              | Kind   | Route                   | When                                                                                                                                              | State                                  |
+| --------------------------------- | ------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `access_denied`                   | error  | first path segment      | the gate refused the person (shell)                                                                                                               | the refusal                            |
+| `access_check_failed`             | error  | first path segment      | the gate could not ask the server (shell)                                                                                                         | the failure                            |
+| `sign_in_failed`                  | error  | `/`                     | a sign-in step was refused (shell)                                                                                                                | the failure                            |
+| `second_factor_enrolled`          | funnel | `/ops`                  | an authenticator was set up (shell)                                                                                                               |                                        |
+| `second_factor_verified`          | funnel | `/ops`                  | the second factor was confirmed (shell)                                                                                                           |                                        |
+| `second_factor_failed`            | error  | `/ops`                  | a second-factor step was refused (shell)                                                                                                          | the reason                             |
+| `session_limit_reached`           | error  | first path segment      | the server ended a staff session for its age (shell)                                                                                              |                                        |
+| `queue_opened`                    | funnel | the list's route        | a list screen opened (section 15): AI review, credentials, dispatch, exceptions, a queue, claims, complaints, incidents, payments                 |                                        |
+| `case_opened`                     | funnel | the record's list route | a record screen opened (section 15): a review, a technician, a company, a request, a case, a claim, a complaint, an incident, a payment, a payout |                                        |
+| `queue_list_load_failed`          | error  | `/ops`                  | the home's queue counts could not be read                                                                                                         | the refusal                            |
+| `review_count_load_failed`        | error  | `/ops`                  | the home's AI review count could not be read                                                                                                      | the refusal                            |
+| `queue_load_failed`               | error  | `/ops/queues`           | a queue's cases could not be read                                                                                                                 | the refusal                            |
+| `case_take_submitted`             | funnel | `/ops/queues`           | a take from the queue was accepted                                                                                                                | `take:ok`                              |
+| `case_take_refused`               | error  | `/ops/queues`           | a take from the queue was refused or failed                                                                                                       | `take:refused` or `:failed`            |
+| `case_load_failed`                | error  | `/ops/cases`            | the case could not be read                                                                                                                        | the refusal                            |
+| `manual_actions_load_failed`      | error  | `/ops/cases`            | the case's manual actions could not be read                                                                                                       | the refusal                            |
+| `timeline_load_failed`            | error  | `/ops/cases`            | the timeline, or a later page of it, could not be read                                                                                            | the refusal                            |
+| `case_age_load_failed`            | error  | `/ops/cases`            | the case's age could not be read                                                                                                                  | the refusal                            |
+| `staff_list_load_failed`          | error  | `/ops/cases`            | the assignee list could not be read                                                                                                               | the refusal                            |
+| `audit_trail_load_failed`         | error  | `/ops/cases`            | an audit trail could not be read                                                                                                                  | the refusal                            |
+| `case_assigned`                   | funnel | `/ops/cases`            | a take or an assignment was accepted (section 15)                                                                                                 | `<action>:ok`                          |
+| `case_action`                     | both   | `/ops/cases`            | another case command was accepted (funnel); any case command was refused or failed (error)                                                        | `<action>:ok`, `:refused` or `:failed` |
+| `manual_action_started`           | funnel | `/ops/cases`            | a manual action was proposed or authorized (section 15)                                                                                           | `<action>:ok`                          |
+| `manual_action_execution_sent`    | funnel | `/ops/cases`            | the server accepted an execution; its outcome is not known yet                                                                                    | `execute:ok`                           |
+| `manual_action_rejected`          | error  | `/ops/cases`            | a manual action step was refused or failed (section 15)                                                                                           | `<action>:refused` or `:failed`        |
+| `review_load_failed`              | error  | `/ops/ai-review`        | the review lists could not be read                                                                                                                | the refusal                            |
+| `ai_review_completed`             | funnel | `/ops/ai-review`        | an action that ends a review was accepted (section 15)                                                                                            | `<action>:ok`                          |
+| `review_action`                   | both   | `/ops/ai-review`        | a review was started or routed (funnel); any review action was refused or failed (error)                                                          | `<action>:ok`, `:refused` or `:failed` |
+| `credential_load_failed`          | error  | `/ops/credentials`      | the queue, a later page of it, a technician's or a company's record, or the skills could not be read                                              | the refusal                            |
+| `credential_review_completed`     | funnel | `/ops/credentials`      | a credential decision was accepted (section 15)                                                                                                   | `<action>:ok`                          |
+| `credential_action`               | both   | `/ops/credentials`      | a company, an invitation or a case was made or cancelled (funnel); any command of these screens was refused or failed (error)                     | `<action>:ok`, `:refused` or `:failed` |
+| `dispatch_load_failed`            | error  | `/ops/dispatch`         | the exceptions or a request could not be read                                                                                                     | the refusal                            |
+| `dispatch_override_completed`     | funnel | `/ops/dispatch`         | a dispatch command was accepted (section 15)                                                                                                      | `<action>:ok`                          |
+| `dispatch_action`                 | both   | `/ops/dispatch`         | a case was opened about a request (funnel); any dispatch command was refused or failed (error)                                                    | `<action>:ok`, `:refused` or `:failed` |
+| `needs_person_load_failed`        | error  | `/ops/exceptions`       | the needs-person records could not be read                                                                                                        | the refusal                            |
+| `refused_completions_load_failed` | error  | `/ops/exceptions`       | the refused completions could not be read                                                                                                         | the refusal                            |
+| `rejection_paths_load_failed`     | error  | `/ops/exceptions`       | the rejection paths could not be read                                                                                                             | the refusal                            |
+| `ended_assignments_load_failed`   | error  | `/ops/exceptions`       | the ended assignments could not be read                                                                                                           | the refusal                            |
+| `job_failures_load_failed`        | error  | `/ops/exceptions`       | the job failures could not be read                                                                                                                | the refusal                            |
+| `search_performed`                | funnel | `/ops/search`           | a search was answered (section 15)                                                                                                                | `<key kind>:ok`, never the text        |
+| `search_refused`                  | error  | `/ops/search`           | a search was refused or failed                                                                                                                    | `search:refused` or `:failed`          |
+| `claim_load_failed`               | error  | `/ops/claims`           | the claims or a claim could not be read                                                                                                           | the refusal                            |
+| `claim_action_completed`          | funnel | `/ops/claims`           | a claim command was accepted (section 15 `claim_state_changed`)                                                                                   | `<action>:ok`                          |
+| `claim_action`                    | error  | `/ops/claims`           | a claim command was refused or failed                                                                                                             | `<action>:refused` or `:failed`        |
+| `complaint_load_failed`           | error  | `/ops/complaints`       | the complaints or a complaint could not be read                                                                                                   | the refusal                            |
+| `complaint_action_completed`      | funnel | `/ops/complaints`       | a complaint command was accepted                                                                                                                  | `<action>:ok`                          |
+| `complaint_action`                | error  | `/ops/complaints`       | a complaint command was refused or failed                                                                                                         | `<action>:refused` or `:failed`        |
+| `incident_load_failed`            | error  | `/ops/incidents`        | the incidents or an incident could not be read                                                                                                    | the refusal                            |
+| `incident_action_completed`       | funnel | `/ops/incidents`        | an incident was opened                                                                                                                            | `open_incident:ok`                     |
+| `incident_action`                 | error  | `/ops/incidents`        | opening an incident was refused or failed                                                                                                         | `open_incident:refused` or `:failed`   |
+| `payment_load_failed`             | error  | `/ops/payments`         | the open items, the payment cases, a payment or a payout could not be read                                                                        | the refusal                            |
+| `payment_action_submitted`        | funnel | `/ops/payments`         | a payment or payout command was accepted; an accepted request to the provider is not its outcome                                                  | `<action>:ok`                          |
+| `payment_action`                  | error  | `/ops/payments`         | a payment or payout command was refused or failed                                                                                                 | `<action>:refused` or `:failed`        |
+| `payment_exception_resolved`      | funnel | `/ops/payments`         | an item was closed, or a confirmed provider answer was applied (section 15)                                                                       |                                        |
+| `live_refresh_connected`          | funnel | the screen's route      | a queue's or a case's status stream connected                                                                                                     |                                        |
+| `live_refresh_lost`               | error  | the screen's route      | a status stream was lost; Refresh still reads                                                                                                     |                                        |
 
 The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `resolve`, `close`; `propose`,
 `authorize`, `execute`; `route`, `start`, `complete`, `conclude`, `safety_close`, `send_back`;
+`create_company`, `invite_administrator`, `cancel_invitation`, `place_block`, `revise_skills`,
 `start_verification`, `verify_credential`, `reject_credential`, `confirm_step`, `payment_readiness`, `approve`,
 `reject_technician`, `activate`, `suspend`, `background_check`, `clear_block`; `start_matching`,
 `generate_candidates`, `offer`, `take_over`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,

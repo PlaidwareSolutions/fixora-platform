@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createFixtureSignInProvider, fixtureSubject } from './adapters/fixture.js';
 import { DESTINATION_KEY, createDestinationStore, isSafePath } from './destination.js';
@@ -672,6 +672,49 @@ describe('bind(): a run of calls bound to the person signed in when it started (
     await controller.signIn(request);
     expect(bound.current()).toBe(false);
     expect(controller.bind().current()).toBe(true);
+  });
+
+  it('a session ended elsewhere ends it, also when the same person signs in again', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    controller.endedElsewhere();
+    expect(controller.getState().status).toBe('session_expired');
+    expect(bound.current()).toBe(false);
+    await controller.signIn(request);
+    expect(bound.current()).toBe(false);
+    expect(controller.bind().current()).toBe(true);
+  });
+
+  it('a call waiting for its renewal is not sent again after the session ended elsewhere', async () => {
+    const base = people(['user-a', 'user-a']);
+    let release: (value: 'signed_in') => void = () => undefined;
+    let waits = false;
+    const controller = createSessionController({
+      provider: {
+        ...base,
+        restore: () =>
+          waits
+            ? new Promise<'signed_in'>((resolve) => {
+                release = resolve;
+              })
+            : base.restore(),
+      },
+    });
+    await controller.restore();
+    waits = true;
+    const call = vi.fn(() => Promise.resolve('expired'));
+    const answer = controller.bind().withRenewal(call, (value) => value === 'expired');
+    await vi.waitFor(() => {
+      expect(call).toHaveBeenCalledTimes(1);
+    });
+    await Promise.resolve();
+    controller.endedElsewhere();
+    // the same person signs in again before the provider answers the renewal
+    await controller.signIn(request);
+    release('signed_in');
+    expect(await answer).toBe('expired');
+    expect(call).toHaveBeenCalledTimes(1);
   });
 
   it('an expiry and the same person signing in again in place keeps it current', async () => {

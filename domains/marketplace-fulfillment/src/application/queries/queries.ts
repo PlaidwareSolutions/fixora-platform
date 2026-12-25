@@ -18,7 +18,7 @@ import {
   toTechnicianAssignmentDto,
   toTechnicianOfferDto,
 } from '../../domain/aggregates/dto.js';
-import type { Appointment, Assignment } from '../../domain/aggregates/model.js';
+import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import {
   isLiveAppointment,
@@ -149,6 +149,10 @@ export async function listCaseServiceRequests(
   return Object.freeze(rows.map(toServiceRequestDto));
 }
 
+/**
+ * One request as dispatch staff read it: an entry of the open exceptions and the answer of
+ * `getDispatchRequest` alike. Area level only: no address, name, contact, requester, property or case.
+ */
 export interface DispatchExceptionDto {
   readonly service_request_id: string;
   readonly state: ServiceRequestState;
@@ -158,6 +162,30 @@ export interface DispatchExceptionDto {
   /** The closed reason of the latest recorded decision, or `null`. */
   readonly reason: string | null;
   readonly version: number;
+}
+
+/** The one mapping of a request to the staff dispatch view, the rule for `reason` included. */
+async function dispatchView(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+): Promise<DispatchExceptionDto> {
+  const decisions = await runtime.decisions.listDecisions(tx, request.id);
+  // the decision that sent it to a person, else the latest (equal times are possible)
+  const latest =
+    decisions.findLast(
+      (d) =>
+        d.decisionCode === 'MANUAL_DISPATCH' || d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE,
+    ) ?? decisions.at(-1);
+  return Object.freeze({
+    service_request_id: request.id,
+    state: request.state,
+    state_changed_at: request.stateChangedAt.toISOString(),
+    trade_code: request.tradeCode,
+    postal_code: request.postalCode,
+    reason: latest === undefined ? null : (latest.reasonCodes[0] ?? latest.decisionCode),
+    version: request.version,
+  });
 }
 
 /**
@@ -199,27 +227,24 @@ export async function listOpenDispatchExceptions(
   );
   const result: DispatchExceptionDto[] = [];
   for (const request of requests.slice(0, LIST_LIMIT)) {
-    const decisions = await runtime.decisions.listDecisions(tx, request.id);
-    // the decision that sent it to a person, else the latest (equal times are possible)
-    const latest =
-      decisions.findLast(
-        (d) =>
-          d.decisionCode === 'MANUAL_DISPATCH' ||
-          d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE,
-      ) ?? decisions.at(-1);
-    result.push(
-      Object.freeze({
-        service_request_id: request.id,
-        state: request.state,
-        state_changed_at: request.stateChangedAt.toISOString(),
-        trade_code: request.tradeCode,
-        postal_code: request.postalCode,
-        reason: latest === undefined ? null : (latest.reasonCodes[0] ?? latest.decisionCode),
-        version: request.version,
-      }),
-    );
+    result.push(await dispatchView(runtime, tx, request));
   }
   return Object.freeze(result);
+}
+
+/**
+ * `GetDispatchRequest` (FIX-OPSW-006, closes G-OPSW-006-2): one request in any state, so a person can
+ * act on one the open exceptions do not list (an `ASSIGNED` request whose technician is still active,
+ * or one past the first page). It returns what the list returns and decides nothing.
+ */
+export async function getDispatchRequest(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId: string,
+): Promise<DispatchExceptionDto> {
+  const found = await runtime.requests.loadServiceRequest(tx, readId(requestId, 'requestId'));
+  if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
+  return dispatchView(runtime, tx, found);
 }
 
 // Part B: the technician's and the appointment's reads ------------------------------------------
