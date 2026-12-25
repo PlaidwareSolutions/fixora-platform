@@ -425,7 +425,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payee_provider_references.provider_payee_reference',
         // G-COM-005-2 (migration 0149)
         'provider_event_facts.disputed_reference',
-        // G-COM-002-20 (0159): an operation id of Fixora's own, INTERNAL
+        // G-COM-002-20 (0159): what the payout's own data names
         'provider_event_facts.named_request',
         'payout_release_intents.asked_by_user_id',
         // G-COM-005-9 (migration 0153)

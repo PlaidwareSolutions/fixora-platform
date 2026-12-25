@@ -18,4 +18,4 @@ ALTER TABLE commerce.provider_event_facts
   ADD CONSTRAINT provider_event_facts_named_request_payout_check
     CHECK (named_request IS NULL OR subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID'));
 
-COMMENT ON COLUMN commerce.provider_event_facts.named_request IS 'INTERNAL: the Fixora operation id a payout report''s own metadata names, or UNCLEAR; it never applies a report.';
+COMMENT ON COLUMN commerce.provider_event_facts.named_request IS 'CONFIDENTIAL: the Fixora operation id a payout report''s own metadata names, or UNCLEAR; it never applies a report; never logged.';
