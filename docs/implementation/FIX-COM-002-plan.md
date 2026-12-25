@@ -1049,7 +1049,7 @@ An open conflict has no rule of its own here: `earlierAnswerInConflict` refuses 
 
 # Part 21: a payout report that names our request in its own data (G-COM-002-20, part 2; ADR-0021, amendment 2026-12-25)
 
-Tier HIGH (money). Test money only. Migration 0154: one nullable column. No new permission, no published contract field.
+Tier HIGH (money). Test money only. Migration 0156: one nullable column. No new permission, no published contract field.
 
 ## P21-1. Decisions
 
