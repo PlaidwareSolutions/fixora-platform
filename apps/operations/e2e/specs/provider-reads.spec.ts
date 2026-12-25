@@ -68,6 +68,8 @@ const posts = (ps: PaymentStub) =>
   ps.requests.filter((r) => r.method === 'POST').map((r) => [r.path, r.body]);
 const refusal = (page: Page): Locator => page.locator('[data-section="actions"] [data-refusal]');
 
+const NOT_THEY = 'The person who pays and people of the company being paid cannot do this';
+
 async function review(page: Page, step: string): Promise<Locator> {
   await panel(page, step).getByLabel('Reason (required)').fill(REASON);
   await panel(page, step).getByRole('button', { name: 'Review and confirm' }).click();
@@ -126,6 +128,7 @@ for (const [kind, found, shown, effect, after, state] of [
     const question = await review(page, `${kind}-check`);
     await expect(question).toContainText('nothing is sent again');
     await expect(question).toContainText('This moves no money');
+    await expect(question).toContainText(NOT_THEY);
     await askAndRefresh(page, `${kind}-check`);
     await expect(panel(page, `${kind}-confirm`)).toContainText(shown);
     const statement = await review(page, `${kind}-confirm`);
@@ -133,6 +136,7 @@ for (const [kind, found, shown, effect, after, state] of [
     await expect(statement).toContainText('It sends nothing to the provider');
     // the limits are said before the click
     await expect(statement).toContainText('another staff member must confirm it');
+    await expect(statement).toContainText(NOT_THEY);
     await expect(statement).toContainText('sign-in from the last 15 minutes');
     await axe(page);
     const read = ps.payment(1).intents[0]?.provider_read?.id;
@@ -147,6 +151,24 @@ for (const [kind, found, shown, effect, after, state] of [
       [RECONCILE, { ...BODY, action: 'READ' }],
       [RECONCILE, { ...BODY, action: 'CONFIRM', provider_read_id: read }],
     ]);
+    expect(ps.violations).toEqual([]);
+  });
+
+  test(`a ${kind}: the person who pays may not even ask; the refusal is in words`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = waiting(kind);
+    ps.payment(1).payer_user_id = ME_ID;
+    await open(page, ps);
+    await review(page, `${kind}-check`);
+    await press(page, `${kind}-check`);
+    await expect(refusal(page)).toContainText('You may not do this for this payment');
+    await expect(refusal(page)).toContainText('Ask another staff member');
+    await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+    await expect(page.getByTestId('done')).toHaveCount(0);
+    // nothing was asked, so the page does not wait for an answer
+    await expect(panel(page, `${kind}-check`)).toContainText('No staff member has asked');
     expect(ps.violations).toEqual([]);
   });
 

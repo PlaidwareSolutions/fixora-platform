@@ -537,6 +537,8 @@ export class PaymentStub {
     }
     const intent = payment.intents.find((i) => i.operation_id === fields.operation_id);
     if (intent === undefined) return err(404, 'COMMERCE_INTENT_NOT_FOUND');
+    // neither step is for the payer: not the question, not the confirmation
+    if (payment.payer_user_id === ME_ID) return err(403, 'COMMERCE_ACTOR_NOT_PERMITTED');
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
     const refund = payment.refunds.find((r) => r.id === intent.refund_id);
