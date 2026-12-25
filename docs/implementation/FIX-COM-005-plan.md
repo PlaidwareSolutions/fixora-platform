@@ -593,7 +593,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 - `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
 - `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
 
-**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference: each caught and restored. Not caught on their own: the call's record as a second source, which only matters for an answer saved before amounts were kept, and skipping an answer that it was not made, which names nothing to compare.
+**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference, and both rules for an answer saved before amounts were kept: each caught and restored. Not caught: skipping an answer that it was not made, which names nothing to compare.
 
 **Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
 
@@ -624,7 +624,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 - `closed-charge.integration.test.ts` (Commerce): each kind of attempt recorded once; a second try, sent or stopped; what does not count; each change between the read and the confirmation; who may confirm; the card not asked again, also when the second try is pressed during the read; late reports; two confirmations at once; a confirmation and a report at once.
 - `calls.integration.test.ts` (payments): a charge is read only by its hold's reference.
 
-**Broken by hand (23), each caught and restored.** Its own answer: not asked, or its amount not compared. (Asking only the last request is not caught on its own: a second try is allowed only after the first was answered "declined".) Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
+**Broken by hand (25), each caught and restored.** Its own answer: not asked, its amount not compared, and both rules for one saved before amounts were kept. (Asking only the last request is not caught on its own: a second try is allowed only after the first was answered "declined".) Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
 
 **Not proven.** That Stripe shows a captured PaymentIntent the way the hand-written examples do: only its sandbox can show that (G-COM-005-11).
 
@@ -652,6 +652,8 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | X-3 | A later report | It gets its own item instead of staying under the one that says "not taken", so a person sees it |
 
 **Tests:** `refund-retry.integration`, "a refund the provider refused to take" (5).
+
+**Broken by hand, each caught and restored:** more than one attempt; its own item still in the way; any item of that kind set aside; a later report hidden under the first item; the refusal not taken as proof. **Not caught on their own (2):** that the answer is a refusal and not "unavailable", and that the request is closed. Each covers for the other; without both, two tests fail.
 
 # Box 4: a rejected charge, and a stuck request that stays in sight (2026-12-25, its own pull request)
 
@@ -697,13 +699,13 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 | --- | --- | --- |
 | H-1 | `ReconcilePayment` serves it, on the reads of G-COM-005-13 | A new command, or closing the item: both would rest on a person's word |
 | H-2 | Only "cancelled" counts. Still held, charged and failed reads are all nothing | Keeping "charged" as a finding: nobody may record a charge that was never asked for |
-| H-3 | The wrong hold must be exactly one, with a reference, by the answer and every report together | Taking the newest report: a second hold would be left behind unseen |
+| H-3 | The wrong hold must be exactly one, with a reference, by every kept answer (a pending one too) and every report together | Taking the newest report: a second hold would be left behind unseen |
 | H-4 | An open request counts only while its answer is lost. The confirmation closes it with a person | Closing it as applied: nothing was applied |
 | H-5 | The payment ends by the existing step for a hold that was never taken (`AUTH_FAILED`), with a reason of its own | A new state |
-| H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the record of reads and items | The item's time alone: request and item change in one transaction and get the same time |
+| H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the latest read (a newer one that shows the hold again counts) and the items | The item's time alone: request and item change in one transaction and get the same time |
 | H-7 | Fixora does not cancel the hold | An automatic cancel: it would be a new kind of call to the provider, not decided |
 
-**Tests:** `wrong-hold.integration` (12) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
+**Tests:** `wrong-hold.integration` (18) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
 
 **Broken by hand, each caught and restored** (`wrong-hold.integration` unless named otherwise):
 
@@ -715,5 +717,7 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 | H-4 | An open request counts always; it is left open | "a hold that only a report told of, its own answer lost ..." |
 | H-5 | A payment that no longer waits is read; the items stay open | "READ sees the hold gone and moves nothing ..." |
 | H-6 | The new card refused | "a hold that only a report told of, its own answer lost ..." |
+
+**After the first review of part 2 (2026-12-25).** One mistake: a report told of hold A while the request was out, and the request itself then answered "pending" about hold B. Only A was looked at, so the payment could end and a new card be held while B might still be made. Every kept answer now counts (H-3), and the test failed before the change ("the call's own answer is still pending ..."). The staff way of the runbook, a hold cancelled on the provider's dashboard, now has its own tests: reported before and after the read, with the request's own answer kept and lost. H-6 now looks at the latest read instead of the last one that found something. Not covered, before live keys: a second hold reported without the request or the first hold (G-COM-005-15). An answer that cannot be read ("pending" without a reference) counts as lost, as for every other call.
 
 **Joined with part 1.** The last item about a wrong hold cannot be closed by hand (`REQUEST_STUCK`); confirming the read closes it. For a charge that the provider's record shows as made, `CONFIRMATION_WAITING` is answered before `REQUEST_STUCK`, because it names the way out (`closed-charge.integration`).

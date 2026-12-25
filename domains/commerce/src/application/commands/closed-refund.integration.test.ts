@@ -18,6 +18,7 @@ import {
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  forgetAnswerAmounts,
   lapseTestPaymentCall,
   paymentWebhookData,
   recordTestWebhookReceipt,
@@ -736,12 +737,34 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       },
     );
 
-    test('the same amount and refund does not: what the read shows is recorded once', async () => {
-      const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FIFTY));
-      await confirm(of, await seenPaid(of));
-      expect((await refundOf(of))?.status).toBe('COMPLETED');
-      expect(completions()).toHaveLength(1);
-    });
+    test.each([
+      ['that settled the call: its record still names the amount', false],
+      ['that contradicts what settled it: nobody can tell the amount', true],
+    ] as const)(
+      'an answer saved before its amount was kept, %s, stops the confirmation',
+      async (_name, settles) => {
+        const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FORTY), {
+          settles,
+        });
+        await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
+        const readId = await seenPaid(of);
+        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      },
+    );
+
+    test.each([false, true])(
+      'the same amount and refund does not, also when a report had settled the call (%s): what the read shows is recorded once',
+      async (settles) => {
+        const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FIFTY), {
+          settles,
+        });
+        await confirm(of, await seenPaid(of));
+        expect((await refundOf(of))?.status).toBe('COMPLETED');
+        expect(completions()).toHaveLength(1);
+      },
+    );
   });
 
   describe('who may confirm', () => {

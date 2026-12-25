@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  NEVER_CANCELLED,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type StatusAnswer,
+  readClosedCall,
   readPaymentWebhook,
   registerPaymentProviders,
   settleCallFromWebhook,
@@ -95,6 +100,14 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       status: 'SUCCEEDED' as const,
       providerReference: reference,
       amount,
+      occurredAt: ANSWERED,
+    });
+  /** The provider took the request for this hold and has not finished it. */
+  const pending = (reference: string) =>
+    succeed({
+      status: 'PENDING' as const,
+      providerReference: reference,
+      amount: null,
       occurredAt: ANSWERED,
     });
   const wrong = (of: Pick<Asked, 'job'>) => usd(of.job.price.amountMinor - 1n);
@@ -187,7 +200,11 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
 
   async function report(
     of: Asked,
-    over: { readonly reference?: string; readonly amount?: Money; readonly joined?: boolean } = {},
+    over: {
+      readonly reference?: string;
+      readonly amount?: Money | null;
+      readonly joined?: boolean;
+    } = {},
   ) {
     const verified = await verifiedPaymentWebhook(
       `evt_${randomUUID().slice(0, 12)}`,
@@ -195,7 +212,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         subject: 'AUTHORIZATION',
         outcome: 'CONFIRMED',
         providerReference: over.reference ?? of.hold,
-        amount: over.amount ?? wrong(of),
+        amount: over.amount === undefined ? wrong(of) : over.amount,
         occurredAt: REPORTED,
         ...(over.joined === false ? {} : { operationId: of.ask.operationId }),
       }),
@@ -207,7 +224,9 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
   }
 
   /** The hold is reported while the request is out; then the request itself answers. */
-  async function answeredLate(own: (of: Asked) => ReturnType<typeof answer>): Promise<Asked> {
+  async function answeredLate(
+    own: (of: Asked) => ReturnType<typeof answer> | ReturnType<typeof pending>,
+  ): Promise<Asked> {
     const of = await asked();
     let started: () => void = () => undefined;
     let answerNow: () => void = () => undefined;
@@ -393,6 +412,73 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     const read = await look(agrees, shows(agrees, 'DECLINED'));
     await confirm(agrees, read.id);
     expect((await paymentOf(agrees.paymentId)).state).toBe('AUTH_FAILED');
+  });
+
+  test("the call's own answer is still pending: about another hold nothing is read or ended, about the same one it is", async () => {
+    // the first hold is gone, but the second one may still be made
+    const two = await answeredLate(() => pending('pi_second'));
+    expect(await refused(two, () => reconcile(two, 'READ'))).toBe('RESOLVED');
+    expect(await refused(two, () => confirm(two, randomUUID()))).toBe('RESOLVED');
+    expect((await kindsOf(two)).some((kind) => kind.endsWith(':OPEN'))).toBe(true);
+    const error = await appRejection(asked(two.job));
+    expect(error.code).toBe('COMMERCE_LIVE_PAYMENT_EXISTS');
+
+    const one = await answeredLate((of) => pending(of.hold));
+    const read = await look(one, shows(one, 'DECLINED'));
+    await confirm(one, read.id);
+    expect((await paymentOf(one.paymentId)).state).toBe('AUTH_FAILED');
+  });
+
+  // the runbook's way: staff cancel the hold on the provider's dashboard, which is reported by the
+  // hold's reference and without an amount (FIX-COM-004 box 11)
+  test.each([
+    ['before the read', false],
+    ['after the read', false],
+    ['before the read', true],
+    ['after the read', true],
+  ] as const)(
+    'a cancellation on the dashboard, reported %s (own answer lost: %s), does not stop the ending',
+    async (when, lost) => {
+      const of = lost ? await asked() : await wronglyHeld();
+      if (lost) {
+        fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+        await app.providerCalls.advance(of.ask);
+        await report(of);
+      }
+      const cancelled = () => report(of, { joined: false, amount: null });
+      if (when === 'before the read') await cancelled();
+      // an open request is first asked about by its own id, which finds nothing
+      if (lost) fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+      const read = await look(of, shows(of, 'DECLINED'));
+      if (when === 'after the read') await cancelled();
+      await confirm(of, read.id);
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+      expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+      const again = await asked(of.job);
+      fake.scripts.authorize.script(answer(again.hold, of.job.price));
+      expect(await app.providerCalls.advance(again.ask)).toMatchObject({ kind: 'APPLIED' });
+    },
+  );
+
+  test('own answer lost: a read kept after the confirmed one, and that shows nothing, keeps a new card away', async () => {
+    // a READ of a colleague that was still on its way when the payment ended
+    const of = await asked();
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+    await app.providerCalls.advance(of.ask);
+    await report(of);
+    fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+    const read = await look(of, shows(of, 'DECLINED'));
+    await confirm(of, read.id);
+    fake.scripts.getPaymentStatus.script(shows(of, 'PENDING'));
+    await readClosedCall(
+      db(),
+      fake.providers,
+      of.ask.operationId,
+      { correlationId: randomUUID(), cancellation: NEVER_CANCELLED },
+      { holdReference: of.hold },
+    );
+    const error = await appRejection(asked(of.job));
+    expect(error.details).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
   });
 
   test('a hold that only a report told of, its own answer lost, ends the same way', async () => {
