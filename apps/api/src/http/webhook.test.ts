@@ -119,7 +119,7 @@ async function start(handler?: (request: ApiRequest) => Promise<void>) {
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
     database: store.database,
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const post = (body: string, headers: Record<string, string> = {}) =>
     fetch(`http://127.0.0.1:${String(address.port)}/webhooks/payments/acme`, {
@@ -329,7 +329,7 @@ describe('webhook after-commit steps (FIX-COM-006 final check m5)', () => {
       settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
       database: store.database,
     });
-    const address = await server.listen(0);
+    const address = await server.listen(0, '127.0.0.1');
     const post = (body: string) =>
       fetch(`http://127.0.0.1:${String(address.port)}/webhooks/payments/acme`, {
         method: 'POST',

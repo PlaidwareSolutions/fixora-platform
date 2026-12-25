@@ -96,7 +96,7 @@ describe('fixora-api rate limit against a real Redis (two replicas)', () => {
           cors: parseCorsOrigins(APP, 'development'),
         },
       });
-      const address = await server.listen(0);
+      const address = await server.listen(0, '127.0.0.1');
       servers.push(server);
       bases.push(`http://127.0.0.1:${String(address.port)}`);
     }

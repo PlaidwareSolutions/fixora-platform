@@ -5,6 +5,8 @@ import { type HealthCheck, type Logger, evaluateReadiness } from '@fixora/platfo
 
 export interface WorkerHealthServerOptions {
   readonly port: number;
+  /** The address to accept on: every address when absent, as deployed; a test names `127.0.0.1`. */
+  readonly host?: string;
   readonly checkTimeoutMs: number;
   /** Whether the dispatch loop is running: liveness. */
   readonly alive: () => boolean;
@@ -73,7 +75,8 @@ export async function startWorkerHealthServer(
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(options.port, () => {
+    const { port, host } = options;
+    server.listen({ port, ...(host === undefined ? {} : { host }) }, () => {
       server.off('error', reject);
       resolve();
     });

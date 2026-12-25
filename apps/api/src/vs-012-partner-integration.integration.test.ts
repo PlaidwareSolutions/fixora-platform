@@ -443,7 +443,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       authorizer: DENY_ALL_AUTHORIZER,
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
     });
-    base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+    base = `http://127.0.0.1:${String((await server.listen(0, '127.0.0.1')).port)}`;
   }, 300_000);
 
   afterAll(async () => {

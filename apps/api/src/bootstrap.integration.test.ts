@@ -214,6 +214,7 @@ describe('fixora-api bootstrap against the real database', () => {
       authorizer: 'customer-identity', // FIX-ID-005 AC-01: the domain authoriser, not deny-all
       log_level: 'info',
       port: bound?.port,
+      address: expect.stringMatching(/^(::|0\.0\.0\.0)$/) as string, // the deployed start accepts on every address
       cors_allowed_origins: 1,
       declared_policies: 19, // FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     });

@@ -231,7 +231,7 @@ async function start(options: { resolver?: ActorResolver; requestTimeoutMs?: num
       stream: { heartbeatMs: 1000, maxLifetimeMs: 2000, maxStreams: 2 },
     },
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const base = `http://127.0.0.1:${String(address.port)}`;
   const harness: Harness = {

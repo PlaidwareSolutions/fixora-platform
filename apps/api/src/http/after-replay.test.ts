@@ -132,7 +132,7 @@ async function start(options: { readonly afterReplay?: boolean; readonly slowMs:
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 150 },
     database: store.database,
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const post = (key: string, body: unknown) =>
     fetch(`http://127.0.0.1:${String(address.port)}/api/v1/things`, {

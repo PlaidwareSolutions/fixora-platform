@@ -1471,7 +1471,7 @@ export async function startIdentityApi(
       ...(options.operationsStream === undefined ? {} : { stream: options.operationsStream }),
     },
   });
-  const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+  const base = `http://127.0.0.1:${String((await server.listen(0, '127.0.0.1')).port)}`;
   const contract = loadApiContract({ repositoryRoot, baseline: false });
   const errorCodes = new Map(
     contract.operations.map((operation) => [operation.operationId, operation.errorCodes]),

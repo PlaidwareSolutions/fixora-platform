@@ -1,4 +1,6 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { type Socket, createConnection } from 'node:net';
+import { join, resolve } from 'node:path';
 
 import type { AuthenticationProvider } from '@fixora/platform-auth';
 import {
@@ -219,7 +221,7 @@ async function start(
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000, ...options.settings },
     generateId: sequence(),
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   return {
     base: `http://127.0.0.1:${String(address.port)}`,
@@ -737,7 +739,7 @@ describe('the API server end to end', () => {
 
   test('listens once; close converges as soon as the in-flight request finishes, well before the grace cutoff; a second close is a no-op; connections are then refused', async () => {
     const h = await start();
-    await expect(h.server.listen(0)).rejects.toThrow(TypeError);
+    await expect(h.server.listen(0, '127.0.0.1')).rejects.toThrow(TypeError);
     expect(h.server.listening).toBe(true);
     const started = whenSlowStarts();
     const inFlight = fetch(`${h.base}/api/v1/slow`);
@@ -751,6 +753,61 @@ describe('the API server end to end', () => {
     expect(await json(response)).toMatchObject({ data: 'late' });
     await h.server.close(10);
     await expect(fetch(`${h.base}/api/v1/things/1`)).rejects.toThrow();
+  });
+});
+
+/**
+ * Where a server listens. A port bound on every address can also be held by another local program on
+ * `127.0.0.1`, which then answers what a test sends there: the cause of the random 404s of this
+ * suite on a busy machine. The deployed process still accepts on every address.
+ */
+describe('the listening address', () => {
+  const bare = (): ApiServer =>
+    createApiServer({
+      router: createRouter([]),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      provider: UNSELECTED_PROVIDER,
+      authorizer: TEST_ROUTE_AUTHORIZER,
+      actorResolver: createStubActorResolver(),
+      settings: { bodyLimitBytes: 64, requestTimeoutMs: 200 },
+    });
+
+  test('without a host the server accepts on every address, as deployed', async () => {
+    const server = bare();
+    try {
+      expect(['::', '0.0.0.0']).toContain((await server.listen(0)).address); // deployed form
+    } finally {
+      await server.close(10);
+    }
+  });
+
+  test('on 127.0.0.1 a port another server holds there is refused, never shared', async () => {
+    const [first, second] = [bare(), bare()];
+    try {
+      const { address, port } = await first.listen(0, '127.0.0.1');
+      expect(address).toBe('127.0.0.1');
+      await expect(second.listen(port, '127.0.0.1')).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    } finally {
+      await first.close(10);
+      await second.close(10);
+    }
+  });
+
+  test('every test server of the API listens on 127.0.0.1 only', () => {
+    const root = resolve(import.meta.dirname, '..');
+    const found: string[] = [];
+    let seen = 0;
+    for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.test\.ts$|^test-support[\\/].*\.ts$/.test(file)) continue;
+      for (const line of readFileSync(join(root, file), 'utf8').split('\n')) {
+        if (!/\.listen\(\S/.test(line) || line.includes('storage.listen(')) continue;
+        seen += 1;
+        if (!line.includes("'127.0.0.1'") && !line.includes('// deployed form'))
+          found.push(`${file}: ${line.trim()}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(30);
+    expect(found).toEqual([]);
   });
 });
 
@@ -847,7 +904,7 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
       },
       generateId: options.generateId ?? sequence(),
     });
-    const address = await server.listen(0);
+    const address = await server.listen(0, '127.0.0.1');
     open.push(server);
     const base = `http://127.0.0.1:${String(address.port)}`;
     return {

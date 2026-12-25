@@ -39,7 +39,7 @@ async function start() {
     authorizer: DENY_ALL_AUTHORIZER,
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const patch = (body: unknown) =>
     fetch(`http://127.0.0.1:${String(address.port)}/api/v1/things/t1`, {

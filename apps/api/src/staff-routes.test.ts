@@ -458,7 +458,7 @@ beforeAll(async () => {
       stream: { heartbeatMs: 1000, maxLifetimeMs: 60_000, maxStreams: 4 },
     },
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${String(address.port)}`;
 });
 afterAll(async () => {
@@ -625,7 +625,7 @@ describe('staff strength follows the allowing grant, whatever the route (H-S1)',
     ] as const) {
       const started = serverFor(allowingThrough(grant), [...ROUTES, SHARED_KEY_PROBE]);
       servers.push(started);
-      const address = await started.listen(0);
+      const address = await started.listen(0, '127.0.0.1');
       bases.set(name, `http://127.0.0.1:${String(address.port)}`);
     }
   });

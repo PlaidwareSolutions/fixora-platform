@@ -40,7 +40,7 @@ async function start() {
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
     telemetry: createTelemetry({ identity, exporter }),
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const get = (path: string) => fetch(`http://127.0.0.1:${String(address.port)}${path}`);
   return { get, exporter };

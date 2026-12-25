@@ -159,7 +159,7 @@ async function start(verifier?: AccountVerifier): Promise<{ base: string; calls:
     wallClock: () => NOW,
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   return { base: `http://127.0.0.1:${String(address.port)}`, calls };
 }

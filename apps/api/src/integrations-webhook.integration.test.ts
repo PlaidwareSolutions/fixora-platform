@@ -128,7 +128,7 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
       authorizer: DENY_ALL_AUTHORIZER,
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
     });
-    base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+    base = `http://127.0.0.1:${String((await server.listen(0, '127.0.0.1')).port)}`;
   });
 
   afterAll(async () => {
