@@ -5,7 +5,11 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { type PaymentGateway, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type PaymentGateway,
+  readPaymentCall,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -189,12 +193,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       .filter((row) => row.resource_id === paymentId)
       .map((row) => row.action);
   const callOf = async (operationId: string) =>
-    (
-      await rows<{ state: string }>(
-        'SELECT state FROM platform.payment_provider_calls WHERE operation_id = $1',
-        [operationId],
-      )
-    )[0]?.state;
+    (await inTx((tx) => readPaymentCall(tx, operationId)))?.status;
   /** A homeowner's record that Fixora holds although no provider call is recorded for it. */
   const storeWithoutCall = (job: Job, reference: string, payerUserId = job.payerUserId) =>
     rows(
