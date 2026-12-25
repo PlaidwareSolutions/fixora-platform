@@ -962,7 +962,11 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
   describe('duplicate delivery of every consumed event', () => {
     const storage = createPrivacyExportStorage(createMemoryObjectBytesStore());
     const exportConsumer = () =>
-      world().worker.privacyExportConsumer({ storage, storageTimeoutMs: 5_000 });
+      world().worker.privacyExportConsumer({
+        storage,
+        storageTimeoutMs: 5_000,
+        exportState: () => Promise.resolve('open'),
+      });
     const all = () => [
       ...world().worker.consumers,
       ...world().worker.erasureConsumers,
