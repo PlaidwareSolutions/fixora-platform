@@ -7304,6 +7304,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           payment_id: s.payout.paymentId,
           difference_minor: '0',
         });
+        // no request is behind it: only the item's own payout says what it is about
+        const { reconciliation_items: read } = await app.queries.getPaymentAsStaff(
+          s.payout.paymentId,
+        );
+        expect(read.map((i) => [i.id, i.about])).toEqual([[item?.id, 'PAYOUT']]);
         expect(world.recorded.map((entry) => [entry.records, entry.facts, entry.actor.id])).toEqual(
           [
             [

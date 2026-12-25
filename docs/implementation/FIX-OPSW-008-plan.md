@@ -144,6 +144,15 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 **Not covered.** The endings that no command moves (G-COM-005-9, section 7 of the way 1 plan) and way 2 (Stripe's written reply) stay with the commerce lead, and the page says so.
 
+## 4e. What remains before this requirement can be DONE (2026-12-25)
+
+Section 4d merges first, after its base (#884, #885 and #891). Then two things remain:
+
+1. **FIX-COM-005 is DONE.** FIX-COM-002 and FIX-COM-004 already are.
+2. **A new setup address for a company** (G-COM-002-11 a): being built as its own change. After "confirm", or a lost answer, a company otherwise has no address and no button makes one.
+
+The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
+
 ## 5. Acceptance criteria to tests
 
 | Criterion                                                                    | Tests                                                                                                                                                                                                                                                                               |
