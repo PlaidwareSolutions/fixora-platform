@@ -367,6 +367,17 @@ export {
   type MediaRejectionCode,
 } from '../domain/value-objects/vocabulary.js';
 export { AI_WORKER_KEY } from '../application/commands/runtime.js';
+// G-OPS-004-7: the AI worker's deliveries, named for the worker that finishes them and the sweep
+export {
+  AI_WORKER_DELIVERIES,
+  type AiWorkerDelivery,
+  CASE_DELIVERY,
+  MEDIA_DELIVERY,
+  MEDIA_ROUTER_JOB_TYPE,
+  ORCHESTRATOR_JOB_TYPE,
+  ORCHESTRATOR_ROUTER_JOB_TYPE,
+  mediaJobType,
+} from '../application/commands/ai-deliveries.js';
 
 // FIX-DIAG-008 (ADR-0017): the Diagnosis side of the two-phase deletion protocol. Composable units,
 // not switched on by any deployable: see the README ("Deletion and retention").

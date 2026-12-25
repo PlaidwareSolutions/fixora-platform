@@ -17,10 +17,10 @@ import { PRODUCTION_PROVIDER_TERMS_SIGNED } from './real-provider/index.js';
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..', '..');
 
 describe('AI analysis is not switched on anywhere', () => {
-  test('exactly the two Diagnosis events the AI worker consumes are routed, both to ai-media', () => {
+  test('exactly the two Diagnosis events the AI worker consumes are routed to ai-media, and both stay on core-jobs too', () => {
     expect(EVENT_QUEUE_ROUTES).toEqual({
-      'fixora.diagnosis_ai.media_uploaded': 'ai-media',
-      'fixora.diagnosis_ai.diagnostic_case_submitted': 'ai-media',
+      'fixora.diagnosis_ai.media_uploaded': ['core-jobs', 'ai-media'],
+      'fixora.diagnosis_ai.diagnostic_case_submitted': ['core-jobs', 'ai-media'],
     });
   });
 

@@ -214,6 +214,7 @@ describe('G-COM-004-1 step 1: WORK_ORDER_CANCELLED reaches the Operations timeli
       database: db(),
       publisher,
       consumers: own,
+      remoteDeliveries: [],
       logger,
       telemetry: NOOP_TELEMETRY,
       settings: { intervalMs: 60_000, runBoundMs: 30_000, pageSize: 200 },
