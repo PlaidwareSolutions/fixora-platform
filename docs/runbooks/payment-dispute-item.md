@@ -130,10 +130,22 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 | `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard |
 | `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
-| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, or money that went back from a contractor's bank (below) |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
 2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, so the payout's page warns you from the moment it is reported until its item is closed or a payment gets the dispute, on every payout that can still be sent. The warning does not stop you: look at the dispute first.
-3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
+3. Close the item on the page **Payments** in Operations (`/ops/payments`), under "Reports that match no payment", and write in the reason what you found. Only a person with the permission `payment.reconcile` sees the button. There is no page of a payment to go to (the command is `ResolveUnmatchedReconciliationItem`). Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
 
 If the provider reports something new about the same record later, you get a new item.
+
+## Something done outside Fixora, on Stripe's dashboard or by Stripe
+
+**The item does not say "taken back", "collected by Stripe" or "cancelled".** You see that only at Stripe. Fixora changes nothing by itself.
+
+| Item | Look at Stripe | What it means | What to do |
+| --- | --- | --- | --- |
+| `UNMATCHED_PAYOUT`, no payment | The contractor's connected account, its payouts, around the time of the item. One is **below zero and names an earlier payout** | Somebody took that payout back from the contractor's bank. Fixora still shows the first payout as it was | Find out who did it and why. Do not send the payout again by yourself. Tell the commerce lead, then close the item with what you found |
+| `UNMATCHED_PAYOUT`, no payment | The same place. One is **below zero and names no earlier payout** | **Nobody took a payout back.** The company's balance at Stripe was below zero, and Stripe collected the difference from their bank | Do not search for who did it. Look for a refund or a dispute of that company just before it, and write it in the reason when you close the item. If you find none, tell the commerce lead |
+| `PROVIDER_OUTCOME_UNKNOWN` on a payment that reads `AUTHORIZED` | The payment. If it reads **canceled**, somebody cancelled the card hold | The card can no longer be charged with this hold. Fixora still shows `AUTHORIZED` | Do not press charge: Stripe refuses it. Tell the commerce lead (G-COM-006-1), then close the item with what you found |
+
+A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

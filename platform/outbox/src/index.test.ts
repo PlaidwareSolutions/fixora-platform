@@ -32,6 +32,7 @@ describe('the entry points', () => {
       'createOutboxDispatcher',
       'dispatchSettingsFrom',
       'failureCode',
+      'isJobFailureOpenWith', // G-PROD-004-1
       'isPastRedeliveryDeadline',
       'isRedeliveryConsumerName',
       'listJobFailurePage', // FIX-PLAT-009: the staff read

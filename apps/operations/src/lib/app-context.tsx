@@ -81,7 +81,8 @@ export function build(settings: ClientSettings): AppServices {
   const tabs = otherTabs(() => {
     releaseKeys.clear();
     services.drafts.clear();
-    services.session.markExpired();
+    // not `markExpired`: a request waiting to be sent again by itself is dropped as well
+    services.session.endedElsewhere();
   });
   services.session.onSignOut(() => {
     releaseKeys.clear();
