@@ -6,6 +6,7 @@ import { type AppError, isAppError } from '@fixora/platform-errors';
 import { type LogRecord, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import { DriverQueryError } from '../driver.js';
 import { type FakeDriverOptions, createFakeDriver } from '../test-support/fake-driver.js';
 import { checksumOf } from './files.js';
 import {
@@ -250,6 +251,51 @@ describe('runMigrations: apply (S-8, S-10)', () => {
       operation: 'database.migrate.lock',
       result: 'discarded',
     });
+  });
+
+  test('a COMMIT whose connection is lost is an unknown outcome: no ROLLBACK, no claim of one, the connection discarded', async () => {
+    const dir = await scratch(SET);
+    const h = harness({
+      failOn: {
+        statement: /^COMMIT$/,
+        occurrence: 3, // the ledger's, 0001's, then this one
+        error: new DriverQueryError({ kind: 'connection', cause: new Error(DRIVER_TEXT) }),
+      },
+    });
+    const failure = await rejection(h.run(dir));
+    expect(failure.code).toBe('DATABASE_COMMIT_UNKNOWN');
+    expect(failure.details).toEqual({ version: 2, name: 'two' });
+    expect(h.driver.statements).not.toContain('ROLLBACK');
+    expect(h.driver.releases).toEqual([true]);
+    const [record, ...more] = h.records().filter((r) => r.level === 'error');
+    expect(more).toEqual([]);
+    expect(record).toMatchObject({
+      message:
+        'database migration outcome unknown: the reply to COMMIT was lost; run db:migrate --plan before anything else',
+      result: 'commit-unknown',
+      migration_version: '0002',
+      applied_versions: ['0001'],
+      error_code: 'DATABASE_COMMIT_UNKNOWN',
+    });
+    expectNoLeak(JSON.stringify(h.records()));
+    expectNoLeak(JSON.stringify(failure));
+  });
+
+  test('a COMMIT that PostgreSQL itself refuses is still a failed, rolled back migration', async () => {
+    const dir = await scratch(SET);
+    const h = harness({
+      failOn: {
+        statement: /^COMMIT$/,
+        occurrence: 3,
+        error: new DriverQueryError({
+          kind: 'statement',
+          sqlstate: '23505',
+          cause: new Error(DRIVER_TEXT),
+        }),
+      },
+    });
+    expect((await rejection(h.run(dir))).code).toBe('DATABASE_MIGRATION_FAILED');
+    expect(h.driver.statements).toContain('ROLLBACK');
   });
 
   test('a ledger bootstrap failure is rolled back and reported as a failed run', async () => {
