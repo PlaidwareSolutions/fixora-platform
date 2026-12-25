@@ -5,13 +5,12 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import {
-  ANSWERED_AS,
   COMMAND_LABEL,
   PAYMENT_STATE,
   PAYOUT_STATE,
-  PROVIDER_ANSWER,
   disputeText,
   itemKind,
+  requestInWords,
 } from '../../lib/payments/labels';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import { ACTION_KEY, callOffer, canClose, paymentOffer } from '../../lib/payments/offer';
@@ -144,14 +143,7 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
           {payment.intents.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
-              {when(intent.asked_at)}. {PROVIDER_ANSWER[intent.provider_answer.status]}
-              {intent.provider_answer.needs_confirmation && intent.resolution === null
-                ? ' after its first answer was lost: a person must confirm it'
-                : ''}
-              .{' '}
-              {intent.resolution === null
-                ? 'Not settled.'
-                : `The request ${ANSWERED_AS[intent.resolution]}.`}
+              {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
             </li>
           ))}
         </ul>

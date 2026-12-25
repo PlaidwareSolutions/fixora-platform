@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { intent, item, payment, payout, release } from './fixtures';
-import { ITEM_KIND, PAYMENT_STATE, PAYOUT_STATE, itemKind } from './labels';
+import { ITEM_KIND, PAYMENT_STATE, PAYOUT_STATE, itemKind, requestInWords } from './labels';
 import {
   type PaymentState,
   type PayoutState,
@@ -209,5 +209,30 @@ describe('an item', () => {
       'DISPUTE_OPENED',
       'PROVIDER_FACT_REFUSED',
     ]);
+  });
+});
+
+describe('a request in words', () => {
+  const said = (status: Parameters<typeof requestInWords>[1]['status'], needs = false) => ({
+    status,
+    amount: null,
+    needs_confirmation: needs,
+  });
+  it('an answer that says "not finished" or "not known" never stands beside a settled request', () => {
+    for (const status of ['PENDING', 'IN_PROGRESS', 'NOT_ASKED', 'UNKNOWN'] as const) {
+      expect(requestInWords('APPLIED', said(status))).toBe(
+        'The request was answered, and the answer was applied.',
+      );
+    }
+    expect(requestInWords('RECONCILIATION', said('PENDING'))).toBe(
+      'The request was not applied: it was handed to a person.',
+    );
+  });
+  it('an open request says its answer, and that it is not settled', () => {
+    expect(requestInWords(null, said('PENDING'))).toBe(
+      'The provider took the request and has not finished it. Not settled.',
+    );
+    expect(requestInWords(null, said('CONFIRMED', true))).toContain('a person must confirm it');
+    expect(requestInWords('RECONCILIATION', said('DECLINED'))).toContain('declined it.');
   });
 });

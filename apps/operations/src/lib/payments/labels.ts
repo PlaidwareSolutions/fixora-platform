@@ -41,7 +41,7 @@ export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>>
   RECONCILIATION: 'was not applied: it was handed to a person',
 });
 
-export const PROVIDER_ANSWER: Readonly<Record<ProviderAnswer['status'], string>> = Object.freeze({
+const PROVIDER_ANSWER: Readonly<Record<ProviderAnswer['status'], string>> = Object.freeze({
   NOT_ASKED: 'The provider has not been asked',
   IN_PROGRESS: 'The provider is being asked now',
   PENDING: 'The provider took the request and has not finished it',
@@ -50,6 +50,30 @@ export const PROVIDER_ANSWER: Readonly<Record<ProviderAnswer['status'], string>>
   CONFIRMED: 'The provider confirmed it',
   DECLINED: 'The provider declined it',
 });
+
+/**
+ * One request in words. `provider_answer` is the answer to the call itself: a report that finished the
+ * request later does not change it, so an answer that says "not finished" or "not known" is left out
+ * once the request was settled, and never contradicts it.
+ */
+export function requestInWords(
+  resolution: keyof typeof ANSWERED_AS | null,
+  answer: ProviderAnswer,
+): string {
+  const said = PROVIDER_ANSWER[answer.status];
+  if (resolution === null) {
+    const lost = answer.needs_confirmation
+      ? ' after its first answer was lost: a person must confirm it'
+      : '';
+    return `${said}${lost}. Not settled.`;
+  }
+  const stands =
+    answer.status === 'CONFIRMED' ||
+    answer.status === 'DECLINED' ||
+    answer.status === 'NOT_APPLIED' ||
+    (answer.status === 'UNKNOWN' && resolution === 'RECONCILIATION');
+  return `${stands ? `${said}. ` : ''}The request ${ANSWERED_AS[resolution]}.`;
+}
 
 /** The provider's words are from Fixora's side; this says who won in plain words (the runbook). */
 export function disputeText(outcome: 'WON' | 'LOST' | 'OTHER' | null): string {

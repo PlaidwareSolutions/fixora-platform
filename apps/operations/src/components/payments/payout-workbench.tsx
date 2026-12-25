@@ -8,12 +8,7 @@ import type {
 import Link from 'next/link';
 import { type ReactNode, useCallback } from 'react';
 
-import {
-  ANSWERED_AS,
-  PAYMENT_STATE,
-  PAYOUT_STATE,
-  PROVIDER_ANSWER,
-} from '../../lib/payments/labels';
+import { PAYMENT_STATE, PAYOUT_STATE, requestInWords } from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -279,10 +274,8 @@ function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
           <ol>
             {payout.release_requests.map((request) => (
               <li key={request.operation_id} data-request={request.operation_id}>
-                {when(request.asked_at)}. {PROVIDER_ANSWER[request.provider_answer.status]}.{' '}
-                {request.resolution === null
-                  ? 'Not settled.'
-                  : `The request ${ANSWERED_AS[request.resolution]}.`}
+                {when(request.asked_at)}.{' '}
+                {requestInWords(request.resolution, request.provider_answer)}
                 {request.provider_read === null
                   ? ''
                   : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}

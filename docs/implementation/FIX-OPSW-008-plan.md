@@ -83,6 +83,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 - **When it is written and removed.** Written before the request is sent, so an answer lost on the way can still be asked for. Removed when the server refuses for good, when a read shows the payout has moved on, at sign-out, on a person change, and when a reload finds nobody signed in. A refusal about the sign-in, a timeout or an unknown outcome keeps it.
 - **While it may be unanswered, only "Ask again" is offered.** No new release form is shown, also when the payout still reads `HOLD` or `FAILED` at the version the person asked at.
 - **Items are closed on the payment's page.** The payout's page lists them read-only.
+- **A settled request never shows an old answer.** `provider_answer` is the answer to the call itself, so "not finished" and "not known" are left out once the request was settled (#761, L-1).
 - **An item kind this screen does not know** is treated as a possible dispute: the stricter text is shown before it is closed.
 - **Not here yet:** the shared field and the focus movement into and out of the confirmation, which come with FIX-OPSW-015 (#754, D-14), and its rows for the three pages.
 
