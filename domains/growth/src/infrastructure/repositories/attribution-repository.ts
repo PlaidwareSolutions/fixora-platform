@@ -10,7 +10,7 @@ import { assertTransaction, write } from './sql.js';
  * The Attribution repository (FIX-GROW-001 decisions D-1, D-12; invariant 5). An attribution is a
  * derived fact, append only: it names the recipient and the canonical event observed by reference
  * and never touches the event's own record. One fact per event per recipient, recorded
- * idempotently for a redelivered event. No window, weight, credit or score (OD-W9-10 deferred).
+ * idempotently for a redelivered event. No window, weight, credit or score (OD-W9-10 A).
  */
 
 const COLUMNS =

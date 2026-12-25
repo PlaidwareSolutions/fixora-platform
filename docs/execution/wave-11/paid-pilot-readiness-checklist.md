@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 229 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 260 lines below, **15 are met, 231 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 261 lines below, **15 are met, 232 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -349,7 +349,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-1 met, 48 blocking, 4 not checked.
+1 met, 49 blocking, 4 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -406,6 +406,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-51 | G-ENG-006-1, -2 and -3, G-HO-017-2: four gaps due before email is switched on | Engineering | blocking | They hold back email only. RG-25 |
 | Z-52 | G-SEC-005-3: staff are signed out when their web service sleeps | Owner; engineering | blocking | An answer is due before the live staff sign-in proof. RG-10 |
 | Z-53 | G-COM-005-7: a dispute that names no charge does not stop its payout | Engineering | blocking | "Blocks live keys" |
+| Z-54 | G-COM-002-13: a contradicting payout or payment answer can be lost, and a second payout sent | Engineering | blocking | "Blocks live keys" |
 
 ## 14. Refusals that stay
 
