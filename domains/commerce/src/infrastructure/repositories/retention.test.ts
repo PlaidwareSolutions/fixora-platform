@@ -43,8 +43,8 @@ const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one retention class per commerce table', () => {
-  test('the ten commerce migrations create the twenty-eight tables', () => {
-    expect(files).toHaveLength(10);
+  test('the eleven commerce migrations create the twenty-nine tables', () => {
+    expect(files).toHaveLength(11);
     expect(tables).toHaveLength(29);
   });
 
