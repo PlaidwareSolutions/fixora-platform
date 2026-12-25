@@ -1118,11 +1118,9 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
       gate.resolve();
       await reporting;
-      // 50 is back, 50 more may be: another 50 does not fit in 125.50
-      const third = await askRefund(asked);
-      expect(await app.providerCalls.advance(third.ask)).toMatchObject({
-        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
-        resolved: true,
+      // 50 is back, 50 more may be: with G-COM-005-13 staff cannot even ask for another 50
+      expect(await appRejection(askRefund(asked))).toMatchObject({
+        details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
       });
       expect(fake.scripts.refund.callCount).toBe(2);
     });

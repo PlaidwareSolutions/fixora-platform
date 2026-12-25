@@ -252,6 +252,34 @@ describe('G-COM-002-23: a refund is always sent', () => {
     expect((await paymentOf(id)).state).toBe('REFUNDED');
   });
 
+  test.each(['before', 'after'] as const)(
+    'a held-back refund withdrawn %s the same amount is sent again: the amount is free once, not twice',
+    async (when) => {
+      const { id } = await captured();
+      const old = await refund(id, 12_000);
+      await heldBack(id, followUpOf(old).operationId);
+      const withdraw = async () => {
+        const { version } = await paymentOf(id);
+        return inTx((tx) =>
+          app.commands.withdrawUnsentRefund(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            refundId: String(old.data.refund_id),
+            expectedVersion: version,
+            reason: 'it was never sent',
+          }),
+        );
+      };
+      if (when === 'before') await withdraw();
+      expect(await send(id, 12_000, 're_2')).toMatchObject({ kind: 'APPLIED' });
+      if (when === 'after') await withdraw();
+      expect(await appRejection(refund(id, 551))).toMatchObject(exceeds);
+      expect(await send(id, 550, 're_3')).toMatchObject({ kind: 'APPLIED' });
+      expect((await paymentOf(id)).state).toBe('REFUNDED');
+      expect((await itemsOf(id)).filter((item) => item.status === 'OPEN')).toEqual([]);
+    },
+  );
+
   test('beside a refund that was held back, a declined one can be sent again; the held-back one is not "declined"', async () => {
     const { id } = await captured();
     const old = await refund(id, 12_000);

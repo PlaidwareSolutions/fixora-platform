@@ -882,6 +882,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
   - while its request is still open, because it may be sent at any moment (`REFUND_REQUEST_OPEN`);
   - when it is completed, replaced or withdrawn already (`REFUND_NOT_REQUESTED`).
 - **Section 8.** `getPaymentAsStaff` names the refund of each refund request (`refund_id`), so the page can tell which refund was never sent.
+- **Section 9.** A withdrawal publishes no event, so the staff timeline shows the refund as asked for, without an end (register G-COM-005-22).
 - **Section 15.** `payment.refund.withdraw`: the reason, the refund id, the operation id and the item closed.
 - **Section 17: at the same moment.** The request is locked before the payment, as for a send. Either the send's record is seen and the withdrawal is refused, or the request is closed and nothing can be sent any more. The record of a call (`platform.payment_provider_calls`) must therefore never be expired while the payment can still be refunded.
 - **A report that a withdrawn refund was paid** means that something impossible happened: Fixora never sent it. The report joins no call, so the refund does not count again. The next check hands the report to a person as one that matches no payment (G-COM-004-9).
