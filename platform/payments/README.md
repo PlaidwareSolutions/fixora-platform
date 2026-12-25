@@ -5,13 +5,13 @@ The payments capability of the Fixora platform, created by **FIX-COM-006 Part 1*
 chosen (OD-W6-17), so this package imports no SDK, reads no configuration, holds no key and makes no
 network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, with PC-5a option B: a person confirms)**, the provider-call protocol of OD-W6-24.
 
-| Item         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                                                                                                                                                                                                                                                                                 |
-| Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10), `platform.payment_call_answers` (migration `*_platform-payment-call-answers.sql`, G-COM-002-13), `platform.payment_call_answer_amounts` and `platform.payment_closed_call_reads` (migration `*_platform-payment-closed-call-reads.sql`, G-COM-005-13); retention deferred to OD-W6-14 |
-| Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`)                                                                                                                                                                                                                                                              |
+| Item         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10; the basis of a stuck payout's read, G-COM-005-9), `platform.payment_call_answers` (migration `*_platform-payment-call-answers.sql`, G-COM-002-13), `platform.payment_call_answer_amounts` and `platform.payment_closed_call_reads` (migration `*_platform-payment-closed-call-reads.sql`, G-COM-005-13); retention deferred to OD-W6-14 |
+| Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`)                                                                                                                                                                                                                                                                                                               |
 
 ## The ports
 
@@ -23,6 +23,8 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 (ADR-0018); every mutating input carries the Fixora `operationId`, which an adapter sends as the
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
+Two more reads, `findCustomerReferences` and `findPayees`, list the records that carry an operation id
+(G-COM-002-9, below).
 
 Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
@@ -61,13 +63,23 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `PROVIDER_UNAVAILABLE`; an unknown money call is settled only by `resolvePaymentCall`, from a read
   bound to that operation (its recorded reference, else its operation id) of its own subject and
   exactly the asked amount, or by a joined verified webhook; never re-sent (PC-5).
+- **One exception: a lost customer or payee record** (G-COM-002-9; ADR-0019, amendment 2026-12-24, part
+  B). These two calls move no money. When a person asks, `callPaymentProvider(..., { repeatUnclear: true })`
+  sends the same request again under the same id, within 23 hours of the first claim. If that attempt is
+  not taken or refused, the call stays unknown, because the earlier attempt may have made the record.
+  `findCreatedRecord` looks for the record at any time and changes nothing; `confirmCreatedRecord` looks
+  again and records the reference, only when it is the one record listed, the one the person was shown, and no
+  other call holds its reference (`TAKEN`; one lock per reference decides between two at once). The
+  outcome of a repeat says when the provider did not take it or refused it (`repeat`). Who may ask
+  is the owning domain's rule; no command uses these yet.
 - The provider's own answer to each attempt of a money call is also kept in
   `platform.payment_call_answers`, in the completion's transaction, even when it contradicts what had
   settled the call (PC-9, clarification 2026-12-24, G-COM-002-13). The domain calls
   `markAnswerCompared(tx, operationId, outcome)` in its own transaction, under its request's lock, when
   it deals with the answer; `listUncomparedAnswers` gives its sweep the answers without a mark, and
   `readUncomparedAnswer` tells whether one is waiting. `listOwnAnswers` gives every kept answer of a
-  call with the reference and, since 0155, the amount it named, compared or not (G-COM-002-19). The time it was saved also ends the wait that
+  call with the reference and, since 0159, the amount it named, compared or not (G-COM-002-19), and
+  `findCallOfAnswer` the call that named a provider object (G-COM-002-20). The time it was saved also ends the wait that
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
 
 ## Provider facts

@@ -30,7 +30,7 @@ If the charge is recorded within 30 days of the report, Fixora applies the dispu
 
 Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
-**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it for good, and no command sends it later (G-COM-005-9). Let someone else close the item.
+**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it, and you cannot start it again: another person must (`StartPayoutAgain`). Let someone else close the item.
 
 ## The payout after a recorded dispute has ended
 
@@ -45,11 +45,11 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | `OTHER` | Refused. Ask the commerce lead |
 | A second dispute, a different outcome later, or a report Fixora could not record | Refused, **also after you close the item**. Ask the commerce lead (G-COM-005-5) |
 
-**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again. Whoever released it is refused. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
+**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again: on the payout's page, **Send the same (amount) again**. Whoever released it is refused, and the page says so beforehand. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
 
 **An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
 
-**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear: tell the commerce lead.
 
 **A hold or charge that got an answer while its payment still did not move** keeps its last item the same way (`REQUEST_STUCK`):
 
@@ -73,7 +73,7 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 | Difference | What happened | What to do |
 | --- | --- | --- |
 | Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
-| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
+| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`, the button "Read the charge again at the provider" on the payment's page): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
 | Not zero, and `CheckCaptureAgain` answers `NOTHING_TO_CHECK` | The fee is larger than the contractor's share | Tell the commerce lead. Staff decide case by case, then close the item |
 | Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
 

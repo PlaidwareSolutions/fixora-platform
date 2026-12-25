@@ -1,5 +1,6 @@
 import {
   type ApiResult,
+  type CheckCaptureAgainResponse,
   type Intent,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
@@ -105,6 +106,32 @@ export function capturePayment(
   const body = { expected_version: version, reason };
   return submit(deps, `${paymentScope(paymentId)}:capture`, body, (intent) =>
     deps.api.call('capturePaymentV2', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Asks to charge the same card again after a charge the provider did not make; no amount is sent. */
+export function retryDeclinedCapture(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:charge-again`, body, (intent) =>
+    deps.api.call('retryDeclinedCapture', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Asks to read the provider's record of a charge again whose amount differed; no amount is sent. */
+export function checkCaptureAgain(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<CheckCaptureAgainResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:check-charge`, body, (intent) =>
+    deps.api.call('checkCaptureAgain', { params: { paymentId }, body, ...keyed(intent) }),
   );
 }
 
@@ -316,6 +343,24 @@ export const releasePayout = (
   reason: string,
 ): Promise<PaymentResult<PayoutCommandResponse>> =>
   sendRelease(deps, asker, payoutId, { kind, version, reason }, undefined);
+
+/**
+ * Asks the server to send a payout again that the provider was too busy to take (G-COM-005-9). The
+ * payout's version does not move, so the code belongs to this end of the request (`endedAt`): when this
+ * try ends as well, another one is a new command and never the stored answer of this one.
+ */
+export function sendSameAgain(
+  deps: PaymentDeps,
+  payoutId: string,
+  payoutVersion: number,
+  endedAt: string | null,
+  reason: string,
+): Promise<PaymentResult<PayoutCommandResponse>> {
+  const body = { expected_version: payoutVersion, reason };
+  return submit(deps, `${payoutScope(payoutId)}:same:${endedAt ?? ''}`, body, (intent) =>
+    deps.api.call('repeatPayoutRelease', { params: { payoutId }, body, ...keyed(intent) }),
+  );
+}
 
 /** The same release again: the same code and the same body, so it is never a second release (D-15). */
 export const askReleaseAgain = (

@@ -34,7 +34,7 @@ describe('the scripted fake of both ports', () => {
   test('it carries every method of both ports and the scripted provider label', () => {
     const fake = createScriptedPaymentProvider();
     expect(PAYMENT_PORT_METHODS).toEqual([...PAYMENT_GATEWAY_METHODS, ...PAYOUT_PROVIDER_METHODS]);
-    expect(PAYMENT_PORT_METHODS).toHaveLength(11);
+    expect(PAYMENT_PORT_METHODS).toHaveLength(13);
     for (const method of PAYMENT_GATEWAY_METHODS)
       expect(typeof fake.gateway[method]).toBe('function');
     for (const method of PAYOUT_PROVIDER_METHODS)

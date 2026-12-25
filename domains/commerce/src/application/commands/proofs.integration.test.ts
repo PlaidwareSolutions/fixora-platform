@@ -133,6 +133,24 @@ const codeOf = (result: PromiseSettledResult<unknown>): string =>
       : String(result.reason);
 const CONFLICTS = ['VERSION_CONFLICT', 'COMMERCE_WRITE_CONFLICT', 'DATABASE_SERIALIZATION_FAILURE'];
 
+/** The one that went through first, whatever the other was refused with. */
+const winnerFirst = (a: string, b: string): number => Number(b === 'OK') - Number(a === 'OK');
+
+/**
+ * The second of two raises or refunds at one version is refused in one of two ways, by timing alone.
+ * It reads the payment first and the earlier requests after it. When the first one commits between
+ * those two reads, the version still agrees and the open request is what refuses it.
+ */
+function expectRefusedByTheFirst(results: readonly PromiseSettledResult<unknown>[]): void {
+  const refused = results.find((r) => r.status === 'rejected');
+  if (refused?.status !== 'rejected') throw new Error('nobody was refused');
+  if (codeOf(refused) !== 'COMMERCE_PRECONDITION_NOT_MET') {
+    expect(CONFLICTS).toContain(codeOf(refused));
+    return;
+  }
+  expect(refused.reason).toMatchObject({ details: { precondition: 'EARLIER_REQUEST_UNDECIDED' } });
+}
+
 describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fallback proofs', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
@@ -514,9 +532,8 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
             ),
           ),
         );
-        const codes = results.map(codeOf).sort((a, b) => Number(b === 'OK') - Number(a === 'OK'));
-        expect(codes[0]).toBe('OK');
-        expect(CONFLICTS).toContain(codes[1]);
+        expect(results.map(codeOf).sort(winnerFirst)[0]).toBe('OK');
+        expectRefusedByTheFirst(results);
         const winner = results.find((r) => r.status === 'fulfilled');
         if (winner?.status !== 'fulfilled') throw new Error('no winner');
         const intents = (view: Awaited<ReturnType<typeof staffView>>) =>
@@ -556,7 +573,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
           ),
         ),
       );
-      const codes = results.map(codeOf).sort();
+      const codes = results.map(codeOf).sort(winnerFirst);
       expect(codes[0]).toBe('OK');
       expect(CONFLICTS).toContain(codes[1]);
       const winner = results.find((r) => r.status === 'fulfilled');
@@ -596,9 +613,8 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
           ),
         ),
       );
-      const codes = results.map(codeOf).sort();
-      expect(codes[0]).toBe('OK');
-      expect(CONFLICTS).toContain(codes[1]);
+      expect(results.map(codeOf).sort(winnerFirst)[0]).toBe('OK');
+      expectRefusedByTheFirst(results);
       const winner = results.find((r) => r.status === 'fulfilled');
       if (winner?.status !== 'fulfilled') throw new Error('no winner');
       fake.scripts.refund.script(answer('SUCCEEDED', 're_1', 500n));
@@ -619,7 +635,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         askRelease(payout.id, OTHER_STAFF),
         askRelease(payout.id, OTHER_STAFF),
       ]);
-      const codes = results.map(codeOf).sort();
+      const codes = results.map(codeOf).sort(winnerFirst);
       expect(codes[0]).toBe('OK');
       expect([...CONFLICTS, 'COMMERCE_INVALID_STATE_TRANSITION']).toContain(codes[1]);
       const winner = results.find((r) => r.status === 'fulfilled');

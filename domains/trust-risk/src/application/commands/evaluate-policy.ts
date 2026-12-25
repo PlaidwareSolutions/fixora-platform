@@ -162,6 +162,20 @@ function isMatchingJob(id: string, registry: Parameters<typeof systemActorId>[1]
   }
 }
 
+/** G-COM-004-11: Commerce's payout evaluation may evaluate the payout release policy only. */
+const COMMERCE_RECONCILE_PAYMENTS_KEY = 'commerce.reconcile-payments';
+export const COMMERCE_RECONCILE_PAYMENTS_POLICIES: readonly string[] = Object.freeze([
+  'commerce.payout-release',
+]);
+
+function isReconcilePayments(id: string, registry: Parameters<typeof systemActorId>[1]): boolean {
+  try {
+    return systemActorId(COMMERCE_RECONCILE_PAYMENTS_KEY, registry) === id;
+  } catch {
+    return false; // a test registry without the production actor
+  }
+}
+
 export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
   const runtime = commandRuntime(deps, NAME, POLICY_EVALUATION_FAILED);
   const declared = declaredOf(deps, NAME);
@@ -291,6 +305,15 @@ export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
           // FIX-FUL-002 F6 (the FIX-RISK-013 m-3 precedent): Fulfillment's matching job may evaluate
           // Fulfillment's own policies only, never another domain's
           if (!FULFILLMENT_MATCHING_JOB_POLICIES.includes(request.declared.definition.name)) {
+            throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
+              details: { operation: 'evaluate', actorType: 'system' },
+            });
+          }
+        }
+        if (actor.type === 'system' && isReconcilePayments(actor.id, runtime.registry)) {
+          // G-COM-004-11 (the same precedent): the payout evaluation reads the release rule and no
+          // other policy, Commerce's own platform fee and refund rules included
+          if (!COMMERCE_RECONCILE_PAYMENTS_POLICIES.includes(request.declared.definition.name)) {
             throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
               details: { operation: 'evaluate', actorType: 'system' },
             });

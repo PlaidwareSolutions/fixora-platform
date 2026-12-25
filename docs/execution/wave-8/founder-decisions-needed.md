@@ -590,7 +590,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Gap.** `inviteToOrganization` can give a person the `contractor_admin` role, and it does not ask for a sign-in within the last 15 minutes, as other sensitive staff actions do. The new screen makes it easier to reach. Example: somebody finds a staff member's open session and invites themselves to a company.
 - **What would close it.** The server asks staff for the recent sign-in on this action. Recommended, before real use. The same route also serves a company's own administrator, so the change decides what applies to them.
 - **Placeholder (until this change).** The permission and the staff sign-in rules, without the 15 minutes.
-- **Closed 2026-12-25.** Inviting a `contractor_admin` needs a sign-in within 15 minutes, for staff and for a company's own administrator (ADR-0014 note of that date). Giving the role to an existing member is G-OPSW-007-8.
+- **Closed 2026-12-25.** Inviting a `contractor_admin` needs a sign-in within 15 minutes, for staff and for a company's own administrator (ADR-0014 note of that date). Giving the role to an existing member is G-OPSW-007-8, closed the same day.
 
 ### G-OPSW-007-7 `ops_agent` cannot open the company page (lead, Identity seed; raised by the security review of FIX-OPSW-007 Part 2; OD-W8-03)
 
@@ -600,7 +600,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### G-OPSW-007-8 Making a member a company administrator needs no recent sign-in (lead, Identity; raised by the build of G-OPSW-007-6, 2026-12-25)
 
-Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes (ADR-0014 note of that date). `changeOrganizationMemberRoles` can still give that role to somebody who is already a member, from an older session, so the rule can be walked around in two steps: invite a technician, then change the role. Staff meet their second factor there, a company's own administrator does not. **Placeholder:** none; the gap stays as it was before. **Adopted 2026-12-25 (recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer), not built yet:** the same rule for a change that adds `contractor_admin`, together with a "sign in again" step in the contractor app, which uses this route and has none for it. Owner: the lead.
+Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes (ADR-0014 note of that date). `changeOrganizationMemberRoles` can still give that role to somebody who is already a member, from an older session, so the rule can be walked around in two steps: invite a technician, then change the role. Staff meet their second factor there, a company's own administrator does not. **Placeholder:** none; the gap stays as it was before. **Adopted 2026-12-25 (recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer) and built the same day in its own pull request:** the same rule for every change that names `contractor_admin` (second ADR-0014 note of that date). In the contractor app the person signs in again on the same screen and confirms the same change. Owner: the lead.
 
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 
@@ -775,11 +775,13 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 ### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
 
+**2026-12-25 (a part-owner, by the instruction to go ahead with the recommended option): decided, reading 1 (option A)** (`docs/01-business/founder-decisions/owner-decision-2026-12-25-staff-screens-done-before-staging.md`). DONE once fully built and tested in the repository; no real staff data before FIX-SEC-005's Staging proof. FIX-OPSW-007 is read in the same way.
+
 - **Question.** All four acceptance boxes of FIX-OPSW-006 ask for a proof on the stubbed API, and that proof exists. Two things are still open: (1) the row's dependency line has `live: FIX-SEC-005`, whose proof on Staging is not done; (2) step 5 of the flow says to record an action as a `ManualAction`, and a takeover done directly on the workbench writes none (G-OPSW-006-5; it is audited). May the row be DONE now?
 - **Reading 1: yes.** The Wave 8 sequence treats a `live:` entry as a condition for staff using real data, not for building. FIX-MGMT-001 has the same entry and is DONE on stubs; its live proof belongs to FIX-SEC-005. G-OPSW-006-5 was decided A: with a case linked, the takeover is done in the case and is a `ManualAction`.
 - **Reading 2: no.** This row's own plan (sections 11.7 and 11.8) keeps it IN PROGRESS until the live proof, and says the owner decides about step 5 before DONE.
 - **Engineering recommendation.** Reading 1, with rule R-1 unchanged: the "not for real data" notice stays, no staff member uses real data in the screen, and the staff script stays the current path until FIX-SEC-005's live proof is recorded.
-- **Placeholder (fails closed).** Reading 2: the row stays IN PROGRESS.
+- **Placeholder until the decision.** Reading 2: the row stayed IN PROGRESS.
 
 ### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (decided; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
 
@@ -1124,6 +1126,13 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **Signing out.** It drops the kept request. The page warns beside the request itself; the sign-out button, which every staff screen shares, does not ask.
 - **To decide before live keys** (also on the paid-pilot readiness checklist, Z-57). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
 - **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
+
+### G-OPSW-008-7 No staff button starts a payout again (lead; Commerce and Operations; raised by the join of #834 and #811)
+
+- **Gap.** `StartPayoutAgain` (G-COM-005-9, C and D) is a server command without a button. For a payout that Stripe refused or that Fixora withheld, the payout's page says that nothing on it moves the payout and sends staff to the commerce lead. That stays true.
+- **What would close it.** The rule of the command in one function that also answers without a person, as `mayRepeat` does; `way_out` with the value `START_NEW` from it; the button with its confirmation, its kept request (D-15) and its refusals in words.
+- **Placeholder (as built).** `way_out` is null for such a payout. It is the next staff button; no owner question.
+- **The same for reading a stuck payout.** Staff can read and confirm such a payout through `ReconcilePayout` (#823), and the page offers no button for it either.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 

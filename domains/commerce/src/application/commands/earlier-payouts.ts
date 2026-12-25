@@ -8,6 +8,7 @@ import {
 import type { PayoutRequestReport } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { payoutFailureConfirmed } from './payout-stuck.js';
 
 /**
  * Whether the provider call of an earlier request can still turn out to have paid (G-COM-002-19). The
@@ -78,6 +79,41 @@ async function statementsAllow(
 }
 
 /**
+ * The provider payouts that the calls themselves name, by any kept answer or by their record. The
+ * provider's own "paid" and "failed" reports carry no request, so they are recognised by the payout
+ * (G-COM-002-20).
+ */
+async function payoutsNamedByCalls(
+  tx: Transaction,
+  requests: readonly { readonly operationId: string }[],
+): Promise<readonly { readonly operationId: string; readonly providerReference: string }[]> {
+  const named = [];
+  for (const { operationId } of requests) {
+    const recorded = await readPaymentCall(tx, operationId);
+    const ofRecord =
+      recorded?.status === 'SUCCEEDED' || recorded?.status === 'DECLINED'
+        ? (recorded.fact?.providerReference ?? null)
+        : null;
+    const ofAnswers = (await listOwnAnswers(tx, operationId)).map((one) => one.providerReference);
+    for (const providerReference of new Set([ofRecord, ...ofAnswers])) {
+      if (providerReference !== null) named.push({ operationId, providerReference });
+    }
+  }
+  return named;
+}
+
+/** Every report about one of the payout's requests, or about a provider payout known for one. */
+export async function reportsAboutPayout(
+  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'providerEvents'>,
+  tx: Transaction,
+  payoutId: string,
+): Promise<readonly PayoutRequestReport[]> {
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, payoutId);
+  const named = await payoutsNamedByCalls(tx, requests);
+  return runtime.providerEvents.listPayoutRequestReports(tx, payoutId, named);
+}
+
+/**
  * Why a payout that failed may not be asked for or sent again, or `undefined` when it may. Asked when
  * staff press retry, again before the send and in its claim, because news can arrive in between.
  * `except` is the request about to be sent; `userId` is who asked for it. A first release has no
@@ -95,17 +131,34 @@ export async function earlierPayoutInTheWay(
     (request) => request.operationId !== except,
   );
   if (earlier.length === 0) return undefined;
-  for (const { operationId } of earlier) {
+  // G-COM-005-9: a person read every payout named for this request at the provider, all had failed, and
+  // nothing said otherwise since. That answers its reports and its own answers
+  const confirmed = new Set<string>();
+  for (const request of earlier) {
+    if (await payoutFailureConfirmed(runtime, tx, request)) confirmed.add(request.operationId);
+  }
+  const unconfirmed = earlier.filter(({ operationId }) => !confirmed.has(operationId));
+  for (const { operationId } of unconfirmed) {
     if (!(await isSettled(tx, operationId))) return 'EARLIER_REQUEST_UNDECIDED';
   }
-  // a report that names none of these requests is unexplained
-  const reports = await runtime.providerEvents.listPayoutRequestReports(tx, payoutId);
+  // a report that names none of these requests, nor a payout known for one, is unexplained
+  const reports = await runtime.providerEvents.listPayoutRequestReports(
+    tx,
+    payoutId,
+    await payoutsNamedByCalls(tx, earlier),
+  );
   if (reports.some((r) => !earlier.some((request) => request.operationId === r.operationId))) {
     return 'EARLIER_REQUEST_UNDECIDED';
   }
-  for (const { operationId } of earlier) {
+  for (const { operationId } of unconfirmed) {
     const about = reports.filter((r) => r.operationId === operationId);
     if (!(await statementsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
+  }
+  // G-COM-005-9: whoever confirmed that a request failed does not also send the payout again
+  for (const operationId of confirmed) {
+    if (await runtime.reconciliation.closedItemOfOperation(tx, operationId, userId)) {
+      return 'SECOND_PERSON_NEEDED';
+    }
   }
   // OD-COM-002-04: whoever closed a conflict about this payout does not also send it again
   if (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId)) {

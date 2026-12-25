@@ -10,7 +10,7 @@ import {
 import { closeItem } from './advance.js';
 import { type PaymentCommandData, type PaymentCommandInput, respond } from './payment-commands.js';
 import { reasonText } from './reason-text.js';
-import { intentOfRefund } from './refund-attempts.js';
+import { intentOfRefund, wasRefundReported } from './refund-attempts.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -69,11 +69,11 @@ export async function withdrawUnsentRefundCommand(
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // it holds the amount of the refunds it replaced: one that is reported as paid and does not count
     // (the report named another reference, so it joined no call) must not lose that hold
-    let paidReported = await runtime.providerEvents.hasReportedRefund(tx, operationId);
+    let paidReported = await wasRefundReported(runtime, tx, operationId);
     for (const replaced of replacedRefunds(refunds, refundId)) {
       if (replaced.status !== 'FAILED') continue;
       const { operationId: earlier } = await intentOfRefund(runtime, tx, paymentId, replaced.id);
-      if (await runtime.providerEvents.hasReportedRefund(tx, earlier)) paidReported = true;
+      if (await wasRefundReported(runtime, tx, earlier)) paidReported = true;
     }
     const { change, failure } = withdrawUnsentRefund(payment, {
       actor: personOf(actor),

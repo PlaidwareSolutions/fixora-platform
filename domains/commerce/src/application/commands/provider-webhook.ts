@@ -18,6 +18,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import type { FactSource } from '../../domain/state-machines/common.js';
 import {
+  UNPAID_REFUND_ITEM_KINDS,
   UNTAKEN_ITEM_KINDS,
   type AdvanceRun,
   applyEstablished,
@@ -26,12 +27,12 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
-import { isStepRecorded } from './provider-record.js';
 import { tookNothing } from './capture-attempts.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
-import { countFailedRefundAgain, refundTookNothing } from './refund-attempts.js';
+import { countFailedRefundAgain } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -279,7 +280,8 @@ const contradictsUntaken = (
  * (PC-9: nothing is applied; a person compares). A charge reported for a declined attempt does so at
  * once, because staff may be about to try that charge again (FIX-COM-005). So does a refund reported as
  * anything but declined after the provider declined it, and one marked failed counts again: staff may
- * have sent it again, or be about to.
+ * have sent it again, or be about to. The same holds for a refund the provider did not take, or that
+ * was never sent (G-COM-002-23).
  */
 export async function onIntentWithPerson(
   runtime: CommerceRuntime,
@@ -317,13 +319,7 @@ export async function onIntentWithPerson(
     linked?.status === 'OPEN' &&
     !untaken &&
     !chargeAfterDecline &&
-    !(
-      refundAfterDecline &&
-      (linked.kind === 'PROVIDER_DECLINED' ||
-        // G-COM-005-17: nor under the item that says the provider refused to take it
-        (linked.kind === 'PROVIDER_NOT_APPLIED' &&
-          (await refundTookNothing(tx, intent)) === 'REJECTED'))
-    )
+    !(refundAfterDecline && UNPAID_REFUND_ITEM_KINDS.has(linked.kind))
   ) {
     return settled('KEPT', linked.id);
   }
@@ -382,6 +378,13 @@ async function record(
   // two calls of one payment would each wait for the other. The order is every path's: the call's
   // record, then the payment. A payout report saves no payment, so its shared lock is enough
   if (intent !== undefined) await runtime.payments.lockPayment(tx, intent.paymentId);
+  // G-COM-002-23: a refund about to be sent looks for this report under the payment's lock, also when
+  // the report joins no call yet and only names the request
+  const named = ask.kind === 'HELD' ? heldOperationIdOf(fact) : null;
+  if (named !== null) {
+    const held = await runtime.intents.loadIntent(tx, named);
+    if (held !== undefined) await runtime.payments.lockPayment(tx, held.paymentId);
+  }
   // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a
   // payment intent; its release intent is locked as a payment intent is
   const release =
@@ -439,7 +442,7 @@ async function record(
     subject: fact.subject,
     outcome: fact.outcome,
     amount: fact.amount,
-    echoedOperationId: ask.kind === 'HELD' ? heldOperationIdOf(fact) : null,
+    echoedOperationId: named,
     ask:
       ask.kind === 'RECORDED'
         ? {
