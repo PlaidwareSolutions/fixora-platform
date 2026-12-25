@@ -319,6 +319,13 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** Binding any Production host is `CLOUDFLARE_ENVIRONMENT`; nothing is published.
 
+### G-PROD-005-1 Finished queue jobs keep the account id in Redis (lead item; raised by the FIX-PROD-005 drill)
+
+- **Question.** A finished job stays in Redis with its whole event, account id included, for as long as a worker setting says (`EVENT_CONSUMER_JOB_RETENTION_MS`, one minute to 30 days, no default; one day, fixed, for Commerce's own queue). An erasure does not touch it. FD-14 statement 8 names the outbox, the duplicate-check markers, failure records and stored keys, not queue jobs. Which limit applies?
+- **Options.** (A) The owner confirms that statement 8's 30 days covers queue jobs too, and the setting stays below it. (B) Finished jobs are removed at once.
+- **Engineering recommendation.** A: the outbox keeps the same event for 30 days already.
+- **Placeholder.** Nothing changes. The drill lists the finding as open, and erasure stays switched off for real people.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.

@@ -85,6 +85,7 @@ const HOME = 'G-HOME-RET-1';
 const DIAGNOSIS = 'G-DIAG-RET-1';
 const RISK = 'G-RISK-RET-1';
 const HOME_HISTORY = 'OD-W7-14';
+const HOME_ENTRIES = 'G-HOME-009-3';
 const ENGAGEMENT = 'OD-W7-14';
 const MARKETING = 'OD-W9-21';
 const SERVICE = 'OD-W5-11 (G-SVC-DEL-1)';
@@ -254,7 +255,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'home.installed_part_projections': leaves([id({ open: HOME_HISTORY })], {
     exempt: { recorded_by: SYSTEM },
   }),
-  'home.maintenance_records': leaves([id({ open: HOME_HISTORY }), words({ open: HOME_HISTORY })], {
+  'home.maintenance_records': leaves([id({ open: HOME_ENTRIES }), words({ open: HOME_ENTRIES })], {
     set: { subject_type: 'property' },
   }),
   'home.markets': none(CATALOGUE),
@@ -289,12 +290,9 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'home.system_categories': none(CATALOGUE),
   'home.waitlist_deletion_intents': erased({ writtenByRun: true }),
   'home.waitlist_entries': erased({ set: { created_at: '2026-01-01T00:00:00Z' } }),
-  'home.warranties': leaves(
-    [id({ open: HOME_HISTORY }), words({ kept: `${FD14_2} (warranties)` })],
-    {
-      set: { subject_type: 'property' },
-    },
-  ),
+  'home.warranties': leaves([id({ open: HOME_ENTRIES }), words({ open: HOME_ENTRIES })], {
+    set: { subject_type: 'property' },
+  }),
 
   // Customer & Identity
   'identity.auth_identity_references': erased({ set: { provider: 'drill', subject: '{subject}' } }),
@@ -514,6 +512,6 @@ export const SUPPORTING_TABLES = [
 export const PLACES: Readonly<Record<string, readonly Leftover[]>> = Object.freeze({
   'files:credentials': [words({ open: SUPPLY_DOCUMENTS })],
   'files:work-orders': [words({ open: SERVICE })],
-  // a finished queue job keeps its event, with the account id, for the worker's one-day setting
+  // a finished queue job keeps its event, with the account id, for as long as a worker setting says
   'redis:queue': [id({ open: QUEUE_JOBS })],
 });

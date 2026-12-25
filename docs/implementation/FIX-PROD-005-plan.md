@@ -9,7 +9,7 @@ Requirement: `docs/requirements/wave-11/FIX-PROD-005.md` (Wave 11, P0, tier HIGH
 
 ## 2. The drill
 
-`apps/worker/src/privacy-drill.integration.test.ts`, a worker integration suite, so CI runs it on every pull request against a real PostgreSQL and a real Redis. Every clock is the test's own.
+`apps/worker/src/privacy-drill.integration.test.ts`, a worker integration suite, so CI runs it on every pull request against a real PostgreSQL and a real Redis. Every clock is the test's own, and its days lie in the past: the database checks an erasure's window with its own clock, so an erasure dated in the future is refused there.
 
 1. **Plant.** One synthetic homeowner (who is also a technician, so that Supply is covered) gets one row in every table that can name a person. The rows are generated from the database's own catalogue (section 3).
 2. **Export.** The person asks for a copy through `RequestDataExport`; Home Intelligence, Diagnosis and Engagement write their sections and Identity builds the bundle. The bundle holds the person's data and nothing of a second person. After seven days it expires and its files go.
@@ -17,7 +17,7 @@ Requirement: `docs/requirements/wave-11/FIX-PROD-005.md` (Wave 11, P0, tier HIGH
 4. **Hold.** A legal hold on the person vetoes the deletion everywhere; every planted row and file is still there. The hold is released and the run starts again.
 5. **Erase.** After the 24-hour window every participant's own pass runs.
 6. **Search** every table, every Redis key and every stored file.
-7. **Expire.** The retention operations run 31 days later and the search runs again, for what a decision keeps for 30 days only.
+7. **Expire.** Every active retention operation runs as of 400 days later and the search runs again, for what a decision keeps for 30 days or one year only.
 
 Events travel through the real outbox, the real BullMQ publisher and the worker's own consumer router.
 
@@ -31,7 +31,7 @@ Events travel through the real outbox, the real BullMQ publisher and the worker'
 
 **It must be able to fail.** Before the erasure the same search must find the person in every table where a row was planted. After it, a leftover is planted on purpose in a table that was clean, in Redis and in storage; the search must report exactly those.
 
-**New tables.** Every table needs a line in the register (section 4). A table without one fails, and so does a line without a table. The rows are generated: every column whose name says it holds a person's id gets the person's id and every text column the database does not restrict gets the marker, unless the register says why not. So a new column on an old table is planted, found and reported without anyone remembering it.
+**New tables.** Every table needs a line in the register (section 4). A table without one fails, and so does a line without a table. The rows are generated: every column whose name says it holds a person's id gets the person's id, and every text column that could hold a sentence or an e-mail address gets one, unless the register says why not. So a new column on an old table is planted, found and reported without anyone remembering it.
 
 ## 4. The register
 
@@ -42,10 +42,10 @@ Events travel through the real outbox, the real BullMQ publisher and the worker'
 | `erased` | the run removes the person | planted, found before, nothing after |
 | `expires` | a decision keeps it for a short time | found after the erasure, gone after the expiry |
 | `kept` | a decision allows keeping it | exactly the listed kinds, with the decision |
-| `blocking` | nobody has decided | exactly the listed kinds, with the open question |
+| `open` | no period or rule is decided: this blocks real customers | exactly the listed kinds, with the open question |
 | `no person` | it cannot hold the person | never contains anything |
 
-The kinds found must equal the kinds listed, both ways: a new leftover fails, and so does a listed one that is gone. A deferred retention class is **not** a decision that allows keeping: it is listed as blocking under its open question. No period or legal rule is set here.
+The kinds found must equal the kinds listed, both ways: a new leftover fails, and so does a listed one that is gone. A deferred retention class is **not** a decision that allows keeping: it is listed as open under its question. No period or legal rule is set here.
 
 ## 5. Decisions
 
@@ -72,3 +72,36 @@ The drill; hand breaks (an erasure statement removed, a register line removed or
 ## 9. Rollback
 
 Test code, two comments and documents. Reverting the pull request restores the previous state; no migration, contract, configuration or running behaviour changes.
+
+## 10. What the drill found (synthetic data, this repository's code, no hosted environment)
+
+The run works end to end: the export arrives and expires, a hold stops everything, and after its release every participant erases. Of 239 tables, 146 cannot hold the person and 93 can. **25 of the 93 are clean after the erasure and 68 still hold something.** The account id is anonymous by then, and a table counts as holding free text when it can hold a person's words, not because a real one was seen.
+
+| What is left | Where | Why it may stay |
+|---|---|---|
+| The payment, the claims, the facts about the home and serial numbers | `commerce.payments`, `risk.claim*`, `home.facts`, `home.equipment_identifiers` | Decided: FD-14 statement 2 |
+| The audit record | `platform.audit_events` | Decided: FD-14 statement 3 |
+| The anonymous account row | `identity.users` | Decided: ADR-0011 |
+| Sent events; solved failures | `platform.outbox_events`; `platform.job_failures` | Decided: FD-14 statement 8, 30 days and one year; gone when the retention run is made |
+| **The street address of the home** | `home.property_addresses` | **Open:** G-HOME-RET-1 |
+| What the person typed about warranties and maintenance | `home.warranties`, `home.maintenance_records` | Open: G-HOME-009-3 (they stay with the home; what happens to the typed text is not decided) |
+| Who said a fact about the home | `home.fact_provenance`, `home.fact_disputes` | Open: G-HOME-RET-1 |
+| Consents, terms, memberships, invitations, access and roles, and the records of the request itself | 12 `identity` tables | Open: G-ID-RET-1 |
+| Estimate and scope text, the media-use block | 3 `diagnosis` tables | Open: G-DIAG-RET-1 |
+| Work order text, evidence photos and signatures | 10 `service` tables and the files | Open: OD-W5-11 (kept until counsel names a period) |
+| Requests and reschedules | 2 `fulfillment` tables | Open: OD-FUL-RET-01 |
+| Notes and manual actions | 2 `operations` tables | Open: OD-W8-12 (kept until counsel names a period) |
+| Technician and company records, credential documents | 6 `supply` tables and the files | Open: OD-SUP-RET-01, OD-W3-09 |
+| The link to the payment provider's customer | 2 `commerce` tables | Open: OD-W6-14 |
+| Home history, "do not contact" entries, erasure records | `home`, `engagement` | Open: OD-W7-14 |
+| Erasure records of marketing and analytics | `growth`, `intelligence` | Open: OD-W9-21 |
+| Incidents, complaints, holds and other risk records | 7 `risk` tables | Open: OD-RISK-007-01, OD-RISK-008-03, G-RISK-RET-1 |
+| Finished queue jobs with the account id | Redis | Open: **G-PROD-005-1 (new)** |
+
+**Three things matter most:**
+
+1. **The anonymous id still leads to the address.** The access grant names the account and the home, and the home names its street. The drill follows that path after the erasure and finds the address.
+2. **A hold on the person's work order does not stop the erasure** (OD-ENG-004-02). The drill records this as today's behaviour, not as approved.
+3. **Nothing erases by itself.** No deployable composes the Trust & Risk half, and no pass is scheduled; both are the owner's "Switching it on" steps in `docs/runbooks/account-erasure.md`.
+
+**What the export holds:** sections from Identity, Home Intelligence, Diagnosis and Engagement only. Whether that is complete against FD-14 is acceptance box 1 and is not claimed here.
