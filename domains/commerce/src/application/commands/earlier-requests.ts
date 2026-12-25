@@ -110,10 +110,17 @@ export async function earlierRequestInTheWay(
         ? []
         : [of.id];
   for (const paymentId of paymentIds) {
+    const refunds = operation === 'refund' ? await runtime.payments.listRefunds(tx, paymentId) : [];
     for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
       if (intent.providerOperation !== operation || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
+      // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
+      // which joined no call says was paid: the money may be gone, so nothing more is refunded
+      const failed = refunds.some((r) => r.id === intent.refundId && r.status === 'FAILED');
+      if (failed && (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId))) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }

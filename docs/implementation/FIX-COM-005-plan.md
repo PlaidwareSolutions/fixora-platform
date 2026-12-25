@@ -620,4 +620,21 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 - `closed-charge.integration.test.ts` (Commerce): each kind of attempt recorded once; a second try, sent or stopped; what does not count; each change between the read and the confirmation; who may confirm; the card not asked again, also when the second try is pressed during the read; late reports; two confirmations at once; a confirmation and a report at once.
 - `calls.integration.test.ts` (payments): a charge is read only by its hold's reference.
 
+**Broken by hand (21), each caught and restored.** Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
+
 **Not proven.** That Stripe shows a captured PaymentIntent the way the hand-written examples do: only its sandbox can show that (G-COM-005-11).
+
+## A refund that was never sent may be withdrawn (G-COM-005-13, 2026-12-24, its own pull request)
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| W-1 | Which refunds | Only one whose request is closed and that has no call record. "Never sent" is read from the call record, not from the kind of alert |
+| W-2 | A request still open | Refused. It is sent, or stopped, by itself; a second way to stop it would race with the send for no gain |
+| W-3 | What it becomes | `FAILED`, as a refund that was replaced. No migration, no new state |
+| W-4 | Locks | The request, then the payment. The claim writes its call record before it locks the request, and is undone when the request is closed |
+| W-5 | In which states | Also `REFUNDED` and `DISPUTED`, where the refund can be left over |
+| W-6 | A report that joined no call (it names our request and another reference) | It is news about money all the same: it stops the withdrawal of the refund that took its place, and every further refund of the payment |
+
+**Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (9): the result and its audit; a refund it replaced, reported as paid under another reference; a report about a withdrawn refund; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
+
+**Broken by hand (14), each restored.** Caught: a sent refund, a reported one, one that replaced a reported one, a further refund while a refund that does not count is reported as paid, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.

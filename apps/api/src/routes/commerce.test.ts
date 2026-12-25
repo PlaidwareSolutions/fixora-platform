@@ -41,6 +41,8 @@ const OPERATIONS = [
   'refundPayment',
   // FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again
   'retryDeclinedRefund',
+  // G-COM-005-13: a staff member withdraws a refund that was never sent
+  'withdrawUnsentRefund',
   'reconcilePayment',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
@@ -154,6 +156,11 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     });
     // FIX-COM-005: a declined refund sent again requires one too
     expect(requestSchema(operation('retryDeclinedRefund'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
+    // G-COM-005-13: a withdrawn refund requires one too
+    expect(requestSchema(operation('withdrawUnsentRefund'))).toMatchObject({
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
