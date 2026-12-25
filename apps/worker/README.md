@@ -47,12 +47,14 @@ run logs one line and records its outcome, per-class counts and correlation in i
 `src/retention.ts` binds each active class to its owner's operation (`RETENTION_BINDINGS`):
 `http-idempotency-key` to `HTTP_IDEMPOTENCY_RETENTION` of `@fixora/platform-idempotency`,
 `delivered-outbox-event` and `resolved-job-failure` to `DELIVERED_OUTBOX_RETENTION` and
-`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`. The classes a domain owns are bound in
+`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`, and `consumer-dedupe-marker` and
+`webhook-receipt-marker` to `CONSUMER_MARKER_RETENTION` and `WEBHOOK_RECEIPT_RETENTION` of
+`@fixora/platform-idempotency`. The classes a domain owns are bound in
 `src/bootstrap.ts`, the composition module: the Supply and Fulfillment operation keys and, since
 2026-11-23, `identity-privacy-export` to `PRIVACY_EXPORT_RETENTION` of Customer & Identity (finished
 privacy exports are marked expired after 7 days; the `privacy-export-cleanup` job then deletes their
 files). The deferred classes
-(`consumer-dedupe-marker`, `webhook-receipt-marker`) are bound to nothing and never run. A new class is
+(such as `other-webhook-receipt-marker`) are bound to nothing and never run. A new class is
 one registry entry and one binding here; the job and the scheduler do not change. The worker runs
 `activeRetentionBindings(RETENTION_CLASSES, RETENTION_BINDINGS)`, which leaves out a binding whose
 class the registry marks deferred, so stopping a class's expiry (the requirement's Ops Fallback) is
@@ -151,6 +153,18 @@ whose half is owed gets the event again. A row is settled once nothing is owed. 
 `failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, queue, correlation
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
+
+### Scheduled work: finished jobs leave Redis (G-PROD-005-1)
+
+A finished job holds its whole event, the account id included, and may keep it for at most 30 days (owner
+decision of 2026-12-24). BullMQ applies `EVENT_CONSUMER_JOB_RETENTION_MS` only when another job of the
+queue finishes, so the scheduler job `finished-job-cleanup` (at start, then hourly; run bound 60 s;
+engineering constants, no variable) removes from all four queues, the AI worker's included, the completed
+and failed jobs that ended more than 29 days ago. The day between is room for a failed run. A job that has
+not ended has no limit. Redis down: the run reports `failed` and the next one tries again. Failure records
+(`platform.job_failures`) are not touched. The redispatch sweep goes by the consumer markers and the open
+failure records, not by the finished job, so removing one makes it send nothing again that was applied or
+has an open failure record.
 
 ### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
 

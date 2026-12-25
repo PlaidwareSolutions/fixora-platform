@@ -29,8 +29,9 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // FIX-COM-004 Part 3: the provider sweep's bound read and its re-settlement of a recorded event
 // (the payments package's own transaction) are held to the same rule
 // G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
+// G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -40,6 +41,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payment-entry.ts',
   // G-COM-002-6: the payout creation sweep reads a recorded capture's fee, in no transaction
   'commands/payout-creation.ts',
+  // G-COM-005-9: a staff member's one more read of such a capture, in no transaction
+  'commands/capture-check.ts',
   // FIX-COM-002 Part 11 (plan P11-D4): a staff member's onboarding start, one non-money call
   'commands/payee-onboarding.ts',
 ]);
@@ -188,9 +191,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(advance.text).toMatch(
       /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send
+    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send;
+    // G-COM-002-14: and that no earlier hold, raise or refund is in the way
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),

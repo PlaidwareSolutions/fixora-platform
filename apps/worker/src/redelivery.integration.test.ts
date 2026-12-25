@@ -481,6 +481,23 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
     expect(applied.get(A)).toEqual([eventId]);
   });
 
+  test('G-PROD-004-1: a version the consumer no longer reads does not close a record of work left after the apply', async () => {
+    const eventId = await publishedEvent();
+    await ask(eventId, A);
+    await parts().run();
+    await exhausted(A, eventId, 'EVENT_CONSUMER_FOLLOW_UP_FAILED');
+    const again = await ask(eventId, A);
+    await parts([consumer(A, [1]), consumer(B)]).run();
+    expect(await outcome(again)).toMatchObject({
+      status: 'REFUSED',
+      outcomeCode: 'EVENT_CONTRACT_VIOLATION',
+    });
+    expect(await failure(`event-consumer:${A}`, eventId)).toMatchObject({
+      status: 'open',
+      last_error_code: 'EVENT_CONSUMER_FOLLOW_UP_FAILED',
+    });
+  });
+
   test('review m-3: a stored envelope that fails its contract is refused without calling the consumer', async () => {
     // the event columns are immutable, so the bad envelope is a copy of a good one
     const eventId = await copyOf(await publishedEvent(), {

@@ -6,9 +6,9 @@
 
 ## 1. The short version
 
-**Fixora is not ready for real people, paid or unpaid.** 229 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
+**Fixora is not ready for real people, paid or unpaid.** 230 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 262 lines below, **15 are met, 233 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 270 lines below, **18 are met, 237 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -265,7 +265,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 `founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-3 met, 19 blocking, 0 not checked, 8 adopted by the lead.
+4 met, 19 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -295,6 +295,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-DEP-003-1 | Edge protection rules for Production | Owner; engineering | blocking | RG-05 |
 | G-DEP-008-1 | Where the database-change login is kept | Engineering | blocking | Open; engineering suggests keeping it on the API service for the pilot |
 | G-DEP-008-2 | An approval cannot prove a person approved it | Owner | blocking | Open; a second account for engineering sessions is suggested before the first release |
+| G-PROD-004-1 | Privacy export holding a database connection while the file store works | Engineering | met | Files are read and written with no transaction open (`docs/implementation/G-PROD-004-1-plan.md`). Two partner calls of the same register entry must change before a real partner is connected; none is today |
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | blocking | Open. `requestEventRedelivery` covers one event for one consumer (`docs/runbooks/event-redelivery.md`) |
 | G-PROD-006-3 | A count of failed notices | Engineering | blocking | Open |
@@ -349,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-1 met, 50 blocking, 4 not checked.
+3 met, 54 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -406,9 +407,15 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-51 | G-ENG-006-1, -2 and -3, G-HO-017-2: four gaps due before email is switched on | Engineering | blocking | They hold back email only. RG-25 |
 | Z-52 | G-SEC-005-3: staff are signed out when their web service sleeps | Owner; engineering | blocking | An answer is due before the live staff sign-in proof. RG-10 |
 | Z-53 | G-COM-005-7: a dispute that names no charge does not stop its payout | Engineering | blocking | "Blocks live keys" |
-| Z-54 | G-COM-002-13: a contradicting payout or payment answer can be lost, and a second payout sent | Engineering | blocking | "Blocks live keys" |
+| Z-54 | G-COM-002-13: a contradicting payout or payment answer can be lost, and a second payout sent | Engineering | blocking | Built and merged (#815): the answer is kept, and a person is told. Still open before live keys: no alert fires when the job that compares the answers does not run, because its limit is not set (OD-DATA-007-01). A contradicting answer from before #815 cannot be found again |
 | Z-55 | G-COM-002-14: a second hold, raise or refund can be sent while the first may still succeed | Engineering | blocking | "Blocks live keys" |
 | Z-56 | G-COM-004-9: an older `fixora-worker` refuses version 2 of the reconciliation event | Person with Railway access | not checked | Before version 2 is published in Production, see in Railway that only the new worker runs (`docs/implementation/G-COM-004-9-plan.md` section 6). GitHub's status is not enough there |
+| Z-57 | G-OPSW-008-6: two staff refunds of one payment can be asked for in the short time before the first is recorded | Owner; engineering | blocking | To decide before live keys; does not block test money |
+| Z-58 | G-COM-002-16: a raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys" |
+| Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | met | Built and merged (#815). What real Stripe does is not tested |
+| Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
+| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Commands (test money) exist for "too busy" and "could not be reached", within 23 hours, and for a payout that Stripe refused or Fixora withheld. A payout reported failed after a refused repeat has none (G-COM-005-19) |
+| Z-65 | G-COM-002-20: nobody is told when a report names a second payout of the same request | Engineering | blocking | "Blocks live keys" |
 
 ## 14. Refusals that stay
 

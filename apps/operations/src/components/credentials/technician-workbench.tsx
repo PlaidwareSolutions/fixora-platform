@@ -1,114 +1,32 @@
 'use client';
 
-import type { SupplyCredentialResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 
-import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/credentials/bodies';
-import { CASE_LINK } from '../../lib/credentials/case-link';
-import { type CredentialDeps, workbenchScope } from '../../lib/credentials/credential-api';
+import { workbenchScope } from '../../lib/credentials/credential-api';
 import {
   backgroundCheckOffered,
-  credentialOffer,
-  evidenceOffered,
+  skillsOffered,
   technicianOffer,
 } from '../../lib/credentials/offer';
-import type { CredentialRefusal } from '../../lib/credentials/refusals';
-import {
-  type WorkbenchData,
-  useCredentialDeps,
-  useWorkbench,
-} from '../../lib/credentials/use-credential-data';
-import { ShellContext, useShell } from '../../lib/shell-context';
+import { type WorkbenchData, useWorkbench } from '../../lib/credentials/use-credential-data';
 import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
-import { BlockList, OverrideHistory } from './block-panel';
-import { CredentialEvidence } from './credential-evidence';
+import { BlockList, OverrideHistory, PlaceBlock } from './block-panel';
+import { CaseLinkSection } from './case-link-section';
 import { CredentialNotice } from './credential-notice';
-import {
-  BackgroundCheckDecision,
-  CredentialDecision,
-  type DecisionContext,
-  TechnicianDecision,
-} from './decision-forms';
-import { CREDENTIAL_KIND, CREDENTIAL_STATUS, TECHNICIAN_STATUS } from './labels';
+import { CredentialTable } from './credential-table';
+import { BackgroundCheckDecision, TechnicianDecision } from './decision-forms';
+import { TECHNICIAN_STATUS } from './labels';
+import { type RecordBody, RecordScreen } from './record-screen';
+import { SkillsPanel } from './skills-panel';
 
 /**
  * One technician's credential review workbench (FIX-OPSW-007 D-3 to D-12): the record, its own and
  * its company's credentials with the audited document read, the decisions the status allows, the
- * eligibility answer, the blocks and the override history. Everything is the server's read; the
- * offers are a presentation of the published transition table, and the server decides each command.
+ * eligibility answer, the skills, the blocks, the override history and the Operations case.
+ * Everything is the server's read; the offers are a presentation of the published transition table,
+ * and the server decides each command.
  */
-
-function Back() {
-  return (
-    <p>
-      <Link href="/ops/credentials">Back to the queue</Link>
-    </p>
-  );
-}
-
-const credentialLabel = (credential: SupplyCredentialResponse): string =>
-  `${CREDENTIAL_KIND[credential.kind]} ${credential.credential_code}`;
-
-function CredentialTable({
-  title,
-  testId,
-  credentials,
-  context,
-  onBlock,
-}: {
-  readonly title: string;
-  readonly testId: string;
-  readonly credentials: readonly SupplyCredentialResponse[];
-  readonly context: DecisionContext;
-  readonly onBlock: (refusal: CredentialRefusal) => void;
-}) {
-  return (
-    <section aria-label={title} data-section={testId}>
-      <h3>{title}</h3>
-      {credentials.length === 0 ? (
-        <p data-testid={`${testId}-none`}>None.</p>
-      ) : (
-        <ul className="credentials">
-          {credentials.map((credential) => (
-            <li key={credential.id} data-credential={credential.id}>
-              <p>
-                <strong>{credentialLabel(credential)}</strong>:{' '}
-                {CREDENTIAL_STATUS[credential.status]}; expires{' '}
-                {credential.expires_at === null ? 'not stated' : when(credential.expires_at)}
-                {credential.decision_reason_code === null
-                  ? ''
-                  : `; decision reason ${credential.decision_reason_code}`}
-                .
-              </p>
-              {evidenceOffered(credential.status) ? (
-                <CredentialEvidence
-                  credentialId={credential.id}
-                  deps={context.deps}
-                  onBlock={onBlock}
-                  onRefetch={context.onRefetch}
-                />
-              ) : null}
-              {credentialOffer(credential.status).map((action) => (
-                <CredentialDecision
-                  key={`${action}:${String(credential.version)}`}
-                  context={context}
-                  action={action}
-                  credentialId={credential.id}
-                  version={credential.version}
-                  label={credentialLabel(credential)}
-                />
-              ))}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
 
 export function WorkbenchBody({
   data,
@@ -116,13 +34,7 @@ export function WorkbenchBody({
   userId,
   onBlock,
   notice,
-}: {
-  readonly data: WorkbenchData;
-  readonly context: DecisionContext;
-  readonly userId: string | undefined;
-  readonly onBlock: (refusal: CredentialRefusal) => void;
-  readonly notice: CredentialRefusal | undefined;
-}) {
+}: RecordBody<WorkbenchData>) {
   const { technician, eligibility } = data;
   const offers = technicianOffer(technician.status);
   return (
@@ -135,7 +47,11 @@ export function WorkbenchBody({
           <dt>In this status since</dt>
           <dd>{when(technician.status_changed_at)}</dd>
           <dt>Company</dt>
-          <dd>{shortRef(technician.contractor_id)}</dd>
+          <dd>
+            <Link href={`/ops/credentials/companies/${technician.contractor_id}`}>
+              {shortRef(technician.contractor_id)}
+            </Link>
+          </dd>
           <dt>Service profile approved</dt>
           <dd>{technician.service_profile_approved ? 'Yes' : 'No'}</dd>
         </dl>
@@ -197,130 +113,39 @@ export function WorkbenchBody({
           <BackgroundCheckDecision context={context} technicianId={technician.id} />
         ) : null}
       </section>
+      {skillsOffered(technician.status) ? (
+        <SkillsPanel context={context} technicianId={technician.id} version={technician.version} />
+      ) : null}
       <section aria-labelledby="blocks-title" data-section="blocks">
         <h2 id="blocks-title">Eligibility blocks</h2>
         <h3>On the technician</h3>
         <BlockList subject="technician" blocks={data.blocks.technician} context={context} />
+        <PlaceBlock context={context} subject="technician" subjectId={technician.id} />
         <h3>On the company</h3>
         <BlockList subject="company" blocks={data.blocks.contractor} context={context} />
+        <PlaceBlock context={context} subject="company" subjectId={technician.contractor_id} />
         <h3>Override history of the technician</h3>
         <OverrideHistory subject="technician" entries={data.history.technician} userId={userId} />
         <h3>Override history of the company</h3>
         <OverrideHistory subject="company" entries={data.history.contractor} userId={userId} />
       </section>
-      <section aria-labelledby="case-title" data-section="case-link">
-        <h2 id="case-title">Operations case</h2>
-        {/* Part 2 (D-12): the seam is unavailable by type; nothing here opens or changes a case */}
-        <p data-testid="case-link-unavailable" data-available={String(CASE_LINK.available)}>
-          Linking this review to an operations case is not available yet ({CASE_LINK.waitsFor}).
-          Nothing here opens or changes a case.
-        </p>
-      </section>
+      <CaseLinkSection context={context} subject="TECHNICIAN" subjectId={technician.id} />
     </>
   );
 }
 
 export function TechnicianWorkbench({ technicianId }: { readonly technicianId: string }) {
   const valid = UUID.test(technicianId);
-  const { state, refresh, busy, offline } = useWorkbench(valid ? technicianId : undefined);
-  const deps: CredentialDeps | undefined = useCredentialDeps();
-  const shell = useShell();
-  const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<CredentialRefusal | undefined>(undefined);
-  const [notice, setNotice] = useState<CredentialRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
-  const scope = workbenchScope(technicianId);
-
-  useEffect(() => {
-    reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/credentials' });
-  }, [reporter]);
-
-  const listRefusal =
-    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
-  }
-
-  const context: DecisionContext | undefined =
-    deps === undefined
-      ? undefined
-      : {
-          deps,
-          scope,
-          onDone: (message) => {
-            setDone(message);
-            refresh();
-          },
-          onRefetch: refresh,
-          onBlock: setBlocked,
-          onNotice: (refusal) => {
-            if (refusal !== undefined) setDone(undefined);
-            setNotice(refusal);
-          },
-        };
-  // actions wait for a failed re-read, a lost connection and a read in flight (D-3)
-  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;
-
+  const reading = useWorkbench(valid ? technicianId : undefined);
   return (
-    <>
-      <h1>Technician {shortRef(technicianId)}</h1>
-      <NotForRealData />
-      <Back />
-      <p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            shell.retryAccess?.();
-            refresh();
-          }}
-        >
-          Refresh
-        </button>
-      </p>
-      {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Actions are switched off; the record is read again when you are back
-          online. What you typed is kept.
-        </p>
-      ) : null}
-      {done === undefined ? null : (
-        <p role="status" data-testid="done">
-          {done}
-        </p>
-      )}
-      {!valid ? (
-        <p role="status" data-testid="not-found">
-          That is not a technician identifier.
-        </p>
-      ) : null}
-      {valid && state.phase === 'loading' ? <p role="status">Reading the technician.</p> : null}
-      {valid && state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
-      {state.phase === 'ready' && state.stale !== undefined ? (
-        <CredentialNotice refusal={state.stale} />
-      ) : null}
-      {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-          <WorkbenchBody
-            data={state.data}
-            context={context}
-            userId={shell.userId}
-            onBlock={setBlocked}
-            notice={notice}
-          />
-        </ShellContext.Provider>
-      ) : null}
-    </>
+    <RecordScreen
+      title={`Technician ${shortRef(technicianId)}`}
+      noun="technician"
+      scope={workbenchScope(technicianId)}
+      valid={valid}
+      reading={reading}
+    >
+      {(record) => <WorkbenchBody {...record} />}
+    </RecordScreen>
   );
 }

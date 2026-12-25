@@ -254,7 +254,8 @@ function flag(
   if (value === adverseWhen) reasons.add(adverse);
 }
 
-function requireEligible(
+/** The rule at `now`, or `COMMERCE_PAYOUT_NOT_ELIGIBLE` with the reasons. */
+export function requireEligiblePayout(
   payout: Payout,
   facts: PayoutEligibilityFacts,
   rule: unknown,
@@ -310,7 +311,7 @@ export function markPayoutEligible(
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({ ...move(payout, operation), eligibility });
 }
 
@@ -337,7 +338,7 @@ export function requestPayoutRelease(
   assertThat(isRecord(input), operation, 'input', 'an object');
   requirePerson(input.actor, operation);
   moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({ ...move(payout, operation), eligibility });
 }
 
@@ -356,7 +357,7 @@ export function retryPayoutRelease(
   assertThat(isRecord(input), operation, 'input', 'an object');
   requirePerson(input.actor, operation);
   const to = moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({
     change: mintChange({
       id: payout.id,
@@ -388,7 +389,7 @@ export function startPayoutAgain(
   requirePerson(input.actor, operation);
   requireState(payout.state, ['RELEASE_PENDING'], operation);
   if (payout.providerPayoutReference !== null) throw precondition('EARLIER_REQUEST_UNDECIDED');
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({
     change: mintChange({
       id: payout.id,

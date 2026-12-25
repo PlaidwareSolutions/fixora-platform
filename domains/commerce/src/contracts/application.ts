@@ -64,7 +64,16 @@ import {
   type PayoutCreationSummary,
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
+import {
+  type CaptureCheck,
+  type CaptureCheckOutcome,
+  type CheckCaptureAgainInput,
+  type CheckCaptureAgainResult,
+  checkCaptureAgainCommand,
+  runCaptureCheck,
+} from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -80,6 +89,7 @@ import {
   retryFailedPayoutCommand,
   startPayoutAgainCommand,
 } from '../application/commands/payout-commands.js';
+import { repeatPayoutReleaseCommand } from '../application/commands/payout-repeat.js';
 import {
   type ReconcilePayoutInput,
   reconcilePayoutCommand,
@@ -447,6 +457,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-005-9: a staff member asks for one more read of a capture whose amount differs. */
+    readonly checkCaptureAgain: (
+      tx: Transaction,
+      input: CheckCaptureAgainInput,
+    ) => Promise<CheckCaptureAgainResult>;
     /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
     readonly resolveUnmatchedReconciliationItem: (
       tx: Transaction,
@@ -472,6 +487,15 @@ export interface CommerceApplication {
     ) => Promise<PayoutCommandResult>;
     /** G-COM-005-9 (C, D): a staff member starts a refused or withheld payout again. */
     readonly startPayoutAgain: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+    /**
+     * G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again,
+     * under the same operation id and inside its window, for a payout the provider was too busy to
+     * take or could not be reached for; never automatic.
+     */
+    readonly repeatPayoutRelease: (
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
@@ -520,6 +544,10 @@ export interface CommerceApplication {
       followUp: FollowUp,
       options?: { readonly resolverUserId?: string; readonly noResend?: boolean },
     ) => Promise<AdvanceOutcome>;
+  };
+  /** G-COM-005-9: the read a `CheckCaptureAgain` asked for, after its commit, under that person. */
+  readonly captureChecks: {
+    readonly run: (check: CaptureCheck, userId: string) => Promise<CaptureCheckOutcome>;
   };
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
@@ -607,7 +635,10 @@ export interface CommerceApplication {
     ) => Promise<ProviderWebhookOutcome>;
     /** The same record in the route's `PaymentWebhookRecorder` shape. */
     readonly recorder: {
-      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+      readonly record: (
+        transaction: Transaction,
+        delivery: PaymentWebhookFact,
+      ) => Promise<ProviderWebhookOutcome['kind']>;
     };
   };
 }
@@ -696,12 +727,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
       retryFailedPayout: (tx, input) => retryFailedPayoutCommand(payoutRuntime, tx, input),
+      repeatPayoutRelease: (tx, input) => repeatPayoutReleaseCommand(payoutRuntime, tx, input),
       startPayoutAgain: (tx, input) => startPayoutAgainCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
@@ -724,6 +757,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
               // P3-D13: what the after-commit step writes is the system actor's
               actor: PROVIDER_ANSWER_ACTOR,
             }),
+    }),
+    captureChecks: Object.freeze({
+      run: (check: CaptureCheck, userId: string) => runCaptureCheck(payoutRuntime, check, userId),
     }),
     providerCalls: Object.freeze({
       advance: (
@@ -779,12 +815,21 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
       reconcilePayments: async (run?: SweepRun) => {
+        // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
+        // before a later step finds the same request undecided
+        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
-        if (payments.interrupted) return payments;
+        const both = Object.freeze({
+          examined: answers.examined + payments.examined,
+          outcomes: Object.freeze({ ...answers.outcomes, ...payments.outcomes }),
+          interrupted: payments.interrupted,
+        });
+        if (both.interrupted) return both;
         const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
         return Object.freeze({
-          examined: payments.examined + releases.examined,
-          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          examined: both.examined + releases.examined,
+          outcomes: Object.freeze({ ...both.outcomes, ...releases.outcomes }),
           interrupted: releases.interrupted,
         });
       },
@@ -804,13 +849,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(
+          const recorded = await recordProviderWebhook(
             runtime,
             runtime.providerEvents,
             transaction,
             delivery,
             payoutRuntime,
           );
+          return recorded.kind;
         },
       }),
     }),

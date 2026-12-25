@@ -7,6 +7,7 @@ approveRoleChange
 assignRole
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 closeClaim
 closeUserAccount
 configureIntegration
@@ -44,6 +45,7 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem

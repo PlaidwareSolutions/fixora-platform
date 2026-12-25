@@ -12,8 +12,11 @@ import {
 import {
   CREDENTIAL_REVIEWER_ME,
   CredentialStub,
+  ONBOARDING_ME,
+  contractorId,
   credential,
   staffBlock,
+  stubTrade,
   technician,
   technicianId,
 } from './credential-stub';
@@ -27,6 +30,17 @@ import {
 import { ExceptionsStub, meWith } from './exceptions-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { AGENT_ID, QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from './queue-stub';
+import {
+  PAYMENTS_ME,
+  PaymentStub,
+  itemId,
+  paymentId,
+  payoutId,
+  stubItem,
+  stubPayment,
+  stubPayout,
+  usd,
+} from './payment-stub';
 import { REVIEWER_ME, ReviewStub, caseId, review, reviewId } from './review-stub';
 import { SearchStub, WO_ID } from './search-stub';
 
@@ -81,6 +95,8 @@ export interface ScreenRow {
    * addresses carry (the page's own identifier), so a record logged or sent as it came is found too.
    */
   readonly recordText: readonly string[];
+  /** The one address that may carry one of these texts: the link to that record, and only its path. */
+  readonly recordLink?: { readonly text: string; readonly path: string };
 }
 
 /** A field and what to type in it, or to choose when it is a list. */
@@ -145,7 +161,8 @@ const reviews = (filled: boolean) => (): Handler => {
 const credentials = (filled: boolean) => (): Handler => {
   const stub = new CredentialStub();
   if (filled) {
-    stub.technicians = [technician(1, { status: 'DOCUMENTS_PENDING' })];
+    stub.technicians = [technician(1, { status: 'SUSPENDED' }), technician(2)];
+    stub.trades = [stubTrade()];
     stub.credentials = [credential(1, { status: 'VERIFYING' })];
     stub.blocks = [staffBlock(1)];
   }
@@ -169,6 +186,26 @@ const complaints = (filled: boolean) => (): Handler => {
   if (filled) {
     stub.complaints = [stubComplaint(1)];
     stub.incidents = [stubIncident(1)];
+  }
+  return stub.handler;
+};
+
+const payments = (filled: boolean) => (): Handler => {
+  const stub = new PaymentStub();
+  if (filled) {
+    stub.payments = [
+      stubPayment(1, {
+        state: 'CAPTURED',
+        capture: {
+          id: '00009801-0000-4000-8000-000000000000',
+          amount: usd(30000),
+          captured_at: '2026-12-20T11:00:00.000Z',
+        },
+        reconciliation_items: [stubItem(1)],
+      }),
+    ];
+    stub.payouts = [stubPayout(1)];
+    stub.looseItems = [stubItem(2, { kind: 'UNMATCHED_REFUND' })];
   }
   return stub.handler;
 };
@@ -239,6 +276,8 @@ export const SCREENS: readonly ScreenRow[] = [
     type: { field: '#ops-search-text', text: WO_ID, press: 'Search' },
     ready: '[data-kind="WORK_ORDER"]',
     recordText: [WO_ID, 'AUTHORIZED'],
+    // the found payment's own link, which the browser fetches ahead
+    recordLink: { text: WO_ID, path: `/ops/payments/${WO_ID}` },
   },
   {
     page: '/ops/ai-review',
@@ -280,7 +319,7 @@ export const SCREENS: readonly ScreenRow[] = [
     opened: 'queue_opened',
     path: '/ops/credentials',
     heading: 'Credential review',
-    me: CREDENTIAL_REVIEWER_ME,
+    me: ONBOARDING_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: credentials(true),
     ready: '[data-section="credential-queue"] tbody tr',
@@ -289,16 +328,17 @@ export const SCREENS: readonly ScreenRow[] = [
       handler: credentials(false),
       marker: '[data-testid="credential-queue-empty"]',
     },
-    checkedFields: ['open-technician'],
-    noAction: 'it lists technicians; the decisions are on the technician page',
-    recordText: ['00000601', '2026-11-11'],
+    checkedFields: ['open-technician', 'open-company'],
+    fill: [{ field: '#company-name', text: 'FIXTURE NEW COMPANY' }],
+    recordText: ['00000601', '2026-11-12'],
+    recordLink: { text: '00000601', path: `/ops/credentials/companies/${contractorId(1)}` },
   },
   {
     page: '/ops/credentials/[technicianId]',
     opened: 'case_opened',
     path: `/ops/credentials/${technicianId(1)}`,
     heading: /^Technician /,
-    me: CREDENTIAL_REVIEWER_ME,
+    me: ONBOARDING_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: credentials(true),
     ready: '[data-testid="technician-status"]',
@@ -306,17 +346,40 @@ export const SCREENS: readonly ScreenRow[] = [
       match: new RegExp(`/technicians/${technicianId(1)}$`),
       report: 'credential_load_failed',
     },
-    checkedFields: ['background-provider'],
+    checkedFields: ['background-provider', 'skills-reason'],
     otherReads: [
       { match: /\/technicians\/[^/]+\/credentials$/, report: 'credential_load_failed' },
       { match: /\/contractors\/[^/]+\/credentials$/, report: 'credential_load_failed' },
       { match: /\/technicians\/[^/]+\/eligibility$/, report: 'credential_load_failed' },
+      { match: /\/technicians\/[^/]+\/skills$/, report: 'credential_load_failed' },
+      { match: /\/manage\/trades$/, report: 'credential_load_failed' },
       ...(['technician', 'contractor'] as const).flatMap((subjectType) => [
         { match: /\/eligibility-blocks$/, subjectType, report: 'credential_load_failed' },
         { match: /\/manual-overrides$/, subjectType, report: 'credential_load_failed' },
       ]),
     ],
-    recordText: ['FIXTURE_LICENCE_1', 'FIXTURE_BLOCKED'],
+    recordText: ['FIXTURE_LICENCE_1', 'FIXTURE_BLOCKED', 'FIXTURE_SKILL_ONE'],
+  },
+  {
+    page: '/ops/credentials/companies/[contractorId]',
+    opened: 'case_opened',
+    path: `/ops/credentials/companies/${contractorId(1)}`,
+    heading: /^Company /,
+    me: ONBOARDING_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: credentials(true),
+    ready: '[data-section="company-technicians"] tbody tr',
+    read: {
+      match: new RegExp(`/contractors/${contractorId(1)}$`),
+      report: 'credential_load_failed',
+    },
+    otherReads: [
+      { match: /\/contractors\/[^/]+\/technicians$/, report: 'credential_load_failed' },
+      { match: /\/contractors\/[^/]+\/credentials$/, report: 'credential_load_failed' },
+      { match: /\/eligibility-blocks$/, report: 'credential_load_failed' },
+      { match: /\/manual-overrides$/, report: 'credential_load_failed' },
+    ],
+    recordText: ['FIXTURE COMPANY ONE', '2026-11-11'],
   },
   {
     page: '/ops/dispatch',
@@ -330,6 +393,7 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
     empty: { handler: dispatch(false), marker: '[data-testid="dispatch-list-empty"]' },
     noAction: 'it lists requests; the commands are on the request page',
+    checkedFields: ['open-request'],
     recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE'],
   },
   {
@@ -341,7 +405,7 @@ export const SCREENS: readonly ScreenRow[] = [
     refusedMe: DIAGNOSIS_ONLY,
     handler: dispatch(true),
     ready: '[data-section="actions"]',
-    read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
+    read: { match: /\/service-requests\/[^/]+$/, report: 'dispatch_load_failed' },
     otherReads: [
       { match: /\/service-requests\/[^/]+\/candidates$/, report: 'dispatch_load_failed' },
       { match: /\/service-requests\/[^/]+\/work-orders$/, report: 'dispatch_load_failed' },
@@ -468,5 +532,58 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/manage\/incidents\/[^/]+$/, report: 'incident_load_failed' },
     noAction: 'an incident has no further step',
     recordText: ['FIXTURE_WATER'],
+  },
+  {
+    page: '/ops/payments',
+    opened: 'queue_opened',
+    path: '/ops/payments',
+    heading: 'Payments',
+    me: PAYMENTS_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: payments(true),
+    ready: '[data-section="open-items"] tbody tr',
+    read: { match: /\/manage\/reconciliation-items$/, report: 'payment_load_failed' },
+    otherReads: [{ match: /\/ops\/queues$/, report: 'payment_load_failed' }],
+    empty: { handler: payments(false), marker: '[data-testid="open-items-empty"]' },
+    checkedFields: ['open-payment-id', 'open-payout-id'],
+    fill: [
+      {
+        field: `[id="close-${itemId(2)}-reason"]`,
+        text: 'Looked at the provider: a refund made there',
+      },
+    ],
+    // not the payment's identifier: its link names it, and the browser fetches that page ahead
+    recordText: ['2026-12-21'],
+  },
+  {
+    page: '/ops/payments/[paymentId]',
+    opened: 'case_opened',
+    path: `/ops/payments/${paymentId(1)}`,
+    heading: /^Payment /,
+    me: PAYMENTS_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: payments(true),
+    ready: '[data-testid="payment-state"]',
+    read: { match: /\/manage\/payments\/[^/]+$/, report: 'payment_load_failed' },
+    checkedFields: ['payment-refund-amount'],
+    fill: [
+      { field: '#payment-refund-amount', text: '50.00' },
+      { field: '#payment-refund-reason', text: 'Checked the finished work' },
+    ],
+    recordText: ['00009600', '2026-12-21'],
+  },
+  {
+    page: '/ops/payments/payouts/[payoutId]',
+    opened: 'case_opened',
+    path: `/ops/payments/payouts/${payoutId(1)}`,
+    heading: /^Payout /,
+    me: PAYMENTS_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: payments(true),
+    ready: '[data-testid="payout-state"]',
+    read: { match: /\/manage\/payouts\/[^/]+$/, report: 'payment_load_failed' },
+    otherReads: [{ match: /\/manage\/payments\/[^/]+$/, report: 'payment_load_failed' }],
+    fill: [{ field: '#payout-release-reason', text: 'Checked the finished work' }],
+    recordText: ['00009600', '2026-12-20'],
   },
 ];

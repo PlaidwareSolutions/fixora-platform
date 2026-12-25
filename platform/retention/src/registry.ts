@@ -408,11 +408,26 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     owner: '@fixora/platform-idempotency',
     table: 'platform.idempotency_records',
     classification: 'INTERNAL',
-    description: 'Receipt markers of verified webhook deliveries (operation webhook:*).',
+    description:
+      'Receipt markers of verified payment webhooks (operation webhook:payments.*), stamped at the claim; expire 30 days after it. Activated by G-COM-006-2 (ADR-0021 SC-9) from the stated horizons in docs/01-business/founder-decisions/payment-provider-evidence-2026-12.md, criterion 5: Stripe retries for up to 3 days and its Dashboard resends for 15; its 30-day command-line resend is not used.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText:
+      'Delivered outbox rows and consumer and webhook duplicate-check markers are kept 30 days',
+    operation: 'WEBHOOK_RECEIPT_RETENTION',
+  }),
+  Object.freeze({
+    id: 'other-webhook-receipt-marker',
+    owner: '@fixora/platform-idempotency',
+    table: 'platform.idempotency_records',
+    classification: 'INTERNAL',
+    description:
+      'Receipt markers of verified email and partner webhooks (operations webhook:messaging.* and webhook:integrations.*).',
     status: 'deferred',
     reason:
-      "FD-14 keeps a marker 30 days only provided the provider's redelivery horizon is shorter; no webhook provider is selected, so no horizon is known and markers keep a null expires_at.",
-    blockedBy: 'the requirement that binds the first webhook provider (FD-11 open)',
+      "FD-14 keeps a marker 30 days only provided the provider's redelivery horizon is shorter; no horizon is recorded for the email provider or a partner, so these markers keep a null expires_at.",
+    blockedBy: "each sender's stated redelivery horizon, recorded with its source",
   }),
   Object.freeze({
     id: 'identity-privacy-export',
@@ -731,6 +746,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
   ),
+  // G-COM-005-9 (migration 0153): a second person's request to send a release again
+  commerceRecord(
+    'commerce-payout-release-repeat',
+    'commerce.payout_release_repeats',
+    'CONFIDENTIAL',
+    "A second staff member's request to send a payout release again that the provider did not take: who released, who asked, when, and the result (no row deleted).",
+  ),
   // G-COM-002-1 (plan D-3; migration 0127): the asks of a payer's customer reference at the provider
   commerceRecord(
     'commerce-customer-reference-intent',
@@ -985,6 +1007,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'payment-payout-read',
         'platform.payment_payout_reads',
         'What the payment provider showed when a staff member asked about a payout it never reported on (ADR-0019 PC-5, amendment 2026-12-24; G-COM-002-10).',
+      ],
+      [
+        'payment-call-answer',
+        'platform.payment_call_answers',
+        'The payment provider own answer to each attempt of a money call, whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarification 2026-12-24; G-COM-002-13).',
       ],
     ] as const
   ).map(([id, table, description]) =>

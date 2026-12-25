@@ -61,6 +61,25 @@ interface Report {
 }
 
 /**
+ * G-COM-002-14 refuses a refund while an earlier one of the payment is undecided. Payments asked
+ * before that rule can hold two, so these races stay possible: this handle hides the payment's
+ * earlier requests from the check, for the ask, or (`inClaim`) only once the claim has written.
+ */
+function withoutEarlierRequests(tx: Transaction, inClaim = false): Transaction {
+  let hidden = !inClaim;
+  return {
+    ...tx,
+    query: (async (sql: string, params?: readonly unknown[]) => {
+      if (/^\s*INSERT INTO (?!commerce\.)/.test(sql)) hidden = true;
+      if (hidden && sql.includes('FROM commerce.provider_call_intents WHERE payment_id = $1')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return tx.query(sql, params as never);
+    }) as never,
+  };
+}
+
+/**
  * This file's own limit instead of the package's 30 s (measured 2026-12-24). The rounds of one test
  * send up to about 4,000 statements, one round trip each: over 30 s once a round trip takes 7 ms. No
  * lock cycle and no full pool was behind the time-outs. PostgreSQL ends a real deadlock after about
@@ -77,11 +96,23 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
   let world: World;
   let fake: ScriptedPaymentProvider;
   let app: CommerceApplication;
+  /** Sends a refund while another of the payment is undecided, as before G-COM-002-14. */
+  let older: CommerceApplication;
 
   beforeEach(async () => {
     world = newWorld();
     fake = createScriptedPaymentProvider();
     app = composeFor(handle.db(), world, fake.providers);
+    const database = handle.db();
+    older = composeFor(
+      {
+        ...database,
+        transaction: (async (work: (tx: Transaction) => Promise<unknown>) =>
+          database.transaction((tx) => work(withoutEarlierRequests(tx, true)))) as never,
+      },
+      world,
+      fake.providers,
+    );
     // what an earlier test left goes to a person, so a run of a job sees only its own round
     await inTx(settleOpenCaptures);
   });
@@ -220,7 +251,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
     const { version } = await app.queries.getPaymentAsStaff(paymentId);
     return followUpOf(
       await inTx((tx) =>
-        app.commands.refundPayment(tx, {
+        app.commands.refundPayment(withoutEarlierRequests(tx), {
           actor: person(STAFF),
           paymentId,
           expectedVersion: version,
@@ -236,7 +267,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
     const followUp = await refundAsked(paymentId);
     const reference = ref('re');
     fake.scripts.refund.script(answer('PENDING', reference, null));
-    expect(await app.providerCalls.advance(followUp)).toMatchObject({ kind: 'WAITING' });
+    expect(await older.providerCalls.advance(followUp)).toMatchObject({ kind: 'WAITING' });
     const settled: Report = {
       subject: 'REFUND',
       reference,
@@ -250,7 +281,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
   async function refundLost(paymentId: string) {
     const followUp = await refundAsked(paymentId);
     fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
-    expect(await app.providerCalls.advance(followUp)).toMatchObject({ kind: 'RECONCILIATION' });
+    expect(await older.providerCalls.advance(followUp)).toMatchObject({ kind: 'RECONCILIATION' });
     return followUp;
   }
 
@@ -447,7 +478,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       fake.scripts.refund.script(answer('SUCCEEDED', ref('re'), usd(PART)));
       const [reported, advanced] = await Promise.all([
         report(one.settled),
-        app.providerCalls.advance(two),
+        older.providerCalls.advance(two),
       ]);
       expect(reported).toMatchObject({ disposition: 'APPLIED' });
       expect(advanced).toMatchObject({ kind: 'APPLIED' });
@@ -471,7 +502,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         }),
       ).toMatchObject({ disposition: 'HELD' });
       fake.scripts.refund.script(answer('PENDING', reference, null));
-      expect(await app.providerCalls.advance(two)).toMatchObject({ kind: 'WAITING' });
+      expect(await older.providerCalls.advance(two)).toMatchObject({ kind: 'WAITING' });
       const [reported, swept] = await Promise.all([
         report(one.settled),
         app.jobs.reconcileProviderFacts({ now: LATER(), factBatch: 1000, intentBatch: 1 }),
@@ -532,7 +563,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       const two = await refundAsked(paymentId);
       fake.scripts.refund.script(answer('SUCCEEDED', ref('re'), usd(PART)));
       const read = reconcile(paymentId, two.operationId, 'READ').then((asked) =>
-        app.providerCalls.advance(followUpOf(asked)),
+        older.providerCalls.advance(followUpOf(asked)),
       );
       const [reported, answered] = await Promise.allSettled([report(one.settled), read]);
       expect(reported).toMatchObject({ value: { disposition: 'APPLIED' } });
@@ -724,20 +755,15 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       const first = await releasePending(job, paymentId, charge);
       await first.fail();
       const [again, followUp] = await Promise.all([report(first.failed), first.retry()]);
-      // before the retry the failure is known; after it, it is news about a replaced attempt
-      expect(dispositionOf(again)).toBeOneOf(['ALREADY_APPLIED', 'RECONCILIATION']);
+      // the same failure is known before the retry and after it (G-COM-002-19)
+      expect(dispositionOf(again)).toBe('ALREADY_APPLIED');
       expect(await first.stateNow()).toBe('RELEASE_PENDING');
       // one payout asked for each attempt, never a second one for the same attempt
       expect(fake.scripts.createPayout.callCount - before).toBe(1);
-      // news about the replaced attempt holds the retry until a person has looked (P14-D3)
-      const held = dispositionOf(again) === 'RECONCILIATION';
-      // scripted only when it will be used: an answer left over would serve the next round
-      if (!held) fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
+      fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
       await Promise.all([app.payoutCalls.advance(followUp), app.payoutCalls.advance(followUp)]);
-      expect(fake.scripts.createPayout.callCount - before).toBe(held ? 1 : 2);
-      expect(await kindsOf(paymentId)).toEqual(
-        held ? ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_NOT_SENT'] : [],
-      );
+      expect(fake.scripts.createPayout.callCount - before).toBe(2);
+      expect(await kindsOf(paymentId)).toEqual([]);
     });
   });
 
@@ -760,9 +786,9 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         app.jobs.evaluatePayouts({ now: LATER() }),
       ]);
       expect([one, two].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
-      // the replaced attempt moves nothing: a person looks at what it says
+      // the replaced attempt moves nothing: its known failure is no news, anything else a person sees
       expect([failedAgain, releasedLate].map(dispositionOf)).toEqual([
-        'RECONCILIATION',
+        'ALREADY_APPLIED',
         'RECONCILIATION',
       ]);
       expect([refunded, disputed].map(dispositionOf).sort()).toEqual(['APPLIED', 'RECONCILIATION']);
@@ -773,7 +799,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         report(first.failed),
       ]);
       expect([paid, twice].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
-      expect(dispositionOf(late)).toBe('RECONCILIATION');
+      expect(dispositionOf(late)).toBe('ALREADY_APPLIED');
       expect(await first.stateNow()).toBe('PAID');
       // one payout asked for each attempt, never a second one
       expect(fake.scripts.createPayout.callCount - before).toBe(2);
