@@ -802,15 +802,17 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **C. Stripe refused the payout.** Staff press Pay to send a contractor $400, and Stripe says no because something in the setup is wrong. When that is fixed, may staff pay again as a new payout?
 
-1. **Yes (recommended).** Staff write down what was fixed, and every check runs again.
+1. **Yes (recommended).** Staff write down what was fixed, and every check runs again. Not if Stripe has sent any report about that payout or that request: then a person looks first.
 2. **No.** That $400 stays stuck, and an engineer looks at each case.
 
 **The risk of yes:** the second payout has a new code, so Stripe cannot recognise a repeat. If Fixora mistook an unclear answer for a refusal, the contractor could be paid twice. Fixora already treats every answer that is not a clear no as unclear, and those are not covered.
 
 **D. Fixora stopped the payout at the last second** (item 1 above). Staff press Pay to send a contractor $400. At the same moment a report arrives that the homeowner disputes the charge, so Fixora sends nothing. Later the bank decides for the contractor. May staff start that payout again?
 
-1. **Yes, from the beginning (recommended).** Only when Fixora's own record shows that nothing was ever sent. It then needs everything a normal payout needs: the dispute closed, every alert closed, no open claim, and a second person if the first one closed the alert. While the bank's reports contradict each other it stays blocked.
+1. **Yes, from the beginning (recommended).** Only when Fixora's own record shows that no request for this payout, earlier ones included, was ever sent. It then needs everything a normal payout needs: the dispute closed, every alert closed, no open claim, and a second person if the first one closed the alert. While the bank's reports contradict each other it stays blocked.
 2. **No.** The contractor won and is still not paid.
+
+**Not included:** a payout with an earlier request that was sent, for example a second try that Fixora stopped because the first one may have been paid. It stays blocked with a person.
 
 **The risk of yes:** if the homeowner opens another dispute later, the money is already with the contractor. That is so for every payout.
 

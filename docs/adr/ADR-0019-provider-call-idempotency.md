@@ -215,10 +215,11 @@ Something that changes in Trust & Risk between the two is not seen. An ordinary 
 - **The item.** The `PROVIDER_NOT_APPLIED` item must still be open and stays open while the repeat runs. Closing it ends the possibility to repeat, and the close command says so.
 - **Stripe takes the payout:** the answer is applied through the repeat's record exactly like a release, and the item is closed under the person who repeated.
 - **Not taken again:** the item stays open, and a person may repeat again inside the same window.
-- **Unclear:** PC-5 applies from then on. One `PROVIDER_OUTCOME_UNKNOWN` item, and the payout is never repeated again.
-- **A report that arrives while the repeat is open** follows the ordinary rules for an open release. A report kept before it blocks the repeat (condition 2) and stays with a person.
+- **Unclear:** PC-5 applies from then on. One `PROVIDER_OUTCOME_UNKNOWN` item takes over, the `PROVIDER_NOT_APPLIED` item is closed as replaced by it, and this rule never repeats the payout again.
+- **A report that arrives while the repeat is open** goes to the repeat's record, not to the closed request, and follows the ordinary rules for an open release. A report kept before it blocks the repeat (condition 2) and stays with a person. The claim also locks the original release request, as a report does, so a report arriving at that moment is either seen by condition 2 or waits for the claim.
+- **The process stops after the repeat is recorded and before the send:** nothing goes out later by itself. The sweep gives a person an item, and a person asks again inside the window.
 
-After the window the payout stays blocked, with its item open.
+After the window, or after an unclear repeat, no repeat is possible and the payout stays blocked with its item open. What the part-owner already decided still applies then: staff may send it again once Stripe confirms that the first payout never went out. That is not built either.
 
 **Order of work.** A is not built before #749 and #762 are both on `main`.
 
@@ -293,7 +294,7 @@ The 24 hours are not tested; the proposal relies on Stripe's documentation for t
 
 1. **Within 24 hours, and a second staff member must press it (recommended).** Quick, and two people have looked. Fixora sends the same payment code, and Stripe says it pays each code only once.
 2. **Within 24 hours, and the same staff member may do it.** Quicker, but one person can then send it twice alone.
-3. **Only after Stripe confirms in writing.** Your answer today. Safest, but the contractor waits for Stripe's support.
+3. **Only after Stripe confirms that the first one never went out.** This is what was already decided on 2026-12-24. Safest, but the contractor waits for Stripe's support.
 
 **The risk of 1 and 2:** if Fixora is wrong that nothing was sent, **and** Stripe does not recognise the code, the contractor is paid twice. We have not tested this with Stripe yet; we would before switching it on. After 24 hours, or if the second try is unclear too, only option 3 is left.
 
