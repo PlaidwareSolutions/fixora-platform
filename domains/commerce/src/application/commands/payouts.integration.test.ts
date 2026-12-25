@@ -6407,6 +6407,41 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(fake.scripts.createPayout.callCount).toBe(1);
     });
 
+    test('FIX-COM-004: a release the sweep cannot advance gets one SWEEP_ADVANCE_FAILED item; one that could not be written is tried again', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+      await sendDirectly(s, followUp.operationId);
+      const before = await payoutNow(s.payout.id);
+      // nothing can be written with its event: neither the provider's answer nor the item
+      const push = world.recorded.push.bind(world.recorded);
+      world.recorded.push = () => {
+        throw new Error('the outbox is down');
+      };
+      expect((await sweepAt(PAST_MARGIN)).outcomes).toMatchObject({
+        payout_failed: expect.any(Number) as number,
+        payout_handoff_failed: expect.any(Number) as number,
+      });
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+
+      // now only the answer cannot be applied: a person gets the release
+      world.recorded.push = (...entries) => {
+        if (entries.some(({ records }) => records.length > 0)) throw new Error('cannot be applied');
+        return push(...entries);
+      };
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_item_sweep_advance_failed).toBeGreaterThanOrEqual(1);
+      expect(await itemsOf(s.payout.id)).toMatchObject([
+        { kind: 'SWEEP_ADVANCE_FAILED', status: 'OPEN' },
+      ]);
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+      expect(await payoutNow(s.payout.id)).toEqual(before);
+      // it is out of the way of the others: not examined again, no second item, nothing sent
+      expect((await sweepAt(PAST_MARGIN * 2)).outcomes.payout_failed).toBeUndefined();
+      expect(await itemsOf(s.payout.id)).toHaveLength(1);
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
     test('with no provider composed the sweep still runs: it reads only the call record', async () => {
       const s = await held();
       await release(s.payout.id);
