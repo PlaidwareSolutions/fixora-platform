@@ -38,6 +38,8 @@ const OPERATIONS = [
   'capturePaymentV2',
   // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
   'retryDeclinedCapture',
+  // G-COM-005-9: one more read of a capture whose amount differs
+  'checkCaptureAgain',
   'refundPayment',
   'reconcilePayment',
   'resolveReconciliationItem',
@@ -161,6 +163,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'capturePayment',
     'capturePaymentV2',
     'retryDeclinedCapture',
+    'checkCaptureAgain',
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
@@ -337,6 +340,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'authorizePayment',
       'capturePayment',
       'capturePaymentV2',
+      // G-COM-005-9: a replayed check reads again and sends nothing
+      'checkCaptureAgain',
       'reconcilePayment',
       // FIX-COM-002 Part 8: a replayed READ reads again and sends nothing
       'reconcilePayout',
@@ -355,8 +360,10 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
 
 describe('FIX-COM-002 Part 3: the release asks the provider only after its commit, never on its own', () => {
   const advances: unknown[][] = [];
+  const checks: unknown[][] = [];
   const committed: (() => Promise<void>)[] = [];
   const OPERATION = '00000000-0000-4000-8000-000000000012';
+  const PAYMENT = '00000000-0000-4000-8000-000000000014';
   const application = {
     commands: {
       releasePayout: () =>
@@ -380,6 +387,13 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
           data: { payout: {}, request: { operation_id: OPERATION, status: 'WAITING' } },
           followUp: { operationId: OPERATION },
         }),
+      checkCaptureAgain: () =>
+        Promise.resolve({
+          outcome: 'unchanged',
+          aggregateId: 'x',
+          data: { payment: {}, request: { payment_capture_id: OPERATION, status: 'WAITING' } },
+          followUp: { paymentId: PAYMENT, paymentCaptureId: OPERATION },
+        }),
       evaluatePayoutEligibility: () =>
         Promise.resolve({ outcome: 'changed', aggregateId: 'x', data: { payout: {} } }),
       reconcilePayout: (_tx: unknown, input: { readonly action: unknown }) =>
@@ -396,6 +410,12 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
     },
     queries: {},
     providerCalls: { advance: () => Promise.reject(new Error('not a payment call')) },
+    captureChecks: {
+      run: (...args: unknown[]) => {
+        checks.push(args);
+        return Promise.resolve('created');
+      },
+    },
     payoutCalls: {
       advance: (...args: unknown[]) => {
         advances.push(args);
@@ -412,7 +432,7 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
   };
   const request = (body: unknown) =>
     ({
-      params: { payoutId: '00000000-0000-4000-8000-000000000011' },
+      params: { payoutId: '00000000-0000-4000-8000-000000000011', paymentId: PAYMENT },
       body,
       actor: { kind: 'user', id: '00000000-0000-4000-8000-000000000013' },
       transaction: {},
@@ -429,6 +449,28 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
     expect(committed).toHaveLength(1);
     await committed[0]?.();
     expect(advances).toEqual([[{ operationId: OPERATION }]]);
+  });
+
+  test('a capture check answers 202 and reads only after its commit; a replay reads again for the same person', async () => {
+    const route = byId('checkCaptureAgain');
+    const before = committed.length;
+    const response = await route.handle(request({ expected_version: 3, reason: 'looked again' }));
+    expect(response.status).toBe(202);
+    expect(checks).toEqual([]);
+    expect(committed).toHaveLength(before + 1);
+    await committed.at(-1)?.();
+    const one = [
+      { paymentId: PAYMENT, paymentCaptureId: OPERATION },
+      '00000000-0000-4000-8000-000000000013',
+    ];
+    expect(checks).toEqual([one]);
+    await route.afterReplay?.(request({}), { request: { payment_capture_id: OPERATION } });
+    expect(checks).toEqual([one, one]);
+    await route.afterReplay?.(request({}), { payment: {} });
+    expect(checks).toHaveLength(2);
+    await expect(
+      route.handle(request({ expected_version: 3, reason: 'r', amount: 1 })),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
   });
 
   test('the evaluation asks no provider and registers no after-commit step', async () => {

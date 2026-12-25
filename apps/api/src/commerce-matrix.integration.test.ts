@@ -705,6 +705,19 @@ describe('FIX-COM-005 the Commerce authorization matrix (24 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 202 },
     },
     {
+      // G-COM-005-9: one more read of a capture whose amount differs; this payment has none
+      operationId: 'checkCaptureAgain',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/check-again`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix check' }),
+      // never a member of the payee company: staffPayeeMember is denied
+      allow: { who: ['staff'], status: 409, code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE' },
+    },
+    {
       operationId: 'resolveReconciliationItem',
       permission: 'payment.reconcile',
       staff: true,
