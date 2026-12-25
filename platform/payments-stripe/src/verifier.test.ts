@@ -346,7 +346,9 @@ describe('the mapping (SC-6)', () => {
       await payloadOf(event('payout.created', payout, {}, `fixora.v1.createPayout.${OP}`)),
     ).toMatchObject({ subject: 'PAYOUT_RELEASE', outcome: 'CONFIRMED', operation_id: OP });
     // Stripe's own payout schedule: no Fixora key, acknowledged and not applied (G-COM-006-3)
-    expect(await payloadOf(event('payout.created', payout))).toEqual({
+    expect(
+      await payloadOf(event('payout.created', object('payout_pending', { metadata: {} }))),
+    ).toEqual({
       acknowledged_only: 'PAYOUT_NOT_ASKED',
     });
     // still refused: the key of another Fixora operation, a malformed payout id
@@ -367,12 +369,49 @@ describe('the mapping (SC-6)', () => {
     }
   });
 
+  test('G-COM-002-20 (SC-5, amendment 2026-12-25): a payout event names the request its metadata holds, apart from the key', async () => {
+    const own = '00000000-0000-4000-8000-000000000008';
+    const named = (metadata: unknown, type = 'payout.paid', key?: string) =>
+      payloadOf(event(type, object('payout_pending', { metadata }), {}, key));
+    for (const type of ['payout.paid', 'payout.failed', 'payout.canceled', 'payout.created']) {
+      expect(await named({ fixora_operation_id: own }, type)).toMatchObject({
+        operation_id: null,
+        named_request: own,
+        provider_account: ACCOUNT,
+      });
+    }
+    // both are passed on; whether they agree is judged by the payments package
+    expect(
+      await named({ fixora_operation_id: own }, 'payout.created', `fixora.v1.createPayout.${OP}`),
+    ).toMatchObject({ operation_id: OP, named_request: own });
+    for (const wrong of ['', 'x', OP.toUpperCase(), 7, {}]) {
+      expect(await named({ fixora_operation_id: wrong })).toMatchObject({
+        named_request: 'UNCLEAR',
+      });
+    }
+    expect(await named('text')).toMatchObject({ named_request: 'UNCLEAR' });
+    for (const none of [null, undefined, {}, { other: own }]) {
+      expect(await named(none)).not.toHaveProperty('named_request');
+    }
+    // another object's metadata is not read
+    expect(
+      await payloadOf(
+        event(
+          'refund.updated',
+          object('refund_succeeded', { metadata: { fixora_operation_id: own } }),
+        ),
+      ),
+    ).not.toHaveProperty('named_request');
+  });
+
   // Stripe's documentation (docs.stripe.com/connect/payout-reversals): a reversal is a payout below zero
   const reversal = () =>
     object('payout_pending', {
       id: 'po_Fx000000Rev1',
       amount: -11900,
       original_payout: 'po_Fx0000000001',
+      // a payout of its own, with its own data
+      metadata: {},
     });
 
   test('a payout taken back on the dashboard names its own payout and no amount, never the first one', async () => {
@@ -396,6 +435,17 @@ describe('the mapping (SC-6)', () => {
         amount: null,
       });
     }
+  });
+
+  test('G-COM-002-20: a payout taken back that names a request in its data still carries no amount', async () => {
+    const own = '00000000-0000-4000-8000-000000000008';
+    const back = { ...reversal(), amount: 11900, metadata: { fixora_operation_id: own } };
+    expect(await payloadOf(event('payout.created', back))).toMatchObject({
+      subject: 'PAYOUT_RELEASE',
+      amount: null,
+      operation_id: null,
+      named_request: own,
+    });
   });
 
   test("Stripe's own debit of a balance below zero names no first payout, and is told in the same way", async () => {

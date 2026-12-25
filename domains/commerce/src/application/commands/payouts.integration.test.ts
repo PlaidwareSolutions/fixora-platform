@@ -1196,6 +1196,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       readonly providerReference: string;
       readonly amountMinor?: bigint | null;
       readonly operationId?: string | null;
+      /** What the payout's own data names, and the account the event came from. */
+      readonly named?: { readonly request: string; readonly account: string };
       readonly occurredAt?: Date;
       /** Runs the route's after-commit step too: the call's own record is settled from the report. */
       readonly settles?: true;
@@ -1209,6 +1211,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           providerReference: data.providerReference,
           amount: data.amountMinor === null ? null : usd(data.amountMinor ?? 8_700n),
           operationId: data.operationId ?? null,
+          ...(data.named === undefined ? {} : { named: data.named }),
           occurredAt: data.occurredAt ?? EVENT_TIME,
         }),
       );
@@ -3524,6 +3527,119 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ).toEqual([{ kind: 'UNMATCHED_PAYOUT', payout_id: null }]);
       });
 
+      const accountOf = (s: Seeded) => `acct_${s.payeeOrganizationId.slice(0, 8)}`;
+      /** As `withoutRequest`, but the payout's own data names a request. */
+      const naming = (
+        request: string,
+        account: string,
+        reference: string,
+        outcome: 'CONFIRMED' | 'DECLINED',
+        minutes = 1,
+      ) =>
+        deliver({
+          subject: 'PAYOUT_PAID',
+          outcome,
+          providerReference: reference,
+          amountMinor: outcome === 'CONFIRMED' ? 8_700n : null,
+          named: { request, account },
+          occurredAt: new Date(EVENT_TIME.getTime() + minutes * 60_000),
+        });
+      const onceFailed = async () => {
+        const call = await inFlight();
+        await call.answer(finalAnswer('PENDING', call.reference));
+        await failedReport(call);
+        return { ...call, unknown: `po_${randomUUID().slice(0, 8)}` };
+      };
+      const itemsAbout = (reference: string) =>
+        rows(
+          'SELECT i.kind, i.payout_id FROM commerce.reconciliation_items i JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE e.provider_object_reference = $1',
+          [reference],
+        );
+
+      test('G-COM-002-20 part 2: a payout nobody knew names our request in its own data: "paid" stops the retry and is shown on the payout, a later "failed" lets it go', async () => {
+        const { s, operationId, unknown } = await onceFailed();
+        const before = await payoutNow(s.payout.id);
+        expect(await naming(operationId, accountOf(s), unknown, 'CONFIRMED')).toEqual(HELD);
+        await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
+        world.recorded.length = 0;
+        await sweepReports();
+        expect(await itemsAbout(unknown)).toEqual([
+          { kind: 'PROVIDER_ANSWER_CONFLICT', payout_id: s.payout.id },
+        ]);
+        // shown only: nothing moved, and closing the item does not free the retry
+        expect(await payoutNow(s.payout.id)).toEqual(before);
+        expect(movesOf()).toEqual([]);
+        await closeAll(s);
+        await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
+        await naming(operationId, accountOf(s), unknown, 'DECLINED', 2);
+        expect((await retry(s.payout.id)).outcome).toBe('changed');
+      });
+
+      test('G-COM-002-20 part 2: the same after the retry was asked for: nothing is sent', async () => {
+        const { s, operationId, unknown } = await onceFailed();
+        const again = followUpOf(await retry(s.payout.id));
+        await naming(operationId, accountOf(s), unknown, 'CONFIRMED');
+        expect(await app.payoutCalls.advance(again)).toMatchObject(notSent);
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+      });
+
+      test('G-COM-002-20 part 2: while the release is open, a report that only names it is never applied', async () => {
+        const call = await inFlight();
+        const { s, operationId } = call;
+        const unknown = `po_${randomUUID().slice(0, 8)}`;
+        for (const outcome of ['CONFIRMED', 'DECLINED'] as const) {
+          expect(await naming(operationId, accountOf(s), unknown, outcome)).toEqual(HELD);
+        }
+        await giveUpOn(call);
+        await sweepReports();
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+        expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+        expect(await itemsAbout(unknown)).toEqual([
+          { kind: 'PROVIDER_ANSWER_CONFLICT', payout_id: s.payout.id },
+        ]);
+      });
+
+      test('G-COM-002-20 part 2: a request of another company, or no request of ours, is not believed: a person gets the item that names nothing', async () => {
+        const mine = await onceFailed();
+        const theirs = await onceFailed();
+        await naming(mine.operationId, accountOf(theirs.s), mine.unknown, 'CONFIRMED');
+        await naming(randomUUID(), accountOf(theirs.s), theirs.unknown, 'CONFIRMED');
+        await sweepReports();
+        for (const one of [mine, theirs]) {
+          expect(await itemsAbout(one.unknown)).toEqual([
+            { kind: 'UNMATCHED_PAYOUT', payout_id: null },
+          ]);
+          // the number that was not believed is not kept either
+          expect(
+            await rows(
+              'SELECT f.named_request FROM commerce.provider_event_facts f JOIN commerce.provider_events e ON e.id = f.provider_event_id WHERE e.provider_object_reference = $1',
+              [one.unknown],
+            ),
+          ).toEqual([{ named_request: 'UNCLEAR' }]);
+          expect((await retry(one.s.payout.id)).outcome).toBe('changed');
+        }
+      });
+
+      test('G-COM-002-20 part 2: a report that joins by its payout is applied only when its data agrees', async () => {
+        for (const agrees of [true, false]) {
+          const call = await inFlight();
+          const { s, operationId, reference } = call;
+          await call.answer(finalAnswer('PENDING', reference));
+          const { disposition } = await naming(
+            agrees ? operationId : 'UNCLEAR',
+            accountOf(s),
+            reference,
+            'CONFIRMED',
+          );
+          expect(disposition).toBe(agrees ? 'APPLIED' : 'HELD');
+          await sweepReports();
+          expect((await payoutNow(s.payout.id)).state).toBe(agrees ? 'PAID' : 'RELEASE_PENDING');
+          expect(await itemsAbout(reference)).toEqual(
+            agrees ? [] : [{ kind: 'PROVIDER_ANSWER_CONFLICT', payout_id: s.payout.id }],
+          );
+        }
+      });
+
       describe('G-COM-002-19, G-COM-002-20: a retry that was too busy is sent again (RepeatPayoutRelease)', () => {
         const busy = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
         const repeat = async (s: Seeded): Promise<PayoutCommandResult> => {
@@ -3619,6 +3735,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
           expect(await raced.payoutCalls.advance(asked)).toMatchObject(notTakenAgain);
           expect(reported).toBe(true);
+          expect(sends()).toBe(1);
+        });
+
+        test("part 2, at the button: a report that names the busy request only in the payout's own data refuses it", async () => {
+          const s = await held();
+          const { operationId } = followUpOf(await release(s.payout.id));
+          fake.scripts.createPayout.script(busy());
+          await app.payoutCalls.advance({ operationId });
+          const unknown = `po_${randomUUID().slice(0, 8)}`;
+          expect(await naming(operationId, accountOf(s), unknown, 'CONFIRMED')).toEqual(HELD);
+          await expect(repeat(s)).rejects.toMatchObject(reportedAlready);
           expect(sends()).toBe(1);
         });
 
@@ -5788,6 +5915,57 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await confirmedFailure(operationId)).toBe(false);
         });
 
+        /** A report that joins nothing: only the payout's own data names the request (G-COM-002-20). */
+        const onlyNames = (
+          s: Seeded,
+          operationId: string,
+          reference: string,
+          outcome: 'CONFIRMED' | 'DECLINED',
+        ) =>
+          deliver({
+            subject: 'PAYOUT_PAID',
+            outcome,
+            providerReference: reference,
+            amountMinor: outcome === 'CONFIRMED' ? 8_700n : null,
+            named: {
+              request: operationId,
+              account: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+            },
+            occurredAt: new Date(EVENT_TIME.getTime() + 60_000),
+          });
+
+        test('G-COM-002-20 part 2: a payout that names the request only in its own data: "failed" changes nothing, "paid" ends a confirmed failure', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          await onlyNames(s, operationId, newReference(), 'DECLINED');
+          expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
+          expect(fake.sentInputs('getPayoutStatus').slice(-1)).toEqual([
+            { providerReference: reference },
+          ]);
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          expect(await confirmedFailure(operationId)).toBe(true);
+
+          await onlyNames(s, operationId, newReference(), 'CONFIRMED');
+          expect(await confirmedFailure(operationId)).toBe(false);
+          await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject({
+            details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
+          });
+          expect(fake.scripts.createPayout.callCount).toBe(1);
+        });
+
+        test('G-COM-002-20 part 2: once such a payout is "paid", the stuck request is not read, and a finding made before is not confirmed', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
+          await onlyNames(s, operationId, newReference(), 'CONFIRMED');
+          await expect(
+            reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF),
+          ).rejects.toMatchObject({ details: { reason: 'RESOLVED' } });
+          await expect(reconcile(s.payout.id, operationId, 'READ')).rejects.toMatchObject({
+            details: { reason: 'RESOLVED' },
+          });
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+          expect((await itemsOf(s.payout.id)).some((item) => item.status === 'OPEN')).toBe(true);
+        });
+
         test('the call and a report name different payouts: both are asked about, and every open item is closed', async () => {
           // the answer itself names a payout with another amount, and a report names a second one
           const { s, operationId, reference } = await answeredAnotherAmount();
@@ -6254,8 +6432,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
                     ...providerEventRepository,
                     payoutReportsOfCall: () =>
                       Promise.resolve([
-                        { providerReference: 'po_named', declined: false },
-                        { providerReference: named, declined: false },
+                        { providerReference: 'po_named', declined: false, namedOnly: false },
+                        { providerReference: named, declined: false, namedOnly: false },
                       ]),
                   },
                 },

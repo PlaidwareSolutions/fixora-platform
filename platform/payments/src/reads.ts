@@ -194,6 +194,8 @@ const OPERATION_ID_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
 export interface JoinedAsk {
   readonly ask: PaymentFactAsk;
   readonly row: CallRow | null;
+  /** The object's own data names another request than the call that holds it. */
+  readonly disagrees?: true;
 }
 
 /**
@@ -205,6 +207,22 @@ export interface JoinedAsk {
  * transaction: it locks and writes nothing.
  */
 export async function joinAsk(
+  tx: Transaction,
+  provider: string,
+  subject: PaymentFactSubject,
+  providerReference: string | null,
+  operationId: string | null = null,
+  /** What the object's own data names (`namedRequestOf` of the delivery); it never joins a fact. */
+  named: string | null = null,
+): Promise<JoinedAsk> {
+  const joined = await joinByKeyOrReference(tx, provider, subject, providerReference, operationId);
+  // ADR-0021 SC-5, amendment 2026-12-25: a report whose data disagrees is joined to nothing
+  return joined.ask.kind === 'RECORDED' && named !== null && named !== joined.ask.operationId
+    ? { ask: { kind: 'HELD' }, row: null, disagrees: true }
+    : joined;
+}
+
+async function joinByKeyOrReference(
   tx: Transaction,
   provider: string,
   subject: PaymentFactSubject,
@@ -243,6 +261,8 @@ export async function joinAsk(
 
 /** The echoed operation id a held webhook fact carried (kept beside it, not in its public shape). */
 export const HELD_OPERATION = new WeakMap<PaymentProviderFact, string>();
+/** What a held payout fact's own data named, so joining it again judges it the same way. */
+export const HELD_NAMED = new WeakMap<PaymentProviderFact, string>();
 
 /**
  * Joins a `HELD` fact again (second review M3): the owning domain calls it, in its own transaction,
@@ -268,6 +288,7 @@ export async function rejoinPaymentFact(
     fact.subject,
     fact.providerReference,
     HELD_OPERATION.get(fact) ?? null,
+    HELD_NAMED.get(fact) ?? null,
   );
   if (joined.ask.kind !== 'RECORDED') return fact;
   return mintPaymentFact({

@@ -75,6 +75,8 @@ async function reportsOf(
  *
  * - no reference is held;
  * - a report speaks of a payout and names none;
+ * - a report that did not fail names the request only in the payout's own data (G-COM-002-20). Such a
+ *   report never moves a payout, and a read that left it out could confirm a failure around it;
  * - the call's own answer is not in its record: it was lost, or it contradicted a settled record and is
  *   kept beside it (G-COM-002-13). It may name a payout that this read would not ask about;
  * - an earlier attempt of the call was never answered: it may have made a payout nobody named;
@@ -100,6 +102,10 @@ export async function stuckBasis(
   const { own, reports } = await reportsOf(runtime, tx, release);
   const references = new Set<string>(own);
   for (const report of reports) {
+    if (report.namedOnly) {
+      if (!report.declined) return undefined;
+      continue;
+    }
     if (report.providerReference !== null) references.add(report.providerReference);
     else if (!report.declined) return undefined;
   }

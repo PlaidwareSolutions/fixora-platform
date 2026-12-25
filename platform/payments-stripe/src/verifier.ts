@@ -19,7 +19,13 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import { fromStripeAmount } from './amounts.js';
-import { composite, isAccountId, parseEchoedKey, parseObjectId } from './references.js';
+import {
+  composite,
+  isAccountId,
+  namedRequestOf,
+  parseEchoedKey,
+  parseObjectId,
+} from './references.js';
 import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
 
 /**
@@ -211,6 +217,19 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
     return echoed.operationId;
   };
   const amountOf = (key: string): Money | null => fromStripeAmount(object[key], object.currency);
+  /** SC-5, amendment 2026-12-25: with the request the payout's own metadata names, and its account. */
+  const payoutFact = (
+    subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID',
+    outcome: 'CONFIRMED' | 'DECLINED',
+    operationId: string | null,
+    amount: Money | null = amountOf('amount'),
+  ): Normalised => {
+    const named = namedRequestOf(object);
+    return {
+      ...fact(subject, outcome, reference(['po']), amount, operationId),
+      ...(named === null ? {} : { named_request: named, provider_account: account }),
+    };
+  };
 
   switch (type) {
     case 'payment_intent.amount_capturable_updated': {
@@ -305,28 +324,23 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
       // (G-COM-006-3); its `payout.paid` or `payout.failed` reaches Commerce by its reference. A key
       // of another Fixora operation is still refused.
       if (echoed === null) {
-        const payout = reference(['po']);
+        reference(['po']);
         // its own reference is new, so it joins no payout of Fixora's and a person is told. Its
         // `payout.paid` or `payout.failed` has the same reference and joins the same item
-        if (takesMoneyBack(object)) return fact('PAYOUT_RELEASE', 'CONFIRMED', payout, null, null);
+        if (takesMoneyBack(object)) {
+          return payoutFact('PAYOUT_RELEASE', 'CONFIRMED', null, null);
+        }
+        if (namedRequestOf(object) !== null) return payoutFact('PAYOUT_RELEASE', 'CONFIRMED', null);
         return acknowledgedOnlyPayload('PAYOUT_NOT_ASKED');
       }
-      return fact(
-        'PAYOUT_RELEASE',
-        'CONFIRMED',
-        reference(['po']),
-        amountOf('amount'),
-        echoOf(['createPayout'], false),
-      );
+      return payoutFact('PAYOUT_RELEASE', 'CONFIRMED', echoOf(['createPayout'], false));
     case 'payout.paid':
     case 'payout.failed':
     case 'payout.canceled':
       // joined by the payout's reference (ADR-0019 PC-7 allows it for payouts)
-      return fact(
+      return payoutFact(
         'PAYOUT_PAID',
         type === 'payout.paid' ? 'CONFIRMED' : 'DECLINED',
-        reference(['po']),
-        amountOf('amount'),
         echoed?.operation === 'createPayout' ? echoed.operationId : null,
       );
     default:

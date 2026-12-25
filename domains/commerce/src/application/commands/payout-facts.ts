@@ -1,5 +1,10 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentProviderFact, readPaymentCall } from '@fixora/platform-payments';
+import {
+  NAMED_REQUEST_UNCLEAR,
+  type NamedPayoutRequest,
+  type PaymentProviderFact,
+  readPaymentCall,
+} from '@fixora/platform-payments';
 
 import type {
   Payout,
@@ -78,6 +83,30 @@ export async function lockPayoutRelease(
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout fact: the intent names no payout');
   return { intent, payout };
+}
+
+/**
+ * G-COM-002-20 (ADR-0021 SC-5, amendment 2026-12-25): the request a report's own data names, kept
+ * only when it is a payout request to the company whose provider account sent the report. Anything
+ * else is `UNCLEAR`: the data can be edited at the provider.
+ */
+export async function namedRequestToKeep(
+  runtime: PayoutRuntime | undefined,
+  tx: Transaction,
+  provider: string,
+  named: NamedPayoutRequest | null,
+): Promise<string | null> {
+  if (named === null) return null;
+  if (runtime === undefined || named.request === NAMED_REQUEST_UNCLEAR) {
+    return NAMED_REQUEST_UNCLEAR;
+  }
+  const intent = await runtime.releaseIntents.lockReleaseIntent(tx, named.request);
+  if (intent?.provider !== provider) return NAMED_REQUEST_UNCLEAR;
+  const payee = await runtime.payeeReferences.loadPayeeReferenceById(
+    tx,
+    intent.payeeProviderReferenceId,
+  );
+  return payee?.providerPayeeReference === named.account ? named.request : NAMED_REQUEST_UNCLEAR;
 }
 
 const settled = (

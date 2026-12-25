@@ -84,6 +84,10 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
 
 ## Provider facts
 
+- `readPaymentWebhook` also answers `named`: the operation id a payout's own data holds, and the account
+  that sent the event (ADR-0021, amendment 2026-12-25). It never joins or settles anything; when it
+  disagrees with the key or the recorded call, the fact is held and `named.request` is `UNCLEAR`.
+
 `PaymentProviderFact` is created only by this package and recognised by `isPaymentProviderFact`
 (also on the pure `@fixora/platform-payments/facts` entry, which pulls in no SQL). A confirmed fact
 always carries the provider's amount and time. A fact about an object Fixora asked for is joined to

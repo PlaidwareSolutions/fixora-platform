@@ -204,6 +204,8 @@ export function paymentWebhookData(input: {
   readonly amount?: Money | null;
   readonly occurredAt: Date;
   readonly operationId?: string | null;
+  /** G-COM-002-20: what a payout's own data names, and the account it came from. */
+  readonly named?: { readonly request: string; readonly account: string };
   /** P2-D3: a dispute's stage and disputed charge, when the provider stated them. */
   readonly dispute?: PaymentDisputeDetail;
 }): JsonObject {
@@ -215,6 +217,9 @@ export function paymentWebhookData(input: {
       input.amount === undefined || input.amount === null ? null : { ...toWire(input.amount) },
     occurred_at: input.occurredAt.toISOString(),
     operation_id: input.operationId ?? null,
+    ...(input.named === undefined
+      ? {}
+      : { named_request: input.named.request, provider_account: input.named.account }),
     ...(input.dispute === undefined
       ? {}
       : {
