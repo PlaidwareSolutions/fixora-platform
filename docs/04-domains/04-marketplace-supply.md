@@ -495,5 +495,5 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 Owner decision 2026-12-25, statement 3 (`docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`). The text above is unchanged and reads together with this note. It adds no command, route, event, table or permission (`docs/implementation/FIX-OPSW-007-plan.md` section 15).
 
-- **Section 7, Commands.** `SetAvailability` by staff needs a reason code from a fixed list, `TECHNICIAN_AVAILABILITY_REASONS`. The codes are an engineering proposal. The technician's own change asks for none and refuses one.
+- **The staff reason.** `SetAvailability` (section 7) by staff needs a reason code from a fixed list, `TECHNICIAN_AVAILABILITY_REASONS`. The codes are an engineering proposal. The technician's own change asks for none and refuses one.
 - **Section 15, audit.** The audit row of `SetAvailability` holds the times before and after, at most 200 in each summary beside the true count, and the staff reason. This replaces "counts and versions only" of the FIX-SUP-006 build. The event still carries a count only. Who may read the row, and how long it is kept, are unchanged.
