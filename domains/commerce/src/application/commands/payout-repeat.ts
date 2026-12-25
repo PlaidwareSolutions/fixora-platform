@@ -73,8 +73,8 @@ export async function repeatRefusal(
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
   const { askedByUserId: releasedByUserId } = release;
   // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` looks at
-  // the releaser only, and only when there is an earlier request
+  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` asks about
+  // a conflict only when there is an earlier request
   const { reconciliation } = runtime;
   for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
@@ -86,13 +86,16 @@ export async function repeatRefusal(
     }
   }
   // G-COM-002-19, G-COM-005-9 (C, D): the rules of a retry and of a start again, for the requests
-  // before this one
-  const inTheWay = await earlierRequestsRefuse(runtime, tx, {
-    payoutId: payout.id,
-    userId: releasedByUserId,
-    except: operationId,
-  });
-  if (inTheWay !== undefined) return inTheWay;
+  // before this one, for both people: neither confirmed that one of them failed
+  for (const userId of [releasedByUserId, repeatedByUserId]) {
+    if (userId === undefined) continue;
+    const inTheWay = await earlierRequestsRefuse(runtime, tx, {
+      payoutId: payout.id,
+      userId,
+      except: operationId,
+    });
+    if (inTheWay !== undefined) return inTheWay;
+  }
   return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
 }
 

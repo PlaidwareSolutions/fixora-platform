@@ -32,6 +32,7 @@ import {
   setTestPaymentCall,
   recordTestWebhookReceipt,
   verifiedPaymentWebhook,
+  keepLateTestAnswer,
   keptCallAnswers,
   rewriteCallAnswer,
 } from '@fixora/platform-payments/testing';
@@ -52,6 +53,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
+import { payoutFailureConfirmed, stuckBasis } from './payout-stuck.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import {
@@ -5645,6 +5647,689 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await reconcile(s.payout.id, followUp.operationId, 'CONFIRM');
         expect((await payoutNow(s.payout.id)).state).toBe('PAID');
         expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED']);
+      });
+      describe('G-COM-005-9: a person asks about a stuck payout whose answers disagree', () => {
+        const REFUSED = () => scriptedFailure(PROVIDER_REJECTED, 'createPayout');
+        const reported = (
+          operationId: string,
+          reference: string,
+          outcome: 'CONFIRMED' | 'DECLINED' = 'CONFIRMED',
+          amountMinor: bigint | null = outcome === 'DECLINED' ? null : 8_700n,
+        ) =>
+          deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome,
+            providerReference: reference,
+            operationId,
+            amountMinor,
+          });
+        const newReference = () => `po_${randomUUID().slice(0, 8)}`;
+        /** The provider refused the request, and reports then name payouts for it. */
+        async function refusedButReported(...references: readonly string[]) {
+          const s = await held();
+          const followUp = followUpOf(await release(s.payout.id));
+          fake.scripts.createPayout.script(REFUSED());
+          await app.payoutCalls.advance(followUp);
+          for (const reference of references) {
+            expect((await reported(followUp.operationId, reference)).disposition).toBe('KEPT');
+          }
+          world.recorded.length = 0;
+          return { s, operationId: followUp.operationId };
+        }
+        /** The provider took the request, and its report then stated another amount. */
+        async function reportedAnotherAmount() {
+          const pending = await releasePending();
+          await reported(pending.operationId, pending.reference, 'CONFIRMED', 8_600n);
+          expect((await itemsOf(pending.s.payout.id)).map((i) => i.kind)).toEqual([
+            'PROVIDER_FACT_REFUSED',
+          ]);
+          world.recorded.length = 0;
+          return pending;
+        }
+        /** The provider's own answer states another amount. */
+        async function answeredAnotherAmount() {
+          const s = await held();
+          const followUp = followUpOf(await release(s.payout.id));
+          const reference = newReference();
+          fake.scripts.createPayout.script(
+            succeed({
+              status: 'SUCCEEDED',
+              providerReference: reference,
+              amount: usd(8_600n),
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          expect((await app.payoutCalls.advance(followUp)).kind).toBe('RECONCILIATION');
+          return { s, operationId: followUp.operationId, reference };
+        }
+        type Answer = ReturnType<typeof shows> | ReturnType<typeof scriptedFailure>;
+        const readAs = async (s: Seeded, operationId: string, ...answers: readonly Answer[]) => {
+          const read = await reconcile(s.payout.id, operationId, 'READ');
+          fake.scripts.getPayoutStatus.reset();
+          fake.scripts.getPayoutStatus.script(...(answers as never[]));
+          await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+          return (await readShown(s.payout.id))?.found;
+        };
+        const confirmedFailure = (operationId: string) =>
+          inTx(async (tx) => {
+            const release = await payoutReleaseIntentRepository.loadReleaseIntent(tx, operationId);
+            if (release === undefined) throw new Error('no release');
+            return payoutFailureConfirmed(
+              {
+                reconciliation: reconciliationRepository,
+                providerEvents: providerEventRepository,
+              },
+              tx,
+              release,
+            );
+          });
+
+        test('paid at the provider: a person confirms it, RELEASED then PAID, the item closed, later reports agree', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          expect(await readAs(s, operationId, shows('SUCCEEDED', reference))).toBe('PAID');
+          // a finding moves nothing, and the item cannot be closed around it
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+          expect(await itemsOf(s.payout.id)).toHaveLength(1);
+
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          expect(await payoutNow(s.payout.id)).toMatchObject({
+            state: 'PAID',
+            providerPayoutReference: reference,
+          });
+          expect(movesOf()).toEqual([
+            ['confirmPayoutRelease', 'RELEASED', OTHER_STAFF],
+            ['confirmPayoutPaid', 'PAID', OTHER_STAFF],
+          ]);
+          expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED']);
+          expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'RECONCILIATION' });
+          expect(await confirmedFailure(operationId)).toBe(false);
+          for (const late of [
+            await reported(operationId, reference),
+            await report(reference, 'CONFIRMED'),
+          ]) {
+            expect(late.disposition).toBe('ALREADY_APPLIED');
+          }
+          expect(await itemsOf(s.payout.id)).toHaveLength(1);
+          expect(fake.scripts.createPayout.callCount).toBe(1);
+          await refusedBecause(s.payout.id, operationId, 'RESOLVED');
+        });
+
+        test('failed at the provider: FAILED once confirmed; only another person may send it again, under a new id', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          expect(await readAs(s, operationId, shows('DECLINED', reference, usd(8_600n)))).toBe(
+            'FAILED',
+          );
+          // found, not confirmed: it does not count yet
+          expect(await confirmedFailure(operationId)).toBe(false);
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          expect(await confirmedFailure(operationId)).toBe(true);
+          expect((await report(reference, 'DECLINED')).disposition).toBe('ALREADY_APPLIED');
+
+          await expect(retry(s.payout.id, OTHER_STAFF)).rejects.toMatchObject({
+            details: { precondition: 'SECOND_PERSON_NEEDED' },
+          });
+          expect(await intents(s.payout.id)).toHaveLength(1);
+          const again = followUpOf(await retry(s.payout.id, STAFF));
+          expect(again.operationId).not.toBe(operationId);
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+          expect(fake.scripts.createPayout.callCount).toBe(2);
+          expect(await confirmedFailure(operationId)).toBe(true);
+          // the replaced request: a repeated failure changes nothing, a paid report reaches a person
+          expect((await reported(operationId, reference, 'DECLINED')).disposition).toBe(
+            'ALREADY_APPLIED',
+          );
+          expect((await reported(operationId, reference)).disposition).toBe('RECONCILIATION');
+          expect(await confirmedFailure(operationId)).toBe(false);
+        });
+
+        test('the call and a report name different payouts: both are asked about, and every open item is closed', async () => {
+          // the answer itself names a payout with another amount, and a report names a second one
+          const { s, operationId, reference } = await answeredAnotherAmount();
+          const other = newReference();
+          await reported(operationId, other);
+          await inTx(async (tx) => {
+            const item = await reconciliationRepository.createReconciliationItem(tx, {
+              kind: 'PROVIDER_DECLINED',
+              paymentId: s.payout.paymentId,
+              payoutId: s.payout.id,
+              difference: usd(0n),
+              detectedAt: world.now,
+            });
+            await reconciliationRepository.recordItemOperation(tx, item.id, operationId);
+          });
+          const asked = [reference, other].sort();
+          await readAs(s, operationId, ...asked.map((one) => shows('DECLINED', one)));
+          expect(fake.sentInputs('getPayoutStatus').slice(-2)).toEqual(
+            asked.map((providerReference) => ({ providerReference })),
+          );
+          await reconcile(s.payout.id, operationId, 'CONFIRM');
+          expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual([
+            'RESOLVED',
+            'RESOLVED',
+          ]);
+          expect(await confirmedFailure(operationId)).toBe(true);
+        });
+
+        /** Closes every open item about the payout, as `OTHER_STAFF`. */
+        const closeOpen = async (s: Seeded, only?: string) => {
+          for (const item of await itemsOf(s.payout.id)) {
+            if (item.status !== 'OPEN' || (only ?? item.kind) !== item.kind) continue;
+            await inTx((tx) =>
+              app.commands.resolveReconciliationItem(tx, {
+                actor: person(OTHER_STAFF),
+                paymentId: s.payout.paymentId,
+                reconciliationItemId: item.id,
+                reason: 'looked at with the provider',
+                expectedVersion: 1,
+              }),
+            );
+          }
+        };
+        const inConflict = { details: { precondition: 'EARLIER_ANSWER_IN_CONFLICT' } };
+
+        test.each([
+          ['one payout', 1, false],
+          ['the second of two', 2, false],
+          ['the second of two, with the request id', 2, true],
+        ] as const)(
+          'the request was refused and a report named its payout; confirmed failed, then "paid" (%s): the retry is held, also when the report has no request id',
+          async (_which, payouts, withId) => {
+            const named = Array.from({ length: payouts }, newReference).sort();
+            const { s, operationId } = await refusedButReported(...named);
+            expect(
+              await readAs(s, operationId, ...named.map((one) => shows('DECLINED', one))),
+            ).toBe('FAILED');
+            await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+            expect(await confirmedFailure(operationId)).toBe(true);
+            await deliver({
+              subject: 'PAYOUT_PAID',
+              outcome: 'CONFIRMED',
+              providerReference: named.at(-1) ?? '',
+              ...(withId ? { operationId } : {}),
+            });
+            await closeOpen(s);
+            expect(await confirmedFailure(operationId)).toBe(false);
+            await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject(inConflict);
+            expect(fake.scripts.createPayout.callCount).toBe(1);
+          },
+        );
+
+        test('a "paid" without the request id between the read and the confirmation: the person reads again', async () => {
+          const reference = newReference();
+          const { s, operationId } = await refusedButReported(reference);
+          await readAs(s, operationId, shows('DECLINED', reference));
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+          });
+          await expect(
+            reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF),
+          ).rejects.toMatchObject({ details: { reason: 'REPORT_SINCE_READ' } });
+        });
+
+        test.each([
+          ['not found', () => succeed({ found: false }), false],
+          ['no answer', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayoutStatus'), false],
+          ['failed', (reference: string) => shows('DECLINED', reference), false],
+          ['pending', (reference: string) => shows('PENDING', reference), true],
+          ['paid', (reference: string) => shows('SUCCEEDED', reference), true],
+        ] as const)(
+          'a second read still runs while the first finding is confirmed failed, and ends with "%s"',
+          async (_what, answer, contradicts) => {
+            const { s, operationId, reference } = await reportedAnotherAmount();
+            const second = followUpOf(await reconcile(s.payout.id, operationId, 'READ'));
+            await readAs(s, operationId, shows('DECLINED', reference));
+            const asking = Promise.withResolvers<undefined>();
+            const gate = Promise.withResolvers<undefined>();
+            const slow = composeFor(
+              db(),
+              world,
+              registerPaymentProviders({
+                gateway: fake.gateway,
+                payouts: {
+                  ...fake.payouts,
+                  provider: fake.payouts.provider,
+                  getPayoutStatus: async (...args) => {
+                    asking.resolve(undefined);
+                    await gate.promise;
+                    return fake.payouts.getPayoutStatus(...args);
+                  },
+                },
+              }),
+            );
+            const running = slow.payoutCalls.advance(second, { resolverUserId: STAFF });
+            await asking.promise;
+            await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+            expect(await confirmedFailure(operationId)).toBe(true);
+            fake.scripts.getPayoutStatus.reset();
+            fake.scripts.getPayoutStatus.script(answer(reference));
+            gate.resolve(undefined);
+            await running;
+
+            expect(await confirmedFailure(operationId)).toBe(!contradicts);
+            // whoever is refused later can see why: one item, only when the read contradicts
+            expect(
+              (await itemsOf(s.payout.id)).filter((i) => i.status === 'OPEN').map((i) => i.kind),
+            ).toEqual(contradicts ? ['PROVIDER_ANSWER_CONFLICT'] : []);
+            if (!contradicts) await report(reference, 'CONFIRMED');
+            // the paid report holds the retry whatever the late read said, also once its item is closed
+            await closeOpen(s);
+            expect(await confirmedFailure(operationId)).toBe(false);
+            await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject(inConflict);
+          },
+        );
+
+        test('sent twice and one send never answered: nothing is read, the item stays', async () => {
+          const { s, operationId } = await refusedButReported(newReference());
+          await inTx((tx) => setTestPaymentCall(tx, operationId, 'SENT_TWICE'));
+          await expect(reconcile(s.payout.id, operationId, 'READ')).rejects.toMatchObject({
+            details: { reason: 'RESOLVED' },
+          });
+        });
+
+        test('confirmed failed, then a late answer of the call names another payout: the retry is held; a read asks about every payout the answers name', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          await readAs(s, operationId, shows('DECLINED', reference));
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          expect(await confirmedFailure(operationId)).toBe(true);
+          await inTx((tx) => keepLateTestAnswer(tx, operationId, newReference()));
+          expect(await confirmedFailure(operationId)).toBe(false);
+          await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject(inConflict);
+
+          const two = await reportedAnotherAmount();
+          const late = newReference();
+          await inTx((tx) => keepLateTestAnswer(tx, two.operationId, late));
+          const asked = [two.reference, late].sort();
+          await readAs(two.s, two.operationId, ...asked.map((one) => shows('DECLINED', one)));
+          expect(fake.sentInputs('getPayoutStatus').slice(-2)).toEqual(
+            asked.map((providerReference) => ({ providerReference })),
+          );
+          // a report without the request id about the payout only that answer named counts as well
+          await deliver({ subject: 'PAYOUT_PAID', outcome: 'CONFIRMED', providerReference: late });
+          await expect(
+            reconcile(two.s.payout.id, two.operationId, 'CONFIRM', OTHER_STAFF),
+          ).rejects.toMatchObject({ details: { reason: 'REPORT_SINCE_READ' } });
+        });
+
+        test('the request was refused, two payouts were reported and both confirmed failed: another person may send again, once', async () => {
+          const named = [newReference(), newReference()].sort();
+          const { s, operationId } = await refusedButReported(...named);
+          await readAs(s, operationId, ...named.map((one) => shows('DECLINED', one)));
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          const again = followUpOf(await retry(s.payout.id, STAFF));
+          const before = fake.scripts.createPayout.callCount;
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+          expect(fake.scripts.createPayout.callCount).toBe(before + 1);
+        });
+
+        /** A confirmed failure, then the retry's request, answered with `answer`. */
+        const retriedAfter = async (
+          confirmed: {
+            readonly s: Seeded;
+            readonly operationId: string;
+            readonly reference: string;
+          },
+          answer: ReturnType<typeof scriptedFailure>,
+        ) => {
+          const { s, operationId, reference } = confirmed;
+          expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          const again = followUpOf(await retry(s.payout.id, STAFF));
+          fake.scripts.createPayout.script(answer);
+          expect((await app.payoutCalls.advance(again)).kind).toBe('RECONCILIATION');
+          const { version } = await payoutNow(s.payout.id);
+          const input = {
+            actor: person(randomUUID()),
+            payoutId: s.payout.id,
+            expectedVersion: version,
+            reason: 'the provider moved nothing',
+          };
+          return { s, again, input };
+        };
+
+        test('confirmed failed, then the retry is too busy: it may be sent again under its own id, but not after any report', async () => {
+          const busy = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
+          const { s, again, input } = await retriedAfter(await answeredAnotherAmount(), busy());
+          // whoever confirmed the failure does not send the payout again, nor repeat it
+          await expect(
+            asShown(s.payout.id, () =>
+              inTx((tx) =>
+                app.commands.repeatPayoutRelease(tx, { ...input, actor: person(OTHER_STAFF) }),
+              ),
+            ),
+          ).rejects.toMatchObject({ details: { precondition: 'SECOND_PERSON_NEEDED' } });
+          const repeated = followUpOf(
+            await asShown(s.payout.id, () =>
+              inTx((tx) => app.commands.repeatPayoutRelease(tx, input)),
+            ),
+          );
+          expect(repeated.operationId).toBe(again.operationId);
+          const calls = fake.scripts.createPayout.callCount;
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(repeated)).kind).toBe('APPLIED');
+          expect(fake.scripts.createPayout.callCount).toBe(calls + 1);
+
+          const known = await retriedAfter(await reportedAnotherAmount(), busy());
+          await expect(
+            asShown(known.s.payout.id, () =>
+              inTx((tx) => app.commands.repeatPayoutRelease(tx, known.input)),
+            ),
+          ).rejects.toMatchObject({ details: { precondition: 'PROVIDER_REPORTED' } });
+        });
+
+        test('confirmed failed, then the retry is refused: another person may start it again, until a report says it was paid', async () => {
+          const refused = await retriedAfter(await reportedAnotherAmount(), REFUSED());
+          await expect(
+            inTx((tx) =>
+              app.commands.startPayoutAgain(tx, { ...refused.input, actor: person(OTHER_STAFF) }),
+            ),
+          ).rejects.toMatchObject({ details: { precondition: 'SECOND_PERSON_NEEDED' } });
+          const second = followUpOf(
+            await inTx((tx) => app.commands.startPayoutAgain(tx, refused.input)),
+          );
+          fake.scripts.createPayout.script(REFUSED());
+          await app.payoutCalls.advance(second);
+          // starting it again closed the item of the refused request; that is not a confirmation
+          const { version } = await payoutNow(refused.s.payout.id);
+          const next = followUpOf(
+            await inTx((tx) =>
+              app.commands.startPayoutAgain(tx, { ...refused.input, expectedVersion: version }),
+            ),
+          );
+          const calls = fake.scripts.createPayout.callCount;
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(next)).kind).toBe('APPLIED');
+          expect(fake.scripts.createPayout.callCount).toBe(calls + 1);
+
+          const first = await reportedAnotherAmount();
+          const paid = await retriedAfter(first, REFUSED());
+          await report(first.reference, 'CONFIRMED');
+          await closeOpen(paid.s, 'PROVIDER_ANSWER_CONFLICT');
+          await expect(
+            inTx((tx) => app.commands.startPayoutAgain(tx, paid.input)),
+          ).rejects.toMatchObject(inConflict);
+        });
+
+        test('confirmed failed, then a report says it was paid: a person is told and nothing is sent again', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          await readAs(s, operationId, shows('DECLINED', reference));
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          expect((await report(reference, 'CONFIRMED')).disposition).toBe('RECONCILIATION');
+          // closing the item does not unsay the report
+          for (const close of [false, true]) {
+            if (close) {
+              const item = (await itemsOf(s.payout.id)).find((one) => one.status === 'OPEN');
+              await inTx((tx) =>
+                app.commands.resolveReconciliationItem(tx, {
+                  actor: person(OTHER_STAFF),
+                  paymentId: s.payout.paymentId,
+                  reconciliationItemId: item?.id ?? '',
+                  reason: 'looked at with the provider',
+                  expectedVersion: 1,
+                }),
+              );
+              expect((await itemsOf(s.payout.id)).every((i) => i.status === 'RESOLVED')).toBe(true);
+            }
+            expect(await confirmedFailure(operationId)).toBe(false);
+            await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject({
+              details: { precondition: 'EARLIER_ANSWER_IN_CONFLICT' },
+            });
+          }
+          expect(fake.scripts.createPayout.callCount).toBe(1);
+        });
+
+        /** The provider's own answer is saved and the process stops before anyone compares it. */
+        async function answeredThenStopped(status: 'SUCCEEDED' | 'PENDING') {
+          const s = await held();
+          const { operationId } = followUpOf(await release(s.payout.id));
+          const reference = newReference();
+          fake.scripts.createPayout.script(
+            succeed({
+              status,
+              providerReference: reference,
+              amount: status === 'PENDING' ? null : usd(8_700n),
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          const failing = failingDatabase(db(), 'STOP');
+          failing.arm();
+          await expect(
+            composeFor(failing.database, world, fake.providers).payoutCalls.advance({
+              operationId,
+            }),
+          ).rejects.toThrow();
+          return { s, operationId, reference };
+        }
+        const compared = (operationId: string) => inTx((tx) => keptCallAnswers(tx, operationId));
+        const statuses = async (s: Seeded) => (await itemsOf(s.payout.id)).map((i) => i.status);
+
+        test.each(['SUCCEEDED', 'PENDING'] as const)(
+          'the own answer (%s) was never compared: confirming a stuck payout marks it, and the sweep asks nobody again (G-COM-002-13)',
+          async (status) => {
+            const { s, operationId, reference } = await answeredThenStopped(status);
+            await reported(operationId, reference, 'CONFIRMED', 8_600n);
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+            expect(await compared(operationId)).toEqual([false]);
+            expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
+            expect(await compared(operationId)).toEqual([false]);
+            await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+            expect(await compared(operationId)).toEqual([true]);
+            const before = await itemsOf(s.payout.id);
+            expect(before.every((i) => i.status === 'RESOLVED')).toBe(true);
+            await sweepAt(PAST_MARGIN);
+            expect(await itemsOf(s.payout.id)).toEqual(before);
+            expect((await retry(s.payout.id, STAFF)).data.payout.state).toBe('RELEASE_PENDING');
+          },
+        );
+
+        test('the same for a released payout nobody reported on: found failed and confirmed, its retry is not held (G-COM-002-13)', async () => {
+          const { s, operationId, reference } = await answeredThenStopped('SUCCEEDED');
+          await reported(operationId, reference);
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+          expect(await compared(operationId)).toEqual([false]);
+          expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
+          await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+          expect(await compared(operationId)).toEqual([true]);
+          await sweepAt(PAST_MARGIN);
+          expect(await statuses(s)).not.toContain('OPEN');
+          expect((await retry(s.payout.id, STAFF)).data.payout.state).toBe('RELEASE_PENDING');
+        });
+
+        const NOT_FOUND = succeed({ found: false }) as unknown as Answer;
+        const UNREADABLE = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayoutStatus');
+        test.each([
+          ['one paid, one failed', 'PAID', (a, b) => [shows('SUCCEEDED', a), shows('DECLINED', b)]],
+          ['one failed, one paid', 'PAID', (a, b) => [shows('DECLINED', a), shows('SUCCEEDED', b)]],
+          ['both failed', 'FAILED', (a, b) => [shows('DECLINED', a), shows('DECLINED', b, null)]],
+          ['both paid', 'NOTHING', (a, b) => [shows('SUCCEEDED', a), shows('SUCCEEDED', b)]],
+          [
+            'one paid, one pending',
+            'NOTHING',
+            (a, b) => [shows('SUCCEEDED', a), shows('PENDING', b)],
+          ],
+          [
+            'one failed, one pending',
+            'NOTHING',
+            (a, b) => [shows('DECLINED', a), shows('PENDING', b)],
+          ],
+          ['one failed, one not found', 'NOTHING', (a) => [shows('DECLINED', a), NOT_FOUND]],
+          ['one failed, one not readable', 'NOTHING', (a) => [shows('DECLINED', a), UNREADABLE()]],
+          [
+            'one failed, one paid with another amount',
+            'NOTHING',
+            (a, b) => [shows('DECLINED', a), shows('SUCCEEDED', b, usd(8_699n))],
+          ],
+          [
+            'one failed, one answered about another payout',
+            'NOTHING',
+            (a) => [shows('DECLINED', a), shows('DECLINED', 'po_other')],
+          ],
+        ] as [string, string, (a: string, b: string) => Answer[]][])(
+          'two payouts named for one request, %s: %s',
+          async (_name, found, answers) => {
+            const [a = '', b = ''] = [newReference(), newReference()].sort();
+            const { s, operationId } = await refusedButReported(b, a);
+            const given = answers(a, b);
+            expect(await readAs(s, operationId, ...given)).toBe(found);
+            expect(fake.sentInputs('getPayoutStatus').slice(-2)).toEqual([
+              { providerReference: a },
+              { providerReference: b },
+            ]);
+            if (found === 'NOTHING') {
+              await refusedBecause(s.payout.id, operationId, 'NOTHING_TO_CONFIRM');
+              expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+              return;
+            }
+            await reconcile(s.payout.id, operationId, 'CONFIRM');
+            const payout = await payoutNow(s.payout.id);
+            expect(payout.state).toBe(found);
+            if (found === 'PAID') {
+              expect(payout.providerPayoutReference).toBe(_name === 'one paid, one failed' ? a : b);
+            }
+          },
+        );
+
+        test('a report since the read, about the same payout or another one: the person reads again', async () => {
+          for (const same of [true, false]) {
+            const first = newReference();
+            const { s, operationId } = await refusedButReported(first);
+            expect(await readAs(s, operationId, shows('DECLINED', first))).toBe('FAILED');
+            const second = same ? first : newReference();
+            await reported(operationId, second);
+            await refusedBecause(s.payout.id, operationId, 'REPORT_SINCE_READ');
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+            const both = [...new Set([first, second])].sort();
+            await readAs(s, operationId, ...both.map((one) => shows('DECLINED', one)));
+            await reconcile(s.payout.id, operationId, 'CONFIRM');
+            expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          }
+        });
+
+        test('nothing to ask about: refused, withheld, or an answer that is not in the record; the provider is not read', async () => {
+          const refused = await refusedButReported();
+          const s = await held();
+          const withheld = followUpOf(await release(s.payout.id));
+          await openClaim(s);
+          await app.payoutCalls.advance(withheld);
+          const settledByReport = await answeredAnotherAmount();
+          await inTx((tx) =>
+            setTestPaymentCall(tx, settledByReport.operationId, 'ANSWERED_BY_A_REPORT'),
+          );
+          const calls = fake.scripts.getPayoutStatus.callCount;
+          for (const [id, operationId] of [
+            [refused.s.payout.id, refused.operationId],
+            [s.payout.id, withheld.operationId],
+            [settledByReport.s.payout.id, settledByReport.operationId],
+          ] as const) {
+            for (const action of ['READ', 'CONFIRM'] as const) {
+              await expect(reconcile(id, operationId, action)).rejects.toMatchObject({
+                details: { reason: 'RESOLVED' },
+              });
+            }
+          }
+          expect(fake.scripts.getPayoutStatus.callCount).toBe(calls);
+        });
+
+        test('an operation id that belongs to another request, or a report that names no payout: not read', async () => {
+          const { s, operationId } = await refusedButReported(newReference());
+          // the webhook port always names one; the record allows none, so it is checked here directly
+          const basis = await inTx(async (tx) => {
+            const [last] = await payoutReleaseIntentRepository.listReleaseIntents(tx, s.payout.id);
+            const payout = await payoutRepository.loadPayout(tx, s.payout.id);
+            if (last === undefined || payout === undefined) throw new Error('no release');
+            const ask = (named: string | null) =>
+              stuckBasis(
+                {
+                  releaseIntents: payoutReleaseIntentRepository,
+                  reconciliation: reconciliationRepository,
+                  providerEvents: {
+                    ...providerEventRepository,
+                    payoutReportsOfCall: () =>
+                      Promise.resolve([
+                        { providerReference: 'po_named', declined: false },
+                        { providerReference: named, declined: false },
+                      ]),
+                  },
+                },
+                tx,
+                payout,
+                last,
+              );
+            return [await ask('po_two'), await ask(null)];
+          });
+          expect(basis).toEqual([
+            { references: ['po_named', 'po_two'], reports: 2, undeclined: 2 },
+            undefined,
+          ]);
+
+          await inTx(async (tx) => {
+            const item = await reconciliationRepository.createReconciliationItem(tx, {
+              kind: 'PROVIDER_CALL_MISMATCH',
+              paymentId: s.payout.paymentId,
+              payoutId: s.payout.id,
+              difference: usd(0n),
+              detectedAt: world.now,
+            });
+            await reconciliationRepository.recordItemOperation(tx, item.id, operationId);
+          });
+          await expect(reconcile(s.payout.id, operationId, 'READ')).rejects.toMatchObject({
+            details: { reason: 'RESOLVED' },
+          });
+        });
+
+        test('never the payer or the payee company, only the read the person saw, only the version they saw', async () => {
+          const { s, operationId, reference } = await reportedAnotherAmount();
+          await readAs(s, operationId, shows('SUCCEEDED', reference));
+          const old = (await readShown(s.payout.id))?.id;
+          const member = randomUUID();
+          world.memberships.set(member, [s.payeeOrganizationId]);
+          const payment = await inTx((tx) => paymentRepository.loadPayment(tx, s.payout.paymentId));
+          for (const actor of [member, payment?.payerUserId ?? '']) {
+            for (const action of ['READ', 'CONFIRM'] as const) {
+              await expect(
+                reconcile(s.payout.id, operationId, action, actor),
+              ).rejects.toMatchObject({ code: 'COMMERCE_ACTOR_NOT_PERMITTED' });
+            }
+          }
+          await readAs(s, operationId, shows('SUCCEEDED', reference));
+          await expect(
+            reconcile(s.payout.id, operationId, 'CONFIRM', STAFF, old),
+          ).rejects.toMatchObject({ details: { reason: 'READ_REPLACED' } });
+          await expect(
+            reconcile(s.payout.id, operationId, 'CONFIRM', STAFF, null),
+          ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID' });
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+        });
+
+        test('two people confirming at once, or a confirmation racing a report: applied once, or read again', async () => {
+          for (const other of ['CONFIRM', 'REPORT'] as const) {
+            for (let round = 0; round < 6; round += 1) {
+              const { s, operationId, reference } = await reportedAnotherAmount();
+              await readAs(s, operationId, shows('DECLINED', reference));
+              const settled = await Promise.allSettled([
+                reconcile(s.payout.id, operationId, 'CONFIRM'),
+                other === 'CONFIRM'
+                  ? reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF)
+                  : report(reference, 'CONFIRMED'),
+              ]);
+              const { state } = await payoutNow(s.payout.id);
+              const open = (await itemsOf(s.payout.id)).filter((i) => i.status === 'OPEN');
+              if (other === 'CONFIRM') {
+                expect(settled.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
+                expect([state, open.length]).toEqual(['FAILED', 0]);
+              } else {
+                // the report first: the read no longer holds; the confirmation first: a new item
+                expect(open).toHaveLength(1);
+                expect(await confirmedFailure(operationId)).toBe(false);
+              }
+              expect(movesOf().length).toBeLessThanOrEqual(1);
+            }
+          }
+        });
       });
     });
 
