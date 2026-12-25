@@ -47,6 +47,7 @@ import {
   earlierRequestsRefuse,
   lockReleaseRequests,
 } from './payout-start-again.js';
+import { payoutFailureInDoubt } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -379,7 +380,11 @@ export async function earlierAnswerInConflict(
   tx: Transaction,
   payoutId: string,
 ): Promise<boolean> {
-  for (const { operationId } of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+  for (const release of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+    const { operationId } = release;
+    // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
+    // item is closed: the payout may have been paid
+    if (await payoutFailureInDoubt(runtime, tx, release)) return true;
     const open = await runtime.reconciliation.findOpenItemOfOperation(
       tx,
       operationId,
