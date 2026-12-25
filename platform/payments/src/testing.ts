@@ -353,6 +353,24 @@ export async function keepLateTestAnswer(
 }
 
 /**
+ * G-COM-005-19: the first attempt answered "pending" and named `reference`. The table refuses to change
+ * a kept answer, so its triggers are off for this statement.
+ */
+export async function nameInFirstTestAnswer(
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rowCount } = await tx.query(
+    "UPDATE platform.payment_call_answers SET state = 'PENDING', provider_reference = $2 WHERE operation_id = $1::uuid AND attempt = 1",
+    [operationId, reference],
+  );
+  await tx.query('SET LOCAL session_replication_role = origin');
+  if (rowCount !== 1) throw new Error('nameInFirstTestAnswer: no such answer');
+}
+
+/**
  * G-COM-002-13: makes a kept answer look like one recorded before answers were kept, saved at
  * `savedAt` (or a new one saved then, with `carriedOver` false); `null` removes it. The table refuses both, so its triggers are off for these statements.
  */

@@ -15,28 +15,20 @@ import { payoutFailureConfirmed } from './payout-stuck.js';
  */
 
 /**
- * Whether this closed request provably moved nothing that still stands. Its own advance never sends a
- * request that is closed (`intentStillOpen`). Any command that would send a closed request again under
- * its old id must itself refuse one that a later request replaced:
- *
- * - closed without an answer that moved the payout: never sent (no call record exists), or refused by
- *   the provider at its only attempt (a second attempt says nothing about the first);
- * - applied, with a later request after it: the payout the provider made ended as failed, which is the
- *   only way a later request exists. The call must also have answered for itself, and a decline counts
- *   only at its only attempt.
+ * Whether this request, which ended without moving the payout, provably moved nothing: it was never
+ * sent (no call record exists), or the provider refused it at its only attempt (a second attempt says
+ * nothing about the first). One the provider was too busy for may have arrived, and nothing reported
+ * its failure. Its own advance never sends a request that is closed (`intentStillOpen`). Any command
+ * that would send a closed request again under its old id must itself refuse one that a later request
+ * replaced.
  */
-async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
+async function movedNothing(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, request.operationId);
-  if (request.resolution === 'RECONCILIATION') {
-    if (call === undefined) return true;
-    const answer = await readPaymentCall(tx, request.operationId);
-    return (
-      call.attempts === 1 && answer?.status === 'NOT_APPLIED' && answer.code === 'PROVIDER_REJECTED'
-    );
-  }
-  if (request.resolution !== 'APPLIED' || call === undefined) return false;
-  if (call.ownAnswer === 'DECLINED') return call.attempts === 1;
-  return call.ownAnswer === 'PENDING' || call.ownAnswer === 'SUCCEEDED';
+  if (call === undefined) return true;
+  const answer = await readPaymentCall(tx, request.operationId);
+  return (
+    call.attempts === 1 && answer?.status === 'NOT_APPLIED' && answer.code === 'PROVIDER_REJECTED'
+  );
 }
 
 /**
@@ -45,10 +37,11 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
  * request about to be sent; `userId` the person who asked for it.
  *
  * `earlierPayoutInTheWay` has the rules of every new request: what was reported, the calls' own
- * answers, and who closed a conflict. It also lets a request pass that the provider was too busy to
- * take, which is enough only when the payout was reported failed. So once an earlier request ended
- * without moving the payout, every one of them must meet the stricter `isSettled` too, or be one whose
- * failure a person confirmed (`payoutFailureConfirmed`).
+ * answers, and who closed a conflict. They are the only rules for a request that was applied: its
+ * payout ended as failed, or no later request would exist (G-COM-005-19). They also let a request pass
+ * that the provider was too busy to take, which is enough only when the payout was reported failed. So
+ * one that ended without moving the payout must meet `movedNothing` too, or be one whose failure a
+ * person confirmed (`payoutFailureConfirmed`). One still open may yet be sent.
  *
  * An open item about two answers that disagree is refused before this, by `earlierAnswerInConflict`.
  */
@@ -60,12 +53,12 @@ export async function earlierRequestsRefuse(
   const requests = (await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId)).filter(
     (request) => request.operationId !== input.except,
   );
-  if (requests.some((request) => request.resolution === 'RECONCILIATION')) {
-    for (const request of requests) {
-      if (await isSettled(tx, request)) continue;
-      // way 1: a person read every payout named for it at the provider, all had failed, nothing since
-      if (!(await payoutFailureConfirmed(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
-    }
+  for (const request of requests) {
+    if (request.resolution === 'APPLIED') continue;
+    if (request.resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
+    if (await movedNothing(tx, request)) continue;
+    // way 1: a person read every payout named for it at the provider, all had failed, nothing since
+    if (!(await payoutFailureConfirmed(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
   }
   return earlierPayoutInTheWay(runtime, tx, input);
 }

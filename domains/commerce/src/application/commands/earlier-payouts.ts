@@ -32,15 +32,27 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
   return (await listOwnAnswers(tx, operationId)).length === call.attempts;
 }
 
+/** Whether each payout these reports name failed at last and none was ever paid; none unnamed. */
+function everyPayoutFailed(reports: readonly PayoutRequestReport[]): boolean {
+  const last = new Map<string, PayoutRequestReport['outcome']>();
+  for (const { subject, outcome, providerReference } of reports) {
+    if (providerReference === null) return false;
+    if (subject === 'PAYOUT_PAID' && outcome !== 'DECLINED') return false;
+    last.set(providerReference, outcome);
+  }
+  return [...last.values()].every((outcome) => outcome === 'DECLINED');
+}
+
 /**
  * Whether what the provider said about this request still allows a new one: its reports, in the order
  * it dates them, and the call's own answers. A person who closed the alert about a statement does not
  * make the statement go away:
  *
  * - a request that was never sent, or was sent once and not taken: any report speaks against that;
- * - one its own call declined, or did not take at the last of several attempts: only statements that
- *   also say it failed. A payout that was made or paid, by a report or by the answer to another
- *   attempt, speaks against that;
+ * - one its own call declined, or did not take at the last of several attempts: every payout that a
+ *   report names must have failed, by the last report about that payout, and none may ever have been
+ *   reported paid (G-COM-005-19). A report that names no payout speaks against that, and so does an
+ *   own answer to any attempt that a payout was made;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -60,7 +72,7 @@ async function statementsAllow(
     if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);
   }
   if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED') {
-    return made.size === 0 && reports.every((report) => report.outcome === 'DECLINED');
+    return made.size === 0 && everyPayoutFailed(reports);
   }
   const failed = new Set<string>();
   // read at the provider and confirmed by a person, or reported: the record names what failed
