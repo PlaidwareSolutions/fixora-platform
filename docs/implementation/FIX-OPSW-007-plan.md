@@ -160,7 +160,7 @@ Checks after the round: operations-web unit 330 of 330; typecheck and lint clean
 
 | # | Decision | Chosen | Rejected |
 | --- | --- | --- | --- |
-| P2-1 | **Which legs count** | Every operation the staff-script runbook names under Onboarding, and the skills of a reviewed technician. A test reads the runbook's table, so a new line there fails until the screen has it. Two legs belong to other applications and are recorded as outside: creating a trade or a skill (Management, `/manage/trades`, FIX-MGMT-003) and the technician's own two steps (technician application) | The review legs only (Part 1's reading, not accepted) |
+| P2-1 | **Which legs count** | Every operation the staff-script runbook names under Onboarding, and the skills of a reviewed technician. A test reads the runbook's table, so a new line there fails until the screen has it. Two legs belong to other applications and are recorded as outside: creating a trade or a skill (Management, `/manage/trades`, FIX-MGMT-003) and the technician's own two steps (technician application). The fixture policy versions that the runbook's Onboarding text names are outside too: they belong to Management's policy screens (FIX-MGMT-004, FIX-MGMT-005) | The review legs only (Part 1's reading, not accepted) |
 | P2-2 | **When a control is shown** | When the session holds the server's permission key of that leg. The server decides; the screen only avoids an offer that would be refused | Shown to everybody and refused |
 | P2-3 | **Creating a company** | On the queue page. The server has no rule against two companies of one name and no way to look one up, so the form says that a company may already exist after a reload or a lost answer, and a repeat keeps its `Idempotency-Key` for as long as the page is open | A key kept in the browser's storage: a session value outside memory |
 | P2-4 | **The one-time invitation link** | Taken out of the answer before the command runner sees it, held in one component's memory, shown once with a copy button. It leaves on "I have copied it", on leaving the page, on sign-out and on a sign-out in another tab. It is never in an address, storage, a log, a report or a cache; the forwarding server answers `no-store` and records nothing. A replay does not return it: the screen then says it is lost and offers to cancel that invitation and send a new one | A link that can be shown again: the server does not keep it |
@@ -184,4 +184,12 @@ Checks after the round: operations-web unit 330 of 330; typecheck and lint clean
 - **G-OPSW-007-4** (new): the server has no list or search of companies by name and no list of a company's invitations. The screen warns; it cannot check.
 - A second-factor question or an ended session takes the invitation panel off the screen. A link not copied by then is lost, and the staff member cancels and invites again.
 - Two legs run on other applications (P2-1). A reviewer confirms that they are rightly outside.
+- Clearing a block asks for a staff member who is independent of the company, not for a second person: the server refuses a member of that company. The runbook row says so now.
+- `overrideTechnicianAvailability`, the staff fallback in the runbook's skills section, is on no Operations screen. The staff script stays its path.
+- Found in review, on the server as it already was: a staff member who also belongs to the company can read its evidence (G-OPSW-007-5), inviting an administrator needs no recent sign-in (G-OPSW-007-6), and `ops_agent` does not hold `contractor.read` (G-OPSW-007-7). All three are to be settled before real use.
 - Part 3 is unchanged: live use waits for FIX-SEC-005 and the Staging proof. The staff script stays the current path until then (OD-W8-27 A).
+
+### 10.4 Reviews (2026-12-25)
+
+- **Independent review** at `f1640ac45`: approved, all three acceptance boxes met. Its four text points are in this section and in the runbook.
+- **Security review** at `f1640ac45`: the `/security-review` skill ran over the 43 files of this part, by reading the code only. No finding.

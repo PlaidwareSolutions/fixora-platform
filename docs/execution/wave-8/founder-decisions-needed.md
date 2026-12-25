@@ -577,6 +577,25 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **What would close it.** A staff search of companies by name, and a list of a company's open invitations (Supply and Identity; no founder value).
 - **Placeholder (as built).** The form warns that a company may already exist. A repeat on the same open page is safe, because it keeps its key. An invitation that cannot be found stays open until it expires.
 
+### G-OPSW-007-5 A staff member who belongs to a company can read its evidence and start its verification (lead, Supply; LOW; raised by the review of FIX-OPSW-007 Part 2)
+
+- **Gap.** The requirement says the reviewer is never a member of the technician's company. The server refuses such a person when they decide (`SUPPLY_SELF_APPROVAL_REFUSED`), but not when they read the evidence (`getCredentialEvidence`) or start the verification (`startCredentialVerification`). Example: a staff member who also works for Ali's Plumbing can open its insurance papers, but cannot approve them.
+- **Why LOW.** Every decision is refused, and every evidence read is audited.
+- **What would close it.** The server refuses both for a member of the company, with the check the decisions use. Recommended, before real use.
+- **Placeholder (as built).** Both are allowed.
+
+### G-OPSW-007-6 Inviting a company's administrator needs no recent sign-in (lead, Identity; raised by the security review of FIX-OPSW-007 Part 2; ADR-0014, OD-W8-24)
+
+- **Gap.** `inviteToOrganization` can give a person the `contractor_admin` role, and it does not ask for a sign-in within the last 15 minutes, as other sensitive staff actions do. The new screen makes it easier to reach. Example: somebody finds a staff member's open session and invites themselves to a company.
+- **What would close it.** The server asks staff for the recent sign-in on this action. Recommended, before real use. The same route also serves a company's own administrator, so the change decides what applies to them.
+- **Placeholder (as built).** The permission and the staff sign-in rules, without the 15 minutes.
+
+### G-OPSW-007-7 `ops_agent` cannot open the company page (lead, Identity seed; raised by the security review of FIX-OPSW-007 Part 2; OD-W8-03)
+
+- **Gap.** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
+- **What would close it.** A decision whether an operations agent works on companies; if so, a migration that adds the key. To settle before real use.
+- **Placeholder (as built, fails closed).** Only `platform_admin` can use the page.
+
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 
 ### OD-ID-009-01 Whether an operations agent may look a person up (owner; privacy; raised by the FIX-ID-009 plan, 2026-11-28)
