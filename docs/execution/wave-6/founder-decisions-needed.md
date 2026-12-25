@@ -541,6 +541,10 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Remedy (owed before any live provider key is composed):** the payments package saves the conflict with the call record, in the transaction that completes the call, and the sweep opens the item from it, for payouts and payments. **Not a remedy:** comparing at retry time. It misses (b) and blocks legitimate retries.
 
+**Built 2026-12-24 (plan `docs/implementation/G-COM-002-13-plan.md`, on its branch; not merged).** The provider's own answer is kept in the transaction that completes the call, for holds, raises, charges, refunds and payouts. The sweep compares each answer nobody compared and opens one item for a contradiction. A payout retry is refused as soon as a contradicting answer is saved, also before anyone was told; an answer that agrees delays no retry. The retry judges the saved answer, not the moment of the comparison, so (b) is covered and legitimate retries are not blocked.
+
+**What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys.
+
 ### G-COM-002-14 A second hold, raise or refund can be sent while the first may still succeed (lead item; raised by the follow-up to pull request #762). **Blocks live keys.**
 
 Not a founder decision. Example: a homeowner's card is asked for a $300 hold. Before Stripe answers, a report says it was declined. The homeowner enters a card again and a second $300 hold is sent. Then Stripe answers the first request: the hold was made. The card now carries two holds.

@@ -71,7 +71,7 @@ The ids below come from the answers of earlier steps or from the contractor and 
 
 **Onboarding (FIX-VS-003 Part 2b, plan section 7.1).**
 
-> **Screen in progress (FIX-OPSW-007 Part 1, on stubs only).** The Operations app's credential review screens (`/ops/credentials`) carry the review legs below from "Find the records" to "Clear a block". Until they are live on Staging and have passed their part of FIX-VS-009, the script stays the current path for every leg (OD-W8-27 A; rule R-1). The company creation, the invitation and the staff block creation stay on the script (G-OPSW-007-3).
+> **Screen in progress (FIX-OPSW-007, on stubs only).** The Operations app's credential screens (`/ops/credentials`) carry every leg of the table below, the staff block and a reviewed technician's skills. Until they are live on Staging and have passed their part of FIX-VS-009, the script stays the current path for every leg (OD-W8-27 A; rule R-1). Creating a trade or a skill is on the Management app's trades screen, and the technician's own two steps are on the technician application.
 
 | Step | Operation | Parameters and body |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ The ids below come from the answers of earlier steps or from the contractor and 
 | Confirm payment readiness | `confirmPaymentReadiness` | `technicianId`; body `{"expected_version": n, "reason_code": "PAYEE_DETAILS_VERIFIED"}` (the approved list, founder round 34 item 4; any other code is refused 400 `SUPPLY_REQUEST_INVALID`) |
 | Approve, then activate | `approveTechnician`, `activateTechnician` | `technicianId`; body `{"expected_version": n}` |
 | Read eligibility | `getTechnicianEligibility` | `technicianId` |
-| Clear a block (a second staff member) | `overrideEligibilityBlock` | `blockId`; body `{"clear_reason_code": "MANUAL_STAFF_CLEAR", "reason": "..."}` |
+| Clear a block (a staff member independent of the company, never one of its members) | `overrideEligibilityBlock` | `blockId`; body `{"clear_reason_code": "MANUAL_STAFF_CLEAR", "reason": "..."}` |
 
 **The technician's own two steps.** Since FIX-VS-003 section 7.5 the technician application's home screen starts and submits the technician's profile ("Start your technician profile", then "Submit profile for review"); that screen is the normal path, for the Staging proof too. The script path below stays only as a fallback, for example when the technician application cannot be reached in a run: the synthetic technician then sends those two calls with this script and **their own** session (the actor line must show the technician's user id). A staff-only session is refused with `AUTH_FORBIDDEN`, because staff roles hold no technician-self permission. The technician signs in on the technician application and the `stytch_session` cookie of that origin is handed to the terminal as in "Before a run"; `FIXORA_STAFF_SESSION` carries the technician's session for these calls. The sequence:
 

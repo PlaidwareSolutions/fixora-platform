@@ -559,6 +559,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### G-OPSW-007-2 No staff read lists active or suspended technicians, or states a background check outside the queue (lead; raised by the FIX-OPSW-007 plan, F8)
 
+**Narrowed 2026-12-24 (FIX-OPSW-007 Part 2):** the company page lists the technicians of one company, also active and suspended ones. A list across companies, and the background check outside the queue, are still missing.
+
 - **Gap.** `listTechnicianActivationReview` lists `IDENTITY_PENDING` to `APPROVED` only, and no staff read lists `ACTIVE` or `SUSPENDED` technicians across companies; `background_check_recorded` is only on the queue's items. Suspending an active technician, or clearing an active technician's block, needs the technician's identifier.
 - **What would close it.** The search of FIX-OPSW-004 (OD-W8-19), or a Supply staff read of one technician's review facts.
 - **Placeholder.** The workbench opens by identifier (a deep link or the queue's "Open a technician" field); the background check is shown only as the server's answer to a record.
@@ -567,10 +569,38 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 - **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
 - **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
+- **Closed on the screen by FIX-OPSW-007 Part 2 (2026-12-24, on stubs).** All three legs, and a reviewed technician's skills, are on the credential screens. The script stays the current path until those are live on Staging (OD-W8-27 A).
+
+### G-OPSW-007-4 Staff cannot look up a company by name, or list a company's invitations (lead; raised by the FIX-OPSW-007 plan, section 10.3)
+
+- **Gap.** `createContractor` accepts the same name twice, and no staff read finds a company by its name. Example: a staff member creates "Ali's Plumbing", the browser reloads before the answer is seen, and they create it again. Now there are two. In the same way no staff read lists the invitations of a company, so a lost link cannot be found again after a reload.
+- **What would close it.** A staff search of companies by name, and a list of a company's open invitations (Supply and Identity; no founder value).
+- **Placeholder (as built).** The form warns that a company may already exist. A repeat on the same open page is safe, because it keeps its key. An invitation that cannot be found stays open until it expires.
+
+### G-OPSW-007-5 A staff member who belongs to a company can read its evidence and start its verification (lead, Supply; LOW; raised by the review of FIX-OPSW-007 Part 2)
+
+- **Gap.** The requirement says the reviewer is never a member of the technician's company. The server refuses such a person when they decide (`SUPPLY_SELF_APPROVAL_REFUSED`), but not when they read the evidence (`getCredentialEvidence`) or start the verification (`startCredentialVerification`). Example: a staff member who also works for Ali's Plumbing can open its insurance papers, but cannot approve them.
+- **Why LOW.** Every decision is refused, and every evidence read is audited.
+- **What would close it.** The server refuses both for a member of the company, with the check the decisions use. Recommended, before real use.
+- **Placeholder (until this change).** Both were allowed.
+- **Closed 2026-12-25.** The server refuses both with the check the decisions use, before any audit row or link (`docs/implementation/FIX-OPSW-007-plan.md`, section 11).
+
+### G-OPSW-007-6 Inviting a company's administrator needs no recent sign-in (lead, Identity; raised by the security review of FIX-OPSW-007 Part 2; ADR-0014, OD-W8-24)
+
+- **Gap.** `inviteToOrganization` can give a person the `contractor_admin` role, and it does not ask for a sign-in within the last 15 minutes, as other sensitive staff actions do. The new screen makes it easier to reach. Example: somebody finds a staff member's open session and invites themselves to a company.
+- **What would close it.** The server asks staff for the recent sign-in on this action. Recommended, before real use. The same route also serves a company's own administrator, so the change decides what applies to them.
+- **Placeholder (until this change).** The permission and the staff sign-in rules, without the 15 minutes.
+- **Closed 2026-12-25.** Inviting a `contractor_admin` needs a sign-in within 15 minutes, for staff and for a company's own administrator (ADR-0014 note of that date). Giving the role to an existing member is G-OPSW-007-8.
+
+### G-OPSW-007-7 `ops_agent` cannot open the company page (lead, Identity seed; raised by the security review of FIX-OPSW-007 Part 2; OD-W8-03)
+
+- **Gap.** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
+- **What would close it.** A decision whether an operations agent works on companies; if so, a migration that adds the key. To settle before real use.
+- **Placeholder (as built, fails closed).** Only `platform_admin` can use the page.
 
 ### G-OPSW-007-8 Making a member a company administrator needs no recent sign-in (lead, Identity; raised by the build of G-OPSW-007-6, 2026-12-25)
 
-Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes (ADR-0014 note of that date). `changeOrganizationMemberRoles` can still give that role to somebody who is already a member, from an older session, so the rule can be walked around in two steps: invite a technician, then change the role. Staff meet their second factor there, a company's own administrator does not. **Placeholder:** none; the gap stays as it was before. **Recommended:** the same rule for a change that adds `contractor_admin`, together with a "sign in again" step in the contractor app, which uses this route and has none for it. Owner: the lead.
+Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes (ADR-0014 note of that date). `changeOrganizationMemberRoles` can still give that role to somebody who is already a member, from an older session, so the rule can be walked around in two steps: invite a technician, then change the role. Staff meet their second factor there, a company's own administrator does not. **Placeholder:** none; the gap stays as it was before. **Adopted 2026-12-25 (recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer), not built yet:** the same rule for a change that adds `contractor_admin`, together with a "sign in again" step in the contractor app, which uses this route and has none for it. Owner: the lead.
 
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 

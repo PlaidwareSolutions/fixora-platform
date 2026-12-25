@@ -59,7 +59,7 @@ None of D-1 to D-14 is a Constitution section 31 trigger (no ADR): a client of e
 
 | Criterion | Tests |
 | --- | --- |
-| AC-1 Every onboarding leg of the staff script can be done from the screen against the stubbed API (read as the review legs: find the records, verify each record, confirm the steps, payment readiness, approve and activate, read eligibility, clear a block; the company creation and invitation legs are not credential review, G-OPSW-007-3) | `credentials.spec.ts` "onboarding: every review leg from the screen" (start and verify a technician and a company credential, the four steps, payment readiness, approve, activate, read eligibility, clear a block; asserts each request's path, body and key); `offer.test.ts` (each status offers its leg; the table equals `transitions.ts`) |
+| AC-1 Every onboarding leg of the staff script can be done from the screen against the stubbed API (**withdrawn 2026-12-24:** Part 1 read this as the review legs only. That narrowing is not accepted; the criterion counts as written, and Part 2, section 10, builds the rest) | `credentials.spec.ts` "onboarding: every review leg from the screen" (start and verify a technician and a company credential, the four steps, payment readiness, approve, activate, read eligibility, clear a block; asserts each request's path, body and key); `offer.test.ts` (each status offers its leg; the table equals `transitions.ts`) |
 | AC-2 A reviewer from the technician's company is refused by the server and the screen shows the refusal | `credentials.spec.ts` "a reviewer of the technician's own company: the server's refusal is shown and nothing changes" (`SUPPLY_SELF_APPROVAL_REFUSED` on approve, `OVERRIDE_CONTRACTOR_PERSON_REFUSED` on the clear); `refusals.test.ts` (each independence code has its own text) |
 | AC-3 Evidence is shown only after an explicit request and the read is audited by the server | `credentials.spec.ts` "evidence and typed detail on a click only" (no evidence request before the click, one per click, links only to the evidence origin, typed detail shown, dropped at expiry, absent from address, storage and console); `source-scan.test.ts` (`read_url` and the typed fields in one file each, no reporter there); `credential-workbench.test.tsx` (no evidence markup before the read) |
 | Confirmation, versions, keys | `credential-api.test.ts` (bodies, one key per submission, reused on retry, renewed on edit); `credentials.spec.ts` "a version conflict re-reads and nothing is overwritten" and "nothing is sent until Confirm" (request counts) |
@@ -150,9 +150,53 @@ HIGH, as the requirement states: staff authority over a technician's onboarding 
 
 Checks after the round: operations-web unit 330 of 330; typecheck and lint clean; `pnpm format:check` clean; production build pass; `credentials.spec.ts` 13 of 13; the whole operations browser suite 74 of 74 (port base 3471).
 
-## Two server rules after Part 2 (2026-12-25, its own pull request)
+## 10. Part 2: every onboarding leg, and the case link (2026-12-24)
 
-Tier HIGH. No role change and no migration. The entries G-OPSW-007-5 and G-OPSW-007-6 are in the pull request of Part 2 (#829).
+**Branch:** `req/FIX-OPSW-007-onboarding-legs`, from `main` at `3a155f0b0`. Tier HIGH, like Part 1. On stubs only; rule R-1 and its notice stay. No API route, permission, event, table or migration changes.
+
+**Example.** Ali's Plumbing wants to join. Before this part, a staff member created the company and invited Ali with a script, and opened the screen only for the review. Now the whole path is on the screen: create the company, copy Ali's link, set the skills of his technician, review, approve, activate. If something is wrong, the same screen places a block or opens a case.
+
+### 10.1 Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P2-1 | **Which legs count** | Every operation the staff-script runbook names under Onboarding, and the skills of a reviewed technician. A test reads the runbook's table, so a new line there fails until the screen has it. Two legs belong to other applications and are recorded as outside: creating a trade or a skill (Management, `/manage/trades`, FIX-MGMT-003) and the technician's own two steps (technician application). The fixture policy versions that the runbook's Onboarding text names are outside too: they belong to Management's policy screens (FIX-MGMT-004, FIX-MGMT-005) | The review legs only (Part 1's reading, not accepted) |
+| P2-2 | **When a control is shown** | When the session holds the server's permission key of that leg. The server decides; the screen only avoids an offer that would be refused | Shown to everybody and refused |
+| P2-3 | **Creating a company** | On the queue page. The server has no rule against two companies of one name and no way to look one up, so the form says that a company may already exist after a reload or a lost answer, and a repeat keeps its `Idempotency-Key` for as long as the page is open | A key kept in the browser's storage: a session value outside memory |
+| P2-4 | **The one-time invitation link** | Taken out of the answer before the command runner sees it, held in one component's memory, shown once with a copy button. It leaves on "I have copied it", on leaving the page, on sign-out and on a sign-out in another tab. It is never in an address, storage, a log, a report or a cache; the forwarding server answers `no-store` and records nothing. A replay does not return it: the screen then says it is lost and offers to cancel that invitation and send a new one | A link that can be shown again: the server does not keep it |
+| P2-5 | **The company page and the block** | `/ops/credentials/companies/{contractorId}`: the company, the invitation, its technicians, its credentials and blocks. Placing a block is stated first, needs a reason and Confirm, and asks for a fresh sign-in when the server does | A block form without the confirmation step |
+| P2-6 | **Skills** | The server replaces the complete set. The screen lays the person's changes over the set it read, shows the result, sends the complete set and the version it was read at. When somebody else changed it, the screen reads again and keeps the person's changes for another look | Sending only the additions: the server would drop the others |
+| P2-7 | **The case link** (Part 1's D-12) | One command opens a credential case or, when the server names an open one, shows that one | A second case for the same record |
+
+**The contractor application's address.** The answer holds a path. `PUBLIC_CONTRACTOR_APP_ORIGIN` (optional) puts the address before it. It must be an `https` origin with nothing after the host (`http` only for localhost). When it is missing or not valid, the screen shows the path and says where to open it; it never guesses. Setting it in an environment is a later owner step.
+
+### 10.2 Acceptance
+
+| Criterion | Tests |
+| --- | --- |
+| AC-1, as written | `onboarding.spec.ts` "every onboarding leg ..." (the whole path in the browser against the stub); `onboarding.test.ts` (the runbook's table against the screen's operations, and those against the forwarding list) |
+| The link never leaves the screen's memory | `onboarding.spec.ts` (address, storage, console, reload, sign-out, the other tab, leaving the page); `staff-session.test.ts` (no-store, no cache, no log, no error answer); `source-scan.test.ts` (the field's name in one file) |
+| A warning before a second company | `onboarding.spec.ts` |
+| Block, skills, case link | `onboarding.spec.ts`; `onboarding.test.ts`; `case-link.test.ts`; `credential-workbench.test.tsx` |
+
+### 10.3 Limits
+
+- **G-OPSW-007-4** (new): the server has no list or search of companies by name and no list of a company's invitations. The screen warns; it cannot check.
+- A second-factor question or an ended session takes the invitation panel off the screen. A link not copied by then is lost, and the staff member cancels and invites again.
+- Two legs run on other applications (P2-1). A reviewer confirms that they are rightly outside.
+- Clearing a block asks for a staff member who is independent of the company, not for a second person: the server refuses a member of that company. The runbook row says so now.
+- `overrideTechnicianAvailability`, the staff fallback in the runbook's skills section, is on no Operations screen. The staff script stays its path.
+- Found in review, on the server as it already was: a staff member who also belongs to the company can read its evidence (G-OPSW-007-5), inviting an administrator needs no recent sign-in (G-OPSW-007-6), and `ops_agent` does not hold `contractor.read` (G-OPSW-007-7). All three are to be settled before real use.
+- Part 3 is unchanged: live use waits for FIX-SEC-005 and the Staging proof. The staff script stays the current path until then (OD-W8-27 A).
+
+### 10.4 Reviews (2026-12-25)
+
+- **Independent review** at `f1640ac45`: approved, all three acceptance boxes met. Its four text points are in this section and in the runbook.
+- **Security review** at `f1640ac45`: the `/security-review` skill ran over the 43 files of this part, by reading the code only. No finding.
+
+## 11. Two server rules after Part 2 (2026-12-25, its own pull request)
+
+Tier HIGH. No role change and no migration. They close the register entries G-OPSW-007-5 and G-OPSW-007-6.
 
 | Entry | Rule | Where | Test |
 | --- | --- | --- | --- |
@@ -169,4 +213,6 @@ Each rule was broken by hand once, and a test failed each time:
 | Invite: asked for every role; asked only when the role comes first | `organization.integration`: "G-OPSW-007-6: ..." (both) |
 | Invite: the route does not declare it | `staff-routes`: "exactly these routes ask for a recent sign-in for some of their requests" |
 
-Left open: G-OPSW-007-8, the same role given to an existing member.
+**The screens.** The invitation of Part 2 already answers this refusal: the person signs in again and the same request is repeated (`onboarding.test`, "power actions"). The contractor application invites technicians only.
+
+Left open: G-OPSW-007-8, the same role given to an existing member (rule adopted, built next).
