@@ -7,7 +7,7 @@ import {
   platformFeePolicy,
   refundPolicy,
 } from '@fixora/domain-commerce/application';
-import { COMMERCE_PUBLISHED_EVENTS } from '@fixora/domain-commerce/events';
+import { COMMERCE_PUBLISHED_EVENTS, RETIRED_COMMERCE_EVENTS } from '@fixora/domain-commerce/events';
 import type { EventEnvelope } from '@fixora/event-types';
 import { type Money, money } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
@@ -19,7 +19,12 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts, validateEvent } from '@fixora/platform-events';
-import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { type Outbox, createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import { createMemoryEventPublisher } from '@fixora/platform-outbox/testing';
 import { readPaymentWebhook } from '@fixora/platform-payments';
@@ -33,6 +38,8 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { RECONCILE_PROVIDER_FACTS_JOB, createCommerceWorker } from './commerce-worker.js';
+
 /**
  * FIX-COM-004 (plan D-3, D-4): every event Commerce publishes, from the command that causes it,
  * through the REAL outbox (which refuses a payload that does not match its registered schema) and the
@@ -44,8 +51,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
  *   later tick publishes nothing again.
  *
  * The list comes from `contracts/events/registry.json`: a Commerce event registered later, or a new
- * version of one, fails here until it has a case, or is named in `NOT_PUBLISHED_YET` while Commerce
- * does not publish it. The provider is the scripted one; the other domains'
+ * version of one, fails here until it has a case, or Commerce names it in `RETIRED_COMMERCE_EVENTS`
+ * (registered for the events already stored, no longer published). The provider is the scripted one; the other domains'
  * reads are stand-ins; test amounts only.
  */
 const databaseUrl = (): string => {
@@ -91,14 +98,27 @@ type Change = () => Promise<unknown>;
 const keyOf = (event: { readonly event_type: string; readonly event_version: number }): string =>
   `${event.event_type}@${String(event.event_version)}`;
 
+/** The shapes of a provider key, a webhook secret and a client secret; put together, so no scanner stops here. */
+const KEY_SHAPES = [
+  ['sk', 'test', 'aaaaaaaaaaaaaaaaaaaaaaaa'].join('_'),
+  ['whsec', 'bbbbbbbbbbbbbbbbbbbbbbbb'].join('_'),
+  ['pi', 'cccccccc', 'secret', 'dddddddddddd'].join('_'),
+] as const;
+const CARD_SHAPE = '4242'.repeat(4);
+/** What may stand in no audit row, event or log line (FIX-COM-005 D-12), the test references included. */
+const FORBIDDEN =
+  /(?:sk|rk|pk)_(?:test|live)_|whsec_|_secret_|pm_test_|(?:cus|pi|re|dp|po|acct)_[0-9a-f]{8}|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+
 describe('FIX-COM-004: every Commerce event through the real outbox and dispatcher', () => {
+  const sink = createMemorySink();
   const logger = createLogger({
     identity: {
       service_name: 'fixora-worker',
       service_version: 'test',
       environment: 'development',
     },
-    sink: createMemorySink(),
+    sink,
+    level: 'debug',
   });
   const outbox = createOutbox({ contracts });
   let database: Database | undefined;
@@ -377,8 +397,18 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       };
     }
 
+    /** The sweep of the provider's reports, once the margin has passed. */
+    const sweepReports = () =>
+      inContext(() =>
+        app.jobs.reconcileProviderFacts({
+          now: new Date(Date.now() + 11 * 60_000),
+          factBatch: 1_000,
+        }),
+      );
+
     return {
       appended,
+      sweepReports,
       fake,
       tag,
       answer,
@@ -400,12 +430,6 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
   type Stage = ReturnType<typeof stage>;
 
   const OPENED_AT = new Date(Date.now() - 60_000);
-
-  /** Registered so that its readers go live first; the change that publishes it moves it to `CASES`. */
-  const NOT_PUBLISHED_YET = [
-    // G-COM-004-9 step 1 registered it; step 2 publishes it (`docs/implementation/G-COM-004-9-plan.md`)
-    'fixora.commerce.reconciliation_exception_created@2',
-  ];
 
   /** What causes each event. The keys must be the events Commerce publishes, no more and no fewer. */
   const CASES: Readonly<Record<string, (s: Stage) => Promise<Change>>> = {
@@ -470,7 +494,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
           occurredAt: new Date(),
         });
     },
-    'fixora.commerce.reconciliation_exception_created@1': async (s) => {
+    'fixora.commerce.reconciliation_exception_created@2': async (s) => {
       const hold = await s.holdAsked();
       s.fake.scripts.authorize.script(fail(new Error('no answer')));
       return hold.advance;
@@ -511,12 +535,12 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     throw new Error('the outbox never drained');
   };
 
-  test('every published event has a case, and every registered one is published or named as not yet', () => {
-    const published = COMMERCE_PUBLISHED_EVENTS.map(
-      (event) => `${event.eventType}@${String(event.version)}`,
-    );
-    expect(Object.keys(CASES).sort()).toEqual(published.sort());
-    expect([...published, ...NOT_PUBLISHED_YET].sort()).toEqual([...REGISTERED].sort());
+  test('every published event has a case, and every registered one is published or retired', () => {
+    const keys = (events: typeof COMMERCE_PUBLISHED_EVENTS) =>
+      events.map((event) => `${event.eventType}@${String(event.version)}`);
+    const published = keys(COMMERCE_PUBLISHED_EVENTS);
+    expect(Object.keys(CASES).sort()).toEqual([...published].sort());
+    expect([...published, ...keys(RETIRED_COMMERCE_EVENTS)].sort()).toEqual([...REGISTERED].sort());
   });
 
   test.each(Object.keys(CASES))(
@@ -552,4 +576,109 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       expect(await drain()).toEqual([]);
     },
   );
+
+  test('G-COM-004-9: a report that matches no payment is published once as version 2, valid, with no payment', async () => {
+    const s = stage();
+    await s.report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: `re_${s.tag}`,
+      amount: usd(5_000n),
+      occurredAt: new Date(),
+    });
+    await drain();
+    const before = s.appended.length;
+    await s.sweepReports();
+    const opened = s.appended.slice(before);
+    expect(opened.map((event) => [keyOf(event), event.payload])).toEqual([
+      [
+        'fixora.commerce.reconciliation_exception_created@2',
+        expect.objectContaining({ payment_id: null, kind: 'UNMATCHED_REFUND' }),
+      ],
+    ]);
+    const published = await drain();
+    expect(idsOf(published)).toEqual(idsOf(opened));
+    for (const event of published) {
+      expect(validateEvent(contracts, event)).toMatchObject({ ok: true });
+    }
+    await s.sweepReports();
+    expect(await drain()).toEqual([]);
+  });
+
+  test('FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference', async () => {
+    // the scan finds each shape, so an empty result means something
+    for (const shape of [...KEY_SHAPES, CARD_SHAPE, 'pm_test_1', 'po_0a1b2c3d', 'acct_0a1b2c3d']) {
+      expect(FORBIDDEN.test(JSON.stringify([{ message: `x ${shape} y` }])), shape).toBe(true);
+    }
+    const since = sink.records.length;
+    // a provider error that carries what must never be kept, on a hold and on a payout
+    const leaking = () => fail(new Error(['refused', ...KEY_SHAPES, CARD_SHAPE].join(' ')));
+    const paying = stage();
+    const hold = await paying.holdAsked();
+    paying.fake.scripts.authorize.script(leaking());
+    expect(await hold.advance()).toMatchObject({ kind: 'RECONCILIATION' });
+    const releasing = stage();
+    const release = await releasing.releaseAsked();
+    releasing.fake.scripts.createPayout.script(leaking());
+    expect(await release.advance()).toMatchObject({ kind: 'RECONCILIATION' });
+    const released = stage();
+    const paid = await released.releaseAsked();
+    released.fake.scripts.createPayout.script(
+      released.answer('SUCCEEDED', `po_${released.tag}`, PAYOUT),
+    );
+    await paid.advance();
+    await drain();
+    // the worker's own jobs over all of it, and one that fails with the same error
+    const worker = createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+    });
+    await worker.reconcilePaymentsJob.run({
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: worker.reconcilePaymentsJob.runBoundMs,
+      boundReached: () => false,
+    });
+    const job = {
+      id: 'scan',
+      name: RECONCILE_PROVIDER_FACTS_JOB,
+      data: {},
+      attempt: 1,
+      final: true,
+    };
+    await worker.paymentsRunner.process(job);
+    await worker.paymentsRunner.onExhausted(
+      job,
+      new Error(['refused', ...KEY_SHAPES, CARD_SHAPE].join(' ')),
+    );
+
+    const all = async (sql: string) => (await inTx((tx) => tx.query(sql))).rows;
+    const audit = await all(
+      'SELECT action, resource_id, before_summary, after_summary, reason FROM platform.audit_events',
+    );
+    const events = await all('SELECT event_type, payload_json FROM platform.outbox_events');
+    const payouts = (await all('SELECT id::text AS id FROM commerce.payouts')).map((r) => r.id);
+    // each place really holds rows about payouts, and the worker really logged its runs
+    expect(audit.filter((r) => payouts.includes(r.resource_id)).length).toBeGreaterThan(2);
+    expect(
+      events.filter((r) => String(r.event_type).startsWith('fixora.commerce.payout_')).length,
+    ).toBeGreaterThan(2);
+    const messages = sink.records.slice(since).map((r) => r.message);
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        'commerce reconcile-provider-facts run',
+        'commerce create-capture-payouts run',
+        'commerce payments job failed; the next slot runs again',
+      ]),
+    );
+    for (const [name, value] of [
+      ['audit', audit],
+      ['events', events],
+      ['worker logs', sink.records],
+    ] as const) {
+      expect(FORBIDDEN.exec(JSON.stringify(value))?.[0], name).toBeUndefined();
+    }
+  });
 });

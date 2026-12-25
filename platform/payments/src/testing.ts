@@ -252,10 +252,50 @@ export async function recordTestWebhookReceipt(
 /**
  * TEST-ONLY (FIX-COM-004 Part 3 re-review NOTE 1): lapses the lease of a call in flight, as if its
  * caller had stalled past the 120-second lease, so a suite reaches the lapsed state without waiting.
+ * G-COM-002-14: also of a call a report settled first, whose own answer could still arrive.
  */
 export async function lapseTestPaymentCall(tx: Transaction, operationId: string): Promise<void> {
   await tx.query(
-    "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1 AND state = 'IN_FLIGHT'",
+    "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1 AND (state = 'IN_FLIGHT' OR settled_by = 'EARLY_EVENT')",
     [operationId],
   );
+}
+
+/**
+ * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
+ * through the port.
+ * - `STALLED`: the call went out again and its process stopped; its lease has passed.
+ * - `OTHER_REQUEST`: the id was claimed with another request (another fingerprint).
+ * - `ANSWERED_BY_A_READ`: the call was settled from the provider's record, with `reference`.
+ * - `ANSWERED_BY_A_REPORT`: the same answer, but a report brought it before the call answered for
+ *   itself (FIX-COM-005).
+ */
+export async function setTestPaymentCall(
+  tx: Transaction,
+  operationId: string,
+  state:
+    'STALLED' | 'OTHER_REQUEST' | 'ANSWERED_BY_A_REPORT' | { readonly ANSWERED_BY_A_READ: string },
+): Promise<void> {
+  const [set, values] =
+    state === 'STALLED'
+      ? [
+          "state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, answered_at = NULL, lease_expires_at = clock_timestamp() - interval '1 second'",
+          [],
+        ]
+      : state === 'OTHER_REQUEST'
+        ? ["request_fingerprint = repeat('0', 64)", []]
+        : state === 'ANSWERED_BY_A_REPORT'
+          ? [
+              "settled_by = 'EARLY_EVENT', settled_event_source = 'payments.' || provider, settled_event_id = 'evt_test_ahead'",
+              [],
+            ]
+          : [
+              "state = 'SUCCEEDED', settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
+              [state.ANSWERED_BY_A_READ],
+            ];
+  const { rowCount } = await tx.query(
+    `UPDATE platform.payment_provider_calls SET ${set} WHERE operation_id = $1`,
+    [operationId, ...values],
+  );
+  if (rowCount !== 1) throw new Error('setTestPaymentCall: no such call');
 }

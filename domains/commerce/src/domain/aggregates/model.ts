@@ -319,6 +319,15 @@ export interface PaymentRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly limit: number },
   ): Promise<readonly PaymentCapture[]>;
+  /**
+   * G-COM-005-9, rule E: the captures without a processing fee whose payment holds a
+   * `PAYOUT_NOT_CREATED` item, open or closed, and none that shows a difference: only their fee could
+   * not be read. By id, after `afterId`.
+   */
+  listCapturesWithUnreadableFee(
+    tx: Transaction,
+    input: { readonly provider: string; readonly afterId?: string; readonly limit: number },
+  ): Promise<readonly PaymentCapture[]>;
 
   requestRefund(
     tx: Transaction,
@@ -467,6 +476,12 @@ export interface PayoutRepository {
     payeeOrganizationId: string,
     limit: number,
   ): Promise<readonly PayoutOfPayee[]>;
+  /** FIX-OPSW-008: the payouts of one payment, oldest first (ties by id), at most `limit` (1 to 51). */
+  listPayoutsOfPayment(
+    tx: Transaction,
+    paymentId: string,
+    limit: number,
+  ): Promise<readonly Payout[]>;
   /**
    * FIX-COM-002 Part 9 (the `EvaluatePayouts` job): the payouts still `NOT_ELIGIBLE`, by id, after
    * `afterId` when given, at most `limit` (1 to 500). A run that reads fewer than `limit` has reached
@@ -544,9 +559,31 @@ export interface ReconciliationRepository {
     tx: Transaction,
     paymentId: string,
   ): Promise<readonly ReconciliationItem[]>;
+  /** FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). */
+  listOpenReconciliationItems(
+    tx: Transaction,
+    limit: number,
+  ): Promise<readonly ReconciliationItem[]>;
+  /**
+   * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
+   * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
+   */
+  lockProviderObject(tx: Transaction, provider: string, providerReference: string): Promise<void>;
+  /**
+   * G-COM-004-9 (plan D-3): the item of `kind` about no payment that already covers the report: its
+   * own, or one about the same provider object that is `OPEN` or was opened after the report was
+   * recorded (the person who looked saw it). `undefined`: nobody has been told.
+   */
+  findUnmatchedItemFor(
+    tx: Transaction,
+    providerEventId: string,
+    kind: string,
+  ): Promise<string | undefined>;
   /**
    * G-COM-005-4: whether this person closed any item about a dispute of the payment. A
-   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
+   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute. An
+   * `UNMATCHED_DISPUTE` item names no payment, so it counts when its report turned out to be about a
+   * dispute of this one (G-COM-004-9).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
@@ -733,6 +770,23 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * FIX-COM-005 (a declined charge may be tried again, plan R-5): whether the provider ever reported
+   * a capture of this payment as anything but declined. Found by the payment, by one of the asks (the
+   * one joined or the one echoed) or by the hold's own reference; applied or not, joined or not, and
+   * whatever became of its item.
+   */
+  hasReportedCharge(
+    tx: Transaction,
+    input: {
+      readonly paymentId: string;
+      readonly provider: string;
+      readonly operationIds: readonly string[];
+      readonly holdReferences: readonly string[];
+    },
+  ): Promise<boolean>;
+  /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
+  hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -776,6 +830,14 @@ export interface ProviderEventRepository {
   ): Promise<readonly (string | null)[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
+  /**
+   * G-COM-004-9 (plan section 2, row 6): of those disputes, the ones no `UNMATCHED_DISPUTE` item
+   * covers yet, oldest first. They stay unconcluded, so a late capture still joins them.
+   */
+  listUntoldDisputes(
+    tx: Transaction,
+    input: { readonly recordedBefore: Date; readonly limit: number },
+  ): Promise<readonly string[]>;
   /**
    * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
    * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider
@@ -889,6 +951,13 @@ export interface CustomerReferenceIntentRepository {
     provider: string,
     payeeOrganizationId: string,
   ): Promise<CustomerReferenceIntent | undefined>;
+  /** The newest ask of a payer, provider and payee, open or resolved, if any. */
+  loadLastIntent(
+    tx: Transaction,
+    payerUserId: string,
+    provider: string,
+    payeeOrganizationId: string,
+  ): Promise<CustomerReferenceIntent | undefined>;
   /** One ask by its operation id, locked for the caller's transaction. */
   lockIntent(tx: Transaction, operationId: string): Promise<CustomerReferenceIntent | undefined>;
   /** Writes the resolution once; a resolved ask is refused by the schema. */
@@ -930,6 +999,12 @@ export interface PayeeOnboardingIntentRepository {
   ): Promise<PayeeOnboardingIntent>;
   /** The open ask of a payee and provider, if any. */
   loadOpenOnboardingIntent(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    provider: string,
+  ): Promise<PayeeOnboardingIntent | undefined>;
+  /** The newest ask of a payee and provider, open or resolved, if any. */
+  loadLastOnboardingIntent(
     tx: Transaction,
     payeeOrganizationId: string,
     provider: string,
@@ -1264,6 +1339,14 @@ export interface PayoutReleaseIntentRepository {
   listSilentReleases(
     tx: Transaction,
     input: { readonly releasedBefore: Date; readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-9: the last release of each payout still `RELEASE_PENDING` that was handed to a person
+   * (`RECONCILIATION`) and that no open item shows any more. Oldest first.
+   */
+  listUnshownStuckReleases(
+    tx: Transaction,
+    input: { readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReleaseItem(

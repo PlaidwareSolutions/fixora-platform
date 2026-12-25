@@ -259,6 +259,7 @@ listPendingScopeChanges
 listPolicies
 listPolicyVersions
 listProperties
+listReconciliationItems
 listRefusedCompletions
 listRiskQueue
 listRoleAssignments
@@ -296,6 +297,8 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+readEquipmentLabel
+readEquipmentLabelAsTechnician
 rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout
@@ -343,10 +346,12 @@ resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
+resolveUnmatchedReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedCapture
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

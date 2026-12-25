@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import type { CommerceApplication } from '@fixora/domain-commerce/application';
 import { describe, expect, test } from 'vitest';
 
+import type { ApiRequest } from '../http/router.js';
 import { stubCommerceRoutes } from '../test-support/domains.js';
 import { commerceRoutes } from './commerce.js';
 
@@ -34,10 +36,15 @@ const OPERATIONS = [
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
+  // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
+  'retryDeclinedCapture',
   'refundPayment',
   'reconcilePayment',
   'resolveReconciliationItem',
+  'resolveUnmatchedReconciliationItem',
   'getPaymentAsStaff',
+  // FIX-OPSW-008: the open reconciliation items
+  'listReconciliationItems',
   // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
   'evaluatePayoutEligibility',
   'releasePayout',
@@ -109,7 +116,7 @@ const CARD_DATA =
   /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
-  test('the routes are exactly the sixteen published operations', () => {
+  test('the routes are exactly the published operations', () => {
     expect(
       commerceRoutes(stubCommerceRoutes())
         .map((r) => r.operationId)
@@ -136,6 +143,11 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // FIX-COM-005: the second try of a declined charge requires one too
+    expect(requestSchema(operation('retryDeclinedCapture'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -146,6 +158,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'adjustAuthorization',
     'capturePayment',
     'capturePaymentV2',
+    'retryDeclinedCapture',
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
@@ -185,6 +198,40 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     });
     expect(access.getPayoutAsStaff?.permission?.key).toBe('payment.staff-read');
     expect(access.getPayoutAsStaff?.recentAuthentication).not.toBe(true);
+    // FIX-OPSW-008
+    expect(access.listReconciliationItems?.permission?.key).toBe('payment.staff-read');
+    expect(access.listReconciliationItems?.recentAuthentication).not.toBe(true);
+  });
+});
+
+describe('FIX-OPSW-008: the filter of the open reconciliation items is closed', () => {
+  const asked: unknown[] = [];
+  const route = commerceRoutes({
+    application: {
+      queries: {
+        listReconciliationItems: (status: unknown) => {
+          asked.push(status);
+          return Promise.resolve({ items: [], truncated: false });
+        },
+      },
+    } as unknown as CommerceApplication,
+  }).find((r) => r.operationId === 'listReconciliationItems');
+  const get = (query: string) =>
+    route?.handle({ params: {}, query: new URLSearchParams(query) } as unknown as ApiRequest);
+
+  test('one status reaches the query; a missing or repeated one never reads as OPEN', async () => {
+    await get('status=OPEN');
+    await get('');
+    await get('status=OPEN&status=OPEN');
+    expect(asked).toEqual(['OPEN', null, null]);
+  });
+
+  test('an unknown parameter is refused', async () => {
+    asked.length = 0;
+    await expect(get('status=OPEN&payment_id=x')).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+    });
+    expect(asked).toEqual([]);
   });
 });
 
@@ -288,6 +335,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'refundPayment',
       // FIX-COM-002 Part 3 (P3-D7): the release's createPayout call, never re-sent on a replay
       'releasePayout',
+      // FIX-COM-005: the second try's capture call, never re-sent on a replay
+      'retryDeclinedCapture',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
       'retryFailedPayout',
     ]);
