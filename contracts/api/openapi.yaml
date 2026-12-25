@@ -30375,7 +30375,7 @@ paths:
     get:
       operationId: getCampaignAttributions
       summary: "Read a campaign recipient's attributions (staff)"
-      description: 'GetAttribution (Growth specification section 8; OD-W9-10 deferred): the observed events linked to the recipient, as facts only; no conversion is claimed while no attribution rule is decided. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.'
+      description: 'GetAttribution (Growth specification section 8; OD-W9-10 A): the later service requests and completed jobs of the home a sent reminder was about, as facts only; no conversion is claimed. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.'
       security:
         - bearerAuth: []
       parameters:

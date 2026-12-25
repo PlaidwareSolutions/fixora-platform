@@ -45,7 +45,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // in the payout release repository, outside this walk)
     // FIX-COM-004 Part 4: the expiry of old operation keys and the oldest overdue one (two)
     // FIX-COM-002 Part 14: the payouts the applied reports of a release named (one)
-    expect(entries).toHaveLength(76);
+    // G-COM-002-2: whether a report about a call is recorded (one)
+    expect(entries).toHaveLength(77);
   });
 
   test.each(entries)('$name', async ({ call }) => {
