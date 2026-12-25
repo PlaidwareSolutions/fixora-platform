@@ -836,6 +836,10 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **A doubt is still closed first.** An item about a rejected charge that was opened for an unclear answer can be closed. Another staff member then tries the charge again (OD-COM-002-05).
 - **Not solved, only kept in sight.** A hold of another amount: the homeowner cannot pay again until the next step is built, in which Fixora reads at the provider that the wrong hold is gone and a staff member confirms it. A charge or refund of another amount, and a charge sent more than once, have no ending of their own (G-COM-005-12, G-COM-005-16). A refund of another amount stays `REQUESTED` and counts in full; once staff have looked at it and closed its item, the rest can be refunded.
 
+# Amendment 2026-12-25: who is paid after the work is completed (section 11; G-COM-002-21)
+
+This supersedes the words "the contractor company of the live assignment" in the amendment of 2026-11-27, section 11. The payee is the contractor company of the technician of the work order's **own** assignment, while it is live or once the completion of the work ended it. An assignment ended by a takeover, a cancellation, or an unrecorded or unknown reason names no payee, and `CreatePayment` is refused with `COMMERCE_PARTIES_UNAVAILABLE`. No other assignment of the request is read.
+
 # Amendment 2026-12-25: a refund is always sent (G-COM-002-23; sections 7 and 16)
 
 No state, arrow, event, permission or table changes.

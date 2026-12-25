@@ -584,3 +584,7 @@ Recorded under the owner's decision of 2026-12-24, item 3 (`docs/01-business/fou
 - **The causes, one per path.** `REJECTED_SCOPE_CHANGE`: a person confirmed the technician's recorded choice to stop (`ConfirmRejectionPath`). `SUPERSEDED`: a new work order replaced it after a takeover (`CreateWorkOrder`). `ASSIGNMENT_ENDED`: the staff close (`CloseWorkOrderAfterAssignmentEnded`), from whichever state it leaves. The rule that decides the move states the cause; the arrow alone does not tell it, because the staff close shares arrows with the other two paths.
 - **Fails closed.** A move into `CANCELLED` that announces nothing, or states no cause, is refused and its transaction rolls back.
 - **Not decided or built here.** The one consumer is the Operations timeline, which records identifiers, the type and times and decides nothing. Commerce does not consume the event yet. Whether it also ends the technician's assignment stays open (the other half of OD-SVC-004-01): a person ends the assignment as before. Work orders cancelled before this change announce nothing.
+
+# Amendment 2026-12-25: `GetApprovedScopeVersion` answers the assignment (section 8; G-COM-002-21)
+
+The facade read also answers `assignmentId`, the assignment the work order was made for. It is fixed at creation. Commerce reads the payee from it. It reaches no client.

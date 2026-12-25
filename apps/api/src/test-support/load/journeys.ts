@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { WORKER_ACTOR } from '../diagnosis-actors.js';
 import { ADDRESS } from '../home-api.js';
 import type { LoadRecorder } from './measure.js';
-import type { LoadWorld } from './world.js';
+import { type LoadWorld, REPORTS_JOURNEY } from './world.js';
 
 /**
  * The pilot journeys as load scenarios (FIX-PROD-003 Part 1, plan section 4). `homeJob` walks one
@@ -18,6 +18,10 @@ export const JOURNEYS = Object.freeze({
   bookMatch: 'book and match',
   execution: 'technician execution',
   scopeChange: 'scope change',
+  payment: 'payment',
+  payout: 'payout',
+  refund: 'refund',
+  reports: REPORTS_JOURNEY,
   twin: 'digital twin update',
   stream: 'status stream',
 });
@@ -28,6 +32,12 @@ const price = (minor: number) => ({
   total: usd(minor),
   lines: [{ kind: 'LABOR', amount: usd(minor) }],
 });
+/** The price first approved, the price after the approved scope change, and a part given back. */
+export const FIRST_PRICE = 12_550;
+export const APPROVED_PRICE = 15_050;
+export const REFUND = 2_050;
+/** Every second job is refunded in part, the others are paid out: the server pays no refunded job. */
+export const isRefunded = (iteration: number): boolean => iteration % 2 === 1;
 const HOUR = 3_600_000;
 
 /** A new synthetic home, readable by its household once the worker has granted it. */
@@ -269,7 +279,7 @@ async function startWork(w: LoadWorld, visit: Visit): Promise<string> {
   });
   const confirmed = await work(w, j, visit, 'confirmScopeV2', '/scope/confirm/v2', {
     work_description: 'Load fixture scope.',
-    price: price(12_550),
+    price: price(FIRST_PRICE),
   });
   await work(w, j, visit, 'startWork', '/start');
   return (confirmed.scope_version as { id: string }).id;
@@ -280,7 +290,7 @@ async function changeScope(w: LoadWorld, visit: Visit): Promise<string> {
   const j = JOURNEYS.scopeChange;
   const asked = await work(w, j, visit, 'requestScopeChangeV2', '/scope-changes/v2', {
     work_description: 'Load fixture changed scope.',
-    price: price(15_050),
+    price: price(APPROVED_PRICE),
   });
   const change = asked.scope_change as { id: string; version: number };
   const proposed = (asked.scope_version as { id: string }).id;
@@ -352,14 +362,160 @@ async function twinUpdated(w: LoadWorld, propertyId: string, visit: Visit): Prom
     throw new Error(`${j}: the homeowner does not see the completed job`);
 }
 
+interface MoneyRecord {
+  readonly id: string;
+  readonly state: string;
+  readonly version: number;
+}
+
+/** Waits until the homeowner or staff read `state` of a payment or payout, and answers what they read. */
+function reaches(
+  w: LoadWorld,
+  journey: string,
+  state: string,
+  ready: (read: MoneyRecord & Record<string, unknown>) => boolean,
+  what: { operationId: string; path: string; by: 'homeowner' | 'staff' },
+): Promise<MoneyRecord> {
+  return w.until(journey, `${what.operationId}: ${state}`, async () => {
+    const read = await w.api.call({
+      operationId: what.operationId,
+      method: 'GET',
+      path: `/api/v1${what.path}`,
+      principal: what.by === 'homeowner' ? w.owner : w.cashier,
+    });
+    const found = read.data as unknown as MoneyRecord & Record<string, unknown>;
+    return read.status === 200 && found.state === state && ready(found) ? found : undefined;
+  });
+}
+
+/** The homeowner enters a card on the provider's fields and the approved price is held on it. */
+async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
+  const j = JOURNEYS.payment;
+  const made = await w.step(
+    j,
+    'createPayment',
+    'POST',
+    `/work-orders/${visit.workOrderId}/payments`,
+    w.owner,
+  );
+  const { id, version } = made.data.payment as MoneyRecord;
+  // the homeowner's jobs share one customer record at the provider: while one job's first card entry
+  // is creating it, another's is told to try again
+  await w.step(
+    j,
+    'preparePaymentEntry',
+    'POST',
+    `/payments/${id}/payment-entry`,
+    w.owner,
+    undefined,
+    'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+  );
+  await w.step(j, 'authorizePayment', 'POST', `/payments/${id}/authorize`, w.owner, {
+    expected_version: version,
+    payment_method_reference: 'pm_load_fixture',
+  });
+  await reaches(w, j, 'AUTHORIZED', () => true, {
+    operationId: 'getPayment',
+    path: `/payments/${id}`,
+    by: 'homeowner',
+  });
+  return id;
+}
+
+/** After the approved scope change the homeowner raises the hold to the new price. */
+async function raiseHold(w: LoadWorld, paymentId: string): Promise<void> {
+  const j = JOURNEYS.payment;
+  const path = `/payments/${paymentId}`;
+  const read = await w.step(j, 'getPayment', 'GET', path, w.owner);
+  await w.step(j, 'adjustAuthorization', 'POST', `${path}/adjust-authorization`, w.owner, {
+    expected_version: read.data.version,
+  });
+  await reaches(
+    w,
+    j,
+    'AUTHORIZED',
+    (payment) => (payment.authorizations as unknown[]).length === 2,
+    { operationId: 'getPayment', path, by: 'homeowner' },
+  );
+}
+
+/** Staff charge the finished job, then either pay the company or give a part back. */
+async function charge(w: LoadWorld, paymentId: string, refunded: boolean): Promise<void> {
+  const staff = `/manage/payments/${paymentId}`;
+  const reason = 'Load fixture reason.';
+  const read = await w.step(JOURNEYS.payment, 'getPaymentAsStaff', 'GET', staff, w.cashier);
+  await w.step(JOURNEYS.payment, 'capturePaymentV2', 'POST', `${staff}/capture/v2`, w.cashier, {
+    expected_version: read.data.version,
+    reason,
+  });
+  const payment = (journey: string, state: string) =>
+    reaches(w, journey, state, () => true, {
+      operationId: 'getPaymentAsStaff',
+      path: staff,
+      by: 'staff',
+    });
+  await payment(JOURNEYS.payment, 'CAPTURED');
+  // the payout job reads the card fee and records it with the payment, which moves its version: a
+  // refund asked with the version read before that is refused as stale, so both paths wait for it
+  const payoutId = await w.until(JOURNEYS.payout, 'the payout of the charge', async () => {
+    const [row] = await w.sql<{ id: string }>(
+      'SELECT id FROM commerce.payouts WHERE payment_id = $1',
+      [paymentId],
+    );
+    return row?.id;
+  });
+  if (refunded) {
+    const current = await payment(JOURNEYS.refund, 'CAPTURED');
+    await w.step(JOURNEYS.refund, 'refundPayment', 'POST', `${staff}/refunds`, w.cashier, {
+      expected_version: current.version,
+      amount: usd(REFUND),
+      reason,
+    });
+    await payment(JOURNEYS.refund, 'PARTIALLY_REFUNDED');
+    return;
+  }
+  const j = JOURNEYS.payout;
+  const payout = (state: string) =>
+    reaches(w, j, state, () => true, {
+      operationId: 'getPayoutAsStaff',
+      path: `/manage/payouts/${payoutId}`,
+      by: 'staff',
+    });
+  const created = await w.step(
+    j,
+    'getPayoutAsStaff',
+    'GET',
+    `/manage/payouts/${payoutId}`,
+    w.cashier,
+  );
+  // the worker's own job evaluates every five minutes; a long run may find the payout held already
+  if (created.data.state === 'NOT_ELIGIBLE')
+    await w.step(
+      j,
+      'evaluatePayoutEligibility',
+      'POST',
+      `/manage/payouts/${payoutId}/evaluate`,
+      w.cashier,
+      { expected_version: created.data.version },
+    );
+  const held = await payout('HOLD');
+  await w.step(j, 'releasePayout', 'POST', `/manage/payouts/${payoutId}/release`, w.cashier, {
+    expected_version: held.version,
+    reason,
+  });
+}
+
 /** One home, from the first question to the taught home record. */
 export async function homeJob(w: LoadWorld, iteration: number): Promise<void> {
   const propertyId = await newHome(w);
   const caseId = await diagnose(w, propertyId);
   const visit = await bookAndMatch(w, propertyId, caseId, iteration);
   await startWork(w, visit);
+  const paymentId = await holdPrice(w, visit);
   const scopeVersionId = await changeScope(w, visit);
+  await raiseHold(w, paymentId);
   await completeWork(w, visit, scopeVersionId);
+  await charge(w, paymentId, isRefunded(iteration));
   await twinUpdated(w, propertyId, visit);
 }
 
