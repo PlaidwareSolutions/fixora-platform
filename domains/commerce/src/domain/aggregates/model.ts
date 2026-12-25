@@ -744,6 +744,8 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
+  hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -1288,6 +1290,14 @@ export interface PayoutReleaseIntentRepository {
   listSilentReleases(
     tx: Transaction,
     input: { readonly releasedBefore: Date; readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-9: the last release of each payout still `RELEASE_PENDING` that was handed to a person
+   * (`RECONCILIATION`) and that no open item shows any more. Oldest first.
+   */
+  listUnshownStuckReleases(
+    tx: Transaction,
+    input: { readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReleaseItem(

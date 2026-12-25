@@ -372,12 +372,18 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     });
 
     /** The first request's answer comes after its lease; another request opened the item meanwhile. */
-    async function lateAnswer(answer: ReturnType<typeof account>) {
+    async function lateAnswer(answer: ReturnType<typeof account>, refusedBefore = false) {
       const id = company();
+      if (refusedBefore) {
+        fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'));
+        await appRejection(start(id));
+        expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
+        expect(await items(id)).toEqual([]);
+      }
       let second: string | undefined;
       duringCall = async () => {
         await inTx(async (tx) =>
-          lapseTestPaymentCall(tx, String((await asks(id))[0]?.operation_id)),
+          lapseTestPaymentCall(tx, String((await asks(id)).at(-1)?.operation_id)),
         );
         second = (await appRejection(start(id))).code;
       };
@@ -401,6 +407,15 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect((await items(id)).map((item) => item.status)).toEqual(['OPEN']);
       expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
       expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('the newest request decides: a plain refusal before it does not let a third request through', async () => {
+      const { id } = await lateAnswer(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'), true);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED', 'NOT_APPLIED']);
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect(await asks(id)).toHaveLength(2);
+      expect(await items(id)).toHaveLength(1);
+      expect(fake.scripts.onboardPayee.callCount).toBe(2);
     });
 
     test('a late rejection closes the ask, but nothing new is sent while the item is open', async () => {
