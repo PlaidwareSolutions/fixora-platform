@@ -259,3 +259,34 @@ export async function lapseTestPaymentCall(tx: Transaction, operationId: string)
     [operationId],
   );
 }
+
+/**
+ * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
+ * through the port.
+ * - `STALLED`: the call went out again and its process stopped; its lease has passed.
+ * - `OTHER_REQUEST`: the id was claimed with another request (another fingerprint).
+ * - `ANSWERED_BY_A_READ`: the call was settled from the provider's record, with `reference`.
+ */
+export async function setTestPaymentCall(
+  tx: Transaction,
+  operationId: string,
+  state: 'STALLED' | 'OTHER_REQUEST' | { readonly ANSWERED_BY_A_READ: string },
+): Promise<void> {
+  const [set, values] =
+    state === 'STALLED'
+      ? [
+          "state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, answered_at = NULL, lease_expires_at = clock_timestamp() - interval '1 second'",
+          [],
+        ]
+      : state === 'OTHER_REQUEST'
+        ? ["request_fingerprint = repeat('0', 64)", []]
+        : [
+            "state = 'SUCCEEDED', settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
+            [state.ANSWERED_BY_A_READ],
+          ];
+  const { rowCount } = await tx.query(
+    `UPDATE platform.payment_provider_calls SET ${set} WHERE operation_id = $1`,
+    [operationId, ...values],
+  );
+  if (rowCount !== 1) throw new Error('setTestPaymentCall: no such call');
+}

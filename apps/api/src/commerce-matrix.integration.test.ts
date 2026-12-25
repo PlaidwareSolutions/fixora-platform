@@ -162,7 +162,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -286,7 +286,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
       .data as {
       state: string;
       version: number;
-      intents: { operation_id: string; resolution: string | null }[];
+      intents: { operation_id: string; resolution: string | null; provider_answer: unknown }[];
       reconciliation_items: { id: string; kind: string; status: string; version: number }[];
     };
   async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -697,6 +697,17 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
       path: (s) => `/manage/payments/${s.paymentId}`,
       allow: { who: ['staff', 'staffStale', 'staffPayeeMember'], status: 200 },
     },
+    {
+      // FIX-OPSW-008: the open reconciliation items
+      operationId: 'listReconciliationItems',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => '/manage/reconciliation-items?status=OPEN',
+      allow: { who: ['staff', 'staffStale', 'staffPayeeMember'], status: 200 },
+    },
   ];
 
   const call = (row: Row, s: Seed, kind: Kind) =>
@@ -725,9 +736,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 21 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 22 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(21);
+    expect(ROWS).toHaveLength(22);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -852,6 +863,22 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
       person('payer').principal,
     );
     expect((payerView.data as { state: string }).state).toBe('AUTHORIZATION_PENDING');
+    // FIX-OPSW-008: staff see that the outcome is unknown, and find the item in the open list
+    const unknown = await staffView(s.paymentId);
+    expect(unknown.intents).toEqual([
+      expect.objectContaining({
+        provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+      }),
+    ]);
+    const listed = await get(
+      'listReconciliationItems',
+      '/manage/reconciliation-items?status=OPEN',
+      person('staff').principal,
+    );
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    expect((listed.data as { items: unknown[] }).items).toContainEqual(
+      expect.objectContaining({ payment_id: s.paymentId, kind: 'PROVIDER_OUTCOME_UNKNOWN' }),
+    );
     const before = await fingerprint(s);
     for (const [kind, code] of [
       ['staffOneFactor', 'AUTH_MULTI_FACTOR_REQUIRED'],
@@ -902,6 +929,15 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
     const pending = await staffView(s.paymentId);
     // a read-settled fact needs a person (ADR-0019 PC-5a option B): still pending
     expect(pending.state).toBe('AUTHORIZATION_PENDING');
+    expect(pending.intents).toEqual([
+      expect.objectContaining({
+        provider_answer: {
+          status: 'CONFIRMED',
+          amount: { amount_minor: 12_550, currency: 'USD' },
+          needs_confirmation: true,
+        },
+      }),
+    ]);
     // the staff member who belongs to the payee company may not confirm (non-participant answer)
     const member = await post(
       'reconcilePayment',
