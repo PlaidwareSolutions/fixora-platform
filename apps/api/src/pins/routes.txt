@@ -356,6 +356,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

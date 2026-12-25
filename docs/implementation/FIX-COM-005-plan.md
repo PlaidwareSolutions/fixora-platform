@@ -544,3 +544,26 @@ At the chosen provider no webhook reports a declined capture (`verifier.ts` maps
 Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
 
 **Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.
+
+## A declined refund may be sent again (OD-COM-003-03, 2026-12-24, its own pull request)
+
+Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`); the rule is the Commerce amendment of that date. One migration, one route, one optional response field; no event and no permission.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| F-1 | A new refund, not a second request for the old one | The provider keeps one record for each operation id, so a new id is needed. It is safe only because the first refund is proven declined |
+| F-2 | Proof | `readPaymentCallStanding`: `ownAnswer` is `DECLINED` and `attempts` is 1, and the request is with a person. `attempts` was added to that read |
+| F-3 | Reported as paid | `hasReportedRefund`: any report about the operation id that is not a decline, joined or only echoed, applied or not. Final |
+| F-4 | The whole chain | A second and a third refund may follow. F-2 and F-3 are asked of every refund in the chain, or a late report about the first would not stop the third |
+| F-5 | `FAILED` | Written in the transaction that writes the new refund. The database allows one replacement for each failed refund (`refunds_replaces_key`), within its payment, and lets a failed refund only go back to `REQUESTED` |
+| F-6 | Locks | The declined request, then the payment: the order of a report and of a claim |
+| F-7 | A late report | `countFailedRefundAgain` puts the refund back to `REQUESTED`; no second flag is needed, because F-3 already stops every further try. Several such reports share one open item |
+| F-8 | Before the call | The claim checks the chain again under the payment's lock |
+| F-9 | The published contract | A third value of `status` is a breaking change, and the homeowner app refuses the whole payment on it. So `failed_at`, and only the replacing refund for the payer |
+| F-10 | The payee company | Refused, as when a person confirms a provider's answer. Stricter than `RefundPayment`, which allows it while testing (OD-COM-002-03) |
+
+**Limits.** A report that names no request Fixora knows stays `HELD` and does not stop a retry. Whether a *different* refund may be asked while an earlier one is unclear is G-COM-002-14, built separately. The rule that another staff member must send a refund after a conflict covers this command only.
+
+**Tests:** `refund-retry.integration` (24): the new refund; what still counts; each refusal; two staff members, a second refund, and a report at the same moment; what the database refuses.
+
+**Broken by hand, each caught and restored (19).** Sent more than once; any answer as proof; reports not read, or read only when joined; the chain; open items; the same person after a conflict; no check before the call; the payment not locked there; a paid report that does not count again, is kept under the declined item, or opens an item each time; a failed refund that still counts; the company; the declined item left open; the version not read again; the payer sees both; the new status published; the old refund not named. **Not caught, on their own (3).** In the chain, reading the reports and reading the status each cover for the other; without both, two tests fail. The refusal while a reported dispute waits has no test here: the first refund is already refused then, so the case cannot be set up in order.

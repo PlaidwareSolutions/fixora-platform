@@ -597,6 +597,33 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 (OD-COM-003-03): a staff member sends again a refund the provider declined;
+      // nothing sends one again on its own
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/retry',
+      operationId: 'retryDeclinedRefund',
+      replay: 'advance',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.retryDeclinedRefund(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
       method: 'POST',
       path: '/manage/payments/:paymentId/reconcile',
       operationId: 'reconcilePayment',

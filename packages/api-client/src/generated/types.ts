@@ -2941,6 +2941,12 @@ export type RefundPaymentRequest = {
   readonly reason: string;
 };
 
+/** A declined refund sent again (FIX-COM-005): the version read and a reason recorded in the audit. No amount: it is the declined refund's, read by the server. */
+export type RetryDeclinedRefundRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
@@ -3045,6 +3051,7 @@ export type RefundResponse = {
   readonly status: "REQUESTED" | "COMPLETED";
   readonly requested_at: string;
   readonly completed_at: string | null;
+  readonly failed_at?: string;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -5931,6 +5938,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: RefundPaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly retryDeclinedRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: RetryDeclinedRefundRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getPayoutAsStaff: {

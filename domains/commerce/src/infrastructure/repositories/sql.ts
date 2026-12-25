@@ -54,6 +54,9 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'processing_fees_capture_key',
   'refunds_pkey',
   'refunds_completed_fixed',
+  // FIX-COM-005: a failed refund replaced twice, or completed in one step
+  'refunds_replaces_key',
+  'refunds_failed_fixed',
   'refunds_provider_reference_fixed',
   'disputes_pkey',
   'disputes_provider_reference_key',
