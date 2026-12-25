@@ -52,11 +52,11 @@ No ADR: no technology, deployable, vendor or boundary change; the read is Commer
 | Criterion | Test |
 | --- | --- |
 | The company's own payouts, every state, with amounts; none recorded is an empty list | `domains/commerce` `contractor-payouts.integration.test.ts` (payouts seeded through the repositories in every state, newest first, the bound and `has_more`) |
-| Another company's payouts never listed; only the named fields | the same suite (a payout to another company is absent; exact keys at every level) and `apps/api` `api.contract.test.ts` |
+| Another company's payouts never listed; only the named fields | the same suite (a payout to another company is absent; exact keys at every level). `api.contract.test.ts` compares routes, not response fields (corrected 2026-12-24) |
 | Who may read: the company's administrator only | `apps/api` `contractor-payouts.integration.test.ts` (real migrations, Authorizer, seeds: the administrator 200; a technician of the company, another company's administrator, an unknown company, a homeowner and staff 403); `commerce-matrix` row; `authorization-matrix` pin |
 | Screen: words, amounts, empty, stale shown as stale with export withdrawn, no payout action | `apps/contractor` `lib/payouts.test.ts`, `components/payouts.test.tsx`, `source-scan.test.ts`, `org-context.test.ts`, `reporting.test.ts` |
 | CSV: exactly the shown rows, injection guard, quoting | `lib/payouts.test.ts` (`payoutsCsv`, `csvCell`) |
-| Browser | `con-010-payouts-states.spec.ts` (mocked, contract-checked: every state, empty, a failed re-read made stale and export withdrawn, refusal, export file content and injection guard, 360 px, axe) and `con-010-payouts.spec.ts` (unmocked: the administrator sees "No payout recorded yet", a technician-role member is refused) |
+| Browser | `con-010-payouts-states.spec.ts` (mocked, contract-checked: every state, empty, a failed re-read made stale and export withdrawn, refusal, export file content and quoting, 360 px, axe; the injection guard is covered by the unit test only) and `con-010-payouts.spec.ts` (unmocked: the administrator sees "No payout recorded yet", a technician-role member is refused) |
 
 ## 4. Register
 
@@ -137,8 +137,8 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 | Box of the requirement | Code | Tests |
 | --- | --- | --- |
 | 1. Own payouts, every state, amounts, newest first, bounded, empty | `queries/contractor-payouts.ts`, `PAYOUTS_OF_PAYEE_SQL` in `payout-repository.ts` | Commerce `contractor-payouts.integration.test.ts` (every state, 100 and `has_more`, none); `payout-reads.integration.test.ts` (a payout the system created) |
-| 2. Never another company's; only the named fields | the payee filter in that SQL; `ContractorPayoutsResponse` in `openapi.yaml` | the same two suites; `api.contract.test.ts` |
-| 3. The administrator only | migration `0129`; the route's `contractor.payout-report.read` | `apps/api` `contractor-payouts.integration.test.ts`; `commerce-matrix` and `authorization-matrix` |
+| 2. Never another company's; only the named fields | the payee filter in that SQL; `ContractorPayoutsResponse` in `openapi.yaml` | the same two suites (exact keys) |
+| 3. The administrator only | migration `0129`; the route's `contractor.payout-report.read` | `apps/api` `contractor-payouts.integration.test.ts`; `commerce-matrix` and `authorization-matrix`; the homeowner's refusal is in `commerce-matrix` |
 | 4. Words, amounts, empty, "Not current" without export, no payout action | `apps/contractor` `lib/payouts.ts`, `components/payouts.tsx` | `lib/payouts.test.ts`, `components/payouts.test.tsx`, `source-scan.test.ts` |
 | 5. The CSV: the rows shown, quoted, guarded | `csvCell`, `payoutsCsv` | `lib/payouts.test.ts`; the file itself in `con-010-payouts-states.spec.ts` |
 | 6. Browser proof | | `con-010-payouts-states.spec.ts` (mocked), `con-010-payouts.spec.ts` (unmocked) |
