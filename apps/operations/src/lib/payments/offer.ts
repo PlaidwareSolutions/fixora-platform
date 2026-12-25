@@ -103,6 +103,13 @@ export function waitsForAsker(payout: StaffPayoutResponse): boolean {
   );
 }
 
+/**
+ * Whether an item Fixora opened for a step it could not finish is about a payout. The payment's view does
+ * not say so: such an item belongs to a request of the payment, or to one of its payouts.
+ */
+export const isAboutPayout = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
+  !payment.intents.some((intent) => intent.reconciliation_item_id === item.id);
+
 /** Whether an item can be closed: open, and no request of this payment behind it is still open. */
 export const canClose = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
   item.status === 'OPEN' &&

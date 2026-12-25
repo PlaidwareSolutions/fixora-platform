@@ -3,8 +3,8 @@
 --
 -- What the provider's own record showed when a staff member asked about a refund whose request
 -- Fixora had already closed without a result (ADR-0019 PC-5, second amendment of 2026-12-24; plan
--- docs/implementation/FIX-COM-005-plan.md). Expand only: one new table; no row is changed. Only SQL
--- valid on PostgreSQL 16 and 18.
+-- docs/implementation/FIX-COM-005-plan.md). Expand only: one new table and
+-- two new columns; no row is changed. Only SQL valid on PostgreSQL 16 and 18.
 --
 -- Kept apart from platform.payment_provider_calls on purpose: the call's row keeps the provider's
 -- first answer. One row per completed read; the row whose read STARTED last is the latest answer.
@@ -54,5 +54,14 @@ CREATE TRIGGER payment_closed_call_reads_append_only
 CREATE TRIGGER payment_closed_call_reads_no_truncate
   BEFORE TRUNCATE ON platform.payment_closed_call_reads
   FOR EACH STATEMENT EXECUTE FUNCTION platform.payment_closed_call_reads_append_only();
+
+-- The amount the provider's own answer named (G-COM-005-13). When the call was settled before its answer
+-- came, the call's record does not show it, so nobody could see that the answer said another amount than
+-- a later read. Empty for an answer without an amount and for those saved before this column.
+ALTER TABLE platform.payment_call_answers
+  ADD COLUMN amount_minor bigint CONSTRAINT payment_call_answers_amount_check CHECK (amount_minor >= 0),
+  ADD COLUMN currency text CONSTRAINT payment_call_answers_currency_check CHECK (currency ~ '^[A-Z]{3}$'),
+  ADD CONSTRAINT payment_call_answers_amount_shape_check
+    CHECK ((amount_minor IS NULL) = (currency IS NULL));
 
 COMMENT ON TABLE platform.payment_closed_call_reads IS 'CONFIDENTIAL: what the payment provider showed when a staff member asked about a refund whose request was closed without a result (ADR-0019 PC-5, second amendment 2026-12-24): the call, the finding, the provider reference and its times. No amount or person. Written only by @fixora/platform-payments; append only.';

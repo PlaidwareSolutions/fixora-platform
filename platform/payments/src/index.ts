@@ -123,8 +123,13 @@ export type {
 } from './webhook-facts.js';
 export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
 export type { ClosedCallFinding, ClosedCallRead, ClosedCallReadOutcome } from './closed-calls.js';
-export { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
-export type { UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
+export {
+  listOwnAnswers,
+  listUncomparedAnswers,
+  markAnswerCompared,
+  readUncomparedAnswer,
+} from './call-answers.js';
+export type { OwnAnswer, UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
 export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 export type {
   SilentPayoutFinding,

@@ -2558,15 +2558,18 @@ export type MatchCandidatesResponse = {
 
 /** Requests that automation could not place, oldest first. */
 export type DispatchExceptionsResponse = {
-  readonly exceptions: ReadonlyArray<{
-    readonly service_request_id: string;
-    readonly state: string;
-    readonly state_changed_at: string;
-    readonly trade_code: string;
-    readonly postal_code: string | null;
-    readonly reason: string | null;
-    readonly version: number;
-  }>;
+  readonly exceptions: readonly DispatchRequestResponse[];
+};
+
+/** One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest. */
+export type DispatchRequestResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly reason: string | null;
+  readonly version: number;
 };
 
 /** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
@@ -2968,6 +2971,21 @@ export type ReconcilePayoutRequest = {
   readonly provider_read_id?: string;
 };
 
+/** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
+export type CheckCaptureAgainRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference. */
+export type CheckCaptureAgainResponse = {
+  readonly payment: PaymentResponse;
+  readonly request: {
+    readonly payment_capture_id: string;
+    readonly status: "WAITING";
+  };
+};
+
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
 export type ResolveReconciliationItemRequest = {
   readonly expected_version: number;
@@ -3114,7 +3132,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3128,6 +3146,7 @@ export type StaffPayoutResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
+  readonly unmatched_dispute_open: boolean;
 };
 
 /** The newest payment of a work order the caller's request created, or null. */
@@ -5876,6 +5895,12 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly checkCaptureAgain: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaptureAgainRequest;
+    readonly data: CheckCaptureAgainResponse;
+  };
   readonly retryDeclinedCapture: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -6133,6 +6158,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
+  };
+  readonly getDispatchRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DispatchRequestResponse;
   };
   readonly assignTechnician: {
     readonly params: { readonly requestId: string; };

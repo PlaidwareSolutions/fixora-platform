@@ -14,6 +14,7 @@ import {
   axe,
   expectConsoleErrors,
   signInWithEmailCode,
+  signOut,
   stub,
   test,
 } from '../fixtures';
@@ -426,7 +427,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
       stubs.handler = own.handler;
       stubs.me = analyticsMe(['policy-version.read', 'analytics.read', key]);
       await settled(page, READ_ONE);
-      await page.context().clearCookies();
+      await signOut(page);
       await page.goto(HOME);
       await signInWithEmailCode(page);
       await homeReady(page, 'CURRENT');
@@ -439,7 +440,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     stubs.handler = analytics.handler;
     stubs.me = ANALYTICS_READER_ME;
     await settled(page, READ_ONE);
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto(HOME);
     await signInWithEmailCode(page);
     await homeReady(page, 'NONE');
@@ -461,7 +462,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     const refused = new AnalyticsStub();
     stubs.handler = refused.handler;
     stubs.me = NO_ANALYTICS_ME;
-    await page.context().clearCookies();
+    await signOut(page);
     for (const path of [HOME, `${HOME}/SAFETY_ESCALATIONS`]) {
       await page.goto(path);
       if (path === HOME) await signInWithEmailCode(page);

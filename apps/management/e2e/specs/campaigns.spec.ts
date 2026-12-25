@@ -17,6 +17,7 @@ import {
   axe,
   expectConsoleErrors,
   signInWithEmailCode,
+  signOut,
   stub,
   test,
 } from '../fixtures';
@@ -85,7 +86,7 @@ async function switchPerson(
   await settled(page, button);
   campaigns.actor = userId;
   stubs.me = campaignsMe(userId);
-  await page.context().clearCookies();
+  await signOut(page);
   await page.goto(path);
   await signInWithEmailCode(page);
 }
@@ -455,7 +456,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     // the screen believes another person is signed in; the server knows it is the validator
     await settled(page, READ_ONE);
     stubs.me = campaignsMe(ADMIN_B);
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto(DETAIL);
     await signInWithEmailCode(page);
     await oneReady(page, 'Autumn heating check', 'VALIDATED');
@@ -481,7 +482,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     stubs.handler = second.handler;
     stubs.me = campaignsMe(ME_ID);
     await settled(page, READ_ONE);
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto(DETAIL);
     await signInWithEmailCode(page);
     await validated(page, second);
@@ -638,7 +639,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     stubs.handler = refused.handler;
     stubs.me = NO_CAMPAIGNS_ME;
     await settled(page, READ_ONE);
-    await page.context().clearCookies();
+    await signOut(page);
     for (const path of [LIST, DETAIL]) {
       await page.goto(path);
       if (path === LIST) await signInWithEmailCode(page);
