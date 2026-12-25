@@ -82,6 +82,7 @@ import {
   QUEUE_NAMES,
   type QueueConnection,
   createBullmqEventPublisher,
+  createFinishedJobCleaner,
   createQueueConnection,
 } from '@fixora/platform-queues';
 import { type TestQueueHarness, createTestQueueHarness } from '@fixora/platform-queues/testing';
@@ -896,6 +897,18 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
           }),
         ));
       } while (deleted === 500);
+    }
+    // G-PROD-005-1: the queues are quiet now; the worker's clean-up, for every job that has finished
+    const finishedJobs = createFinishedJobCleaner({
+      connection: h().connection,
+      environment: 'development',
+      logger,
+      prefix: h().harness.prefix,
+    });
+    try {
+      await finishedJobs.clean(1, new AbortController().signal);
+    } finally {
+      await finishedJobs.close();
     }
     expect(await found(me)).toEqual(expected((entry) => !('expires' in entry)));
   });

@@ -48,6 +48,11 @@ was not yet published: every event stays in `platform.outbox_events` in PostgreS
 3. **Redis must be recreated or flushed:** **[owner]** (`postgresql-restore.md`, "Redis: rebuilt,
    never restored"). Redis is never restored from a backup.
 
+4. **Redis or the worker was away for more than a day:** check that `finished-job-cleanup` succeeded
+   after the return (`scheduled job finished` in the worker's logs, `outcome` `succeeded`; it runs at
+   start and every hour). It removes finished jobs before they are 30 days old (G-PROD-005-1), and while
+   either is away nothing is removed.
+
 ## Verification
 
 - The worker's `/health/ready` reports `redis` at `pass`; `outbox dispatch` lines resume.

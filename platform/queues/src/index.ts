@@ -12,7 +12,7 @@
  * in-memory store for tests lives on `@fixora/platform-queues/testing`. Since FIX-EVT-003 the package
  * also holds the BullMQ topology: the four queue names, the `fixora:{environment}:queue` prefix, the
  * connection BullMQ requires and the event publisher the outbox dispatcher uses; since FIX-OBS-003 it
- * also reads the depth of the approved queues.
+ * also reads the depth of the approved queues; since G-PROD-005-1 it removes old finished jobs.
  */
 export { createCache } from './cache.js';
 export type { Cache, CacheOptions } from './cache.js';
@@ -51,6 +51,14 @@ export type {
   QueueDepthReaderOptions,
   QueueJobState,
 } from './depth.js';
+export { createFinishedJobCleaner } from './finished-jobs.js';
+export type {
+  FinishedJobCleaner,
+  FinishedJobCleanerOptions,
+  FinishedJobQueue,
+  FinishedJobQueueFactory,
+  FinishedJobState,
+} from './finished-jobs.js';
 export { createRedisStore } from './ioredis-store.js';
 export type { CreateRedisStoreOptions } from './ioredis-store.js';
 export {
