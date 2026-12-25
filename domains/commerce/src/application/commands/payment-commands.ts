@@ -19,7 +19,6 @@ import { type TransitionRecord, precondition } from '../../domain/state-machines
 import {
   latestHold,
   retryDeclinedCapture,
-  prepareAuthorizationAdjustment,
   preparePayment,
   prepareRefund,
   requestAuthorization,
@@ -33,6 +32,7 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { prepareHoldRaise } from './hold-raise.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -283,24 +283,18 @@ export async function adjustAuthorizationCommand(
     requireProviders(runtime);
     const payment = await loadPayment(runtime, tx, paymentId);
     requirePayerActor(payment, actor);
-    const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
-    const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
-    requireExpectedVersion(payment.version, input.expectedVersion);
-    const asked = prepareAuthorizationAdjustment(payment, {
-      actor: personOf(actor),
-      authorizations,
-      approvedPrice: price,
+    const asked = await prepareHoldRaise(runtime, tx, {
+      payment,
+      actor,
+      expectedVersion: input.expectedVersion,
     });
-    await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
-    const held = latestHold(authorizations);
-    if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: name,
       amount: asked.hold.amount,
       scopeVersionId: asked.hold.scopeVersionId,
-      paymentAuthorizationId: held.id,
+      paymentAuthorizationId: asked.held.id,
       askedByUserId: actor.userId,
     });
     await auditPayment(runtime, tx, {

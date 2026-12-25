@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { OPERATIONS } from '@fixora/api-client';
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectAccessible, record, stored } from '../baseline-checks';
@@ -12,6 +16,7 @@ import {
   skillId,
   staffBlock,
   stubTrade,
+  stubWindow,
   technician,
   technicianId,
 } from '../credential-stub';
@@ -35,6 +40,44 @@ async function enter(page: Page, cs: CredentialStub, path: string, me: MeAnswer 
   await page.goto(path);
   await signInWithEmailCode(page);
   return stubs;
+}
+
+/** Runbook operations of this part that belong to other apps (the plan, P2-1). */
+const ELSEWHERE = new Set([
+  // the technician's own steps, on the technician app
+  'createTechnicianProfile',
+  'submitTechnicianProfile',
+  'getMyTechnician',
+  'listClaimableTechnicians',
+  'getMyAvailability',
+  'setMyAvailability',
+  // trades, skills and policies, on the Management app
+  'createTrade',
+  'createSkill',
+  'createPolicyVersion',
+  'validatePolicyVersion',
+  'approvePolicyVersion',
+  'activatePolicyVersion',
+  'retirePolicyVersion',
+]);
+
+/** Every operation the runbook names from Onboarding up to Dispatch, but for those of other apps. */
+function staffLegs(): string[] {
+  const file = join(import.meta.dirname, '../../../../docs/runbooks/staff-script.md');
+  const runbook = readFileSync(file, 'utf8');
+  const from = runbook.indexOf('**Onboarding (FIX-VS-003');
+  const to = runbook.indexOf('**Dispatch (FIX-VS-004');
+  expect(from).toBeGreaterThan(0);
+  expect(to).toBeGreaterThan(from);
+  const named = [...runbook.slice(from, to).matchAll(/`([a-zA-Z]+)`/g)].map((m) => m[1] ?? '');
+  return [...new Set(named)].filter((name) => name in OPERATIONS && !ELSEWHERE.has(name));
+}
+
+/** Whether the stub received a call of the operation, by its method and path in the contract. */
+function received(cs: CredentialStub, name: string): boolean {
+  const { method, path } = OPERATIONS[name as keyof typeof OPERATIONS];
+  const pattern = path.replace(/\{[^}]+\}/g, '[^/]+');
+  return cs.requestsTo(new RegExp(`^${method} ${pattern}$`)).length > 0;
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -131,6 +174,15 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   await confirm(page, 'approve');
   await done(page).toContainText('approved');
 
+  // the times the technician can work, for a technician who cannot set them
+  await expect(page.getByTestId('availability-none')).toContainText('offered no job');
+  await page.getByLabel('New time: start (UTC)').fill('2026-12-28T15:00');
+  await page.getByLabel('New time: end (UTC)').fill('2026-12-28T23:00');
+  await page.getByRole('button', { name: 'Add the time to the list' }).click();
+  await confirm(page, 'availability');
+  await done(page).toContainText('times are changed');
+  await expect(page.getByTestId('availability-now')).toContainText('2026-12-28 15:00 UTC to');
+
   // a staff block, then its clear
   await page.getByLabel(/^Your reason for blocking the technician/).fill(REASON);
   await confirm(page, 'place-block-technician');
@@ -161,12 +213,19 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
     skill_ids: [skillId(1)],
     reason_code: 'PILOT_TRADE_ONBOARDING',
   });
+  expect(cs.requestsTo(/^POST .*\/availability$/).map((r) => r.body)).toEqual([
+    { expected_version: 10, windows: [stubWindow(28)] },
+  ]);
   expect(posts.find((r) => r.path.endsWith('/eligibility-blocks'))?.body).toEqual({
     subject_type: 'technician',
     subject_id: technicianId(1),
     reason: REASON,
   });
   expect(new Set(posts.map((r) => r.key)).size).toBe(posts.length);
+  // the whole runbook: a leg added there fails here until this journey takes it on the screen
+  const legs = staffLegs();
+  expect(legs.length).toBeGreaterThanOrEqual(18);
+  expect(legs.filter((leg) => !received(cs, leg))).toEqual([]);
   expect(cs.violations).toEqual([]);
 });
 
@@ -389,6 +448,121 @@ test('skills: a change made meanwhile by someone else is kept, and a person of t
   const sent = cs.requestsTo(/^POST .*\/skills$/).map((r) => r.body as Record<string, unknown>);
   expect(sent.map((body) => body.expected_version)).toEqual([3, 4, 4]);
   expect(cs.violations).toEqual([]);
+});
+
+test('availability: nothing is sent until Confirm, a typed time is not lost, and what the technician changed meanwhile is kept', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  const odd = { starts_at: '2026-12-27T15:00:30.000Z', ends_at: '2026-12-27T23:00:00.000Z' };
+  cs.availability.set(technicianId(1), [odd, stubWindow(28)]);
+  await enter(page, cs, workbench(1));
+  const form = panel(page, 'availability');
+  const review = form.getByRole('button', { name: 'Review and confirm' });
+  await expect(review).toBeDisabled();
+  await form.getByRole('checkbox', { name: /2026-12-28 15:00/ }).uncheck();
+  await expect(review).toBeEnabled();
+  // a time that is typed but not in the list holds the confirmation back
+  await page.getByLabel('New time: start (UTC)').fill('2026-12-30T15:00');
+  await expect(review).toBeDisabled();
+  await page.getByLabel('New time: end (UTC)').fill('2026-12-30T14:00');
+  await expect(form.getByText('The end must be after the start.')).toBeVisible();
+  const add = form.getByRole('button', { name: 'Add the time to the list' });
+  await expect(add).toBeDisabled();
+  await page.getByLabel('New time: end (UTC)').fill('2026-12-30T23:00');
+  await add.click();
+  await review.click();
+  await expect(page.getByTestId('availability-statement')).toContainText(
+    'Added: 2026-12-30 15:00 UTC to 2026-12-30 23:00 UTC. Taken away: 2026-12-28 15:00 UTC',
+  );
+  await expectAccessible(page, 'the times to confirm');
+  expect(cs.requestsTo(/^POST /)).toHaveLength(0);
+
+  // the technician adds a time after this page read the list
+  const row = cs.find(technicianId(1));
+  if (row !== undefined) row.version = 4;
+  cs.availability.set(technicianId(1), [odd, stubWindow(28), stubWindow(29)]);
+  await form.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
+  await expect(form.getByRole('checkbox', { name: /2026-12-29 15:00/ })).toBeChecked();
+  expect(cs.requestsTo(/^POST /)).toHaveLength(1);
+  await confirm(page, 'availability');
+  await done(page).toContainText('times are changed');
+  // the time with seconds goes back exactly as it came
+  expect(cs.availability.get(technicianId(1))).toEqual([odd, stubWindow(29), stubWindow(30)]);
+  const sent = cs.requestsTo(/^POST /).map((r) => r.body as Record<string, unknown>);
+  expect(sent.map((body) => body.expected_version)).toEqual([3, 4]);
+  expect(cs.violations).toEqual([]);
+});
+
+test('availability: a staff member of the same company is refused in words, and nothing changes', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  cs.availability.set(technicianId(1), [stubWindow(28)]);
+  cs.sameCompany = true;
+  await enter(page, cs, workbench(1));
+  await panel(page, 'availability').getByRole('checkbox').uncheck();
+  await confirm(page, 'availability');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'self_approval');
+  expect(cs.availability.get(technicianId(1))).toEqual([stubWindow(28)]);
+  // what was changed stays on the screen
+  await expect(panel(page, 'availability').getByRole('checkbox')).not.toBeChecked();
+});
+
+test('availability: without the key the times are shown and cannot be changed', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  cs.availability.set(technicianId(1), [stubWindow(28)]);
+  const me = structuredClone(ONBOARDING_ME) as { body: { data: { permissions: string[] } } };
+  me.body.data.permissions = me.body.data.permissions.filter(
+    (key) => key !== 'technician.availability.override',
+  );
+  await enter(page, cs, workbench(1), me as unknown as MeAnswer);
+  await expect(page.getByTestId('availability-now')).toContainText('2026-12-28 15:00 UTC');
+  await expect(panel(page, 'availability')).toHaveCount(0);
+});
+
+test('availability: an old sign-in, if the server asks for a new one, keeps what was changed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  // the server asks for no recent sign-in here today; if it does, the screen shows it like the others
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  cs.availability.set(technicianId(1), [stubWindow(28)]);
+  const stubs = await enter(page, cs, workbench(1));
+  let old = true;
+  stubs.handler = (request) =>
+    old && request.method === 'POST' && request.path.endsWith('/availability')
+      ? {
+          status: 401,
+          body: {
+            error: {
+              code: 'AUTH_RECENT_SIGN_IN_REQUIRED',
+              message: 'x',
+              retryable: false,
+              details: {},
+            },
+          },
+        }
+      : cs.handler(request);
+  await panel(page, 'availability').getByRole('checkbox').uncheck();
+  await confirm(page, 'availability');
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  expect(cs.availability.get(technicianId(1))).toHaveLength(1);
+  old = false;
+  await signInWithEmailCode(page);
+  await expect(panel(page, 'availability').getByRole('checkbox')).not.toBeChecked();
+  await confirm(page, 'availability');
+  await expect(page.getByTestId('availability-none')).toBeVisible();
+  expect(cs.availability.get(technicianId(1))).toEqual([]);
 });
 
 test('the case link: opened once, then the working case is the link', async ({ page }) => {

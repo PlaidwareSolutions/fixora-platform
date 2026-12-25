@@ -98,6 +98,30 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     ).toBe('AUTHORIZED');
   });
 
+  it('H-5: the raise is passed on with the version of the same read; an unknown word is unreadable', async () => {
+    const reads = (raise: unknown) =>
+      fake({
+        getServiceRequest: request('ASSIGNED'),
+        listWorkOrdersForServiceRequest: list,
+        getPaymentStatus: statusBody({ state: 'AUTHORIZED', raise }),
+        getCurrentScope: scopeBody(),
+        // the payment moved between the two reads: its version is not the raise's
+        getPayment: { ...paymentBody({ state: 'AUTHORIZED', holds: [18550] }), version: 3 },
+      }).api;
+    const one = await loadServicePayment(reads('NEEDED'), REQUEST, C);
+    expect(
+      one !== 'pending' && one.ok && one.data.kind === 'payment' ? one.data.raise : null,
+    ).toEqual({ standing: 'NEEDED', paymentId: PAY, version: 2 });
+    const none = await loadServicePayment(reads(null), REQUEST, C);
+    expect(none !== 'pending' && none.ok && none.data.kind === 'payment' && none.data.raise).toBe(
+      null,
+    );
+    for (const raise of ['RAISED', 1, {}]) {
+      const two = await loadServicePayment(reads(raise), REQUEST, C);
+      expect(two !== 'pending' && two.ok ? two.data.kind : '').toBe('unreadable');
+    }
+  });
+
   it('AC-4: a 403 on the status (not the payer) ends the read as the refusal: no scope, no payment read', async () => {
     const { api, calls } = fake(
       { getServiceRequest: request('SCHEDULED'), listWorkOrdersForServiceRequest: list },

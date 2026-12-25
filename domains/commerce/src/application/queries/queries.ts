@@ -1,6 +1,7 @@
 import { AppError } from '@fixora/platform-errors';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import { holdRaiseOf } from '../commands/hold-raise.js';
 import {
   type CommerceRuntime,
   approvedScopeOf,
@@ -94,6 +95,11 @@ export async function getPaymentStatus(
               state: newest.state,
               version: newest.version,
               state_changed_at: newest.stateChangedAt.toISOString(),
+              // FIX-HO-013 H-5: the rules of `AdjustAuthorization`, as a statement
+              hold_raise: await holdRaiseOf(runtime, tx, {
+                payment: newest,
+                actor: { type: 'user', userId: viewer.userId },
+              }),
             }),
     });
   });
