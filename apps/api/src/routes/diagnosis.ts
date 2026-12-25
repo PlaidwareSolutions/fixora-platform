@@ -306,12 +306,24 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
   const caseId = (request: ApiRequest): string =>
     pathId(request, 'diagnosticId', 'diagnostic_case_id');
 
+  let labelReadsRunning = 0;
+  /** One bound for both label routes: each read holds its photo in this process's memory (D-9). */
+  const enterLabelRead = (maxReadsAtOnce: number) => () => {
+    if (labelReadsRunning >= maxReadsAtOnce) {
+      throw new AppError(error('DIAGNOSIS_LABEL_CHECK_UNAVAILABLE'));
+    }
+    labelReadsRunning += 1;
+    return () => {
+      labelReadsRunning -= 1;
+    };
+  };
+
   /**
    * FIX-DIAG-013 (A-55): one label photo in the body, a proposal out. The relation, the consent and
    * the availability are checked before the body is read and again before the photo is used. Not
    * idempotent by replay (O-3): the key refuses a second read while the first is running. Where a
    * reader is composed the route has its own body limit and is counted, so no composition can pay
-   * for reads without a rate limit; where none is, no body is ever read.
+   * for reads without a rate limit, and only so many run at once; where none is, no body is ever read.
    */
   function labelRoute(input: {
     readonly path: string;
@@ -339,6 +351,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             bodyLimitBytes: Math.ceil(composed.maxPhotoBytes / 3) * 4 + LABEL_BODY_OVERHEAD_BYTES,
             rateLimit: { bucket: LABEL_READ_BUCKET },
             outsideCallTimeoutMs: composed.timeoutMs,
+            admission: enterLabelRead(composed.maxReadsAtOnce),
           }),
       access: input.access,
       errors: [
@@ -858,6 +871,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       handle: async (request) =>
         ok(
           await queries.listAiRollouts({
+            purpose: request.query.get('purpose'),
             limit: request.query.get('limit'),
             after: request.query.get('after'),
           }),

@@ -685,17 +685,21 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     );
     await expect(cost.locator('tbody th')).toHaveText([
       'Recorded cost',
+      'Of that, reading equipment labels',
       'Monthly ceiling',
       'Provider answers recorded',
       'Of those, with no price',
+      'Label photos sent with no recorded answer, counted at the most each can cost',
       'Units the provider read',
       'Units the provider wrote',
     ]);
     await expect(cost.locator('tbody td')).toHaveText([
       '$12.345678',
+      '$0.345678',
       '$50.00',
       '320',
       '0',
+      '3',
       '812345',
       '94321',
     ]);
