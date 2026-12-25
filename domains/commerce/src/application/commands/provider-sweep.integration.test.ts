@@ -460,9 +460,9 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     expect(
       await deliver(eventId, {
         subject: 'CAPTURE',
-        outcome: 'CONFIRMED',
+        outcome: 'DECLINED',
         providerReference: 'ch_1',
-        amount: job.price,
+        amount: null,
         operationId,
       }),
     ).toMatchObject({ disposition: 'KEPT', reconciliationItemId: items[0]?.id });
