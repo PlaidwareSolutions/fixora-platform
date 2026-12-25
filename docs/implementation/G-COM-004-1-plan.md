@@ -54,10 +54,10 @@ Step 3 is deployed after step 1 is live, and every screen that reads the payment
 
 Step 2 has two migrations, not one. The coordinator accepted the second before it was built; the author of this plan has no conflict with it for step 3.
 
-- **`0151_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
-- **`0152_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
+- **`0153_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
+- **`0154_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
 
-Both only widen: longer lists and one nullable column. The numbers follow `main` at the time of the build. Pull requests #770 (0151) and G-COM-005-9 (0152 then) merge first, so these two become 0153 and 0154 just before their merge.
+Both only widen: longer lists and one nullable column. They come after 0151 (#770) and 0152 (G-COM-005-9, #814), so #814 merges first.
 
 ### Step 2 as built
 
@@ -70,7 +70,7 @@ Both only widen: longer lists and one nullable column. The numbers follow `main`
 | `true` | The hold had ended before the call, or a read shows that it expired |
 | `null` | A read shows that it ended, but not how |
 
-- **A hold that expires without a release** is reported with no key of Fixora's. It never joins a call of Fixora's. The report is kept, and the sweep marks it as waiting for a person (`STILL_HELD`). Nothing moves. The rule for it is still open (G-COM-006-1).
+- **A hold that expires without a release** is reported with no key of Fixora's. It never joins a call of Fixora's. The report is kept, and after its margin the sweep opens an `UNMATCHED_AUTHORIZATION` item for a person. Nothing moves. The rule for it is still open (G-COM-006-1).
 - **A hold already charged** is answered `DECLINED`.
 - **An unclear answer** is settled only by a read of the hold or by the report with the release's key, and both need a person (PC-5a). The read needs the account and the hold's reference as its scope.
 - **Nothing calls the operation yet.** Step 3 does.
@@ -79,7 +79,7 @@ Both only widen: longer lists and one nullable column. The numbers follow `main`
 
 | Order | What | Why |
 | --- | --- | --- |
-| 1 | Migrations 0151 and 0152 | The new code reads the new column on every payment call |
+| 1 | Migrations 0153 and 0154 | The new code reads the new column on every payment call |
 | 2 | `fixora-worker` of step 2 | An older worker cannot read the new subject. Its sweep fails on the report and marks it as waiting for a person (`SWEEP_FAILED`) for good: a later worker does not take it up |
 | 3 | `fixora-api` of step 2 | It holds both the Stripe mapping and the code that stores the report, so neither is live without the other |
 | 4 | The Stripe endpoint is subscribed to `payment_intent.canceled` | Only now do reports arrive |

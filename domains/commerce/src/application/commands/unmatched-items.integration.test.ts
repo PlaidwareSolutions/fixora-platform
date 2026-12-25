@@ -175,6 +175,7 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     ['row 2', 'CAPTURE', 'UNMATCHED_CAPTURE'],
     ['row 2', 'AUTHORIZATION', 'UNMATCHED_AUTHORIZATION'],
     ['row 2', 'AUTHORIZATION_ADJUSTMENT', 'UNMATCHED_AUTHORIZATION'],
+    ['G-COM-004-1', 'AUTHORIZATION_RELEASE', 'UNMATCHED_AUTHORIZATION'],
     ['row 3', 'PAYOUT_RELEASE', 'UNMATCHED_PAYOUT'],
     ['row 3', 'PAYOUT_PAID', 'UNMATCHED_PAYOUT'],
   ] as const)(
