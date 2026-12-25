@@ -52,6 +52,7 @@ The block must let a new hold through while the first one's `PROVIDER_NOT_APPLIE
 - **More than two are possible, but only after staff looked (D-9).** Without this limit it was one more hold for each further try. Closing the items says "I looked at the provider"; nothing checks it. The part-owner accepted two holds; the limit is the recommended option, taken under their standing instruction of 2026-12-24, not a separate answer. Test money only.
 - **The page of the ended payment still says "You can try again with a card".** The refusal comes only when the homeowner tries.
 - **OD-RISK-011-01 stays open:** how many failed tries count as a fraud signal is a different question.
+- **A hold that two overlapping steps sent twice, both "not taken",** ends its payment here. The block of G-COM-002-14 is stricter: there the next card entry waits until staff close the item, because the second answer says nothing about the first attempt. Its rule holds once both are on `main`. Rare.
 - **A report that came before the answer** leaves the payment stuck with a person, as today.
 - **A never-sent request that a staff member looks at in its first ten minutes** gets an item then, and the sweep no longer reaches it. It stays with a person.
 - **Payments already stuck** before this change are not repaired.
