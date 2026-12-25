@@ -22,16 +22,20 @@ import {
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
 import type { PaymentFactSubject } from './ports.js';
+import { rejoinPaymentFact } from './reads.js';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
   recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
+  verifiedPaymentWebhook,
 } from './testing.js';
 import {
   type RecordedWebhookFact,
   heldOperationIdOf,
+  readPaymentWebhook,
   restoreRecordedWebhookFact,
   settleFromRecordedEvent,
 } from './webhook-facts.js';
@@ -134,6 +138,7 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     amount: USD(500n),
     occurredAt: EVENT_TIME,
     echoedOperationId: null,
+    namedRequest: null,
     dispute: null,
     ...over,
   });
@@ -206,6 +211,81 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     );
     expect(fact?.ask).toEqual({ kind: 'HELD' });
     expect(fact === null ? 'x' : heldOperationIdOf(fact)).toBeNull();
+  });
+
+  test('G-COM-002-20: what a payout names in its own data never joins it, and stops a join it disagrees with, now and later', async () => {
+    const fake = createScriptedPaymentProvider();
+    const operationId = randomUUID();
+    const reference = `po_${operationId.slice(0, 8)}`;
+    const paid = async (
+      over: { named?: string; operationId?: string; providerReference?: string },
+      eventId = `evt_${randomUUID()}`,
+    ) => {
+      const verified = await verifiedPaymentWebhook(
+        eventId,
+        paymentWebhookData({
+          subject: 'PAYOUT_PAID',
+          outcome: 'CONFIRMED',
+          providerReference: over.providerReference ?? reference,
+          amount: USD(500n),
+          occurredAt: EVENT_TIME,
+          ...(over.operationId === undefined ? {} : { operationId: over.operationId }),
+          ...(over.named === undefined
+            ? {}
+            : { named: { request: over.named, account: 'acct_1' } }),
+        }),
+      );
+      return db().transaction((tx) => readPaymentWebhook(tx, verified, 'scripted'));
+    };
+    // no call yet: the name alone joins nothing
+    const early = await paid({ named: operationId });
+    expect(early.fact.ask).toEqual({ kind: 'HELD' });
+    expect(early.named).toEqual({ request: operationId, account: 'acct_1' });
+
+    fake.scripts.createPayout.script(answer(reference, 500n));
+    await run(fake, {
+      operation: 'createPayout',
+      input: { operationId, payeeReference: 'acct_1', amount: USD(500n) },
+    });
+    // the recorded call holds the reference: it joins, unless the data names another request
+    const joined = { kind: 'RECORDED', operationId, joinedBy: 'REFERENCE' };
+    expect((await paid({})).fact.ask).toMatchObject(joined);
+    expect((await paid({ named: operationId })).fact.ask).toMatchObject(joined);
+    const again = (fact: typeof early.fact) =>
+      db().transaction((tx) => rejoinPaymentFact(tx, fact));
+    expect((await again(early.fact)).ask).toMatchObject(joined);
+    const unknown = await paid({ named: operationId, providerReference: 'po_unknown' });
+    expect(unknown.fact.ask).toEqual({ kind: 'HELD' });
+    for (const [over, what] of [
+      [{ named: randomUUID() }, 'another request'],
+      [{ named: 'UNCLEAR' }, 'no request'],
+      [{ named: randomUUID(), operationId }, 'another request than the key'],
+    ] as const) {
+      const doubted = await paid(over);
+      expect(doubted.fact.ask, what).toEqual({ kind: 'HELD' });
+      expect(doubted.named?.request, what).toBe('UNCLEAR');
+      expect((await again(doubted.fact)).ask, what).toEqual({ kind: 'HELD' });
+    }
+
+    // the sweep judges the kept record the same way
+    await receipt('evt_named');
+    const kept = (namedRequest: string | null, echoedOperationId: string | null = null) =>
+      restore(
+        recorded('evt_named', {
+          subject: 'PAYOUT_PAID',
+          providerReference: reference,
+          namedRequest,
+          echoedOperationId,
+        }),
+      );
+    expect((await kept(null))?.ask).toMatchObject(joined);
+    expect((await kept(operationId))?.ask).toMatchObject(joined);
+    expect((await kept('UNCLEAR'))?.ask).toEqual({ kind: 'HELD' });
+    expect((await kept('UNCLEAR', operationId))?.ask).toEqual({ kind: 'HELD' });
+    const other = await kept(randomUUID());
+    expect(other?.ask).toEqual({ kind: 'HELD' });
+    if (other !== null) expect((await again(other)).ask).toEqual({ kind: 'HELD' });
+    await expect(kept('nope')).rejects.toThrow(TypeError);
   });
 
   test('condition 2: needsConfirmation is recomputed from the row it joins now (a lost answer needs a person)', async () => {

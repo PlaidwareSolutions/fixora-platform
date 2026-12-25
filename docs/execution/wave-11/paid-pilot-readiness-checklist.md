@@ -414,7 +414,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-58 | G-COM-002-16: a raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys" |
 | Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | blocking | "Blocks live keys" |
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
-| Z-65 | G-COM-002-20: a payout report that names no request can go unnoticed when staff retry | Engineering | blocking | "Blocks live keys". Part 1 (a payout already known) is built; parts 2 and 3 are not |
+| Z-65 | G-COM-002-20: a payout report that names no request can go unnoticed when staff retry | Engineering | blocking | "Blocks live keys". Parts 1 and 2 (a payout already known, or one that names our request) are built; the sandbox check of part 2 and part 3 are not |
 
 ## 14. Refusals that stay
 

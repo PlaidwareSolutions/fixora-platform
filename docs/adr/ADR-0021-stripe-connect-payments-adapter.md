@@ -120,7 +120,7 @@ The scripted fake and its port suite change with the port, so the fake and the a
   - An event with `livemode: true` is refused as `WEBHOOK_PAYLOAD_INVALID` in every environment until live keys are allowed (SC-10).
   - The provider event id is `event.id` (deduplicated by `receiveOnce`).
   - The provider's time is `event.created`.
-- **Echo.** The operation id comes from `event.request.idempotency_key` when its prefix is `fixora.v1.`. For an event that no API request caused (a dispute, a payout paid, an automatic cancellation), or a request made on the Dashboard, the field is absent or null. Such a webhook carries no operation id and is joined by reference only where PC-7 allows it, or else held.
+- **Echo.** The operation id comes from `event.request.idempotency_key` when its prefix is `fixora.v1.`. For an event that no API request caused (a dispute, a payout paid, an automatic cancellation), or a request made on the Dashboard, the field is absent or null. Such a webhook carries no operation id and is joined by reference only where PC-7 allows it, or else held. (Payouts: see the amendment of 2026-12-25.)
 
 ### SC-6 Event mapping into the port's facts
 
@@ -261,3 +261,19 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
 - **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
 - **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
+
+## Amendment 2026-12-25: the request a payout names in its own data (SC-5 "Echo", SC-6; G-COM-002-20, part 2)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction of 2026-12-24; not a separate answer. It adds to SC-5 for payout events only. Every other event is read as before.
+
+- **Why.** SC-5 reads Fixora's operation id from the request key of the event. A payout that is paid or fails later is not caused by a request, so the key is absent. SC-4 already writes the same id into `metadata.fixora_operation_id` of every payout.
+- **What is read.** For `payout.created`, `payout.paid`, `payout.failed` and `payout.canceled` the verifier also passes on the id in the payout's metadata and the event's account, apart from the echoed key. A `payout.created` without a key and without that metadata stays acknowledged only.
+- **What it may do.** Stop a retry of the request it names, name that request in the item a person gets, and be shown to staff. **It never applies a report, settles a call or moves a payout.** That stays so until a sandbox run has shown that the events carry it, and a new decision.
+- **When it is not believed.** The value is not a Fixora operation id; it is not the echoed key's; the recorded call that holds the payout's reference is another request's; or the request it names is unknown or belongs to a company with another provider account. The first three also stop the ordinary join by key or reference. Each goes to a person.
+- **Evidence** (Stripe's public documentation, read 2026-12-25):
+  - An event "includes the corresponding object and any metadata the object contains" (<https://docs.stripe.com/metadata>, "Events and webhook endpoints").
+  - `payout.paid`, `payout.failed`, `payout.canceled` and `payout.created` carry the payout (<https://docs.stripe.com/api/events/types>).
+  - A null `request.id` means that "the event was automatic" (<https://docs.stripe.com/api/events/object>).
+  - Updating a payout "only accepts the metadata as arguments" (<https://docs.stripe.com/api/payouts/update>). So metadata can be changed after the payout was made, and is weaker than the key.
+- **Not found in the documentation:** who else can change a payout's metadata on a connected account, for example in Stripe's dashboard. The limits above assume that somebody can.
+- **To verify in the sandbox run:** that the three later events carry the metadata, and whether a payout Stripe makes by its own schedule ever does.
