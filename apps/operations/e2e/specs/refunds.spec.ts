@@ -216,6 +216,36 @@ test('a refund the provider shows as paid: checked, then confirmed by naming exa
   expect(ps.violations).toEqual([]);
 });
 
+test('an older finding is not the new answer: it is named as older, and nobody confirms it', async ({
+  page,
+}) => {
+  const ps = refunded('UNKNOWN', {
+    id: operationId(80),
+    found: 'SUCCEEDED',
+    read_at: '2026-12-21T10:00:00.000Z',
+  });
+  ps.readsWait = true;
+  await open(page, ps);
+  await expect(panel(page, 'confirm')).toHaveCount(1);
+  await review(page, 'check');
+  await confirm(page, 'check');
+  await expect(page.getByTestId('done')).toContainText('press Refresh in a moment');
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await expect(panel(page, 'check')).toContainText('This is the older answer, from');
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  // looked too early: still nothing to confirm
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(panel(page, 'check')).toContainText('its new answer is not here yet');
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  ps.finishReads();
+  await refresh.click();
+  await expect(panel(page, 'check')).toContainText('gave no clear answer');
+  await expect(panel(page, 'check')).not.toContainText('older');
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  expect(ps.violations).toEqual([]);
+});
+
 test('a read made since is never confirmed unseen', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = refunded('DECLINED', {

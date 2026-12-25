@@ -2,6 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import {
+  OPERATION_ID,
   PAYMENT_ID,
   PERSON_ID,
   READ_ID,
@@ -12,7 +13,7 @@ import {
   usd,
 } from '../../lib/payments/fixtures';
 import type { PaymentIntent } from '../../lib/payments/offer';
-import type { PaymentDeps } from '../../lib/payments/payment-api';
+import { type PaymentDeps, paymentScope } from '../../lib/payments/payment-api';
 import { createReleaseKeys } from '../../lib/payments/release-keys';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
@@ -31,8 +32,13 @@ function page(
   data: StaffPaymentResponse,
   permissions: readonly string[] = BOTH,
   heldRefund = false,
+  /** The read that was shown when this person asked for a new one; `none` when there was none. */
+  asked?: string,
 ): string {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
+  if (asked !== undefined) {
+    services.drafts.set(`${paymentScope(data.id)}:read-asked:${OPERATION_ID}`, asked);
+  }
   const items = new Map<string, string>();
   const keys = createReleaseKeys(() => ({
     getItem: (name) => items.get(name) ?? null,
@@ -108,6 +114,23 @@ describe('the buttons on the page', () => {
     expect(markup).toMatch(
       /data-testid="refund-found-[^"]+">Asked [^<]*2026[^<]* with exactly \$50\.00\./,
     );
+  });
+
+  it('once asked again, the older read is named as older and is not confirmed', () => {
+    const check = `refund-check-${REFUND_ID}`;
+    const line = (markup: string): string =>
+      /data-testid="refund-read-[^"]+">([^<]*)</.exec(markup)?.[1] ?? '';
+    const held = page(closed('DECLINED', PAID), BOTH, false, READ_ID);
+    expect(actions(held)).toEqual([check]);
+    expect(line(held)).toMatch(/not here yet.*older answer, from .*2026/);
+    // the first question: there is no older one to name
+    const first = line(page(closed('UNKNOWN'), BOTH, false, 'none'));
+    expect(first).toContain('not here yet');
+    expect(first).not.toContain('older');
+    // another read than the one shown then: it is the answer
+    const newer = page(closed('DECLINED', PAID), BOTH, false, 'none');
+    expect(actions(newer)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
+    expect(line(newer)).toMatch(/^Asked /);
   });
 
   it('each permission shows its own buttons only, and the page says that some are missing', () => {
