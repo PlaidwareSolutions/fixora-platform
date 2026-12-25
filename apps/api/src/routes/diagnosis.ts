@@ -609,6 +609,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             operationId: crypto.randomUUID(),
             caseId: caseId(request),
             assetId: pathId(request, 'assetId', 'asset_id'),
+            cancellation: request.signal,
           }),
           200,
         ),
