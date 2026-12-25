@@ -79,8 +79,9 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 - **G-OPSW-015-3 (page titles).** Every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
 - **G-OPSW-015-4 (evidence reads).** A refused evidence read is shown with its reference and is not reported (F9). The rule that keeps the reporter out of the evidence components protects the signed links and stands.
 - **G-OPSW-015-5 (home count).** When the AI review count cannot be read, the home reports `review_count_load_failed` and leaves the count out without saying so. No test covers that refusal.
-- **G-OPSW-015-6 (focus after a conflict).** When an action panel's command is refused and the record is read again (a version conflict), the panel's button is off while the focus returns, so the focus is lost. A table row's button waits for it (section 6); the panel does not yet. The fix is one argument to `use-confirm-focus.ts`.
-- **G-OPSW-015-7 (favicon).** The app has no icon, so full Chrome asks for `/favicon.ico` and logs a 404 in the console. The headless browser of the suite does not ask, so no test sees it.
+- **G-OPSW-015-6 (focus after a conflict): fixed 2026-12-24 (section 8).** As raised: when an action panel's command is refused and the record is read again, the focus was lost.
+- **G-OPSW-015-8 (open): a person typing in another panel loses the cursor when the record is read again.** The panels are rebuilt, so the field they are in is replaced: what they typed is kept, but the focus falls to the page. It was so before section 8, which only makes sure that no button takes the focus instead.
+- **G-OPSW-015-7 (favicon): fixed 2026-12-24 (section 8).** As raised: the app had no icon, so full Chrome asked for `/favicon.ico` and logged a 404.
 - **Not sent:** `sla_risk_viewed` (no target is set, OD-W8-05) and `payment_exception_resolved` (its screen is FIX-OPSW-008).
 - **Not covered by a test:** `global-error.tsx`; where the focus goes after an accepted command (the recorded pass); tables at 320 px may scroll sideways, which WCAG 1.4.10 allows.
 - **The Management app** was not checked for the defects of section 6; its confirmations and field reasons are worth the same look in FIX-MGMT-015 Part 2.
@@ -157,3 +158,51 @@ Independent review at tier HIGH, with a security pass by hand, at `9aee1bd1f`: s
 | L-3: the tier | Corrected here and in the pull request |
 | Second review, minor: the blocks and the override history of the technician and of the company were refused together, so one of the two could be swallowed unseen | Four rows instead of two, matching `subject_type` as well as the path; each of the four hidden alone fails its own test and no other |
 | Smaller points | README wording, `page.ts` and `page.jsx`, three more headers, the favicon (G-OPSW-015-7) |
+
+## 8. After Part 1: the focus after a conflict, and the icon (2026-12-24)
+
+**G-OPSW-015-6.** The gap named one cause (the button is off while the focus returns) and a one-argument fix. That fixed one page of six. On the other five, a record read again at a new version is a **new set of panels** on purpose, so a confirmation of the old version can never be sent; the button that was owed the focus is gone. `use-confirm-focus.ts` now also hands the owed focus to the panel of the same id that replaces it, in the same commit. The rebuilding of the panels is unchanged.
+
+Review of #775 (2026-12-24) corrected three cases:
+
+- Only the panel whose command was refused is owed the focus. A panel whose step was merely open also handed it on, and the last panel on the page won.
+- A person who moves the focus anywhere, before or after the answer, is owed nothing more, so no button takes the focus from them. If the field they moved to is itself rebuilt, they still lose the cursor: G-OPSW-015-8.
+- When the other change removes the action, no panel replaces it, and the focus goes to the refusal shown on the page.
+
+Second review of #775 (2026-12-24) corrected two points:
+
+- The focus goes to the refusal only when this panel's own command was refused. Before, an accepted escalation removed its panel and moved the focus to an unrelated "manual actions could not be read". After an accepted command that removes its panel, the focus is still lost to the page; where it should go is not decided here (section 4 lists it as not covered).
+- The last "is anything focused?" check before the button takes the focus is removed. It could never decide anything: whatever takes the focus clears what is owed, and this helper is the only code in the app that moves the focus.
+
+**G-OPSW-015-7.** `src/app/favicon.ico`, the 48 pixel form of the icon the homeowner app already has. The proxy already treats that path as a static file behind the edge check.
+
+| Check | Result |
+| --- | --- |
+| The seven new tests on the unchanged app | 7 of 7 failed: six pages, and the icon |
+| With the fix, four times over, with the older focus test | 36 of 36 |
+| The one-argument fix alone | 5 of 6 pages still failed |
+| The "has moved on" check removed | caught by "a person who has moved on ..." |
+| The five tests of the review cases on the code before the review | 4 failed; the opposite order of the two panels already passed |
+| With the corrections, three times over, with the older focus tests | every case passed; the last step of one test named a claim the list does not show, was corrected, and then passed |
+| Each part of the helper broken in turn: an open step hands on; the slot is never cleared; moving on is not noticed; nobody asks at the close | each caught by one test of its own |
+| The accepted-command test on the code before the second review | failed; the unrelated refusal had the focus |
+| After the second review, broken in turn: the refusal never takes the focus; moving on is not noticed | each caught by one test |
+| Full Operations browser suite; unit tests | 335 of 335; 767 of 767 |
+| The same after the second review | 336 of 336; 767 of 767 |
+
+### What is left of FIX-OPSW-015
+
+| Left | Needs Staging |
+| --- | --- |
+| Item 1: the FIX-SEC-005 live proof | yes |
+| Item 3: the critical journeys end to end | yes |
+| Item 5: actions seen in the audit history | yes |
+| Item 6: correlation ids seen in the logs | yes |
+| The content security policy seen through the edge | yes |
+| Item 7: the recorded keyboard and screen-reader pass | yes, and a person |
+| The dependencies: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS | theirs |
+| `/security-review` on the completing change (G-OPSW-015-1) | no |
+| A title for each page (G-OPSW-015-3): the source rule of FIX-OPSW-001 needs a small decision first | no |
+| The home's count that cannot be read, and its test (G-OPSW-015-5) | no |
+
+G-OPSW-015-2 belongs to the API's tests. G-OPSW-015-4 stands as decided.

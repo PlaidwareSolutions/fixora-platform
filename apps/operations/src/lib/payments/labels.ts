@@ -1,0 +1,159 @@
+import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
+
+import type { PaymentState, PayoutState } from './offer';
+
+/** Plain labels for Commerce's closed values (FIX-OPSW-008). Functional text, not for release. */
+export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.freeze({
+  CREATED: 'Created, nothing held yet',
+  AUTHORIZATION_PENDING: 'Asked to hold the card, no answer applied yet',
+  AUTHORIZED: 'Held on the card, not charged',
+  AUTH_FAILED: 'The card could not be held',
+  CAPTURE_PENDING: 'Asked to charge, the outcome is not known yet',
+  CAPTURED: 'Charged',
+  PARTIALLY_REFUNDED: 'Charged, partly refunded',
+  REFUNDED: 'Refunded',
+  DISPUTED: 'Disputed by the customer’s bank',
+});
+
+/** `RELEASED` is sent, never "paid": only the provider's report makes it so (D-6). */
+export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze({
+  NOT_ELIGIBLE: 'Not ready to be sent',
+  ELIGIBLE: 'Conditions hold, not yet waiting for a person',
+  HOLD: 'Waiting for a staff member to send it',
+  RELEASE_PENDING: 'Asked to send, the outcome is not known yet',
+  RELEASED: 'Sent, not yet reported paid',
+  PAID: 'Paid',
+  FAILED: 'Failed',
+});
+
+/** Each completes "asked to ..." and "the request to ...". */
+export const COMMAND_LABEL: Readonly<
+  Record<StaffPaymentResponse['intents'][number]['command'], string>
+> = Object.freeze({
+  AuthorizePayment: 'hold on the card',
+  AdjustAuthorization: 'raise the hold on the card to',
+  CapturePayment: 'charge the card',
+  RefundPayment: 'refund',
+});
+
+export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({
+  APPLIED: 'was answered, and the answer was applied',
+  RECONCILIATION: 'was not applied: it was handed to a person',
+});
+
+const PROVIDER_ANSWER: Readonly<Record<ProviderAnswer['status'], string>> = Object.freeze({
+  NOT_ASKED: 'The provider has not been asked',
+  IN_PROGRESS: 'The provider is being asked now',
+  PENDING: 'The provider took the request and has not finished it',
+  NOT_APPLIED: 'The provider did not take the request',
+  UNKNOWN: 'Asked, and nobody knows the outcome',
+  CONFIRMED: 'The provider confirmed it',
+  DECLINED: 'The provider declined it',
+});
+
+/**
+ * One request in words. `provider_answer` is the answer to the call itself: a report that finished the
+ * request later does not change it, so an answer that says "not finished" or "not known" is left out
+ * once the request was settled, and never contradicts it.
+ */
+export function requestInWords(
+  resolution: keyof typeof ANSWERED_AS | null,
+  answer: ProviderAnswer,
+): string {
+  const said = PROVIDER_ANSWER[answer.status];
+  if (resolution === null) {
+    const lost = answer.needs_confirmation
+      ? ' after its first answer was lost: a person must confirm it'
+      : '';
+    return `${said}${lost}. Not settled.`;
+  }
+  const stands =
+    answer.status === 'CONFIRMED' ||
+    answer.status === 'DECLINED' ||
+    answer.status === 'NOT_APPLIED' ||
+    (answer.status === 'UNKNOWN' && resolution === 'RECONCILIATION');
+  return `${stands ? `${said}. ` : ''}The request ${ANSWERED_AS[resolution]}.`;
+}
+
+/** The provider's words are from Fixora's side; this says who won in plain words (the runbook). */
+export function disputeText(outcome: 'WON' | 'LOST' | 'OTHER' | null): string {
+  switch (outcome) {
+    case 'WON':
+      return 'the customer lost, and the charge stands';
+    case 'LOST':
+      return 'the customer won the money back';
+    case 'OTHER':
+      return 'closed in another way';
+    case null:
+      return 'still open';
+  }
+}
+
+export interface ItemKindText {
+  readonly label: string;
+  /** What to do or check before the item is closed. */
+  readonly before: string;
+  /** About a dispute, or possibly so: closing it can let the payout be sent (the runbook). */
+  readonly dispute: boolean;
+}
+
+const kind = (label: string, before: string, dispute = false): ItemKindText =>
+  Object.freeze({ label, before, dispute });
+
+const LOOKED =
+  'Close it only when you have looked at the payment at the provider and know what happened.';
+
+/** Every kind Commerce opens today; `offer.test.ts` holds this to its list. */
+export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
+  PROVIDER_OUTCOME_UNKNOWN: kind('Nobody knows the outcome of a request', LOOKED),
+  PROVIDER_NOT_APPLIED: kind('The provider did not take a request', LOOKED),
+  PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
+  PROVIDER_ANSWER_CONFLICT: kind(
+    'Two answers of the provider disagree',
+    'Look at the provider at what really happened first. If it is about a payout, the money may already have been sent, and closing this item lets staff send that payout again.',
+  ),
+  PROVIDER_FACT_REFUSED: kind(
+    'A provider report did not fit the payment',
+    'Close it only when you have found out at the provider what the report was, and that no dispute of this charge is open.',
+    true,
+  ),
+  PROVIDER_DECLINED: kind('The provider declined a request', LOOKED),
+  CONFIRMATION_REQUIRED: kind('A late provider answer needs a person to confirm it', LOOKED),
+  APPLY_CONFLICT: kind('A provider answer could not be applied', LOOKED),
+  PROVIDER_CALL_NOT_SENT: kind(
+    'A request was held back and never sent',
+    'Closing it does not send the request. If it is about a payout, tell the commerce lead: nothing on this screen moves that payout, and the item cannot be closed while the payout is stuck.',
+  ),
+  SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
+  WORK_ORDER_NOT_CHARGEABLE: kind(
+    'A charge was held back because of the work order',
+    'Closing it does not send the charge.',
+  ),
+  PAYOUT_NOT_CREATED: kind(
+    'A payout could not be created',
+    'Closing it does not create the payout. Tell the commerce lead first.',
+  ),
+  DISPUTE_OPENED: kind(
+    'The customer’s bank opened a dispute',
+    'Close it only when you have handled the dispute at the provider.',
+    true,
+  ),
+  DISPUTE_CLOSED: kind(
+    'A dispute ended',
+    'Close it only when you have checked that the provider shows the same outcome as this page.',
+    true,
+  ),
+  DISPUTE_NOT_RECORDED: kind(
+    'A dispute was reported that Fixora could not record',
+    'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.',
+    true,
+  ),
+});
+
+/** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
+export const itemKind = (code: string): ItemKindText =>
+  (Object.hasOwn(ITEM_KIND, code) ? ITEM_KIND[code] : undefined) ??
+  kind(`Another kind of item (${code})`, LOOKED, true);
+
+export const DISPUTE_CLOSE_EFFECT =
+  'Closing an item about a dispute can let the payout be sent, even when the dispute is real. The server then does not let you send that payout yourself: another staff member must.';

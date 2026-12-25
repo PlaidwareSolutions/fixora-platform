@@ -30,15 +30,18 @@ export function ActionPanel({
   readonly valid: boolean;
   readonly action: Pick<
     ActionState<ActionRefusal>,
-    'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
+    'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
   >;
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
-  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming);
   const disabled =
     degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, disabled, {
+    id,
+    refused: action.refusal !== undefined,
+  });
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <h3 id={`${id}-title`}>{title}</h3>
