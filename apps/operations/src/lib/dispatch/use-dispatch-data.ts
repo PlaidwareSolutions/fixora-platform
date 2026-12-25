@@ -1,7 +1,7 @@
 'use client';
 
 import type {
-  DispatchExceptionsResponse,
+  DispatchRequestResponse,
   MatchCandidatesResponse,
   WorkOrderResponse,
 } from '@fixora/api-client';
@@ -18,6 +18,7 @@ import {
   type DispatchResult,
   readCandidates,
   readExceptions,
+  readRequest,
   readWorkOrders,
 } from './dispatch-api';
 import type { DispatchRefusal } from './refusals';
@@ -29,7 +30,7 @@ import type { DispatchRefusal } from './refusals';
  * actions off. Nothing is cached anywhere else.
  */
 
-export type DispatchException = DispatchExceptionsResponse['exceptions'][number];
+export type DispatchException = DispatchRequestResponse;
 export type MatchCandidate = MatchCandidatesResponse['candidates'][number];
 
 export const useDispatchDeps = (): DispatchDeps | undefined => useReviewDeps();
@@ -46,9 +47,8 @@ const DISPATCH_READ_REPORT = Object.freeze({
 function useRead<T>(
   deps: DispatchDeps | undefined,
   read: ((deps: DispatchDeps) => Promise<DispatchResult<T>>) | undefined,
-  onSuccess?: (data: T) => void,
 ): ReadState<T> {
-  return useSharedRead(deps, read, DISPATCH_READ_REPORT, onSuccess);
+  return useSharedRead(deps, read, DISPATCH_READ_REPORT);
 }
 
 /** The open exceptions, as the server listed them. */
@@ -65,8 +65,8 @@ export function useExceptions(): ReadState<readonly DispatchException[]> {
 }
 
 export interface DispatchWorkbenchData {
-  /** The request's entry in the open exceptions, or `undefined` when the server does not list it. */
-  readonly entry: DispatchException | undefined;
+  /** The request as the server read it now, whatever its state and whether or not it is listed. */
+  readonly request: DispatchRequestResponse;
   readonly candidates: readonly MatchCandidate[];
   readonly workOrders: readonly WorkOrderResponse[];
 }
@@ -76,33 +76,29 @@ export async function readDispatchWorkbench(
   deps: DispatchDeps,
   requestId: string,
 ): Promise<DispatchResult<DispatchWorkbenchData>> {
-  const [exceptions, candidates, workOrders] = await Promise.all([
-    readExceptions(deps),
+  const [request, candidates, workOrders] = await Promise.all([
+    readRequest(deps, requestId),
     readCandidates(deps, requestId),
     readWorkOrders(deps, requestId),
   ]);
   // the first refusal wins, in a fixed order, so the screen names one cause
-  if (!exceptions.ok) return exceptions;
+  if (!request.ok) return request;
   if (!candidates.ok) return candidates;
   if (!workOrders.ok) return workOrders;
   return {
     ok: true,
     replayed: false,
     data: {
-      entry: exceptions.data.exceptions.find((e) => e.service_request_id === requestId),
+      request: request.data,
       candidates: candidates.data.candidates,
       workOrders: workOrders.data.work_orders,
     },
   };
 }
 
-/**
- * `onSuccess` runs for every successful read of the latest run only (a read superseded by a refresh
- * reports nothing), so a command's answer is judged only by reads started after it (review I-1).
- */
+/** The latest run's answer only: a read superseded by a refresh is discarded (`useRead`). */
 export function useDispatchWorkbench(
   requestId: string | undefined,
-  onSuccess?: (data: DispatchWorkbenchData) => void,
 ): ReadState<DispatchWorkbenchData> {
   const deps = useDispatchDeps();
   const read = useCallback(
@@ -115,5 +111,5 @@ export function useDispatchWorkbench(
         : readDispatchWorkbench(d, requestId),
     [requestId],
   );
-  return useRead(deps, read, onSuccess);
+  return useRead(deps, read);
 }

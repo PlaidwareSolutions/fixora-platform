@@ -37,7 +37,15 @@ export type CredentialRefusalId =
   | 'override_company_person'
   | 'override_scope_unknown'
   | 'reason_required'
-  | 'recent_sign_in';
+  | 'recent_sign_in'
+  | 'block_already_active'
+  | 'block_subject_unknown'
+  | 'risk_source_unavailable'
+  | 'skill_unknown'
+  | 'skill_retired'
+  | 'invitations_unavailable'
+  | 'invitation_closed'
+  | 'case_not_opened';
 
 export type CredentialRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
 
@@ -84,6 +92,23 @@ const BY_CODE: Readonly<Record<string, Mapped>> = Object.freeze({
   RISK_TRANSITION_REASON_REQUIRED: { id: 'reason_required', effect: 'keep' },
   RISK_REQUEST_INVALID: { id: 'write_rejected', effect: 'keep' },
   RISK_WRITE_REJECTED: { id: 'write_rejected', effect: 'keep' },
+  // Part 2: the staff block, the skills, the invitation and the case
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE: { id: 'block_already_active', effect: 'refetch' },
+  ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN: { id: 'block_subject_unknown', effect: 'refetch' },
+  RISK_INPUT_SOURCE_UNAVAILABLE: { id: 'risk_source_unavailable', effect: 'retry' },
+  SUPPLY_REFERENCE_UNKNOWN: { id: 'skill_unknown', effect: 'refetch' },
+  SUPPLY_REFERENCE_RETIRED: { id: 'skill_retired', effect: 'refetch' },
+  IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE: { id: 'invitations_unavailable', effect: 'keep' },
+  IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND: { id: 'invitation_closed', effect: 'keep' },
+  IDENTITY_TRANSITION_NOT_ALLOWED: { id: 'invitation_closed', effect: 'keep' },
+  IDENTITY_REQUEST_INVALID: { id: 'write_rejected', effect: 'keep' },
+  IDENTITY_WRITE_REJECTED: { id: 'write_rejected', effect: 'keep' },
+  OPERATIONS_CASE_DUPLICATE: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_CASE_KIND_UNKNOWN: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_REQUEST_INVALID: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_WRITE_REJECTED: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_WRITE_CONFLICT: { id: 'case_not_opened', effect: 'keep' },
   RISK_ACTOR_NOT_PERMITTED: { id: 'forbidden', effect: 'keep' },
 });
 
@@ -171,7 +196,7 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
     body: 'The record was read again.',
   },
   contractor_not_found: {
-    title: 'The technician’s company was not found',
+    title: 'That company was not found',
     body: 'The record was read again.',
   },
   write_rejected: {
@@ -200,11 +225,43 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
   },
   reason_required: {
     title: 'A reason is required',
-    body: 'Write why you are clearing the block, without control characters. What you typed is kept.',
+    body: 'Write your reason on one line, without control characters. What you typed is kept.',
   },
   recent_sign_in: {
     title: 'Sign in again to confirm it is you',
-    body: 'Clearing a block needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. What you typed is kept and nothing was sent twice.',
+    body: 'This action needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. What you typed is kept and nothing was sent twice.',
+  },
+  block_already_active: {
+    title: 'A staff block is already active',
+    body: 'Only one staff block can be active at a time, so none was added. The blocks were read again.',
+  },
+  block_subject_unknown: {
+    title: 'The server does not know who this block is for',
+    body: 'No block was placed. The record was read again.',
+  },
+  risk_source_unavailable: {
+    title: 'The server could not check who this block is for',
+    body: 'Confirm again: the same request is sent, so a block is placed once. What you typed is kept.',
+  },
+  skill_unknown: {
+    title: 'A skill you chose does not exist',
+    body: 'Nothing was changed. The skills were read again.',
+  },
+  skill_retired: {
+    title: 'A skill you chose is retired',
+    body: 'A retired skill cannot be given to a technician. Nothing was changed. The skills were read again.',
+  },
+  invitations_unavailable: {
+    title: 'Invitations are not available here',
+    body: 'This environment does not issue invitations yet. Nothing was created. Give your lead the reference.',
+  },
+  invitation_closed: {
+    title: 'That invitation can no longer be cancelled',
+    body: 'It was already accepted, cancelled or it expired. If someone you did not expect accepted it, tell your lead now.',
+  },
+  case_not_opened: {
+    title: 'The server did not open a case',
+    body: 'No case was opened and nothing changed on the record. Try once more; if it is refused again, give your lead the reference.',
   },
 });
 

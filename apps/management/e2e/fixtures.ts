@@ -155,3 +155,13 @@ export async function axe(page: Page): Promise<void> {
     'axe violations',
   ).toEqual([]);
 }
+
+/**
+ * Signs the person out by clearing the cookies. The page is left first: a page still open can send
+ * one more read, which would reach the stub with no credential. That is the test's doing, not the
+ * screen's.
+ */
+export async function signOut(page: Page): Promise<void> {
+  await page.goto('about:blank');
+  await page.context().clearCookies();
+}

@@ -280,6 +280,7 @@ export async function ageTestPaymentCall(
  * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
  * through the port.
  * - `STALLED`: the call went out again and its process stopped; its lease has passed.
+ * - `SENT_TWICE`: the same record, but the call went out two times (G-COM-005-9).
  * - `OTHER_REQUEST`: the id was claimed with another request (another fingerprint).
  * - `ANSWERED_BY_A_READ`: the call was settled from the provider's record, with `reference`.
  * - `ANSWERED_BY_A_REPORT`: the same answer, but a report brought it before the call answered for
@@ -289,7 +290,11 @@ export async function setTestPaymentCall(
   tx: Transaction,
   operationId: string,
   state:
-    'STALLED' | 'OTHER_REQUEST' | 'ANSWERED_BY_A_REPORT' | { readonly ANSWERED_BY_A_READ: string },
+    | 'STALLED'
+    | 'OTHER_REQUEST'
+    | 'SENT_TWICE'
+    | 'ANSWERED_BY_A_REPORT'
+    | { readonly ANSWERED_BY_A_READ: string },
 ): Promise<void> {
   const [set, values] =
     state === 'STALLED'
@@ -299,15 +304,17 @@ export async function setTestPaymentCall(
         ]
       : state === 'OTHER_REQUEST'
         ? ["request_fingerprint = repeat('0', 64)", []]
-        : state === 'ANSWERED_BY_A_REPORT'
-          ? [
-              "settled_by = 'EARLY_EVENT', settled_event_source = 'payments.' || provider, settled_event_id = 'evt_test_ahead'",
-              [],
-            ]
-          : [
-              "state = 'SUCCEEDED', failure_code = NULL, settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
-              [state.ANSWERED_BY_A_READ],
-            ];
+        : state === 'SENT_TWICE'
+          ? ['attempt = 2', []]
+          : state === 'ANSWERED_BY_A_REPORT'
+            ? [
+                "settled_by = 'EARLY_EVENT', settled_event_source = 'payments.' || provider, settled_event_id = 'evt_test_ahead'",
+                [],
+              ]
+            : [
+                "state = 'SUCCEEDED', failure_code = NULL, settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
+                [state.ANSWERED_BY_A_READ],
+              ];
   const { rowCount } = await tx.query(
     `UPDATE platform.payment_provider_calls SET ${set} WHERE operation_id = $1`,
     [operationId, ...values],

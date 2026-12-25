@@ -131,6 +131,7 @@ getCurrentUserContext
 getCustomerApprovalStatus
 getDiagnosticCase
 getDiagnosticEvidence
+getDispatchRequest
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment

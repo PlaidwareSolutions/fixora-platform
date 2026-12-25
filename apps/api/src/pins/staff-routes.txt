@@ -68,6 +68,7 @@ getClaim
 getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
+getDispatchRequest
 getEligibilityBlocks
 getEventRedelivery
 getFraudSignals
