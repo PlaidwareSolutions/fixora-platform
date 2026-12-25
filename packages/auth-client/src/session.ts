@@ -90,6 +90,11 @@ export interface SessionController {
   /** Called by the app when the API answers `session_expired`; the screen keeps its input. */
   markExpired(): void;
   /**
+   * The session was ended somewhere else, for example by a sign-out in another tab. As `markExpired`,
+   * and nothing sent before is sent again: the person who signs in next may be another one.
+   */
+  endedElsewhere(): void;
+  /**
    * Runs an API call and, if it answers "session expired", renews the session where the provider
    * allows it: `provider.restore()` once and, if that signs the SAME person in, the call once more.
    * Only if the answer is still "expired" is the session marked expired (the person signs in
@@ -380,6 +385,10 @@ export function createSessionController(options: SessionControllerOptions): Sess
       }
     },
     markExpired,
+    endedElsewhere() {
+      generation += 1;
+      markExpired();
+    },
     withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
       // the generation the call is sent under: it may be resent only while that one still holds
       return withRenewalAt(generation, call, isExpired);

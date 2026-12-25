@@ -35,6 +35,31 @@ describe('build: what typed text does at sign-out and at an ended session', () =
   });
 });
 
+describe('build: a sign-out in another tab', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('ends the session here, drops typed text, and nothing sent before is sent again', async () => {
+    let told: (() => void) | undefined;
+    class Channel {
+      set onmessage(listener: () => void) {
+        told = listener;
+      }
+      postMessage = (): void => undefined;
+    }
+    vi.stubGlobal('window', { BroadcastChannel: Channel });
+    const { session, drafts } = build(CONFIGURED);
+    await session.signIn({ method: 'fixture', token: 'fixture-0123456789' } as const);
+    const before = session.bind();
+    drafts.set('payment-item:reason-text', 'typed');
+    told?.();
+    expect(session.getState().status).toBe('session_expired');
+    expect(drafts.get('payment-item:reason-text')).toBeUndefined();
+    expect(before.current()).toBe(false);
+  });
+});
+
 describe('build: a kept payout request ends with the person (FIX-OPSW-008 D-15)', () => {
   const items = new Map<string, string>();
   const tab = () => {

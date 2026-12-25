@@ -232,6 +232,7 @@ describe('source scans', () => {
       'refundPayment',
       'releasePayout',
       'resolveReconciliationItem',
+      'resolveUnmatchedReconciliationItem',
       'retryFailedPayout',
     ].map((operation) => `lib/payments/payment-api.ts:${operation}`);
     expect(calls).toEqual(
