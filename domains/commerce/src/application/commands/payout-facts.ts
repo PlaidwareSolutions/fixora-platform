@@ -20,6 +20,7 @@ import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
+import { openItemOfRelease } from './payout-stuck.js';
 import { handOver } from './runtime.js';
 
 /**
@@ -132,12 +133,10 @@ export async function applyPayoutFact(
     fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'PROVIDER_ANSWER_CONFLICT';
 
   if (intent.resolution === 'RECONCILIATION') {
-    // already with a person: kept with the open item; once that item is resolved, an item of its own
-    const held =
-      intent.reconciliationItemId === null
-        ? undefined
-        : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-    if (held?.status === 'OPEN') return settled('KEPT', held.id);
+    // already with a person: kept with an open item of this release, also one the sweep opened again
+    // or an earlier report opened (G-COM-005-9); with none open, an item of its own
+    const held = await openItemOfRelease(runtime, tx, intent.operationId);
+    if (held !== undefined) return settled('KEPT', held);
     return unlinked(unsettledKind);
   }
   const open = intent.resolution === null;

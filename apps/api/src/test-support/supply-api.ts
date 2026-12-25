@@ -17,6 +17,7 @@ import {
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { ObjectStore } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
 import type { Outbox } from '@fixora/platform-outbox';
@@ -71,6 +72,8 @@ export function supplyRoutesForTests(input: {
   readonly identity: Pick<CustomerIdentityFacade, 'getOrganizationMemberships'>;
   /** The process outbox the Supply commands append their events through (FIX-SUP-004 D-13). */
   readonly outbox: Outbox;
+  /** FIX-PROD-004: another file store behind the same controls; the in-memory one when absent. */
+  readonly files?: ObjectStore;
 }): SupplyRoutesOptions & {
   readonly application: SupplyApplication;
   readonly control: SupplyPortControl;
@@ -91,6 +94,7 @@ export function supplyRoutesForTests(input: {
     calls: { scope: 0, gate: 0, regions: 0 },
   };
   const store = createMemoryObjectStore();
+  const files: ObjectStore = input.files ?? store;
   const realPorts = (): RealSupplyPorts => {
     if (input.real === undefined) throw new Error('this suite composed no real Supply ports');
     return input.real;
@@ -102,17 +106,17 @@ export function supplyRoutesForTests(input: {
     telemetry: input.telemetry,
     outbox: input.outbox,
     objectStore: {
-      bucket: store.bucket,
+      bucket: files.bucket,
       signUpload(request) {
         if (control.store === 'sign') throw new Error('storage unavailable');
-        return store.signUpload(request);
+        return files.signUpload(request);
       },
-      signRead: (request) => store.signRead(request),
+      signRead: (request) => files.signRead(request),
       inspect(key, context) {
         if (control.store === 'inspect') return Promise.reject(new Error('storage unavailable'));
-        return store.inspect(key, context);
+        return files.inspect(key, context);
       },
-      delete: (key, context) => store.delete(key, context),
+      delete: (key, context) => files.delete(key, context),
     },
     agreementVersion: () => control.agreement,
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
