@@ -19,6 +19,7 @@ import {
   axe,
   expectConsoleErrors,
   signInWithEmailCode,
+  signOut,
   stub,
   test,
 } from '../fixtures';
@@ -66,7 +67,7 @@ async function switchPerson(
 ): Promise<void> {
   as.actor = userId;
   stubs.me = meAs(userId);
-  await page.context().clearCookies();
+  await signOut(page);
   await page.goto(path);
   await signInWithEmailCode(page);
 }

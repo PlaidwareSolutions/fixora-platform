@@ -141,7 +141,29 @@ export interface EventConsumer {
    * an access grant that already exists). The runner logs it as the line's `outcome`.
    */
   handle(tx: Transaction, event: EventEnvelope): Promise<ConsumerEffect>;
+  /**
+   * Optional (G-PROD-004-1): the work this consumer does around its transaction, for an effect outside
+   * the database such as writing a file, which must not hold a connection. It must call `steps.apply()`
+   * and return its outcome; `apply` is exactly what a consumer without this step gets. A failure
+   * anywhere in it is a failed attempt like any other. Everything before `apply` may run again.
+   */
+  readonly around?: ConsumerAround;
 }
+
+/** One short transaction, opened by the caller of `deliverEvent` with its own time limits. */
+export type RunTransaction = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
+
+export interface ConsumerSteps {
+  /** A short transaction of the step's own; it records no marker. */
+  readonly transaction: RunTransaction;
+  /** The consumer's transaction: the marker and `handle`, committed together (`consumeOnce`). */
+  readonly apply: () => Promise<ConsumeOutcome<ConsumerEffect>>;
+}
+
+export type ConsumerAround = (
+  event: EventEnvelope,
+  steps: ConsumerSteps,
+) => Promise<ConsumeOutcome<ConsumerEffect>>;
 
 /** What a consumer's handler reports (FIX-ID-004 D15). */
 export type ConsumerEffect = 'applied' | 'held' | 'skipped';
@@ -169,12 +191,80 @@ export function defineEventConsumer(consumer: EventConsumer): EventConsumer {
   if (typeof consumer.handle !== 'function') {
     throw new TypeError('defineEventConsumer: handle must be a function');
   }
+  if (consumer.around !== undefined && typeof consumer.around !== 'function') {
+    throw new TypeError('defineEventConsumer: around must be a function when it is given');
+  }
   return Object.freeze({
     name: consumer.name,
     eventType: consumer.eventType,
     versions: Object.freeze([...versions] as number[]),
     handle: consumer.handle.bind(consumer),
+    ...(consumer.around === undefined ? {} : { around: consumer.around.bind(consumer) }),
   });
+}
+
+/**
+ * Delivers one event to one consumer: its transaction under `consumeOnce`, and around it the
+ * consumer's optional step. A consumer without the step gets that one transaction and nothing else.
+ */
+export async function deliverEvent(
+  transaction: RunTransaction,
+  consumer: EventConsumer,
+  event: EventEnvelope,
+): Promise<ConsumeOutcome<ConsumerEffect>> {
+  const apply = (): Promise<ConsumeOutcome<ConsumerEffect>> =>
+    transaction((tx) =>
+      consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+        consumer.handle(handlerTx, event),
+      ),
+    );
+  if (consumer.around === undefined) return apply();
+  let applied: ConsumeOutcome<ConsumerEffect> | undefined;
+  const outcome = await consumer.around(event, {
+    transaction,
+    apply: async () => (applied = await apply()),
+  });
+  // a step that never applied, or answers something else, must not read as a delivery
+  if (applied === undefined || outcome !== applied) {
+    throw new TypeError(`${consumer.name}: around must return the outcome of apply`);
+  }
+  return outcome;
+}
+
+/** The parts of a consumer that leaves one file outside the database (`fileAround`). */
+export interface FileStep<T> {
+  /** The consumer's name, for its marker. */
+  readonly consumer: string;
+  /** Reads what the file holds; `undefined` when no file is to be written. */
+  read(tx: Transaction, event: EventEnvelope): Promise<T | undefined>;
+  /** Writes the file; a file that is already there counts as written. No transaction is open. */
+  write(content: T, event: EventEnvelope): Promise<void>;
+  /** Whether the file may stay. Once false it must stay false. */
+  wanted(tx: Transaction, event: EventEnvelope): Promise<boolean>;
+  /** Removes the file; one that is not there counts as removed. No transaction is open. */
+  remove(event: EventEnvelope): Promise<void>;
+}
+
+/**
+ * The `around` step of a consumer that writes a file (G-PROD-004-1): read in a short transaction, write
+ * with none open, then `apply`, whose handler must check `wanted` again in the transaction that records
+ * the event and answer `skipped` when it is not. The marker comes last, so a stop before it repeats the
+ * delivery and meets the file that is there. Whenever this delivery did not apply, a file no longer
+ * wanted is removed; a failed removal fails the attempt, and the retry removes it.
+ */
+export function fileAround<T>(step: FileStep<T>): ConsumerAround {
+  return async (event, { transaction, apply }) => {
+    const content = await transaction(async (tx) =>
+      (await isEventProcessed(tx, { consumer: step.consumer, event }))
+        ? undefined
+        : step.read(tx, event),
+    );
+    if (content !== undefined) await step.write(content, event);
+    const outcome = await apply();
+    if (outcome.outcome === 'applied' && outcome.result === 'applied') return outcome;
+    if (!(await transaction((tx) => step.wanted(tx, event)))) await step.remove(event);
+    return outcome;
+  };
 }
 
 /**
