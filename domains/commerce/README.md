@@ -12,9 +12,8 @@ Commerce domain module. Owning PostgreSQL schema: `commerce`. Specification:
 twelve Wave 6 entities of specification section 3, the processing-fee record of the founder's
 round-18 rule and the idempotency-key table; the repositories
 inside this package are the only code that writes them. `Subscription`, `Membership` and
-`Entitlement` are not created (W6-C7). There is no command, query, route, policy, event, consumer,
-job or provider call yet: the commands and queries are FIX-COM-002, the provider port FIX-COM-006,
-the events FIX-COM-004. Wave 6 moves test money only (OD-W6-09).
+`Entitlement` are not created (W6-C7). The commands and queries came with FIX-COM-002, the
+provider port with FIX-COM-006, the events with FIX-COM-004. Wave 6 moves test money only (OD-W6-09).
 
 **FIX-COM-003: the state machines and invariants** (implementation record
 `docs/implementation/FIX-COM-003-plan.md`). `src/domain/state-machines/` holds the `Payment` and
@@ -37,18 +36,26 @@ hand-built object is `COMMERCE_PROVIDER_FACT_REQUIRED`, and a confirmation is ch
 amount recorded as asked (`RECORDED_ASK_MISMATCH`). Rule tests mint evidence through
 `@fixora/platform-payments/testing`.
 
-**FIX-COM-004 Part 1: events, consumers and the intent sweep** (implementation record
+**FIX-COM-002: the commands and queries** (implementation record
+`docs/implementation/FIX-COM-002-plan.md`; Part 16 lists each acceptance criterion with its test).
+`src/application/commands/` holds the payment, payout, dispute and reconciliation commands,
+`src/application/queries/` the reads. A command that needs the provider records its request in its own
+transaction; the call follows in an advance outside any transaction (ADR-0019), and the answer is
+applied in a later one. An answer that is unclear, or contradicts what is recorded, opens an item for a
+person. Test money only: the parts proven with the scripted provider alone, and what must be settled
+before live keys, are in section P16-1 of that record.
+
+**FIX-COM-004: events, consumers, provider reports and jobs** (implementation record
 `docs/implementation/FIX-COM-004-plan.md`). The outbox writer (`application/commands/outbox-sink.ts`)
 replaces the pending sink: every change hands its transition records and its non-move facts to it in
-its own transaction, and it appends one of eight registered events (`PAYMENT_CREATED`,
-`PAYMENT_AUTHORIZED`, `PAYMENT_AUTHORIZATION_FAILED`, `PAYMENT_CAPTURED`, `PAYMENT_CAPTURE_FAILED`,
-`REFUND_REQUESTED`, `REFUND_COMPLETED`, `RECONCILIATION_EXCEPTION_CREATED`) per fact; a dispute or
-payout move is refused until Part 2 registers its event. `composeCommerceApplication` requires the
+its own transaction, and it appends one of the fifteen registered events (`src/contracts/events.ts`:
+payment, refund, dispute, payout and reconciliation) per fact. `composeCommerceApplication` requires the
 outbox. Each provider answer applied without a person's confirmation is audited under a registered
 system actor (`commerce.provider-answer`, `commerce.reconcile-payments`). The seven consumers of
 section 10 (`application/commands/consumers.ts`) record claim holds and completion and sign-off facts
-(migration `0082`) or, by decision, nothing; `ReconcilePayments` part 1 (`sweep.ts`) hands every
-stranded intent to a person, record-only. Commerce depends on no event, outbox, idempotency or
+(migration `0082`) or, by decision, nothing. `provider-webhook.ts` applies a verified provider report
+once, in the transaction of its receipt. `ReconcilePayments` (`sweep.ts`) hands every stranded intent to
+a person, record-only; `provider-sweep.ts` joins kept reports and reads unclear calls. Commerce depends on no event, outbox, idempotency or
 scheduler package: it declares their shapes, and `fixora-worker` and `fixora-api` pass the real ones.
 
 Every amount is the `Money` value of `@fixora/money` (ADR-0018): a `bigint` count of minor units
@@ -90,7 +97,7 @@ is activated by FIX-COM-004.
 
 - The public surface is the exports map only: `@fixora/domain-commerce` resolves to
   `src/contracts/public.ts` (the closed vocabularies; no DTO before FIX-COM-002) and
-  `@fixora/domain-commerce/events` to `src/contracts/events.ts` (the eight Part 1 event identities
+  `@fixora/domain-commerce/events` to `src/contracts/events.ts` (the fifteen event identities
   and payload types since FIX-COM-004). The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
   another package; the contract test holds the runtime export list.

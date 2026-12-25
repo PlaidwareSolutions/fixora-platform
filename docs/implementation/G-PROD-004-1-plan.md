@@ -18,15 +18,20 @@ Building one export made about ten file-store calls inside one transaction that 
 - **D-6. The section question.** The writers ask Customer & Identity through a port the worker binds (`exportSectionState`), in their own transaction. The answer locks the request in share mode, so an erasure and the recording of a section cannot pass each other.
 - **D-7. A bundle that is already READY.** If a writer stopped after its file and the bundle was then built, the repeated delivery still records the section: the file is in the bundle, so the audit row is true. The file goes when the export expires.
 
+- **D-8. The last step locks the person, then the request** (follow-up of the review). An erasure stamps the person first and closes their requests after. Between the two the last step saw no erasure and could still mark READY and publish it. It now takes both locks in the erasure's order: an open erasure is waited for and wins, and the two cannot deadlock.
+- **D-9. A failed removal stays visible** (follow-up of the review). When the last attempt failed only at removing a file, the marker was already committed and the failure record was closed at once. Such a failure now has its own code, `EVENT_CONSUMER_FOLLOW_UP_FAILED`, and its record stays open until a delivery ends well. An operator's redelivery repeats the removal and closes it. A later failure of any kind (the time limit, the database, a version this worker does not read) neither replaces that code nor closes the record: `recordJobFailure` takes a `keepCode`, applied in the one upsert statement, so two deliveries at the same time cannot get past it.
+
 ## What changes in behaviour
 
 - A failed build leaves the request `PREPARING` instead of returning it to `REQUESTED`. Both count as open everywhere.
 - A process that dies between writing and recording can leave a file with no row. The next delivery or run meets it; if the export closed meanwhile, the delivery or the cleanup pass removes it.
 - A write the store completes after the client gave up can still land after a removal. The cleanup pass's repeat visits cover it, as before.
 
+- If the last attempt ends by the job's own time limit after the event was recorded, there is a failure record only when an earlier attempt already failed after the apply: otherwise a late finish cannot be told from a stop. The storage limit and the job limit are separate settings and nothing compares them, so a storage limit at or above the job limit makes this easier to reach. The cleanup pass removes the file in every case.
+
 ## Proof
 
-- `privacy-export-storage.integration.test.ts` (Customer & Identity): no call finds a transaction open; a silent store for each kind of call; two runs with different content, held before and after the bundle is stored; a stop after each of the ten calls; an erasure at each of the ten calls; a failed removal; the share lock against a real erasure.
-- `apps/worker/src/privacy-export.integration.test.ts`: for each writer, an erasure between read and write and between write and record; stops; a failed removal; the unchanged statements of a consumer without the step.
+- `privacy-export-storage.integration.test.ts` (Customer & Identity): no call finds a transaction open; a silent store for each kind of call; two runs with different content, held before and after the bundle is stored; a stop after each of the ten calls; an erasure at each of the ten calls; a failed removal; the share lock against a real erasure; a real erasure held open across the last step; twenty free races of the two; a run that ends after READY, an erasure and a cleanup.
+- `apps/worker/src/privacy-export.integration.test.ts`: for each writer, an erasure between read and write and between write and record; stops; a failed removal, on the last attempt too, with its record and the redelivery that closes it; the unchanged statements of a consumer without the step.
 - `apps/worker/src/consumers.integration.test.ts`: a failing step is retried and recorded like any failed attempt.
 - `platform/idempotency/src/consume.test.ts`: the step and `fileAround` on their own.

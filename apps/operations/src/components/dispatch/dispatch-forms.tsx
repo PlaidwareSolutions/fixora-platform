@@ -208,17 +208,23 @@ function AssignDecision({
   );
 }
 
+/** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
+const VISIT_HIDDEN =
+  ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. The server decides.';
+
 export function DispatchDecision({
   context,
   action,
   version,
   candidates,
+  workOrdersHidden = false,
 }: {
   readonly context: DispatchContext;
   readonly action: DispatchAction;
   /** The version the server read for the request (the takeover sends it). */
   readonly version: number;
   readonly candidates: readonly MatchCandidate[];
+  readonly workOrdersHidden?: boolean;
 }) {
   const { deps, scope, requestId } = context;
   const [reason, setReason] = useDraft(`${scope}:${action}-reason`);
@@ -290,7 +296,7 @@ export function DispatchDecision({
           id="take-over"
           reportAs="take_over"
           title="Take over the request"
-          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.`}
+          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
           valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>
