@@ -68,8 +68,8 @@ const closed = (
   overrides: Partial<PaymentIntent> = {},
 ): StaffPaymentResponse =>
   payment({
-    // a full refund, so the page offers nothing else about money
-    state: 'DISPUTED',
+    // a state in which the page offers nothing else about money
+    state: 'REFUNDED',
     refunds: [refund()],
     intents: [
       intent({
