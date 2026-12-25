@@ -167,6 +167,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | What Stripe answers | Port result | Why |
 | --- | --- | --- |
 | A card declined on `authorize` or `adjustAuthorization` (`card_error`, HTTP 402) | Answer `DECLINED` (not a failure) | The provider answered: no hold |
+| A card refused on `capture` (`card_error`, HTTP 402) whose error names the PaymentIntent being captured (row added 2026-12-24, see the note below) | Answer `DECLINED` (not a failure) | The provider answered: this capture took no money. It does not say that the hold still stands |
 | `requires_action` on `authorize` (the bank wants the homeowner) | Answer `DECLINED`, with the reason kept for a person | The homeowner is not present when Fixora authorizes. The payment entry (SC-3) runs the bank's check with the homeowner first, so this is rare. The Part 2 plan confirms it with FIX-HO-013 |
 | `429` rate limited | `PROVIDER_UNAVAILABLE` | Stripe did not process it |
 | The connection failed before the request was written (DNS, connection refused) | `PROVIDER_UNAVAILABLE` | Provably not sent (PC-3's strict reading) |
@@ -174,6 +175,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | `409` (a concurrent request with the same key), `idempotency_error` | `PROVIDER_OUTCOME_UNKNOWN` | An earlier request under the key may have acted |
 | `500` or any other `5xx`, a timeout, a connection dropped after sending, any unexpected throw | `PROVIDER_OUTCOME_UNKNOWN` | It may have acted (PC-4) |
 | An answer whose shape the adapter cannot map (no amount on a success, an unknown status) | `PROVIDER_INVALID_RESPONSE` | Unclear by rule (Part 1 D-4) |
+
+**Note on the capture row.** Adopted by the lead on 2026-12-24 to carry out the owner's answer of that day (staff may try a declined charge again); the mapping itself was not put to the owner; to verify in the sandbox before live keys (G-COM-005-11). Until then a capture refused this way answered `PROVIDER_REJECTED`. These keep that answer or the one their own row gives: a 402 of another type, a `card_error` with another status, and an error that names no PaymentIntent or a different one. A hold that is gone answers `payment_intent_unexpected_state`, which stays `PROVIDER_OUTCOME_UNKNOWN`.
 
 No mapping reads a free-text message. Error messages and Stripe request ids are not logged with personal data. Only the failure code and Stripe's error type appear in a log.
 
@@ -248,3 +251,13 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - Configuration tests show a live key refused in Development and Staging.
 - A source scan shows the SDK imported only by the adapter, and no dispute-writing call.
 - A sandbox smoke run against Stripe test mode is gated on credentials that are absent by default. It skips with a stated reason, and it never passes silently.
+
+## Amendment 2026-12-24: only Stripe's own answer counts, and "not sent" is proven (SC-8; G-COM-002-2)
+
+Recorded under the delegated authority of the engineering lead. It makes SC-8 stricter and changes no other rule. It holds for **every** call the adapter makes, not only `authorize`.
+
+- **Stripe's own answer.** The statuses of SC-8 count only when the answer carries Stripe's request id (`req_...`) and one of Stripe's error types (`api_error`, `card_error`, `idempotency_error`, `invalid_request_error`). Without both, something between Fixora and Stripe may have answered after passing the request on, so the result is `PROVIDER_OUTCOME_UNKNOWN`. The request id is only checked; it is not logged or stored.
+- **One exception: a lock timeout.** A `429` with code `lock_timeout` and no request id is `PROVIDER_UNAVAILABLE`. Stripe writes that it does not process such a request, "which means they're not assigned a request ID" (<https://docs.stripe.com/rate-limits>, "Object lock timeouts", read 2026-12-24). So a missing request id alone does not show that something in between answered. Every other answer without one stays unclear.
+- **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
+- **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
+- **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.

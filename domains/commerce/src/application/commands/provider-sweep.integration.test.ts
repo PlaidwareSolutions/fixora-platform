@@ -466,9 +466,9 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     expect(
       await deliver(eventId, {
         subject: 'CAPTURE',
-        outcome: 'CONFIRMED',
+        outcome: 'DECLINED',
         providerReference: 'ch_1',
-        amount: job.price,
+        amount: null,
         operationId,
       }),
     ).toMatchObject({ disposition: 'KEPT', reconciliationItemId: items[0]?.id });
@@ -1004,8 +1004,12 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       operationId,
     });
   /** The end state both orders reach: a person, nothing applied, the conflict an item of its own. */
-  async function expectConflictBesideNotApplied(paymentId: string, operationId: string) {
-    expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
+  async function expectConflictBesideNotApplied(
+    paymentId: string,
+    operationId: string,
+    state: 'AUTH_FAILED' | 'AUTHORIZATION_PENDING',
+  ) {
+    expect(await stateOf(paymentId)).toBe(state);
     expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
     expect((await itemsOf(paymentId)).map((item) => `${item.kind}:${item.status}`).sort()).toEqual([
       'PROVIDER_ANSWER_CONFLICT:OPEN',
@@ -1017,7 +1021,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
   }
 
   test('re-review MINOR-1, MINOR-2: a confirmation against a call answered not applied is a conflict of its own, in either order', async () => {
-    // the answer first (PROVIDER_UNAVAILABLE: the intent stays open with its item), then the webhook
+    // the answer first (PROVIDER_UNAVAILABLE: the payment ends, G-COM-002-2), then the webhook
     const first = seedJob(world);
     const a = await authorizeAsked(first);
     fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
@@ -1025,11 +1029,11 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       kind: 'RECONCILIATION',
       reconciliationKind: 'PROVIDER_NOT_APPLIED',
     });
-    expect(await intentOf(a.operationId)).toMatchObject({ resolution: null });
+    expect(await intentOf(a.operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
     expect(await confirmation(`evt_${randomUUID()}`, first, a.operationId)).toMatchObject({
       disposition: 'RECONCILIATION',
     });
-    await expectConflictBesideNotApplied(a.paymentId, a.operationId);
+    await expectConflictBesideNotApplied(a.paymentId, a.operationId, 'AUTH_FAILED');
 
     // the webhook first (held: no call record yet), then the answer, then the sweep
     const second = seedJob(world);
@@ -1040,7 +1044,8 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
     await app.providerCalls.advance(followUpOf(b.asked));
     expect((await sweepLater(1)).outcomes).toMatchObject({ fact_reconciliation: 1 });
-    await expectConflictBesideNotApplied(b.paymentId, b.operationId);
+    // a report was there already, so the payment was not ended: a person looks first
+    await expectConflictBesideNotApplied(b.paymentId, b.operationId, 'AUTHORIZATION_PENDING');
   });
 
   test('re-review NOTE 1: a call answered by itself between the claim and the read is concluded NOT_OPEN and applied by the advance', async () => {

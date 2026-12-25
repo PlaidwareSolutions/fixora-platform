@@ -24,14 +24,18 @@ import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js'
 import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
 import type { FactSource, TransitionRecord } from '../../domain/state-machines/common.js';
 import {
+  type UntakenBasis,
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmCapture,
+  endUntakenAuthorization,
   failAuthorization,
+  requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -204,6 +208,16 @@ function differenceOf(intent: ProviderCallIntent, fact: PaymentProviderFact | nu
   return subtract(reported, intent.amount);
 }
 
+/** The other asks to charge the intent's payment. */
+async function otherCaptureAttempts(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<readonly ProviderCallIntent[]> {
+  const intents = await runtime.intents.listIntentsForPayment(tx, intent.paymentId);
+  return intents.filter((i) => isCaptureAttempt(i) && i.operationId !== intent.operationId);
+}
+
 /**
  * Opens the intent's reconciliation item once (plan D-5): an intent already holding one keeps it.
  * `resolve` closes the intent as handed to a person; otherwise it stays open (an unclear call a read
@@ -256,7 +270,15 @@ export async function openReconciliation(
   // decline is established, against the intent's item whether it is new or was opened earlier (an
   // unknown outcome, a confirmation, a sweep item); the decline resolves the intent, so it is
   // published once. The item keeps the kind it was opened with (D-5: an item's kind is fixed).
-  if (kind === 'PROVIDER_DECLINED' && intent.providerOperation === 'capture' && resolvedNow) {
+  // FIX-COM-005 (plan R-11): once per payment, not once per attempt. A staff member's second try that
+  // is declined again is seen as its own open item; published again, each press would add a fraud
+  // signal about the homeowner in Trust & Risk
+  if (
+    kind === 'PROVIDER_DECLINED' &&
+    intent.providerOperation === 'capture' &&
+    resolvedNow &&
+    (await otherCaptureAttempts(runtime, tx, intent)).length === 0
+  ) {
     facts.push({
       kind: 'CAPTURE_DECLINED',
       paymentId: intent.paymentId,
@@ -687,13 +709,17 @@ export async function applyResult(
         });
       }
       return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
-    case 'NOT_APPLIED':
+    case 'NOT_APPLIED': {
+      // G-COM-002-2: a hold the provider did not take ends its payment; the homeowner starts again
+      const ended = await endIfUntaken(runtime, tx, intent, 'NOT_TAKEN', actor);
+      if (ended !== undefined) return ended;
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
       // PROVIDER_REJECTED was refused by the provider: a person decides what follows
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
         resolve: !(result.retryable && run.canResend === true),
         actor,
       });
+    }
     case 'UNKNOWN':
       return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
         resolve: false,
@@ -800,6 +826,62 @@ export async function applyEstablished(
     await auditAppliedAnswer(runtime, tx, intent, before, actor);
   }
   return Object.freeze({ kind: 'APPLIED', transitions: applied.transitions });
+}
+
+/** The items an ended request may already have: each says that nothing reached the provider. */
+export const UNTAKEN_ITEM_KINDS: ReadonlySet<string> = new Set([
+  'PROVIDER_NOT_APPLIED',
+  'PROVIDER_CALL_NOT_SENT',
+]);
+
+/**
+ * G-COM-002-2 (owner decision 2026-12-24, test money only): a request for a hold that clearly did
+ * nothing at the provider ends its payment, so that the homeowner may enter a card again. In the
+ * caller's transaction and under the intent's lock:
+ *
+ * - the call record must say so: answered as not taken, or never claimed at all. The intent is closed
+ *   here, and the claim checks that it is open (`intentStillOpen`), so nothing is sent afterwards. An
+ *   overlapping advance that claimed the call again is seen here, and the payment stays as it is;
+ * - no provider report about the call is recorded, and no item of another kind is open on it: either
+ *   one means the provider may know the call after all, and a person looks first;
+ * - a person still gets the item, because Fixora could be wrong and a hold could sit on the card.
+ *
+ * `undefined`: the rule does not apply, nothing was written, and the caller goes on as before.
+ */
+async function endIfUntaken(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  basis: UntakenBasis,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  if (intent.providerOperation !== 'authorize') return undefined;
+  const recorded = await readPaymentCall(tx, intent.operationId);
+  const untaken =
+    basis === 'NEVER_SENT' ? recorded === undefined : recorded?.status === 'NOT_APPLIED';
+  if (!untaken) return undefined;
+  if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId)) return undefined;
+  if (intent.reconciliationItemId !== null) {
+    const item = await runtime.reconciliation.loadReconciliationItem(
+      tx,
+      intent.reconciliationItemId,
+    );
+    if (item === undefined || !UNTAKEN_ITEM_KINDS.has(item.kind)) return undefined;
+  }
+  const before = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (before?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  const ended = endUntakenAuthorization(before, { basis });
+  const opened = await openReconciliation(
+    runtime,
+    tx,
+    intent,
+    basis === 'NEVER_SENT' ? 'PROVIDER_CALL_NOT_SENT' : 'PROVIDER_NOT_APPLIED',
+    { resolve: true, actor },
+  );
+  await runtime.payments.savePayment(tx, ended.change);
+  await handOver(runtime, tx, intent.command, ended.transitions, actor);
+  await auditAppliedAnswer(runtime, tx, intent, before, actor);
+  return opened;
 }
 
 /** One audit row per applied answer (D-6): ids, states and versions only. */
@@ -1003,6 +1085,47 @@ export function intentStillOpen(
   };
 }
 
+/**
+ * A second try of a declined charge that must not be sent (FIX-COM-005, plan R-9): since the staff
+ * member asked, something said that an earlier attempt charged the card, or the hold reached the age at
+ * which the provider ends it.
+ */
+export class CaptureRetryBlocked extends Error {
+  constructor() {
+    super('advance: the declined charge may no longer be tried again');
+    this.name = 'CaptureRetryBlocked';
+  }
+}
+
+/**
+ * The claim's check of a capture that follows others: under the payment's lock (after the intent's,
+ * as everywhere), every earlier attempt is still proven declined, none was reported charged, and the
+ * hold is younger than the provider's limit now, not only when the staff member pressed. A report that
+ * names its attempt locks the payment before it is recorded, so it is either seen here or comes after
+ * the claim. One that names only the hold joins no attempt and locks nothing: it is seen here once it
+ * is recorded, and one recorded at the same moment may be missed (G-COM-004-9).
+ */
+async function earlierAttemptsStillDeclined(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent === undefined || !isCaptureAttempt(intent)) return;
+  const earlier = await otherCaptureAttempts(runtime, tx, intent);
+  if (earlier.length === 0) return;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('advance: the intent names no payment');
+  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+  const standing = await readCaptureStanding(runtime, tx, payment, authorizations, earlier);
+  try {
+    requireRetryStillSafe({ standing, authorizations, now: runtime.clock() });
+  } catch (error) {
+    if (isAppError(error)) throw new CaptureRetryBlocked();
+    throw error;
+  }
+}
+
 const WITHHELD = Object.freeze({ kind: 'IN_PROGRESS' as const });
 
 /** A send withheld by the claim's check answers `WITHHELD`; anything else still throws. */
@@ -1104,9 +1227,32 @@ async function advanceInContext(
   } else if (prepared.kind === 'CALL' && providers !== undefined) {
     const withheld = await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
     if (withheld !== undefined) return withheld;
-    outcome = await callPaymentProvider(database, providers, prepared.request, context, {
-      beforeSend: intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId)),
-    }).catch(answerWithheld);
+    const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
+    const sent = await callPaymentProvider(database, providers, prepared.request, context, {
+      beforeSend: async (tx) => {
+        await stillOpen(tx);
+        await earlierAttemptsStillDeclined(runtime, tx, operationId);
+      },
+    }).catch((error: unknown) =>
+      error instanceof CaptureRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
+    );
+    if (sent === 'RETRY_BLOCKED') {
+      // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
+      // not take keeps its own item (PROVIDER_NOT_APPLIED), which says so too
+      return database.transaction(async (tx) => {
+        const intent = await runtime.intents.lockIntent(tx, operationId);
+        if (intent === undefined) throw new Error('advance: the intent vanished');
+        if (intent.resolution !== null) {
+          return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+        }
+        if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+        return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
+          resolve: true,
+          actor: run.actor,
+        });
+      });
+    }
+    outcome = sent;
     if (isWithheld(outcome)) {
       // FIX-COM-002 P3-7: closed by another advance before this claim; nothing was sent
       return database.transaction(async (tx) => resolutionOf(runtime, tx, operationId));
@@ -1121,6 +1267,12 @@ async function advanceInContext(
         if (intent === undefined) throw new Error('advance: the intent vanished');
         if (intent.resolution !== null) {
           return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+        }
+        if (recordOnly) {
+          // G-COM-002-2: ten minutes on, the first attempt is gone. Closing the intent here also stops
+          // it, should it still come: its claim finds the intent closed and sends nothing
+          const ended = await endIfUntaken(runtime, tx, intent, 'NEVER_SENT', run.actor);
+          if (ended !== undefined) return ended;
         }
         // review round 2, B1: the intent stays open, so a late answer of a call still on its way
         // (a READ ahead of the first attempt's claim) is applied, or confirmed, not lost

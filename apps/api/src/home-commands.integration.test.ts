@@ -680,11 +680,17 @@ describe('FIX-HOME-002 commands through the API', () => {
     ];
     const audit = await auditRows(a(), id);
     expect(audit).toHaveLength(7);
-    const auditText = JSON.stringify(audit);
+    // a random identifier can hold the same five digits by chance, so identifiers are taken out first
+    const withoutIds = (text: string): string =>
+      text.replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+        '<id>',
+      );
+    const auditText = withoutIds(JSON.stringify(audit));
     for (const secret of secrets) expect(auditText, secret).not.toContain(secret);
     for (const row of audit) expect([row.actor_type, row.actor_id]).toEqual(['user', userId]);
     const logText = JSON.stringify(a().sink.records);
-    for (const secret of secrets) expect(logText, secret).not.toContain(secret);
+    for (const secret of secrets) expect(withoutIds(logText), secret).not.toContain(secret);
     expect(logText).not.toContain(principal.subject);
     // the request line names the operation and the internal actor; the domain line the aggregate
     const lines = requestLines(a().sink).filter(

@@ -546,6 +546,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
+      // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
+      operationId: 'retryDeclinedCapture',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture/retry`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix retry' }),
+      allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    },
+    {
       operationId: 'refundPayment',
       permission: 'payment.refund',
       staff: true,
@@ -1072,7 +1084,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
     const logs = a().sink.records;
     expect(logs.length).toBeGreaterThan(0);
     const forbidden =
-      /pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+      /(?:sk|rk|pk)_(?:test|live)_|whsec_|_secret_|pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
     for (const [name, value] of [
       ['audit', audit],
       ['outbox', outbox],

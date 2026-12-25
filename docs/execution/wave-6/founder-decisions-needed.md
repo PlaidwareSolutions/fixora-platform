@@ -384,6 +384,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Built 2026-12-02 by FIX-COM-002 Part 10 (on its branch; plan P10-D1 to P10-D7).** `RetryFailedPayout` (`POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`) and two arrows by dated amendment: `FAILED -> RELEASE_PENDING` and `RELEASED -> FAILED` (the provider's report that a released payout failed, without which no payout the provider fails would reach `FAILED`). Not decided: a failure reported after `PAID`.
 
+**Answered in part 2026-12-24, for test money only: a declined charge.** Staff may try it again, same card and same amount, with a reason each time; Fixora never tries by itself (part-owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`). Built by FIX-COM-005 as `RetryDeclinedCapture` (Commerce specification, amendment of that date). Still open: another card, and what follows when the second try fails too.
+
 - **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a refund the provider completes after the payment became `DISPUTED` (no arrow leaves `DISPUTED`; the completion is refused and reaches reconciliation), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
 - **Why.** Outline A-1 and A-2: FIX-COM-003 builds the specification's machines exactly and invents no state or arrow.
 - **Blocks.** Automated handling of each case; live money. Not FIX-COM-002's happy paths.
@@ -419,7 +421,7 @@ Not a founder decision; a gap for the lead to assign. `AuthorizePayment` sends t
 
 Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 option A), so the method reference `AuthorizePayment` sends travels in memory to its call and is never stored. When that call was never made (the after-commit step was lost) or the provider did not take it (`PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`), the payment stays `AUTHORIZATION_PENDING`: the record cannot send it again and section 5 has no arrow back to `CREATED`. **Now:** a reconciliation item (`PROVIDER_CALL_NOT_SENT` or `PROVIDER_NOT_APPLIED`) reaches a person; nothing is force-set. **Remedy options:** (A) an arrow `AUTHORIZATION_PENDING -> AUTH_FAILED` applied from a recorded not-applied or never-claimed call, after which a new payment follows (an amendment with a FIX-COM-003 table row); (B) the homeowner re-enters the method and a new operation is asked under the same payment (a new arrow or operation). Recommendation: A.
 
-**Checked again 2026-12-24 (lead). It needed the owner's answer: question I below, answered the same day. The build is a pull request of its own.**
+**Checked again 2026-12-24 (lead). It needed the owner's answer: question I below, answered the same day. Built (`docs/implementation/G-COM-002-2-plan.md`).**
 
 - **Asking again under the same id does not work.** ADR-0019 PC-3 allows only the identical request, card included. The card is not kept, and a card entered again makes another request, which the old id refuses. FIX-COM-002 D-4 works for a raise, a capture and a refund because they need no card.
 - **Its item can be closed too.** `ResolveReconciliationItem` closes a `PROVIDER_NOT_APPLIED` item while the payment stays `AUTHORIZATION_PENDING`, and then nothing shows it.
@@ -440,7 +442,11 @@ Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 op
 | A payment that failed never moves again | `transitions.ts`: `AUTH_FAILED` is terminal | `machines.test.ts`, "every (from, to) state pair is legal exactly when it is an arrow" |
 | A late report about the first hold records no hold; a person gets an item. Staff cannot charge that payment. The second one is charged exactly once | `requestCapture` charges only a hold recorded on its own payment | `provider-webhook.integration.test.ts`, "G-COM-002-2: a hold reported after its payment failed can never be charged; only the hold of the next payment is" |
 
-**Limits of that proof.** The test ends the first payment with a declined card, because the rule of option 1 is not built; the build must repeat it with its own step. Someone with access to Stripe's own dashboard could still charge the first hold there. Nothing was run against Stripe.
+**Limits of that proof.** The test ends the first payment with a declined card, from before the rule was built; `untaken-hold.integration.test.ts` repeats it with the rule's own step. Someone with access to Stripe's own dashboard could still charge the first hold there. Nothing was run against Stripe.
+
+**Answered and built 2026-12-24 (question I, part-owner, test money only; `docs/implementation/G-COM-002-2-plan.md`).** When the provider clearly did not take the request, or Fixora never sent it, the payment ends and the homeowner may enter a card again right away. Anything unclear stays with a person. Limits: plan section 5.
+
+**How many tries (2026-12-24, review of #787).** Each further try that Fixora wrongly records as not taken can leave one more hold on the card, and the part-owner was told of two. **Built:** after two such holds for one booking, a new card entry waits until staff closed the items. This is the recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only. OD-RISK-011-01 (how many failed tries count as a fraud signal) stays open.
 
 ### G-COM-002-3 Applying a provider answer writes no audit row, and no transition is published (lead item; raised by the FIX-COM-002 review, MINOR-3)
 
@@ -535,6 +541,26 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Remedy (owed before any live provider key is composed):** the payments package saves the conflict with the call record, in the transaction that completes the call, and the sweep opens the item from it, for payouts and payments. **Not a remedy:** comparing at retry time. It misses (b) and blocks legitimate retries.
 
+### G-COM-002-14 A second hold, raise or refund can be sent while the first may still succeed (lead item; raised by the follow-up to pull request #762). **Blocks live keys.**
+
+Not a founder decision. Example: a homeowner's card is asked for a $300 hold. Before Stripe answers, a report says it was declined. The homeowner enters a card again and a second $300 hold is sent. Then Stripe answers the first request: the hold was made. The card now carries two holds.
+
+Tested on `main` at 1ada59e00 with a scripted provider and a real test database: the second request was sent in 48 of 48 cases, 16 each for a hold, a raised hold and a partial refund. It was sent before and after the late answer, and also while an open `PROVIDER_ANSWER_CONFLICT` item said the two disagreed. A charge has no such path on `main`: a declined charge cannot be tried again there.
+
+**Payouts too.** #762 refuses a retry while a conflict item is open. A retry pressed after a declined report, but before the first call has answered for itself, is stopped only if that answer arrives before the send. Read in the code, not yet tested. It blocks live keys as well until it is fixed.
+
+**Two more gaps found with it.** After a declined refund, a late answer that it succeeded opens no conflict item when the call record was not settled first. For a hold and a raise, a late "pending" about another reference tells nobody in the same situation.
+
+**Now:** acceptable while only test money moves. For refunds the captured amount remains the limit.
+
+**Remedy (owed before any live provider key is composed):**
+
+1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
+2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Not built.**
+3. The same check for a payout retry. **Not built.**
+
+**What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
+
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
@@ -560,6 +586,15 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 - **Recommendation.** B, the same rule as for disputes.
 - **Settled 2026-12-24 for test money: B. Not built, so A still applies.** Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
 - **Placeholder until decided.** A, as built: staff with two factors within 15 minutes and a reason, never a member of the payee company, audited.
+
+### OD-COM-002-05 May the person who closed a refund or charge conflict then refund or charge again alone (beside OD-COM-002-04)
+
+**Decided for testing 2026-12-24: option B.** The engineering lead took the recommended option under a part-owner's standing instruction of 2026-12-24; the part-owner did not answer this question separately. Test money only: to be decided again before real money. **Not built.**
+
+- **Question.** Stripe's answer to a refund contradicts a report about it, so a staff member checks and closes the item. May the same person then send the refund again?
+- **Why.** If that person is wrong, the customer is refunded twice, or charged twice.
+- **Options.** (A) The same person may do both. (B) Another staff member must send it again, as after a dispute.
+- **Not covered.** A hold or a raised hold: the homeowner asks for it, not the staff member who closed the item.
 
 ### OD-SVC-006-01 A version 2 of `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` carrying the approved price (raised by the FIX-SVC-006 plan; WITHDRAWN 2026-11-25)
 
@@ -863,16 +898,16 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 ### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
-2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, and no command creates the payout later. For a disputed payment that holds even after the contractor wins. **The dispute is not the cause (corrected 2026-12-24, read in the code).** Disputed or not, the item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). From then on the payment is never read again, whether its item is open or closed. Whether Fixora may check again, and who starts it, is question E below (settled for test money, not built).
+2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, disputed or not. **The dispute is not the cause (corrected 2026-12-24, read in the code).** The item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). **Rule E (question E below) is built since 2026-12-24 for test money (`docs/implementation/G-COM-005-9-fee-read-again-plan.md`):** when only the card fee could not be read, Fixora keeps reading it, whether the item is open or closed, and sets the payout up. In the other two cases nothing is read again, no command creates the payout, and staff decide.
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 4. **Not taken, refused or in conflict (added 2026-12-24, completion review of #768).** The provider was too busy, could not be reached or refused the request; its answers disagree or do not fit the payout; or the request's id was already used for another request (`PROVIDER_CALL_MISMATCH`). The release request ends, the payout stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **No command moves such a payout yet, so this still blocks live keys.** For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A below, 2026-12-24, test money only); that is not built. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed, and then nothing shows that payout.
+**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **No command moves such a payout yet, so this still blocks live keys.** For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A below, 2026-12-24, test money only); that is not built. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed. When only the fee could not be read, the next read that fails opens a new one, so the payout stays in sight (rule E). When the amount differs or the fee is as large as the share, nothing shows that payout once its items are closed.
 
-**Settled 2026-12-24 for test money. Nothing is built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
+**Settled 2026-12-24 for test money. Only E is built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
 
 | Question | Rule | How it was settled |
 | --- | --- | --- |
@@ -968,9 +1003,35 @@ With exactly these conditions D also covers a payout withheld for another reason
 - **6 (B, account).** The Stripe adapter still withholds this call, so it can be tested with the scripted provider only. Looking finds the account but gives no new setup address (G-COM-002-11, part a), and the contractor needs one to finish.
 - **Before B, C or A is switched on anywhere:** the sandbox list of the ADR-0019 amendment.
 
+**Two gaps of rule E that block live keys (added 2026-12-24, review of #794).**
+
+- **A fee that is never readable leaves the contractor unpaid.** Fixora reads it for good, and no staff command sets the payout up or settles the case. **Remedy:** a staff step for it, by a dated amendment. Owner: the lead.
+- **The payment screen must tell staff what to do.** For an open `PAYOUT_NOT_CREATED` item with difference zero it must say: "Fixora keeps trying. Do not pay outside Fixora. Leave this open." Today only the runbook says it, and a contractor paid outside Fixora could be paid a second time. **One exception for the builder:** when the fee is exactly as large as the share, the item shows zero too, but Fixora has recorded the fee and does not try again. The screen must not say "keeps trying" there. Owner: the lead; for the staff payment screen.
+
+**LOW (same review): many new captures at once.** Each run reads at most 100 captures that have no item yet, oldest first. If more than 100 of them have a fee that cannot be read in their first 24 hours, newer captures wait until the older ones get an item. Nothing is lost; those payouts are set up later. Owner: the lead.
+
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
 Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
+
+### G-COM-005-11 What a declined capture does at the provider is not proven (lead item; raised by the declined-charge plan of 2026-12-24; links ADR-0021 SC-8). **Blocks live keys.**
+
+The provider's public documentation does not say what a refused capture answers, what happens to the hold, or whether it can be charged again. The mapping is tested only with examples written by hand from the provider's error format; none was seen from the provider. **Run in the provider's sandbox, on a connected test account, before live keys:**
+
+1. Hold an amount with a test card whose later capture is refused. If the provider offers no such card, ask the vendor in writing and record the answer in the evidence table.
+2. Capture it. Record the HTTP status, the error's `type` and `code`, and whether the error names the same PaymentIntent. Expected by SC-8: 402, `card_error`, the same id.
+3. Read the PaymentIntent. Record its `status` and `amount_capturable`.
+4. Capture again with a new idempotency key. Record the answer: charged, refused the same way, or `payment_intent_unexpected_state`.
+5. List the account's events for the PaymentIntent. Record each type, its idempotency key and its order. Fixora's webhook check refuses a `payment_intent.payment_failed` event that carries a capture's key today; if one arrives, ADR-0021 SC-6 needs a row.
+6. If step 3 or 4 shows that a refused capture ends the hold, a second try can never work: switch the command off and put the choice back to the owner (another card, or a new hold).
+
+**Remedy to build with the proof (added after the independent review of the declined-charge pull request):** the adapter reads the PaymentIntent's `status` from the error, and a second try is offered only while that status says the hold can still be captured (`requires_capture`). The hand-written example of a refused capture uses `requires_payment_method`, which is an assumption and no evidence. If the sandbox answers that, the hold is gone and a second try on it can never work: the owner's answer then needs another way, such as a new hold. Until then a try on such a hold is refused by the provider and goes to a person.
+
+Owner: the lead, with whoever holds the sandbox access.
+
+### G-COM-005-12 A charge that worked although its attempt reads declined or unknown has no way to be recorded (lead item; raised by the declined-charge plan of 2026-12-24). **Blocks live keys.**
+
+Four cases stop at a person with no command that finishes them. (a) The provider reports a charge for an attempt it had declined, and nobody tried again: the attempt is closed, so `ReconcilePayment` refuses it. (b) The second attempt's answer is unknown and no report of it arrives: the chosen provider's status read finds nothing for a capture (ADR-0021 SC-7), so `READ` settles nothing. This is also what a hold that is gone looks like (`payment_intent_unexpected_state`). (c) A capture the provider rejected for another reason than the card stays `CAPTURE_PENDING`. (d) A capture that was sent more than once and then declined is not proven declined, so it cannot be tried again. **Placeholder (fails closed):** the payment stays `CAPTURE_PENDING`, a person has an item, no further attempt is possible and no payout exists. **Remedy to design:** a staff `READ` of the hold itself that shows a completed or cancelled charge, confirmed by a person, as an amendment to ADR-0019 PC-5 and ADR-0021 SC-7. **Deadline:** before live keys, with G-COM-005-11. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
@@ -978,7 +1039,7 @@ Not a founder decision by itself. Under OD-W6-03 the card is held at on-site sco
 
 ### G-COM-006-2 The webhook receipt-marker window for Stripe (lead item; adopted under the owner's standing rule; raised by ADR-0021 SC-9 and the FIX-COM-006 Part 2 plan, P2-D12)
 
-Not a founder decision; adopted 2026-12-01 by the lead under the owner's standing delegation (2026-11-03), the recommended option, the owner may overrule. FD-14 keeps a webhook receipt marker 30 days only if the provider's redelivery horizon is shorter. Stripe retries automatically for up to three days in live mode; manual resend reaches 15 days from the Dashboard and 30 days from the command line (evidence table criterion 5), so the command-line horizon is not shorter. **Adopted:** `webhook-receipt-marker` is activated at **30 days** by FIX-COM-006 Part 2 (a reviewed registry change citing the evidence table), with the operating rule that **the Stripe command-line resend is not used**; Dashboard resends stay within their 15 days. Commerce's own record of a provider event, unique per provider event id, is the second guard. **Until Part 2 merges:** the class stays deferred (markers keep a null `expires_at`, nothing purged). **Amended 2026-12-02 (Part 2 build):** the class covers every `webhook:*` marker (email and partner webhooks too) and no Stripe receipt exists while every manifest holds `PAYMENT_PROVIDER=unselected`, so the activation moves to the switch-on change that sets `stripe`, before any environment does (FIX-COM-006 plan P2-7). Owner: the lead.
+Not a founder decision; adopted 2026-12-01 by the lead under the owner's standing delegation (2026-11-03), the recommended option, the owner may overrule. FD-14 keeps a webhook receipt marker 30 days only if the provider's redelivery horizon is shorter. Stripe retries automatically for up to three days in live mode; manual resend reaches 15 days from the Dashboard and 30 days from the command line (evidence table criterion 5), so the command-line horizon is not shorter. **Adopted:** `webhook-receipt-marker` is activated at **30 days** by FIX-COM-006 Part 2 (a reviewed registry change citing the evidence table), with the operating rule that **the Stripe command-line resend is not used**; Dashboard resends stay within their 15 days. Commerce's own record of a provider event, unique per provider event id, is the second guard. **Until Part 2 merges:** the class stays deferred (markers keep a null `expires_at`, nothing purged). **Amended 2026-12-02 (Part 2 build):** the class covers every `webhook:*` marker (email and partner webhooks too) and no Stripe receipt exists while every manifest holds `PAYMENT_PROVIDER=unselected`, so the activation moves to the switch-on change that sets `stripe`, before any environment does (FIX-COM-006 plan P2-7). **Built 2026-12-24 (plan section P2-8, on its branch), ahead of the switch-on:** the class now covers payment receipts only (`webhook:payments.*`) and is active at 30 days; email and partner receipts are the new deferred class `other-webhook-receipt-marker`, because FD-14's condition needs their horizons and none is recorded. The operating rule is in `docs/runbooks/payment-webhook-resend.md`. Owner: the lead.
 
 ### G-COM-006-3 A verified Stripe event the verifier cannot read exactly reaches no person (lead item, with OD-W6-25; raised by the FIX-COM-006 Part 2 build, plan P2-7; narrowed by its independent review, 2026-12-02)
 
