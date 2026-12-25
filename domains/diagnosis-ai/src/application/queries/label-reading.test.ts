@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import type { LabelAccessPort, LabelReaderPort, LabelSubject } from '../ports/label-reader.js';
+import type {
+  LabelAccessPort,
+  LabelCallAccount,
+  LabelReaderPort,
+  LabelSubject,
+} from '../ports/label-reader.js';
 import { createScriptedLabelReader } from '../ports/label-reader.test-support.js';
 import {
   type LabelReading,
@@ -23,20 +28,49 @@ const access = (over: Partial<LabelAccessPort> = {}): LabelAccessPort => ({
   hasConsent: () => Promise.resolve(true),
   ...over,
 });
+const account = (over: Partial<LabelCallAccount> = {}): LabelCallAccount => ({
+  available: () => Promise.resolve(true),
+  begin: () => Promise.resolve(true),
+  used: () => undefined,
+  ...over,
+});
 type Over = Partial<Omit<LabelReadingDependencies, 'reading'>> &
-  Partial<LabelReading> & { readonly subject?: LabelSubject; readonly signal?: AbortSignal };
+  Partial<LabelReading> & {
+    readonly account?: LabelCallAccount;
+    readonly subject?: LabelSubject;
+    readonly signal?: AbortSignal;
+  };
 const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
-  const { reader, maxPhotoBytes, maxPhotoPixels, timeoutMs, subject, signal, ...rest } = {
+  const {
+    reader,
+    account: money,
+    maxPhotoBytes,
+    maxPhotoPixels,
+    maxPhotoSidePixels,
+    timeoutMs,
+    subject,
+    signal,
+    ...rest
+  } = {
     reader: createScriptedLabelReader(() => GOOD),
+    account: account(),
     maxPhotoBytes: 1000,
     maxPhotoPixels: 1000,
+    maxPhotoSidePixels: 50,
     timeoutMs: 1000,
     ...over,
   };
   return extractEquipmentIdentity(
     {
       access: access(),
-      reading: { reader, maxPhotoBytes, maxPhotoPixels, timeoutMs },
+      reading: {
+        reader,
+        account: money,
+        maxPhotoBytes,
+        maxPhotoPixels,
+        maxPhotoSidePixels,
+        timeoutMs,
+      },
       workOrderReads: 'REFUSED',
       checkTimeoutMs: 1000,
       ...rest,
@@ -105,6 +139,78 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     expect(answer).toEqual({ kind: 'NOT_AVAILABLE' });
   });
 
+  test.each<[string, Partial<LabelCallAccount>, string]>([
+    [
+      'no active rollout or no money left',
+      { available: () => Promise.resolve(false) },
+      'NOT_AVAILABLE',
+    ],
+    ['the same, by the time of the call', { begin: () => Promise.resolve(false) }, 'NOT_AVAILABLE'],
+    [
+      'an answer that is not a yes',
+      { begin: () => Promise.resolve('yes' as unknown as boolean) },
+      'NOT_AVAILABLE',
+    ],
+    [
+      'the rollout unknown',
+      { available: () => Promise.reject(new Error('down')) },
+      'CHECK_UNAVAILABLE',
+    ],
+    [
+      'a call that cannot be recorded',
+      { begin: () => Promise.reject(new Error('down')) },
+      'CHECK_UNAVAILABLE',
+    ],
+    [
+      'a record that never answers',
+      { begin: () => new Promise(() => undefined) },
+      'CHECK_UNAVAILABLE',
+    ],
+  ])('%s: the photo is not sent', async (_name, over, kind) => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ account: account(over), reader, checkTimeoutMs: 20 })).toEqual({ kind });
+    expect(reader.calls).toBe(0);
+  });
+
+  test('the call is recorded before the photo is sent, once the photo may be sent, and what it used is passed on', async () => {
+    const steps: unknown[] = [];
+    const money = account({
+      begin: () => {
+        steps.push('recorded');
+        return Promise.resolve(true);
+      },
+      used: (usage) => steps.push(usage),
+    });
+    const usage = { inputUnits: 9, outputUnits: 2, costMicroUsd: 30 };
+    const reader = createScriptedLabelReader((_photo, _signal, used) => {
+      steps.push('sent');
+      used(usage);
+      return { text: 'not an answer' };
+    });
+    expect(await run({ account: money, reader }, new Uint8Array())).toMatchObject({
+      kind: 'PHOTO_REFUSED',
+    });
+    expect(steps).toEqual([]);
+    // an answer nobody can use is paid for all the same
+    expect(await run({ account: money, reader })).toEqual({ kind: 'FAILED', reason: 'MALFORMED' });
+    expect(steps).toEqual(['recorded', 'sent', usage]);
+  });
+
+  test('a caller who leaves while the call is recorded: nothing is sent', async () => {
+    const caller = new AbortController();
+    const reader = createScriptedLabelReader(() => GOOD);
+    const money = account({
+      begin: () => {
+        caller.abort();
+        return Promise.resolve(true);
+      },
+    });
+    expect(await run({ account: money, reader, signal: caller.signal })).toEqual({
+      kind: 'CHECK_UNAVAILABLE',
+    });
+    expect(reader.calls).toBe(0);
+  });
+
   test('a work order is refused, relation and consent given, unless its photos are synthetic (OD-W12-04)', async () => {
     const subject = { userId: 'user-1', purpose: 'WORK_ORDER_EQUIPMENT', id: 'order-1' } as const;
     const reader = createScriptedLabelReader(() => GOOD);
@@ -148,13 +254,32 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     expect(reader.calls).toBe(0);
   });
 
-  test('a small file that declares a huge picture is refused before any provider call', async () => {
+  test.each([
+    ['a huge picture', { maxPhotoPixels: 999 }],
+    ['a picture with a side too long', { maxPhotoSidePixels: 49 }],
+  ])('a small file that declares %s is refused before any provider call', async (_name, limit) => {
     const reader = createScriptedLabelReader(() => GOOD);
-    expect(await run({ reader, maxPhotoPixels: 999 })).toEqual({
+    expect(await run({ reader, ...limit })).toEqual({
       kind: 'PHOTO_REFUSED',
       reason: 'TOO_LARGE',
     });
     expect(reader.calls).toBe(0);
+  });
+
+  test('the side limit holds for a tall picture as for a wide one', async () => {
+    // PICTURE is 50 wide and 20 high; this one is 20 wide and 50 high
+    const tall = Uint8Array.of(
+      ...[0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 50, 0, 20, 1],
+      ...[0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9],
+    );
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ reader, maxPhotoSidePixels: 49 }, tall)).toEqual({
+      kind: 'PHOTO_REFUSED',
+      reason: 'TOO_LARGE',
+    });
+    expect(reader.calls).toBe(0);
+    expect(await run({ reader }, tall)).not.toMatchObject({ kind: 'PHOTO_REFUSED' });
+    expect(reader.calls).toBe(1);
   });
 
   test('a provider failure, thrown or rejected, is a failed read', async () => {
@@ -201,6 +326,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
       const reader = createScriptedLabelReader(() => GOOD);
       await expect(run({ reader, maxPhotoBytes: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, maxPhotoPixels: limit })).rejects.toThrow(RangeError);
+      await expect(run({ reader, maxPhotoSidePixels: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, timeoutMs: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, checkTimeoutMs: limit })).rejects.toThrow(RangeError);
       expect(reader.calls).toBe(0);
