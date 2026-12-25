@@ -54,6 +54,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
   let admin: DatabaseTestAdmin | undefined;
   let server: ApiServer | undefined;
   let base = '';
+  let commerce: ReturnType<typeof composeCommerceApplication> | undefined;
   const db = (): Database => {
     if (database === undefined) throw new Error('database not initialised');
     return database;
@@ -77,7 +78,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
-    const commerce = composeCommerceApplication({
+    commerce = composeCommerceApplication({
       database,
       logger,
       outbox: createOutbox({
@@ -157,6 +158,25 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
     expect(await recorded('evt_route_1')).toHaveLength(1);
   });
 
+  const markers = (eventId: string) =>
+    adm().rows(
+      "SELECT 1 FROM platform.idempotency_records WHERE operation = 'webhook:payments.acme' AND idempotency_key = $1",
+      [eventId],
+    );
+  const daysOn = (days: number) => new Date(Date.now() + days * 86_400_000);
+  /** 31 days later the retention job deletes the marker. */
+  const expireMarker = async (eventId: string) => {
+    await db().transaction((tx) =>
+      WEBHOOK_RECEIPT_RETENTION.expire(tx, {
+        actor: { type: 'system', id: systemActorId('retention-expiry') },
+        asOf: daysOn(31),
+        cutoff: daysOn(1),
+        batchSize: 1000,
+      }),
+    );
+    expect(await markers(eventId)).toEqual([]);
+  };
+
   /**
    * G-COM-006-2: the receipt marker expires 30 days after the claim. Commerce's own record of the
    * event stays for good, so a replay after that changes nothing. The two ways it could: a second
@@ -171,11 +191,6 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
           [OPERATION],
         )
       )[0];
-    const markers = (eventId: string) =>
-      adm().rows(
-        "SELECT 1 FROM platform.idempotency_records WHERE operation = 'webhook:payments.acme' AND idempotency_key = $1",
-        [eventId],
-      );
     const named = (outcome: 'CONFIRMED' | 'DECLINED') => ({
       ...capture(12_550),
       outcome,
@@ -212,23 +227,9 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
       [OPERATION],
     );
 
-    /** 31 days later the retention job deletes the marker. */
-    const expireMarker = async () => {
-      const asOf = new Date(Date.now() + 31 * 86_400_000);
-      await db().transaction((tx) =>
-        WEBHOOK_RECEIPT_RETENTION.expire(tx, {
-          actor: { type: 'system', id: systemActorId('retention-expiry') },
-          asOf,
-          cutoff: new Date(asOf.getTime() - 30 * 86_400_000),
-          batchSize: 1000,
-        }),
-      );
-      expect(await markers('evt_late')).toEqual([]);
-    };
-
     const before = await picture();
     for (const outcome of ['CONFIRMED', 'DECLINED'] as const) {
-      await expireMarker();
+      await expireMarker('evt_late');
       expect((await deliver(body('evt_late', named(outcome)))).status).toBe(202);
     }
     // the settlement runs after the answer is sent, so a new event proves what the replay did not do
@@ -259,5 +260,55 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
         "SELECT 1 FROM platform.outbox_events WHERE event_type LIKE 'fixora.commerce.%'",
       ),
     ).toEqual([]);
+  });
+
+  /**
+   * G-COM-006-2 with G-COM-004-9 (row 6 of its plan): the sweep needs the receipt to apply a waiting
+   * dispute, so without it the dispute is never applied. A person must know of it before that.
+   */
+  test('a dispute still waiting for its charge reaches a person a day later, well before its receipt expires, and stays with them after', async () => {
+    const dispute = {
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      provider_reference: 'dp_waiting',
+      amount: { amount_minor: 30_000, currency: 'USD' },
+      occurred_at: AT.toISOString(),
+      dispute_stage: 'OPENED',
+      disputed_reference: 'pi_never_recorded',
+    };
+    const items = () =>
+      adm().rows<{ kind: string; status: string }>(
+        `SELECT i.kind, i.status FROM commerce.reconciliation_items i
+           JOIN commerce.provider_events e ON e.id = i.provider_event_id
+          WHERE e.provider_event_id = 'evt_waiting'`,
+      );
+    const swept = () =>
+      adm().rows(
+        `SELECT 1 FROM commerce.provider_event_fact_sweeps s
+           JOIN commerce.provider_events e ON e.id = s.provider_event_id
+          WHERE e.provider_event_id = 'evt_waiting'`,
+      );
+    const sweep = async (days: number) => {
+      if (commerce === undefined) throw new Error('commerce not composed');
+      return commerce.jobs.reconcileProviderFacts({ now: daysOn(days) });
+    };
+    const told = [{ kind: 'UNMATCHED_DISPUTE', status: 'OPEN' }];
+
+    expect((await deliver(body('evt_waiting', dispute))).status).toBe(202);
+    await sweep(0.9);
+    expect(await items()).toEqual([]);
+    await sweep(1.1);
+    expect(await items()).toEqual(told);
+    // it names a charge, so it still waits: a capture recorded later joins it
+    expect(await swept()).toEqual([]);
+    // told while the receipt is still there: 29 days before the retention job may delete it
+    expect(await markers('evt_waiting')).toHaveLength(1);
+
+    await expireMarker('evt_waiting');
+    await sweep(31);
+    // the provider's own late resend changes nothing either
+    expect((await deliver(body('evt_waiting', dispute))).status).toBe(202);
+    await sweep(32);
+    expect(await items()).toEqual(told);
   });
 });
