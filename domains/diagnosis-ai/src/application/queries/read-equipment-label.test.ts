@@ -20,10 +20,48 @@ const PHOTO = Buffer.from([
 const BODY = { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO };
 const SERIAL = 'CANARY-SERIAL-77';
 
+const ID = (n: number) => `00000000-0000-4000-8000-0000000000${String(n)}`;
+const LIMITS = {
+  maxPhotoBytes: 1000,
+  maxPhotoPixels: 1000,
+  timeoutMs: 1000,
+  maxReadsAtOnce: 1,
+  callCostCeilingMicroUsd: 500,
+  monthlySpendLimitMicroUsd: 10_000,
+  runsAs: { providerKey: 'provider', modelKey: 'model', promptChecksum: 'a'.repeat(64) },
+};
+
+/** What the database answers a label read, by the table the statement names. */
+function rowsOf(sql: string, over: { readonly active: boolean; readonly spent: number }) {
+  const at = { created_at: new Date(0) };
+  if (sql.includes('diagnosis.ai_rollouts')) {
+    const active = { model_version_id: ID(21), prompt_version_id: ID(22), rule_version_id: ID(23) };
+    return over.active ? [{ ...at, ...active, proposed_at: new Date(0) }] : [];
+  }
+  if (sql.includes('diagnosis.model_versions')) {
+    return [
+      { ...at, id: ID(21), provider_key: 'provider', model_key: 'model', version_label: '1' },
+    ];
+  }
+  if (sql.includes('diagnosis.prompt_versions')) {
+    return [
+      { ...at, id: ID(22), prompt_key: 'p', version_number: 1, content_checksum: 'a'.repeat(64) },
+    ];
+  }
+  if (!sql.includes('unanswered')) return [];
+  const none = { calls: '0', unpriced: '0', input_units: '0', output_units: '0', unanswered: '0' };
+  const spent = String(over.spent);
+  return [
+    { ...none, cost_micro_usd: spent, label_cost_micro_usd: spent, unanswered_cost_micro_usd: '0' },
+  ];
+}
+
 function world(
   over: Partial<LabelReadingComposition> = {},
   options: Partial<DiagnosisApplicationOptions> = {},
+  stored: { active: boolean; spent: number } = { active: true, spent: 0 },
 ) {
+  const written: (readonly unknown[])[] = [];
   const sink = createMemorySink();
   const metrics: unknown[] = [];
   const audits: AuditEventInput[] = [];
@@ -35,8 +73,9 @@ function world(
     add: (value: number, labels: unknown) => metrics.push([definition.name, value, labels]),
     record: (_value: number, labels: unknown) => metrics.push([definition.name, labels]),
   });
-  const reader = createScriptedLabelReader(() => {
+  const reader = createScriptedLabelReader((_photo, _signal, used) => {
     steps.push('read');
+    used({ inputUnits: 90, outputUnits: 12, costMicroUsd: 77 });
     return {
       make: { value: 'Acme', confidence: 'CLEAR' },
       model: null,
@@ -46,7 +85,16 @@ function world(
   const app = createDiagnosisApplication({
     database: {
       transaction: async (work: (tx: unknown) => Promise<unknown>) => {
-        const result = await work({});
+        const query = (sql: string, values: readonly unknown[]) => {
+          const table = /INSERT INTO diagnosis\.(\w+)/.exec(sql)?.[1];
+          if (table !== undefined) {
+            steps.push(table);
+            written.push([table, ...values]);
+          }
+          const rows = rowsOf(sql, stored);
+          return Promise.resolve({ rows, rowCount: table === undefined ? rows.length : 1 });
+        };
+        const result = await work({ query });
         steps.push('commit');
         return result;
       },
@@ -67,7 +115,8 @@ function world(
       audits.push(draft);
       return Promise.resolve('id');
     },
-    labelReading: { reader, maxPhotoBytes: 1000, maxPhotoPixels: 1000, timeoutMs: 1000, ...over },
+    clock: () => new Date('2027-02-03T04:05:06Z'),
+    labelReading: { ...LIMITS, reader, ...over },
     ...options,
   });
   const input = (more: Partial<ReadEquipmentLabelInput> = {}): ReadEquipmentLabelInput => ({
@@ -89,6 +138,7 @@ function world(
     reader,
     sink,
     steps,
+    written,
     failAudit: () => {
       auditFails = true;
     },
@@ -97,7 +147,7 @@ function world(
 const code = (value: string) => expect.objectContaining({ code: value }) as unknown;
 
 describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
-  test('answers the proposal after one audit row, and no value is in a log, metric or audit row', async () => {
+  test('answers the proposal after the cost and one audit row, and no value is in a log, metric or audit row', async () => {
     const w = world();
     const answer = await w.app.queries.extractEquipmentIdentity({ ...w.input(), body: BODY });
     expect(answer).toEqual({
@@ -106,7 +156,32 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
       model: null,
       serial_number: { value: SERIAL, confidence: 'UNSURE' },
     });
-    expect(w.steps).toEqual(['read', 'commit']);
+    expect(w.steps).toEqual([
+      'commit', // may a call be made?
+      'label_read_calls',
+      'commit',
+      'read',
+      'ai_provider_calls',
+      'commit',
+    ]);
+    // the two cost rows: the same id, the versions, the money and the instant, and nothing else
+    const [sent, answered] = w.written;
+    const [, callId] = sent ?? [];
+    expect(callId).toMatch(/^[0-9a-f-]{36}$/);
+    const at = new Date('2027-02-03T04:05:06Z');
+    expect(sent).toEqual(['label_read_calls', callId, ID(21), ID(22), ID(23), 500, at]);
+    expect(answered).toEqual([
+      'ai_provider_calls',
+      callId,
+      'LABEL_READING',
+      ID(21),
+      ID(22),
+      ID(23),
+      90,
+      12,
+      77,
+      at,
+    ]);
     expect(w.audits).toEqual([
       expect.objectContaining({
         action: 'equipment-label.read',
@@ -118,7 +193,7 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
       ['diagnosis.label_reads', 1, { purpose: 'HOMEOWNER_EQUIPMENT', outcome: 'READ' }],
       ['diagnosis.label_read_duration', { outcome: 'READ' }],
     ]);
-    const recorded = JSON.stringify([w.audits, w.metrics, w.sink]);
+    const recorded = JSON.stringify([w.audits, w.metrics, w.sink, w.written]);
     for (const secret of [SERIAL, 'Acme', PHOTO]) expect(recorded).not.toContain(secret);
   });
 
@@ -135,7 +210,12 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
     const read = (onReaderCall: () => void, body: unknown = BODY) =>
       w.app.queries.extractEquipmentIdentity({ ...w.input(), body, onReaderCall });
     await read(() => w.steps.push('told'));
-    expect(w.steps).toEqual(['told', 'read', 'commit']);
+    expect(w.steps.filter((step) => step !== 'commit')).toEqual([
+      'label_read_calls',
+      'told',
+      'read',
+      'ai_provider_calls',
+    ]);
     const never = () => {
       throw new Error('told');
     };
@@ -160,6 +240,78 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
       purpose: 'HOMEOWNER_EQUIPMENT',
       outcome: 'FAILED_PROVIDER',
     });
+  });
+
+  test.each([
+    ['nothing', undefined],
+    ['a cost that is no amount', { inputUnits: 1, outputUnits: 1, costMicroUsd: 0.5 }],
+    ['no cost', { inputUnits: 1, outputUnits: 1 }],
+  ])('a call that reports %s keeps only its ceiling', async (_name, usage) => {
+    const reader = createScriptedLabelReader((_photo, _signal, used) => {
+      if (usage !== undefined) used(usage as never);
+      throw new Error('cut off');
+    });
+    const w = world({ reader });
+    await expect(
+      w.app.queries.extractEquipmentIdentity({ ...w.input(), body: BODY }),
+    ).rejects.toEqual(code('DIAGNOSIS_LABEL_READ_FAILED'));
+    expect(w.written.map(([table]) => table)).toEqual(['label_read_calls']);
+  });
+
+  test.each<
+    [string, Partial<LabelReadingComposition>, { active: boolean; spent: number }, boolean]
+  >([
+    ['no active rollout', {}, { active: false, spent: 0 }, false],
+    [
+      'another provider',
+      { runsAs: { ...LIMITS.runsAs, providerKey: 'x' } },
+      { active: true, spent: 0 },
+      false,
+    ],
+    [
+      'another model',
+      { runsAs: { ...LIMITS.runsAs, modelKey: 'x' } },
+      { active: true, spent: 0 },
+      false,
+    ],
+    [
+      'another prompt',
+      { runsAs: { ...LIMITS.runsAs, promptChecksum: 'b' } },
+      { active: true, spent: 0 },
+      false,
+    ],
+    ['room for exactly one more call', {}, { active: true, spent: 9500 }, true],
+    ['not enough left for one call', {}, { active: true, spent: 9501 }, false],
+  ])('%s', async (_name, over, stored, allowed) => {
+    const w = world(over, {}, stored);
+    const gate = w.app.queries.assertLabelMayBeRead(w.input());
+    const read = w.app.queries.extractEquipmentIdentity({ ...w.input(), body: BODY });
+    if (allowed) {
+      await expect(gate).resolves.toBeUndefined();
+      await expect(read).resolves.toMatchObject({ outcome: 'READ' });
+      return;
+    }
+    await expect(gate).rejects.toEqual(code('DIAGNOSIS_LABEL_READING_NOT_AVAILABLE'));
+    await expect(read).rejects.toEqual(code('DIAGNOSIS_LABEL_READING_NOT_AVAILABLE'));
+    expect([w.reader.calls, w.written]).toEqual([0, []]);
+  });
+
+  test.each([
+    'maxPhotoBytes',
+    'maxPhotoPixels',
+    'timeoutMs',
+    'maxReadsAtOnce',
+    'callCostCeilingMicroUsd',
+    'monthlySpendLimitMicroUsd',
+  ] as const)('a reader without %s cannot be composed', (limit) => {
+    for (const value of [undefined, 0, -1, 1.5, Number.NaN]) {
+      expect(() => world({ [limit]: value })).toThrow(/every limit/);
+    }
+  });
+
+  test('a reader cannot be composed without what it runs as, nor without an environment', () => {
+    expect(() => world({ runsAs: undefined as never })).toThrow(/what it runs as/);
+    expect(() => world({}, { environment: undefined as never })).toThrow(/named environment/);
   });
 
   test('the refusals of the gate, each before a photo exists', async () => {
@@ -219,9 +371,6 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
     for (const environment of ['staging', 'production'] as const) {
       expect(() => world(synthetic, { environment })).toThrow(/synthetic test data only/);
     }
-    expect(() => world(synthetic, { environment: undefined as never })).toThrow(
-      /synthetic test data only/,
-    );
   });
 
   test('with no reader composed the application says so, and tells the routes there is none', async () => {

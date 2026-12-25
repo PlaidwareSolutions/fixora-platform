@@ -1952,7 +1952,9 @@ export type AiCostResponse = {
   readonly unpriced_calls: number;
   readonly input_units: number;
   readonly output_units: number;
+  readonly unanswered_calls: number;
   readonly cost_micro_usd: number;
+  readonly label_reading_cost_micro_usd: number;
   readonly monthly_ceiling_micro_usd: number;
 };
 
@@ -1966,6 +1968,7 @@ export type AiVersionListResponse = {
 /** A rollout (kind rollout: the three version ids and the evidence reference) or a rollback (kind rollback: the earlier superseded rollout to return to), against the active rollout the proposer read (null when none is active). */
 export type ProposeAiRolloutRequest = {
   readonly kind: "rollout" | "rollback";
+  readonly purpose?: "diagnosis" | "label_reading";
   readonly model_version_id?: string;
   readonly prompt_version_id?: string;
   readonly rule_version_id?: string;
@@ -1985,6 +1988,7 @@ export type AiRolloutDecisionRequest = {
 export type AiRolloutResponse = {
   readonly ai_rollout_id: string;
   readonly environment: "development" | "staging" | "production";
+  readonly purpose: "DIAGNOSIS" | "LABEL_READING";
   readonly kind: "ROLLOUT" | "ROLLBACK";
   readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
   readonly model_version_id: string;
@@ -2004,9 +2008,11 @@ export type AiRolloutResponse = {
 /** The active rollout of this environment (null when none) and a page of its rollout history, newest first. */
 export type AiRolloutListResponse = {
   readonly environment: "development" | "staging" | "production";
+  readonly purpose: "DIAGNOSIS" | "LABEL_READING";
   readonly active: {
     readonly ai_rollout_id: string;
     readonly environment: "development" | "staging" | "production";
+    readonly purpose: "DIAGNOSIS" | "LABEL_READING";
     readonly kind: "ROLLOUT" | "ROLLBACK";
     readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
     readonly model_version_id: string;
@@ -5046,7 +5052,7 @@ export interface OperationTypes {
   };
   readonly listAiRollouts: {
     readonly params: undefined;
-    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly query: { readonly purpose?: "diagnosis" | "label_reading"; readonly limit?: number; readonly after?: string; };
     readonly body: undefined;
     readonly data: AiRolloutListResponse;
   };

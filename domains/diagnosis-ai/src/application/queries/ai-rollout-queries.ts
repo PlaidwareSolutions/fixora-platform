@@ -2,9 +2,9 @@ import type { Database } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import { DIAGNOSIS_AI_VERSION_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
-import type { AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
+import type { AiPurpose, AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import { requireEnvironment } from '../commands/ai-rollout-commands.js';
+import { readPurpose, requireEnvironment } from '../commands/ai-rollout-commands.js';
 import { type DiagnosisRuntime, assertAiWorker, requestInvalid } from '../commands/runtime.js';
 import {
   type AiRolloutResponse,
@@ -31,12 +31,15 @@ export const MAX_ROLLOUT_PAGE = 50;
 export const VERSION_LIST_LIMIT = 100;
 
 export interface ListAiRolloutsInput {
+  /** `diagnosis` (when absent) or `label_reading`. */
+  readonly purpose?: string | null;
   readonly limit?: string | null;
   readonly after?: string | null;
 }
 
 export interface AiRolloutListResponse {
   readonly environment: AiRolloutEnvironment;
+  readonly purpose: AiPurpose;
   readonly active: AiRolloutResponse | null;
   readonly rollouts: readonly AiRolloutResponse[];
   readonly next_after: string | null;
@@ -56,19 +59,22 @@ export async function listAiRollouts(
   input: ListAiRolloutsInput = {},
 ): Promise<AiRolloutListResponse> {
   const environment = requireEnvironment(runtime, 'ListAiRollouts');
+  const purpose = readPurpose(input.purpose ?? undefined);
   const limit = readLimit(input.limit);
   const after = input.after ?? undefined;
   if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
   return database.transaction(async (tx) => {
-    const active = await runtime.rollouts.getActive(tx, environment);
+    const active = await runtime.rollouts.getActive(tx, environment, purpose);
     const page = await runtime.rollouts.list(tx, {
       environment,
+      purpose,
       limit: limit + 1,
       ...(after === undefined ? {} : { after }),
     });
     const rows = page.slice(0, limit);
     return Object.freeze({
       environment,
+      purpose,
       active: active === undefined ? null : toRolloutResponse(active),
       rollouts: Object.freeze(rows.map(toRolloutResponse)),
       next_after: page.length > limit ? (rows.at(-1)?.id ?? null) : null,
@@ -117,7 +123,7 @@ export async function getActiveAiRollout(
   assertAiWorker(runtime, 'GetActiveAiRollout', input.actor);
   const environment = requireEnvironment(runtime, 'GetActiveAiRollout');
   return database.transaction(async (tx) => {
-    const active = await runtime.rollouts.getActive(tx, environment);
+    const active = await runtime.rollouts.getActive(tx, environment, 'DIAGNOSIS');
     if (active === undefined) return null;
     const [model, prompt, rule] = [
       await runtime.versions.getModelVersion(tx, active.modelVersionId),
