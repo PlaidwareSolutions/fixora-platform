@@ -188,9 +188,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(advance.text).toMatch(
       /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send
+    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send;
+    // G-COM-002-14: and that no earlier hold, raise or refund is in the way
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
