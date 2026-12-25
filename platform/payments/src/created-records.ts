@@ -1,5 +1,5 @@
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
-import { type Database, isInsideTransaction } from '@fixora/platform-database';
+import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
 import { isProviderReference } from './answers.js';
@@ -7,7 +7,12 @@ import { type PaymentCallRequest, assertDatabase, paymentCallFingerprint } from 
 import { type CreatedRecord, type RecordOperation, isRecordOperation } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { type CallRow, type PaymentCallResult, isOpen, resultOf } from './record.js';
-import { READ_CALL_SQL, SETTLE_OPEN_CALL_SQL } from './sql.js';
+import {
+  LOCK_REFERENCE_SQL,
+  READ_CALL_SQL,
+  REFERENCE_HELD_SQL,
+  SETTLE_CREATED_RECORD_SQL,
+} from './sql.js';
 
 /**
  * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B, rule 1): a customer or a payee account was asked
@@ -28,6 +33,11 @@ export type CreatedRecordSearch =
   | { readonly kind: 'FOUND'; readonly reference: string; readonly occurredAt: Date }
   /** None does. Never proof that none was made. */
   | { readonly kind: 'NONE' }
+  /**
+   * One does, but its reference is already recorded for another call. The mark on the provider's record
+   * can be edited by whoever holds the account, so it does not outweigh Fixora's own record.
+   */
+  | { readonly kind: 'TAKEN' }
   /** More than one does: it stays with a person, and nothing changes. */
   | { readonly kind: 'SEVERAL' }
   /** The provider could not be read to the end: nothing is known. */
@@ -42,7 +52,8 @@ export type ConfirmRecordOutcome =
   /** The record looked for is not the one the provider lists now: nothing changed. */
   | { readonly kind: 'NOT_CONFIRMED'; readonly search: CreatedRecordSearch };
 
-function readRecords(value: unknown): readonly CreatedRecord[] {
+/** The listed records, or `undefined` when the provider listed something that is not a record. */
+function readRecords(value: unknown): readonly CreatedRecord[] | undefined {
   if (
     !Array.isArray(value) ||
     !value.every(
@@ -53,10 +64,18 @@ function readRecords(value: unknown): readonly CreatedRecord[] {
         Number.isFinite(item.occurredAt.getTime()),
     )
   ) {
-    throw new TypeError('the provider listed something that is not a record');
+    return undefined;
   }
   return value as readonly CreatedRecord[];
 }
+
+const isTaken = async (
+  tx: Transaction,
+  provider: string,
+  reference: string,
+  operationId: string,
+): Promise<boolean> =>
+  (await tx.query(REFERENCE_HELD_SQL, [provider, reference, operationId])).rows.length > 0;
 
 /** Looks for the record a lost customer or payee call may have made. Changes nothing. */
 export async function findCreatedRecord(
@@ -90,7 +109,7 @@ export async function findCreatedRecord(
     });
   }
   const query = { operationId, notBefore: row.claimed_at };
-  let records: readonly CreatedRecord[];
+  let records: readonly CreatedRecord[] | undefined;
   try {
     records = readRecords(
       call.operation === 'createCustomerReference'
@@ -101,12 +120,18 @@ export async function findCreatedRecord(
         : await providers.payouts.findPayees(query, context),
     );
   } catch (error) {
-    if (!isProviderFailure(error) && !(error instanceof TypeError)) throw error;
+    // a defect of Fixora's own still throws
+    if (!isProviderFailure(error)) throw error;
     return Object.freeze({ kind: 'UNREADABLE' });
   }
+  if (records === undefined) return Object.freeze({ kind: 'UNREADABLE' });
   const [only] = records;
   if (only === undefined) return Object.freeze({ kind: 'NONE' });
   if (records.length > 1) return Object.freeze({ kind: 'SEVERAL' });
+  const { reference } = only;
+  if (await database.transaction((tx) => isTaken(tx, row.provider, reference, operationId))) {
+    return Object.freeze({ kind: 'TAKEN' });
+  }
   return Object.freeze({
     kind: 'FOUND',
     reference: only.reference,
@@ -117,7 +142,8 @@ export async function findCreatedRecord(
 /**
  * Records the one record a person confirmed, after looking again: only when the provider still lists
  * exactly one, created when the person was told (`seenAt`; a reference is never shown to anyone). By
- * compare-and-set, so an answer that arrived meanwhile stays.
+ * compare-and-set, so an answer that arrived meanwhile stays, and never a reference that another call
+ * holds, also when both are recorded at the same moment.
  */
 export async function confirmCreatedRecord(
   database: Database,
@@ -132,18 +158,21 @@ export async function confirmCreatedRecord(
   }
   const { operationId } = call.input;
   return database.transaction(async (tx) => {
-    const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
+    // a statement of its own: the settlement then sees what the holder of the lock before it wrote
+    await tx.query(LOCK_REFERENCE_SQL, [providers.provider, search.reference]);
+    const settled = await tx.query(SETTLE_CREATED_RECORD_SQL, [
       operationId,
-      'SUCCEEDED',
       search.reference,
       search.occurredAt,
-      'READ',
-      null,
-      null,
-      false,
     ]);
     const now = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
     if (now === undefined) throw new Error('confirmCreatedRecord: the row is missing');
+    if (settled.rowCount !== 1 && isOpen(now)) {
+      return Object.freeze({
+        kind: 'NOT_CONFIRMED' as const,
+        search: Object.freeze({ kind: 'TAKEN' as const }),
+      });
+    }
     const result = await resultOf(tx, now, null);
     return Object.freeze(
       settled.rowCount === 1
