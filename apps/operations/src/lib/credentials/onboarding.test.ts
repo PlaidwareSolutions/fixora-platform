@@ -158,8 +158,16 @@ describe('what is sent', () => {
     });
   });
 
-  it('a block and a skill revision are power actions: a refusal for a fresh sign-in keeps the key', async () => {
+  it('an invitation, a block and a skill revision are power actions: a refusal for a fresh sign-in keeps the key', async () => {
     const stale = () => problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    const invite = await recordedDeps([stale(), ok({ ...invitation, acceptance_link: PATH }, 201)]);
+    const old = await inviteAdministrator(invite.deps, 's', CONTRACTOR_ID);
+    expect(old.ok ? 'ok' : old.refusal.effect).toBe('step_up');
+    const fresh = await inviteAdministrator(invite.deps, 's', CONTRACTOR_ID);
+    expect(fresh.ok && fresh.data.path).toBe(PATH);
+    expect(invite.seen[1]?.headers['idempotency-key']).toBe(
+      invite.seen[0]?.headers['idempotency-key'],
+    );
     const { deps, seen } = await recordedDeps([
       stale(),
       ok(block(), 201),

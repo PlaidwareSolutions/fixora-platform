@@ -429,7 +429,12 @@ export const startCredentialVerification = (
     operation: 'startVerification',
     action: 'credential.start-verification',
     allowed: ['expected_version'],
-    command: () => Promise.resolve({ operation: 'startVerification' }),
+    command: async (_body, actor, replay) => ({
+      operation: 'startVerification',
+      decider: replay
+        ? { userId: actor.userId, contractorIds: null }
+        : await deciderFor(runtime, actor),
+    }),
   });
 
 /** `VerifyCredential`: invariant 4, a future expiry and a confirmed upload (G-3, G-5). */

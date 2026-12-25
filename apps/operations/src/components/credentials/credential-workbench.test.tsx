@@ -291,7 +291,7 @@ describe('fail closed (D-3, D-12, D-13)', () => {
       notice: { id: 'self_approval', effect: 'keep', reference: 'corr-1' },
     });
     expect(markup).toContain('data-refusal="self_approval"');
-    expect(markup).toContain('Someone independent of this company must decide this');
+    expect(markup).toContain('Someone independent of this company must do this');
     const reasons = render(
       testServices().services,
       <CredentialNotice
