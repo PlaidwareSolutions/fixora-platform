@@ -32,7 +32,7 @@ No migration, no published contract change, no new item kind, no new homeowner w
 | Ends the payment, one item, one audit row, no fraud event | `untaken-hold.integration.test.ts`, "the provider %s: the payment ends..." |
 | Card again; a late report gives one item; only the second hold is charged | "the homeowner enters a card again right away..." |
 | A late report after the item was closed | "a report after a person closed the item still reaches a person" |
-| Two holds, then staff look | "at most two holds that may sit on the card, then staff look" (four tests) |
+| Two holds, then staff look | "at most two holds that may sit on the card, then staff look" (five tests) |
 | Unclear answer, earlier report, item of another kind | "an unclear answer stays with a person...", "a report that came before the answer...", "a request that already has an item about something unclear..." |
 | Never sent, both orders of the race | "never sent, the race: a send that starts at the same moment...", "a request that was never sent: the sweep ends the payment..." |
 | A second attempt already on its way | "an overlapping attempt that claimed the request again..." |
