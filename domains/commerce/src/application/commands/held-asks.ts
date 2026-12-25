@@ -34,6 +34,18 @@ export async function heldItemOf(
   return undefined;
 }
 
+/** Whether a person already has the ask's two different answers. */
+export const hasOpenConflict = async (
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> =>
+  (await runtime.reconciliation.findOpenItemOfOperation(
+    tx,
+    operationId,
+    'PROVIDER_ANSWER_CONFLICT',
+  )) !== undefined;
+
 /**
  * Hands an unclear ask to a person, under the ask's lock the caller holds: one open item naming the
  * call's operation. An ask with a payment announces its item; `RECONCILIATION_EXCEPTION_CREATED`
@@ -47,7 +59,13 @@ export async function openHeldItem(
   kind: HeldKind,
   operation: string,
 ): Promise<void> {
-  if ((await heldItemOf(runtime, tx, ask.operationId)) !== undefined) return;
+  // two different answers get their own item beside an open one about the lost answer: whoever is
+  // storing a confirmed record at this moment closes that one (G-COM-002-9)
+  const known =
+    kind === 'PROVIDER_ANSWER_CONFLICT'
+      ? await hasOpenConflict(runtime, tx, ask.operationId)
+      : (await heldItemOf(runtime, tx, ask.operationId)) !== undefined;
+  if (known) return;
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind,

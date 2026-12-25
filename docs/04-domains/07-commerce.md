@@ -834,8 +834,8 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
 - **Finding nothing proves nothing.** `NONE`, `SEVERAL`, `TAKEN` (the record is already recorded for another request) and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
 - **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.
-- **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item.
-- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called) and `payment.customer-reference.record`. No provider reference in any of them, nor in the answer.
+- **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item, also when it arrives while a confirmation is being stored.
+- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `payment.customer-reference.record`, and `payment.customer-reference.close` when the provider had refused the only request. No provider reference in any of them, nor in the answer.
 
 # Amendment 2026-12-25: a rejected charge may be tried again, and a stuck request stays in sight (FIX-COM-005 box 4, G-COM-005-12 c; section 7)
 

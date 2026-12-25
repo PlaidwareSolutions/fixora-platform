@@ -16,7 +16,7 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import { closeItem } from './advance.js';
-import { heldItemOf, openHeldItem } from './held-asks.js';
+import { hasOpenConflict, openHeldItem } from './held-asks.js';
 import type { PaymentEntryRuntime } from './payment-entry.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -190,6 +190,10 @@ async function store(
 ): Promise<CustomerRecordResult> {
   const intent = await runtime.customerReferences.lockIntent(tx, asked.operationId);
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
+  // the request's own answer came after the confirmation and named another record
+  if (await hasOpenConflict(runtime, tx, intent.operationId)) {
+    return conflict(runtime, tx, actor, intent, itemId);
+  }
   if (intent.resolution === null) {
     await runtime.profiles.recordProfileReference(tx, {
       payerUserId: intent.payerUserId,
@@ -234,10 +238,10 @@ async function conflict(
   intent: CustomerReferenceIntent,
   itemId: string,
 ): Promise<CustomerRecordResult> {
+  // the ask's lock, as every path that opens or closes its items
+  await runtime.customerReferences.lockIntent(tx, intent.operationId);
   await closeItem(runtime, tx, itemId, actor.userId);
-  if ((await heldItemOf(runtime, tx, intent.operationId)) === undefined) {
-    await openHeldItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', NAME);
-  }
+  await openHeldItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', NAME);
   return 'CONFLICT';
 }
 
@@ -267,6 +271,13 @@ async function applySettled(
         'NOT_APPLIED',
         runtime.clock(),
       );
+      await auditPayment(runtime, tx, {
+        actor,
+        action: 'payment.customer-reference.close',
+        before: recovery.payment,
+        after: recovery.payment,
+        extra: { operation_id: operationId, reconciliation_item_id: recovery.itemId },
+      });
     });
   }
   return 'NOT_TAKEN';

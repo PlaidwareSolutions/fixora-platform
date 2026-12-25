@@ -46,7 +46,8 @@ export type CreatedRecordSearch =
   | { readonly kind: 'MISMATCH' }
   /**
    * The call is settled, or still in flight within its lease: its result. `conflict`: another call
-   * holds the reference it answered with, so a person decides whose it is.
+   * holds the reference it answered with, or the provider lists another record under this id, so a
+   * person decides.
    */
   | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult; readonly conflict: boolean };
 
@@ -80,11 +81,12 @@ const isTaken = async (
 ): Promise<boolean> =>
   (await tx.query(REFERENCE_HELD_SQL, [provider, reference, operationId])).rows.length > 0;
 
-async function notOpen(tx: Transaction, row: CallRow) {
+async function notOpen(tx: Transaction, row: CallRow, listed?: string) {
   const result = await resultOf(tx, row, null);
   const conflict =
     result.status === 'SUCCEEDED' &&
-    (await isTaken(tx, row.provider, result.providerReference, row.operation_id));
+    ((listed !== undefined && listed !== result.providerReference) ||
+      (await isTaken(tx, row.provider, result.providerReference, row.operation_id)));
   return Object.freeze({ kind: 'NOT_OPEN' as const, result, conflict });
 }
 
@@ -184,7 +186,7 @@ export async function confirmCreatedRecord(
     return Object.freeze(
       settled.rowCount === 1
         ? { kind: 'RECORDED' as const, result: await resultOf(tx, now, null) }
-        : { kind: 'NOT_CONFIRMED' as const, search: await notOpen(tx, now) },
+        : { kind: 'NOT_CONFIRMED' as const, search: await notOpen(tx, now, search.reference) },
     );
   });
 }

@@ -393,7 +393,27 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         await confirmCreatedRecord(db(), providers, call, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({
         kind: 'NOT_CONFIRMED',
-        search: { kind: 'NOT_OPEN', result: { providerReference: rec(9) } },
+        // the provider lists one record and answered another: it made two
+        search: { kind: 'NOT_OPEN', conflict: true, result: { providerReference: rec(9) } },
+      });
+    });
+
+    test('the answer that lands while the provider is being read names the record it lists: no conflict', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = await lost(fake);
+      fake.scripts[operation].script(made(rec(1)));
+      const answered = async () => {
+        await ask(fake, call, true);
+        return [{ reference: rec(1), occurredAt: PROVIDER_TIME }];
+      };
+      const providers = registerPaymentProviders({
+        gateway: { ...fake.gateway, findCustomerReferences: answered },
+        payouts: { ...fake.payouts, findPayees: answered },
+      });
+      expect(
+        await confirmCreatedRecord(db(), providers, call, PROVIDER_TIME, CONTEXT),
+      ).toMatchObject({
+        search: { kind: 'NOT_OPEN', conflict: false, result: { providerReference: rec(1) } },
       });
     });
 

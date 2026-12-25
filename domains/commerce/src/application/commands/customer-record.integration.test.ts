@@ -11,6 +11,7 @@ import {
   ageTestPaymentCall,
   createScriptedPaymentProvider,
   fail,
+  lapseTestPaymentCall,
   scriptedFailure,
   setTestPaymentCall,
   succeed,
@@ -372,6 +373,118 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect(
       await appRejection(one.recover('LOOK', { reconciliationItemId: after[1]?.id })),
     ).toMatchObject({ details: { reason: 'NOT_RECOVERABLE' } });
+  });
+
+  test("the lost answer arrives while a person's confirmation is being stored, and names another record: the conflict stays open", async () => {
+    const job = seedJob(world);
+    await inTx((tx) => seedPayeeReference(tx, job, fake.providers.provider));
+    const payment = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const paymentId = payment.data.payment.id;
+    let confirmation: Promise<{ readonly result: string }> | undefined;
+    let answerApplied = (): void => undefined;
+    const applied = new Promise<void>((resolve) => {
+      answerApplied = resolve;
+    });
+    // the first request is still on its way when its lease ends, and a person gets the item
+    duringCall = async () => {
+      const [ask] = await rows<{ operation_id: string }>(
+        'SELECT operation_id FROM commerce.customer_reference_intents WHERE payer_user_id = $1',
+        [job.payerUserId],
+      );
+      await inTx((tx) => lapseTestPaymentCall(tx, ask?.operation_id ?? ''));
+      await appRejection(prepare(job, paymentId));
+      const [item] = await items(paymentId);
+      expect(item).toMatchObject({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'OPEN' });
+      fake.scripts.findCustomerReferences.script(listed(`acct_payee/cus_${randomUUID()}`));
+      await new Promise<void>((settledAtCall) => {
+        // the call record holds the confirmed reference; Commerce has not stored it yet
+        afterTransaction = {
+          left: 4,
+          work: async () => {
+            settledAtCall();
+            await applied;
+          },
+        };
+        confirmation = inContext(() =>
+          app.customerRecords.recover({
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item?.id,
+            action: 'CONFIRM',
+            reason: 'the homeowner called',
+            expectedVersion: 1,
+            providerCreatedAt: MADE_AT.toISOString(),
+          }),
+        );
+      });
+    };
+    fake.scripts.createCustomerReference.script(made(`acct_payee/cus_${randomUUID()}`));
+    expect((await appRejection(prepare(job, paymentId))).code).toBe('COMMERCE_PAYMENT_ENTRY_HELD');
+    answerApplied();
+    expect(await confirmation).toMatchObject({ result: 'CONFLICT' });
+    expect((await items(paymentId)).map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(job)).toEqual([]);
+    expect((await appRejection(prepare(job, paymentId))).code).toBe('COMMERCE_PAYMENT_ENTRY_HELD');
+  });
+
+  test.each(['CONFIRM', 'REPEAT'])(
+    'two people choose %s at the same moment, eight times: one record, one closed item, nobody is told of a conflict',
+    async (action) => {
+      for (let round = 0; round < 8; round += 1) {
+        const one = await held();
+        const before = fake.scripts.createCustomerReference.callCount;
+        const more = action === 'CONFIRM' ? { providerCreatedAt: MADE_AT.toISOString() } : {};
+        if (action === 'CONFIRM') {
+          fake.scripts.findCustomerReferences.script(listed(one.reference), listed(one.reference));
+        } else {
+          fake.scripts.createCustomerReference.script(made(one.reference));
+        }
+        const both = await Promise.allSettled([
+          one.recover(action, more),
+          one.recover(action, more),
+        ]);
+        const said = both.map((end) =>
+          end.status === 'fulfilled'
+            ? end.value.result
+            : (end.reason as { details?: { reason?: string } }).details?.reason,
+        );
+        expect(said).toContain('RECORDED');
+        for (const word of said) expect(['RECORDED', 'IN_PROGRESS', 'RESOLVED']).toContain(word);
+        expect(fake.scripts.createCustomerReference.callCount - before).toBe(
+          action === 'REPEAT' ? 1 : 0,
+        );
+        await settled(one);
+        fake.scripts.findCustomerReferences.reset();
+      }
+    },
+  );
+
+  test('the only request was refused by the provider: a person ends it, and the audit says so', async () => {
+    const one = await held();
+    await inTx((tx) =>
+      tx.query(
+        `UPDATE platform.payment_provider_calls
+            SET state = 'NOT_APPLIED', failure_code = 'PROVIDER_REJECTED' WHERE operation_id = $1`,
+        [one.operationId],
+      ),
+    );
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result: 'NOT_TAKEN' });
+    expect(await resolutions(one.job)).toEqual(['NOT_APPLIED']);
+    expect(
+      (await readAuditEvents(db(), { actorId: STAFF }))
+        .filter((row) => row.resource_id === one.paymentId)
+        .map((row) => row.action),
+    ).toEqual(['payment.customer-reference.confirm', 'payment.customer-reference.close']);
   });
 
   test('the ask was settled between the button and the send: nothing goes out', async () => {
