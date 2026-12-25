@@ -148,6 +148,10 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     REFUND: 'refund',
   };
 
+  // no answer is lost in the run; "none found" would be a claim this double cannot make
+  const searchesNothing = (): Promise<never> =>
+    Promise.reject(new Error('the load provider searches for no lost record'));
+
   const gateway: PaymentGateway = Object.freeze({
     provider: SCRIPTED_PROVIDER,
     createCustomerReference: ({ customerId, payeeReference }) => {
@@ -189,6 +193,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       const kind = KIND_OF[input.subject];
       return Promise.resolve(kind === undefined ? { found: false } : recorded(input, [kind]));
     },
+    findCustomerReferences: () => searchesNothing(),
   } satisfies PaymentGateway);
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: SCRIPTED_PROVIDER,
@@ -198,6 +203,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     createPayout: (input) =>
       move('createPayout', input.operationId, input.amount, input.payeeReference, () => name('po')),
     getPayoutStatus: (input) => Promise.resolve(recorded(input, ['createPayout'])),
+    findPayees: () => searchesNothing(),
   } satisfies MarketplacePayoutProvider);
 
   return Object.freeze({
