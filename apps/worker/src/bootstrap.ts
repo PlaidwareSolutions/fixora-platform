@@ -509,6 +509,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       catalog: flagCatalog,
     });
     const connection = createQueueConnection({ config: config.redis, logger });
+    connection.endOnStop(options.signal); // G-PROD-004-6: a stop never waits for Redis
     try {
       const publisher = createBullmqEventPublisher({
         connection,

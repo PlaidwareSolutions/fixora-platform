@@ -166,6 +166,7 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -320,7 +321,14 @@ export {
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
+  // G-COM-002-21: the one rule for how the end of a work order's assignment counts
+  assignmentStandingOf,
+  isPayable,
 };
+export type {
+  AssignmentEndFacts,
+  AssignmentStanding,
+} from '../application/commands/assignment-standing.js';
 export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
