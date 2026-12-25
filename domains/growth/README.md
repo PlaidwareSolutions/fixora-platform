@@ -59,7 +59,8 @@ and a send that is never settled stays `SEND_REQUESTED`. Plan section 13.
 **FIX-VS-011 (what followed a reminder, OD-W9-10 A).** Two consumers, of `SERVICE_REQUESTED` and
 `WORK_COMPLETED`, write one `growth.attributions` row when the home of a `SENT` recipient later asks
 for service or has a job completed. A fact only: the recipient stays `SENT`, no event is published
-and nothing claims the reminder caused it. The plan is `docs/implementation/FIX-VS-011-plan.md`,
+and nothing claims the reminder caused it. The person reminded, and the person who asked, must both
+have the marketing consent and no erasure under way. The plan is `docs/implementation/FIX-VS-011-plan.md`,
 section 10.
 
 ## Aggregates

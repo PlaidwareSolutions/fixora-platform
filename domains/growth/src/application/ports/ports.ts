@@ -116,7 +116,13 @@ export interface GrowthPorts {
   readonly staffGrants: CampaignStaffGrants;
 }
 
-// Marketplace Fulfillment: the home a service request is about (FIX-VS-011 plan F-3) --------------
+// Marketplace Fulfillment: the home of a service request, and who asked (FIX-VS-011 plan F-3, F-8) --
+
+export interface ServiceRequestPropertyFacts {
+  readonly propertyId: string;
+  /** The person who asked for the service: their consent is checked too, and the id is never kept. */
+  readonly requesterUserId: string;
+}
 
 /**
  * `ServiceRequestProperty` (manifest: marketplace-fulfillment `GetServiceRequest`), read only by the
@@ -125,7 +131,7 @@ export interface GrowthPorts {
  * delivery is retried. Kept apart from `GrowthPorts`: no command and no `fixora-api` path reads it.
  */
 export interface ServiceRequestPropertyPort {
-  readRequestProperty(serviceRequestId: string): Promise<string | undefined>;
+  readRequestFacts(serviceRequestId: string): Promise<ServiceRequestPropertyFacts | undefined>;
 }
 
 /** One person a run may consider: a user and the property the reminder would be about. */

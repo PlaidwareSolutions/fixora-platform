@@ -35,6 +35,7 @@ import type {
   GrowthPorts,
   MarketingContactFacts,
   PropertyRegionFacts,
+  ServiceRequestPropertyFacts,
   ServiceRequestPropertyPort,
 } from '../ports/ports.js';
 import { REGION_ID } from '../../infrastructure/repositories/growth.test-support.js';
@@ -103,8 +104,8 @@ export class ScriptedPorts {
   frequency: Answer<FrequencyPolicyAnswer> = UNDECIDED;
   approvers = new Set<string>();
   proposers = new Set<string>();
-  /** The home of each service request (FIX-VS-011 F-3); an unknown request answers `undefined`. */
-  requestProperty = new Map<string, Answer<string | undefined>>();
+  /** The home and the requester of each service request (FIX-VS-011 F-3); an unknown request answers `undefined`. */
+  requestFacts = new Map<string, Answer<ServiceRequestPropertyFacts | undefined>>();
   readonly calls: string[] = [];
   readonly frequencyRequests: FrequencyPolicyRequest[] = [];
   /** Run before the contact port answers: a test changes the facts between two reads. */
@@ -144,9 +145,9 @@ export class ScriptedPorts {
   };
 
   readonly serviceRequests: ServiceRequestPropertyPort = {
-    readRequestProperty: (serviceRequestId) => {
-      this.calls.push('request-property');
-      return settle(this.requestProperty.get(serviceRequestId));
+    readRequestFacts: (serviceRequestId) => {
+      this.calls.push('request-facts');
+      return settle(this.requestFacts.get(serviceRequestId));
     },
   };
 

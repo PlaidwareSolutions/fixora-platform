@@ -368,7 +368,7 @@ export interface GrowthWorker {
 export function createGrowthWorker(options: GrowthWorkerOptions): GrowthWorker {
   const requests = (options as { readonly serviceRequests?: Partial<ServiceRequestPropertyPort> })
     .serviceRequests;
-  if (typeof requests?.readRequestProperty !== 'function') {
+  if (typeof requests?.readRequestFacts !== 'function') {
     throw new TypeError('createGrowthWorker: serviceRequests is required (FIX-VS-011 plan F-3)');
   }
   const runtime = composeGrowthRuntime({ ...options, database: options.database as Database });

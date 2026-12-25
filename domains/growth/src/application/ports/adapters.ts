@@ -10,6 +10,7 @@ import {
   type GrowthPorts,
   type MarketingContactFacts,
   type PropertyRegionFacts,
+  type ServiceRequestPropertyFacts,
   type ServiceRequestPropertyPort,
 } from './ports.js';
 
@@ -178,16 +179,24 @@ export function createCampaignStaffGrantsAdapter(
 
 /** Marketplace Fulfillment's `requestFacts` lookup (application, decision pool). */
 export interface ServiceRequestSource {
-  requestFacts(serviceRequestId: string): Promise<{ readonly propertyId: string } | undefined>;
+  requestFacts(serviceRequestId: string): Promise<ServiceRequestPropertyFacts | undefined>;
 }
 
-/** `ServiceRequestProperty` (FIX-VS-011 plan F-3): the home only; nothing else of the request is kept. */
+/** `ServiceRequestProperty` (FIX-VS-011 plan F-3, F-8): the home and the requester; nothing else is passed on. */
 export function createServiceRequestPropertyAdapter(
   source: ServiceRequestSource,
 ): ServiceRequestPropertyPort {
   return Object.freeze({
-    async readRequestProperty(serviceRequestId: string): Promise<string | undefined> {
-      return (await source.requestFacts(serviceRequestId))?.propertyId;
+    async readRequestFacts(
+      serviceRequestId: string,
+    ): Promise<ServiceRequestPropertyFacts | undefined> {
+      const found = await source.requestFacts(serviceRequestId);
+      return found === undefined
+        ? undefined
+        : Object.freeze({
+            propertyId: found.propertyId,
+            requesterUserId: found.requesterUserId,
+          });
     },
   });
 }

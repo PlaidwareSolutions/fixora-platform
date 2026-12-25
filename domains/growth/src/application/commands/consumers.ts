@@ -22,7 +22,7 @@ import {
   suppressOnContactEvent,
 } from '../../domain/state-machines/recipient-operations.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
-import type { ServiceRequestPropertyPort } from '../ports/ports.js';
+import type { ServiceRequestPropertyFacts, ServiceRequestPropertyPort } from '../ports/ports.js';
 import { saveAndAudit } from './recipient-commands.js';
 import { type GrowthRuntime, type SystemActor, auditChange, systemActorOf } from './runtime.js';
 
@@ -269,8 +269,10 @@ async function onSendOutcome(
 
 /**
  * F-5: a fact about a person is recorded only while their marketing consent stands and no erasure
- * tombstone exists. A failed read or an answer outside the vocabulary throws, so the delivery is
- * retried and nothing is guessed.
+ * tombstone exists, both read when the event is processed. `UNDECIDED` is Customer & Identity's
+ * answer for a person who consented but may not list in-app notices: no fact for that person, and
+ * the others of the home go on. A failed read or an answer outside the vocabulary throws, so the
+ * delivery is retried and nothing is guessed.
  */
 async function mayRecordFact(
   runtime: GrowthRuntime,
@@ -283,26 +285,31 @@ async function mayRecordFact(
   // the adapter passes the answer on as read, so it is checked here
   const consent: string = facts.consent;
   if (consent === 'GRANTED') return true;
-  if (consent === 'NOT_GRANTED') return false;
+  if (consent === 'NOT_GRANTED' || consent === 'UNDECIDED') return false;
   throw new TypeError(`${name}: the consent answer is unknown`);
 }
 
-/** F-2, F-4 to F-6: one fact per reminded recipient of the home, each with its audit row. */
+/**
+ * F-2, F-4 to F-6: one fact per reminded recipient of the home, each with its audit row. F-8: when
+ * somebody else asked for the service, the fact is about that person too, so the same rule holds for
+ * them. The requester is read only when a fact would otherwise be recorded, and once per delivery.
+ */
 async function recordFacts(
   runtime: GrowthRuntime,
   tx: Transaction,
   name: string,
-  propertyId: string,
+  request: ServiceRequestPropertyFacts,
   observed: ObservedEvent,
 ): Promise<ConsumerEffect> {
   const { recipients, attributions } = runtime.repositories;
   const actor = systemActorOf(runtime, name);
+  let requesterAllows: boolean | undefined;
   let created = 0;
   let after: string | null = null;
   for (;;) {
     const page: readonly CampaignRecipient[] = await recipients.listSentRecipientsOfProperty(
       tx,
-      propertyId,
+      request.propertyId,
       FACT_PAGE,
       after,
     );
@@ -310,6 +317,10 @@ async function recordFacts(
       const fact = factAfterReminder(recipient, observed);
       if (fact === undefined) continue;
       if (!(await mayRecordFact(runtime, tx, recipient.recipientUserId, name))) continue;
+      if (recipient.recipientUserId !== request.requesterUserId) {
+        requesterAllows ??= await mayRecordFact(runtime, tx, request.requesterUserId, name);
+        if (!requesterAllows) continue;
+      }
       const recorded = await attributions.recordAttribution(tx, fact);
       if (!recorded.created) continue;
       await auditChange(runtime, tx, {
@@ -334,18 +345,22 @@ const observedOf = (event: EventEnvelope, eventType: string, consumer: string): 
     occurredAt: dateOf(event.occurred_at, consumer),
   });
 
-/** The home is named by the event itself. */
+/** The home and the requester are named by the event itself. */
 async function onServiceRequested(
   runtime: GrowthRuntime,
   tx: Transaction,
   event: EventEnvelope,
 ): Promise<ConsumerEffect> {
   const name = FACT_CONSUMERS.serviceRequested;
-  const propertyId = uuidOf(fieldsOf(event, name, ['property_id']), 'property_id', name);
-  return recordFacts(runtime, tx, name, propertyId, observedOf(event, 'SERVICE_REQUESTED', name));
+  const payload = fieldsOf(event, name, ['property_id', 'requester_user_id']);
+  const request = Object.freeze({
+    propertyId: uuidOf(payload, 'property_id', name),
+    requesterUserId: uuidOf(payload, 'requester_user_id', name),
+  });
+  return recordFacts(runtime, tx, name, request, observedOf(event, 'SERVICE_REQUESTED', name));
 }
 
-/** F-3: the event names the request; its home is read from Marketplace Fulfillment. */
+/** F-3: the event names the request; its home and requester are read from Marketplace Fulfillment. */
 async function onWorkCompleted(
   runtime: GrowthRuntime,
   tx: Transaction,
@@ -359,9 +374,9 @@ async function onWorkCompleted(
     name,
   );
   const observed = observedOf(event, 'WORK_COMPLETED', name);
-  const propertyId = await requests.readRequestProperty(requestId);
-  if (propertyId === undefined) return 'skipped';
-  return recordFacts(runtime, tx, name, propertyId, observed);
+  const request = await requests.readRequestFacts(requestId);
+  if (request === undefined) return 'skipped';
+  return recordFacts(runtime, tx, name, request, observed);
 }
 
 // the erasure participant (D-7) ------------------------------------------------------------------

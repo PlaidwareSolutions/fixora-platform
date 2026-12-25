@@ -273,6 +273,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Any real send; FIX-VS-011 Part 2 beyond test mode.
 - **Options.** (A) Engineering drafts the annex now; the founder sends it with the messaging annex. (B) Wait until Wave 9 is built. (C) No counsel; marketing stays off.
 - **Engineering recommendation.** A.
+- **To add to the annex before it is sent (raised 2026-12-24, FIX-VS-011 plan section 10).** Fixora records that a home asked for service, or had a job completed, after a marketing reminder. (1) If another person of the household asked, must that person also have the marketing consent? Until answered, engineering records nothing without it. (2) May the fact stay after the consent is withdrawn? Today it stays. (3) May it stay after the person who asked is erased? Today it stays, without their id but with the id of the event.
 - **Placeholder until decided (fails closed).** No promotional message reaches a real person.
 
 ### OD-W9-23 Marketing email provider and spend (founder; vendor, spend; ask, deferred to the round that switches marketing on)
@@ -787,3 +788,9 @@ Raised by `docs/implementation/FIX-VS-011-plan.md` (section 5.2, on the FIX-VS-0
 - **Gap.** On `main` the `fixora-worker` composition has no candidate source (G-GROW-004-2), no frequency policy (G-GROW-004-1, OD-W9-05), no consent-read freshness bound (G-GROW-003-1) and an Engagement promotional contact policy port that answers only `null`, so Staging cannot show a promotional notice in an inbox.
 - **Options.** (A) Its own HIGH row: a non-production fixture composition of `fixora-worker`, refused in production at start, every fixture named `*.fixture-*` and listed in the run record, with the V-5 constraint (the event-redispatch sweep must not replay the whole outbox history on Staging). (B) No Staging delivery leg in Part 2.
 - **Engineering recommendation.** A, a gate for FIX-VS-011 Part 2. Part 2 then proves a fixture composition, not the product as deployed. Frequency, quiet hours, consent freshness and the candidate source stay fixtures; no owner value is set.
+
+### G-VS-011-9 No index for reading reminded recipients by home (lead item; raised by the review of #755)
+
+- **Gap.** `growth.service-requested` and `growth.work-completed` read `growth.campaign_recipients` by `property_id` for every service request and completed job. No index covers it, so each read scans the table.
+- **Now.** Harmless while no reminder is sent to real people and the table is small.
+- **Remedy.** An expand migration: an index on `growth.campaign_recipients (property_id)` for `SENT` rows. **Deadline: before marketing is switched on for real people.** Owner: the lead.

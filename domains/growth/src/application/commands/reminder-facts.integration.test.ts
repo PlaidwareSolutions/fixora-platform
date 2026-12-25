@@ -44,10 +44,14 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
   let w: WorkerHarness;
   let people: Staff;
   let run: Scheduled;
+  /** Somebody else of the home, who consents: the person who asks unless a test says otherwise. */
+  let housemate: string;
   beforeEach(async () => {
     w = composeWorkerFor(handle.db());
     people = newStaff(w.scripted);
     run = await running(w.app, inTx, people);
+    housemate = randomUUID();
+    w.scripted.reachable(housemate, randomUUID());
   });
 
   const requested = () => consumerNamed(w.worker.factConsumers, FACT_CONSUMERS.serviceRequested);
@@ -55,13 +59,13 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
   const actorOf = (name: string) => systemActorId(name, SYSTEM_ACTORS);
   const later = (offsetMs = HOUR) => new Date(Date.now() + offsetMs).toISOString();
 
-  const requestEvent = (propertyId: string, occurredAt = later()) => {
+  const requestEvent = (propertyId: string, occurredAt = later(), requester = housemate) => {
     const id = randomUUID();
     return envelope(
       CONSUMED_EVENT_TYPES.SERVICE_REQUESTED,
       {
         service_request_id: id,
-        requester_user_id: randomUUID(),
+        requester_user_id: requester,
         property_id: propertyId,
         diagnostic_case_id: randomUUID(),
         trade_code: 'HVAC',
@@ -131,6 +135,22 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     w.scripted.reachable(person, home ?? randomUUID());
     return { id, person, home: home ?? '' };
   }
+  /** Marketplace Fulfillment's answer about a request: its home and who asked. */
+  const asked = (propertyId: string, requesterUserId = housemate) => ({
+    propertyId,
+    requesterUserId,
+  });
+  const contactOf = (person: string, consent: string) =>
+    w.scripted.contact.set(`${person}/in_app`, { consent, preference: 'ENABLED' } as never);
+  const tombstone = (userId: string) =>
+    inTx((tx) =>
+      erasureRepository.openIntent(tx, {
+        userId,
+        accountIntentId: null,
+        generation: 1,
+        requestedAt: new Date(),
+      }),
+    );
   const factsOf = async (id: string) =>
     (await w.app.queries.getAttribution(id)).attributions.map((a) => [
       a.source_event_id,
@@ -166,7 +186,7 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     expect(audit.map((x) => [x.action, x.before_summary, x.after_summary])).toEqual([
       ['growth.recipient.record_later_event', null, { source_event_type: 'SERVICE_REQUESTED' }],
     ]);
-    for (const personal of [r.person, r.home, event.aggregate_id]) {
+    for (const personal of [r.person, housemate, r.home, event.aggregate_id]) {
       expect(JSON.stringify([audit, w.sink.records])).not.toContain(personal);
     }
   });
@@ -174,7 +194,7 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
   test('a later completed job of the same home is one fact; a second job is a second fact', async () => {
     const r = await reminded();
     const requests = [randomUUID(), randomUUID()] as const;
-    for (const id of requests) w.scripted.requestProperty.set(id, r.home);
+    for (const id of requests) w.scripted.requestFacts.set(id, asked(r.home));
     const events = [
       completedEvent(requests[0], later(HOUR)),
       completedEvent(requests[1], later(2 * HOUR)),
@@ -212,22 +232,62 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     const withdrawn = await reminded({ home });
     const erased = await reminded({ home });
     const kept = await reminded({ home });
-    w.scripted.contact.set(`${withdrawn.person}/in_app`, {
-      consent: 'NOT_GRANTED',
-      preference: 'ENABLED',
-    });
-    await inTx((tx) =>
-      erasureRepository.openIntent(tx, {
-        userId: erased.person,
-        accountIntentId: null,
-        generation: 1,
-        requestedAt: new Date(),
-      }),
-    );
+    contactOf(withdrawn.person, 'NOT_GRANTED');
+    await tombstone(erased.person);
     expect(await deliver(handle.db(), requested(), requestEvent(home))).toEqual(APPLIED);
     expect(await factsOf(withdrawn.id)).toEqual([]);
     expect(await factsOf(erased.id)).toEqual([]);
     expect(await factsOf(kept.id)).toHaveLength(1);
+  });
+
+  test('a person who consented but may not list notices (UNDECIDED) gets no fact, and the others of the home still do (F-5)', async () => {
+    const home = randomUUID();
+    const people = [];
+    for (let index = 0; index < 4; index += 1) people.push(await reminded({ home }));
+    // recipients are read by id: the first and one in the middle are the people skipped
+    const inOrder = people.sort((a, b) => (a.id < b.id ? -1 : 1));
+    for (const index of [0, 2]) contactOf(inOrder[index]?.person ?? '', 'UNDECIDED');
+    expect(await deliver(handle.db(), requested(), requestEvent(home))).toEqual(APPLIED);
+    const counts = await Promise.all(inOrder.map(async (r) => (await factsOf(r.id)).length));
+    expect(counts).toEqual([0, 1, 0, 1]);
+  });
+
+  test('when another person asked for the service, nothing is recorded unless they consent and are not being erased; both events (F-8)', async () => {
+    for (const refuse of [
+      (person: string) => contactOf(person, 'NOT_GRANTED'),
+      (person: string) => contactOf(person, 'UNDECIDED'),
+      (person: string) => tombstone(person),
+    ]) {
+      const r = await reminded();
+      const requester = randomUUID();
+      w.scripted.reachable(requester, r.home);
+      await refuse(requester);
+      const id = randomUUID();
+      w.scripted.requestFacts.set(id, asked(r.home, requester));
+      for (const [consumer, event] of [
+        [requested(), requestEvent(r.home, later(), requester)],
+        [completed(), completedEvent(id)],
+      ] as const) {
+        expect(await deliver(handle.db(), consumer, event)).toEqual(SKIPPED);
+      }
+      expect(await factsOf(r.id)).toEqual([]);
+    }
+  });
+
+  test('the reminded person who asks for themselves is one check; a requester nobody could read fails the delivery with nothing written, and a redelivery records it (F-8)', async () => {
+    const r = await reminded();
+    w.scripted.calls.length = 0;
+    const own = requestEvent(r.home, later(), r.person);
+    expect(await deliver(handle.db(), requested(), own)).toEqual(APPLIED);
+    expect(w.scripted.calls).toEqual(['contact:in_app']);
+    const requester = randomUUID();
+    const event = requestEvent(r.home, later(), requester);
+    w.scripted.contact.set(`${requester}/in_app`, new Error('identity is away'));
+    await expect(deliver(handle.db(), requested(), event)).rejects.toThrow('identity is away');
+    expect(await factsOf(r.id)).toHaveLength(1);
+    w.scripted.reachable(requester, r.home);
+    expect(await deliver(handle.db(), requested(), event)).toEqual(APPLIED);
+    expect(await factsOf(r.id)).toHaveLength(2);
   });
 
   test('an unreadable or unknown consent answer fails the delivery with nothing written, and a redelivery records the fact', async () => {
@@ -235,7 +295,7 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     const event = requestEvent(r.home);
     for (const answer of [
       new Error('identity is away'),
-      { consent: 'UNDECIDED', preference: 'ENABLED' } as never,
+      { consent: 'NOT_REQUIRED', preference: 'ENABLED' } as never,
     ]) {
       w.scripted.contact.set(`${r.person}/in_app`, answer);
       await expect(deliver(handle.db(), requested(), event)).rejects.toThrow();
@@ -251,10 +311,10 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     expect(await deliver(handle.db(), completed(), completedEvent(randomUUID()))).toEqual(SKIPPED);
     const id = randomUUID();
     const event = completedEvent(id);
-    w.scripted.requestProperty.set(id, new Error('fulfillment is away'));
+    w.scripted.requestFacts.set(id, new Error('fulfillment is away'));
     await expect(deliver(handle.db(), completed(), event)).rejects.toThrow('fulfillment is away');
     expect(await factsOf(r.id)).toEqual([]);
-    w.scripted.requestProperty.set(id, r.home);
+    w.scripted.requestFacts.set(id, asked(r.home));
     expect(await deliver(handle.db(), completed(), event)).toEqual(APPLIED);
     expect(await factsOf(r.id)).toHaveLength(1);
   });
@@ -268,11 +328,13 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     expect(counts).toEqual(all.map(() => 1));
   });
 
-  test('an event that names no home or an invalid one is a contract fault, and a worker without the request read is refused', async () => {
+  test('an event that names no home, no requester or an invalid one is a contract fault, and a worker without the request read is refused', async () => {
     const good = requestEvent(randomUUID());
-    for (const property of [undefined, 'not-a-uuid']) {
-      const bad = { ...good, payload: { ...good.payload, property_id: property } } as typeof good;
-      await expect(deliver(handle.db(), requested(), bad)).rejects.toThrow(TypeError);
+    for (const field of ['property_id', 'requester_user_id']) {
+      for (const value of [undefined, 'not-a-uuid']) {
+        const bad = { ...good, payload: { ...good.payload, [field]: value } } as typeof good;
+        await expect(deliver(handle.db(), requested(), bad)).rejects.toThrow(TypeError);
+      }
     }
     expect(() => createGrowthWorker({ serviceRequests: undefined } as never)).toThrow(
       /serviceRequests is required/,
