@@ -19,7 +19,7 @@ A finished job holds its whole event, the account id included. BullMQ removes ol
 
 ## 3. What stays true
 
-- **Nothing is sent twice.** The redispatch sweep goes by consumer markers and open failure records in PostgreSQL. The test removes a finished job that one consumer applied and another failed: two sweeps send nothing.
+- **Work that was done is not sent again.** The redispatch sweep goes by consumer markers and open failure records in PostgreSQL. An event that was applied, or that has an open failure record, is not sent again. An event with neither is sent again, so it is not lost. The test removes a finished job that one consumer applied and another failed: two sweeps send nothing.
 - **Failure records stay.** `platform.job_failures` is not Redis and is not touched.
 - **An operator's redelivery** reads the stored event in PostgreSQL, not the job.
 
@@ -27,6 +27,7 @@ A finished job holds its whole event, the account id included. BullMQ removes ol
 
 - A job that has not ended (waiting, delayed or running) has no limit.
 - The 30 days count from the end of the job, not from the event.
+- An `ai-media` job that failed while its failure record could not be written has no row in PostgreSQL, and the redispatch sweep does not know that consumer. Its finished job is then the only trace, and it goes with the clean-up. With traffic on the queue it already goes after one day.
 - While the worker or Redis is down nothing is removed. After more than a day of that, an old job can outlast the limit until the first run after the return.
 - Redis backups are not part of this: Redis is never restored from one (`docs/runbooks/postgresql-restore.md`).
 

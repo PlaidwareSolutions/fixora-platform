@@ -158,8 +158,9 @@ queue finishes, so the scheduler job `finished-job-cleanup` (at start, then hour
 engineering constants, no variable) removes from all four queues, the AI worker's included, the completed
 and failed jobs that ended more than 29 days ago. The day between is room for a failed run. A job that has
 not ended has no limit. Redis down: the run reports `failed` and the next one tries again. Failure records
-(`platform.job_failures`) are not touched, and the redispatch sweep sends nothing again: it goes by the
-consumer markers and the open failure records, not by the finished job.
+(`platform.job_failures`) are not touched. The redispatch sweep goes by the consumer markers and the open
+failure records, not by the finished job, so removing one makes it send nothing again that was applied or
+has an open failure record.
 
 ### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
 
