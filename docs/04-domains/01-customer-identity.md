@@ -519,3 +519,10 @@ Passkey registration and removal happen at the identity provider, so the API off
 - **The existing `RegisterUser` and `USER_REGISTERED`.** `RegisterUser` accepts an optional opaque `referral_reference` (a query parameter of `POST /api/v1/registrations`). Customer & Identity checks its shape only (27 base64url characters) and never learns whose it is or whether it exists: a value of the wrong shape, an unknown one and none at all give the same sign-up and the same answer. The reference is kept in the payload of `USER_REGISTERED` (version 2: version 1 plus the optional `referral_reference`) and in that event's outbox row, and nowhere else in Customer & Identity: no column, no audit detail, no log line. Version 1 stays registered and is no longer published.
 - **Section 14, Dependencies.** None added: Engagement consumes the event (ADR-0011: no synchronous call from Customer & Identity to Engagement).
 - **Requirements.** FIX-ENG-008 Part B implements it.
+
+# Amendment 2026-12-24: The export's section question (G-PROD-004-1)
+
+**Recorded by the G-PROD-004-1 plan (`docs/implementation/G-PROD-004-1-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no founder, legal or commercial value is set.**
+
+- **Section 8, Query Contract.** `exportSectionState` answers the three contributing domains, inside their own transaction and through a port the worker binds (ADR-0011 S4), whether an export still takes a section: `open`, `ready` or `closed` (failed, expired, unknown, or its person erased). It holds the request row in share mode until that transaction ends, so an erasure waits for a section being recorded and a section recorded after an erasure is refused. It returns no personal data.
+- **Section 16, Background jobs.** `PrivacyExportPreparation` and the cleanup pass call the file store only with no transaction open.
