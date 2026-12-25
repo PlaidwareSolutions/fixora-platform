@@ -208,6 +208,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
             serviceRequestId: job.serviceRequestId,
             payerUserId: job.payerUserId,
             payeeOrganizationId: job.payeeOrganizationId,
+            assignmentStanding: 'LIVE',
           }),
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },
@@ -709,13 +710,16 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       summary: { evaluation_reason_review_period_not_elapsed: 1 },
     });
     expect(waiting.summary).not.toHaveProperty('evaluation_failed');
-    expect(await decisions()).toEqual([asked]);
+    // looked at again and again, a payout that waits leaves no decision record
+    await run();
+    await run();
+    expect(await decisions()).toEqual([]);
     expect(await stateOf()).toEqual(['NOT_ELIGIBLE']);
 
-    // the rule holds: the payout waits in HOLD for a person, and nothing is sent
+    // a new version counts on the next run: the payout waits in HOLD for a person, and nothing is sent
     await activate({ requireCustomerSignoff: false, reviewPeriodSeconds: 0 });
     expect(await run()).toMatchObject({ outcome: 'succeeded', summary: { evaluation_held: 1 } });
-    expect(await decisions()).toEqual([asked, asked]);
+    expect(await decisions()).toEqual([asked]);
     expect(await stateOf()).toEqual(['HOLD']);
     expect(
       await rows(

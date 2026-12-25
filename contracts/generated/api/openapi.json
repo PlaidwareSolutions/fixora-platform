@@ -2282,7 +2282,7 @@
       "post": {
         "operationId": "repeatPayoutRelease",
         "summary": "Send a payout again that the provider did not take (staff)",
-        "description": "RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT). Refused to the payer and to a member of the payee company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
+        "description": "RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment or about two answers that disagree about the payout, or who confirmed that an earlier, stuck request of the payout failed (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT) or an older request may still have paid (EARLIER_REQUEST_UNDECIDED). Refused to the payer and to a member of the payee company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
         "security": [
           {
             "bearerAuth": []
@@ -23339,7 +23339,7 @@
       "post": {
         "operationId": "overrideTechnicianAvailability",
         "summary": "Set the availability of a technician",
-        "description": "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Permission technician.availability.override, a staff route.",
+        "description": "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission technician.availability.override, a staff route.",
         "security": [
           {
             "bearerAuth": []
@@ -23447,8 +23447,10 @@
           "IDEMPOTENCY_KEY_REUSED",
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
+          "SUPPLY_DECIDER_SCOPE_UNKNOWN",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
           "SUPPLY_REQUEST_INVALID",
+          "SUPPLY_SELF_APPROVAL_REFUSED",
           "SUPPLY_TECHNICIAN_NOT_FOUND",
           "SUPPLY_WRITE_CONFLICT",
           "SUPPLY_WRITE_REJECTED",
@@ -57892,10 +57894,11 @@
         }
       },
       "PayoutReleaseRequestStatus": {
-        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).",
+        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).",
         "type": "object",
         "required": [
           "operation_id",
+          "asked_by_user_id",
           "asked_at",
           "resolution",
           "resolved_at",
@@ -57906,6 +57909,10 @@
         "additionalProperties": false,
         "properties": {
           "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asked_by_user_id": {
             "type": "string",
             "format": "uuid"
           },
@@ -57974,7 +57981,7 @@
         }
       },
       "StaffPayoutResponse": {
-        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release.",
+        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold.",
         "type": "object",
         "required": [
           "id",
@@ -57989,6 +57996,7 @@
           "state_changed_at",
           "created_at",
           "release_requests",
+          "way_out",
           "unmatched_dispute_open"
         ],
         "additionalProperties": false,
@@ -58048,6 +58056,16 @@
               "$ref": "#/components/schemas/PayoutReleaseRequestStatus"
             }
           },
+          "way_out": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "SEND_SAME_AGAIN",
+              null
+            ]
+          },
           "unmatched_dispute_open": {
             "type": "boolean"
           }
@@ -58075,7 +58093,8 @@
               "id",
               "state",
               "version",
-              "state_changed_at"
+              "state_changed_at",
+              "hold_raise"
             ],
             "additionalProperties": false,
             "properties": {
@@ -58104,6 +58123,20 @@
               "state_changed_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "hold_raise": {
+                "description": "Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "NEEDED",
+                  "WAITING",
+                  "NOT_RAISED",
+                  "CHECKING",
+                  null
+                ]
               }
             }
           }

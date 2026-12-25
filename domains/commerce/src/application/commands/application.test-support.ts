@@ -45,6 +45,7 @@ import {
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
+import { assignmentStandingOf } from './assignment-standing.js';
 import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
 
 /**
@@ -85,6 +86,10 @@ export interface World {
   /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
   readonly claims: Map<string, WorkOrderClaimState>;
   failScope: boolean;
+  /** Runs once a work order was read, before its answer is used: what another domain commits then. */
+  afterScopeRead?: () => void;
+  /** Why the assignment of this request ended; its standing then follows the real rule. */
+  readonly assignmentEnds: Map<string, string>;
   /**
    * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
    * placeholder version label, or another policy's name); absent, the decision is the active one.
@@ -93,6 +98,11 @@ export interface World {
     string,
     { readonly policyVersion?: string; readonly policyName?: string }
   >;
+  /** The policies evaluated for the record, in order; a preview adds none. */
+  decisions: string[];
+  previewFails: boolean;
+  /** Runs just before a recorded decision is made, after any preview. */
+  beforeDecision?: () => void;
   /** The clock every command and advance reads; tests move it. */
   now: Date;
 }
@@ -108,7 +118,10 @@ export function newWorld(): World {
     risk: new Map(),
     claims: new Map(),
     failScope: false,
+    assignmentEnds: new Map(),
     decisionOverrides: new Map(),
+    decisions: [],
+    previewFails: false,
     now: new Date('2026-11-27T10:00:00.000Z'),
   };
 }
@@ -119,22 +132,33 @@ const DEFINITIONS = {
   [PAYOUT_RELEASE_POLICY_NAME]: payoutReleasePolicy,
 } as const;
 
-function policyOf(world: World): CommercePolicyPort {
+function policyOf(world: World): Required<CommercePolicyPort> {
+  const answer = (request: { readonly policyName: string; readonly context: unknown }) => {
+    const active = world.policies.get(request.policyName);
+    if (active === undefined) throw noActiveVersionError();
+    const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
+    const evaluation = definition.evaluate(request.context as never, active.values as never);
+    const override = world.decisionOverrides.get(request.policyName);
+    return {
+      policyName: override?.policyName ?? request.policyName,
+      policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
+      outcome: evaluation.outcome,
+      reasonCodes: evaluation.reasons,
+    };
+  };
   return {
-    evaluate: (request) => {
-      const active = world.policies.get(request.policyName);
-      if (active === undefined) return Promise.reject(noActiveVersionError());
-      const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
-      const evaluation = definition.evaluate(request.context as never, active.values as never);
-      const override = world.decisionOverrides.get(request.policyName);
-      return Promise.resolve({
-        decisionId: randomUUID(),
-        policyName: override?.policyName ?? request.policyName,
-        policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
-        outcome: evaluation.outcome,
-        reasonCodes: evaluation.reasons,
-      });
-    },
+    evaluate: (request) =>
+      Promise.resolve().then(() => {
+        world.beforeDecision?.();
+        world.decisions.push(request.policyName);
+        return { decisionId: randomUUID(), ...answer(request) };
+      }),
+    // as Trust & Risk's own preview: the same answer, and no decision
+    preview: (request) =>
+      Promise.resolve().then(() => {
+        if (world.previewFails) throw new Error('the preview is unavailable');
+        return answer(request);
+      }),
     valuesOf: (decision) => {
       const active = world.policies.get(decision.policyName);
       if (active === undefined) return Promise.reject(new Error('no such version'));
@@ -198,13 +222,24 @@ export function composeFor(
       approvedScope: (workOrderId) => {
         note();
         if (world.failScope) return Promise.reject(new Error('service execution down'));
-        return Promise.resolve(world.scopes.get(workOrderId));
+        const scope = world.scopes.get(workOrderId);
+        world.afterScopeRead?.();
+        return Promise.resolve(scope);
       },
     },
     parties: {
-      partiesOfRequest: (id) => {
+      partiesOfRequest: (id, _assignmentId, workCompleted) => {
         note();
-        return Promise.resolve(world.parties.get(id) ?? null);
+        const parties = world.parties.get(id);
+        const endReason = world.assignmentEnds.get(id);
+        if (parties === undefined || endReason === undefined) {
+          return Promise.resolve(parties ?? null);
+        }
+        const ended = { endedAt: world.now, endReason };
+        return Promise.resolve({
+          ...parties,
+          assignmentStanding: assignmentStandingOf(ended, workCompleted),
+        });
       },
     },
     memberships: {
@@ -274,6 +309,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
     serviceRequestId: job.serviceRequestId,
     payerUserId: job.payerUserId,
     payeeOrganizationId: job.payeeOrganizationId,
+    assignmentStanding: 'LIVE',
   });
   return job;
 }

@@ -34,9 +34,15 @@ import {
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget, precondition } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
-import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
+import type {
+  CommercePolicyDecision,
+  CommercePolicyPort,
+  PayoutRiskPort,
+  WorkOrderClaimsPort,
+} from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { answerDisagrees } from './payout-advance.js';
+import { mayRepeat } from './payout-repeat.js';
 import {
   closeItemsOfReplaced,
   earlierRequestsRefuse,
@@ -101,6 +107,8 @@ export interface PayoutDto {
 
 export interface PayoutReleaseRequestDto {
   readonly operation_id: string;
+  /** Who asked first, as a payment's requests say it; whoever asked cannot also send it again. */
+  readonly asked_by_user_id: string;
   readonly asked_at: string;
   readonly resolution: string | null;
   readonly resolved_at: string | null;
@@ -120,6 +128,11 @@ export interface PayoutReleaseRequestDto {
 
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
+  /**
+   * G-COM-005-9: the command that can move a payout which is stuck in `RELEASE_PENDING`, or `null`. A
+   * hint about the payout, not about the reader: the command checks everything again.
+   */
+  readonly way_out: 'SEND_SAME_AGAIN' | null;
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
    * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
@@ -152,6 +165,7 @@ export function toReleaseRequestDto(
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
+    asked_by_user_id: intent.askedByUserId,
     asked_at: intent.askedAt.toISOString(),
     resolution: intent.resolution,
     resolved_at: intent.resolvedAt === null ? null : intent.resolvedAt.toISOString(),
@@ -192,6 +206,10 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
+      way_out:
+        'refusal' in (await mayRepeat(runtime, tx, payout, intents.at(-1)))
+          ? null
+          : ('SEND_SAME_AGAIN' as const),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
     });
   });
@@ -213,10 +231,7 @@ export async function releaseRuleOf(
   let decision;
   try {
     decision = await runtime.policy.evaluate({
-      policyName: PAYOUT_RELEASE_POLICY_NAME,
-      subject: { type: 'payout', id: payout.id },
-      scope: { geography: {} },
-      context: { payout_id: payout.id },
+      ...releaseQuestionOf(payout),
       operationId: runtime.newId(),
       actor: 'userId' in actor ? { type: 'user', id: actor.userId } : actor,
     });
@@ -226,13 +241,21 @@ export async function releaseRuleOf(
     }
     throw portUnavailable();
   }
+  return ruleOf(runtime.policy, decision);
+}
+
+/** The rule an answer names: `null` unless it allows; an answer nobody can read is the port error. */
+async function ruleOf(
+  policy: CommercePolicyPort,
+  decision: Omit<CommercePolicyDecision, 'decisionId'>,
+): Promise<PayoutReleaseRule | null> {
   if (decision.policyName !== PAYOUT_RELEASE_POLICY_NAME) throw portUnavailable();
   if (decision.outcome !== 'allow') return null;
   const version = /^v([1-9][0-9]*)$/.exec(decision.policyVersion)?.[1];
   if (version === undefined) throw portUnavailable();
   let values;
   try {
-    values = await runtime.policy.valuesOf(decision);
+    values = await policy.valuesOf(decision);
   } catch {
     throw portUnavailable();
   }
@@ -242,6 +265,38 @@ export async function releaseRuleOf(
     requireCustomerSignoff: values.requireCustomerSignoff,
     reviewPeriodSeconds: values.reviewPeriodSeconds,
   });
+}
+
+/** What is asked about the release rule: the same with and without a record. */
+function releaseQuestionOf(payout: Payout) {
+  return {
+    policyName: PAYOUT_RELEASE_POLICY_NAME,
+    subject: { type: 'payout', id: payout.id },
+    scope: { geography: {} },
+    context: { payout_id: payout.id },
+  };
+}
+
+/**
+ * G-COM-004-11: the rule as it stands now, read without a decision record, for the job's question
+ * "would this payout be held?". "Not yet" keeps no record because it decides nothing: the payout
+ * stays as it is and is looked at again (ADR-0010 PE-22 asks for a record of a decision that gates a
+ * change). Whoever moves a payout asks `releaseRuleOf`, which records the decision. A call that
+ * fails is the port error, as there; `undefined` only where no preview is composed.
+ */
+export async function standingReleaseRuleOf(
+  runtime: PayoutRuntime,
+  payout: Payout,
+): Promise<PayoutReleaseRule | null | undefined> {
+  if (runtime.policy?.preview === undefined) return undefined;
+  try {
+    return await ruleOf(runtime.policy, await runtime.policy.preview(releaseQuestionOf(payout)));
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      return null;
+    }
+    throw portUnavailable();
+  }
 }
 
 /**

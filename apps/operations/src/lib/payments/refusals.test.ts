@@ -113,6 +113,8 @@ describe('payment refusals (D-8)', () => {
     ),
     ...[
       'WORK_ORDER_UNKNOWN',
+      'ASSIGNMENT_TAKEN_BACK',
+      'ASSIGNMENT_END_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
       'PRICE_NOT_RECORDED',
       'CHANGE_PENDING',
@@ -156,6 +158,9 @@ describe('payment refusals (D-8)', () => {
     );
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');
+    expect(paymentCopy(refusal.id).body).toContain(
+      'you confirmed that a stuck earlier try of this payout failed',
+    );
   });
 
   it('every eligibility reason has its text, and one it does not know is named', () => {

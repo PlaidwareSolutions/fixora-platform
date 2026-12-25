@@ -45,9 +45,27 @@ const isState = (value: unknown): value is PaymentState =>
 /** The contract's bound of the scope words (`work_description`, as FIX-HO-011's `read.ts`). */
 const MAX_WORK_DESCRIPTION = 4000;
 
+/** Where raising the hold to a newly approved price stands (`hold_raise` of the contract; H-5). */
+export const HOLD_RAISES = Object.freeze(['NEEDED', 'WAITING', 'NOT_RAISED', 'CHECKING'] as const);
+export type HoldRaise = (typeof HOLD_RAISES)[number];
+const isHoldRaise = (value: unknown): value is HoldRaise =>
+  typeof value === 'string' && (HOLD_RAISES as readonly string[]).includes(value);
+
+/** The server's word about the raise with the payment version it was read at: they go together. */
+export interface RaiseView {
+  readonly standing: HoldRaise;
+  readonly paymentId: string;
+  readonly version: number;
+}
+
 export type StatusAnswer =
   | { readonly kind: 'none' }
-  | { readonly kind: 'payment'; readonly id: string; readonly state: PaymentState }
+  | {
+      readonly kind: 'payment';
+      readonly id: string;
+      readonly state: PaymentState;
+      readonly raise: RaiseView | null;
+    }
   | { readonly kind: 'unreadable' };
 
 /** `PaymentStatusResponse`: the newest payment of the work order, or none. */
@@ -60,10 +78,17 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   if (!isRecord(payment)) return { kind: 'unreadable' };
   const id = own(payment, 'id');
   const state = own(payment, 'state');
-  if (!isId(id) || !isState(state) || !isVersion(own(payment, 'version'))) {
-    return { kind: 'unreadable' };
-  }
-  return Object.freeze({ kind: 'payment', id, state });
+  const version = own(payment, 'version');
+  // absent: an API older than this page, which offers nothing then (H-5)
+  const raise = own(payment, 'hold_raise') ?? null;
+  if (!isId(id) || !isState(state) || !isVersion(version)) return { kind: 'unreadable' };
+  if (raise !== null && !isHoldRaise(raise)) return { kind: 'unreadable' };
+  return Object.freeze({
+    kind: 'payment',
+    id,
+    state,
+    raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
+  });
 }
 
 export interface HoldView {

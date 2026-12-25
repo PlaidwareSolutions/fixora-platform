@@ -2,6 +2,7 @@ import type { Money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import type { AssignmentStanding } from '../commands/assignment-standing.js';
 
 /**
  * The ports Commerce declares (FIX-COM-002 plan D-7, D-8, D-11, D-12, D-22; ADR-0011 S2, S3, P1;
@@ -43,17 +44,25 @@ export interface ApprovedScopePort {
  * Who pays and who is paid for a service request (plan D-8): the request's creator (Fulfillment;
  * OD-W6-18 option A) and the contractor company of the technician of the work order's own assignment
  * (Fulfillment and Marketplace Supply; FD-11). `payeeOrganizationId` is `null` unless that assignment
- * is live or was ended by the completion of the work (G-COM-002-21): never the company of a
- * takeover, a cancellation or another assignment of the request. `null` for an unknown request.
+ * is live or its work was completed (G-COM-002-21, G-COM-002-22): never the company of a job taken
+ * over or cancelled before that, or of another assignment of the request. `null` for an unknown
+ * request.
  */
 export interface PaymentParties {
   readonly serviceRequestId: string;
   readonly payerUserId: string;
   readonly payeeOrganizationId: string | null;
+  /** How the work order's own assignment stands: no new money is asked for a job taken back (G-COM-002-22). */
+  readonly assignmentStanding: AssignmentStanding;
 }
 
 export interface PaymentPartiesPort {
-  partiesOfRequest(serviceRequestId: string, assignmentId: string): Promise<PaymentParties | null>;
+  /** `workCompleted`: what Service Execution says of the work order; it decides before Fulfillment has heard. */
+  partiesOfRequest(
+    serviceRequestId: string,
+    assignmentId: string,
+    workCompleted: boolean,
+  ): Promise<PaymentParties | null>;
 }
 
 /** Customer & Identity's `GetOrganizationMemberships`: the organizations a user acts for. */
@@ -146,6 +155,13 @@ export type CommercePolicyValues = Readonly<
 
 export interface CommercePolicyPort {
   evaluate(request: CommercePolicyRequest): Promise<CommercePolicyDecision>;
+  /**
+   * The same question without a decision record (ADR-0010 PE-22), for an answer that moves nothing.
+   * Absent: the caller asks `evaluate`.
+   */
+  preview?(
+    request: Omit<CommercePolicyRequest, 'operationId' | 'actor'>,
+  ): Promise<Omit<CommercePolicyDecision, 'decisionId'>>;
   valuesOf(
     decision: Pick<CommercePolicyDecision, 'policyName' | 'policyVersion'>,
   ): Promise<CommercePolicyValues>;
