@@ -16,6 +16,7 @@ import {
   type PaymentWebhookFact,
   callPaymentProvider,
   readPaymentCall,
+  readPaymentCallStanding,
   readPaymentWebhook,
   registerPaymentProviders,
   settleCallFromWebhook,
@@ -720,6 +721,37 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(appended.length).toBe(before);
   });
 
+  test("G-COM-002-14: the call record drops the report's id once its own answer agrees; Commerce keeps the id and the time", async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, answerWith(job, 'SUCCEEDED', 'ch_event'));
+    const kept = () =>
+      rows(
+        `SELECT e.provider_event_id, e.occurred_at, e.provider_object_reference, f.ask_operation_id, f.outcome, f.disposition
+           FROM commerce.provider_events e
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+          WHERE e.provider_event_id = $1`,
+        [early.delivery.eventId],
+      );
+    const standing = () => inTx((tx) => readPaymentCallStanding(tx, early.operationId));
+    expect(await settleCallFromWebhook(db(), early.delivery)).toBe('SETTLED');
+    expect((await standing())?.ownAnswer).toBeNull();
+    const before = await kept();
+    expect(before).toEqual([
+      {
+        provider_event_id: early.delivery.eventId,
+        occurred_at: early.delivery.fact.occurredAt,
+        provider_object_reference: 'ch_event',
+        ask_operation_id: early.operationId,
+        outcome: 'CONFIRMED',
+        disposition: 'APPLIED',
+      },
+    ]);
+    await early.release();
+    expect((await standing())?.ownAnswer).toBe('SUCCEEDED');
+    expect(await kept()).toEqual(before);
+    expect(await itemsOf(early.paymentId)).toEqual([]);
+  });
+
   /** A raise the provider declined: the intent is APPLIED with nothing written (FIX-COM-003 D-7). */
   async function declinedRaise(job: Job) {
     const paymentId = await authorized(job);
@@ -802,6 +834,74 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(again.outcome).toMatchObject({ disposition: 'ALREADY_APPLIED' });
     expect(await itemsOf(paymentId)).toEqual([]);
     expect(await itemsOf(payment.id)).toEqual([]);
+  });
+
+  test('G-COM-002-2: a hold reported after its payment failed can never be charged; only the hold of the next payment is', async () => {
+    const job = seedJob(world);
+    const failed = await created(job);
+    fake.scripts.authorize.script(answer('DECLINED', null, null));
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: failed.id,
+        expectedVersion: failed.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    await app.providerCalls.advance(followUpOf(asked));
+    expect(await stateOf(failed.id)).toBe('AUTH_FAILED');
+
+    // the homeowner enters a card again; then the provider reports the first hold after all
+    const { data } = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_second', job.price.amountMinor));
+    const second = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: data.payment.id,
+        expectedVersion: data.payment.version,
+        paymentMethodReference: 'pm_test_2',
+      }),
+    );
+    await app.providerCalls.advance(followUpOf(second));
+    await deliver('evt_first_hold_late', {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: 'pi_first',
+      amount: job.price,
+      operationId: followUpOf(asked).operationId,
+    });
+    // the first hold is not recorded, a person is told, and staff cannot charge it
+    expect(await stateOf(failed.id)).toBe('AUTH_FAILED');
+    expect(
+      await rows('SELECT 1 FROM commerce.payment_authorizations WHERE payment_id = $1', [
+        failed.id,
+      ]),
+    ).toEqual([]);
+    expect((await itemsOf(failed.id)).map((item) => item.kind)).toEqual([
+      'PROVIDER_ANSWER_CONFLICT',
+    ]);
+    expect((await appRejection(captureAsked(failed.id))).code).toBe(
+      'COMMERCE_INVALID_STATE_TRANSITION',
+    );
+    // the second is charged once
+    fake.scripts.capture.script(answer('SUCCEEDED', 'ch_second', job.price.amountMinor));
+    const captured = await captureAsked(data.payment.id);
+    await app.providerCalls.advance(followUpOf(captured));
+    expect(await stateOf(data.payment.id)).toBe('CAPTURED');
+    expect((await appRejection(captureAsked(data.payment.id))).code).toBe(
+      'COMMERCE_INVALID_STATE_TRANSITION',
+    );
+    expect(fake.scripts.capture.callCount).toBe(1);
+    expect(fake.sentOperationIds('capture')).toEqual([followUpOf(captured).operationId]);
+    // and that one charge names the second hold
+    expect(fake.sentInputs('capture')).toEqual([
+      expect.objectContaining({ authorizationReference: 'pi_second' }),
+    ]);
   });
 
   test('review MINOR-3: a webhook that settles an intent with an open unknown item names that item', async () => {

@@ -34,6 +34,7 @@ import {
   completeWithConflict,
   dispatchPaymentCall,
   readPaymentCall,
+  readPaymentCallStanding,
   resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
@@ -1078,6 +1079,220 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(done.result.status).toBe(outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED');
     },
   );
+
+  describe('G-COM-002-14: whether a call answered for itself', () => {
+    const standing = (operationId: string) =>
+      db().transaction((tx) => readPaymentCallStanding(tx, operationId));
+    const settledRow = async (operationId: string) =>
+      (
+        await adm().rows<Record<string, unknown>>(
+          'SELECT state, attempt, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id FROM platform.payment_provider_calls WHERE operation_id = $1',
+          [operationId],
+        )
+      )[0];
+    /** A capture on its way, settled early by a report, then answered by `result`. */
+    async function reported(
+      outcome: 'CONFIRMED' | 'DECLINED',
+      result: (
+        reference: string,
+      ) => Parameters<ScriptedPaymentProvider['scripts']['capture']['script']>[0],
+    ) {
+      const event = `evt_own_${randomUUID().slice(0, 8)}`;
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.capture.script(result(`ch_${event}`));
+      const { call, claim } = await inFlightCapture(fake, 1_500n);
+      const { operationId } = call.input;
+      expect((await early(event, operationId, outcome, 1_500n)).settled).toBe('SETTLED');
+      const before = await settledRow(operationId);
+      expect(before).toMatchObject({ settled_by: 'EARLY_EVENT', settled_event_id: event });
+      expect(await standing(operationId)).toMatchObject({ ownAnswer: null, answerExpected: true });
+      const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+      const complete = () => db().transaction((tx) => completeWithConflict(tx, dispatched));
+      const done = await complete();
+      return { operationId, before, done, complete, after: await settledRow(operationId) };
+    }
+    const money = (
+      status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
+      providerReference: string | null,
+      amount: bigint | null,
+    ) =>
+      succeed({
+        status,
+        providerReference,
+        amount: amount === null ? null : USD(amount),
+        occurredAt: new Date(PROVIDER_TIME.getTime() + 5_000),
+      }) as never;
+
+    test.each([
+      ['declined', 'DECLINED', (ref: string) => money('DECLINED', ref, null)],
+      ['declined, naming nothing', 'DECLINED', () => money('DECLINED', null, null)],
+      ['succeeded', 'CONFIRMED', (ref: string) => money('SUCCEEDED', ref, 1_500n)],
+    ] as const)(
+      'an early report, then the same answer (%s): the call answered for itself; only how it was settled changes',
+      async (_name, outcome, result) => {
+        const { operationId, before, done, complete, after } = await reported(outcome, result);
+        expect(done.conflict).toBe(false);
+        expect(after).toEqual({
+          ...before,
+          settled_by: 'ANSWER',
+          settled_event_source: null,
+          settled_event_id: null,
+        });
+        expect(await standing(operationId)).toMatchObject({
+          ownAnswer: outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED',
+          answerExpected: false,
+        });
+        const back = await db().transaction((tx) => readPaymentCall(tx, operationId));
+        expect(back).toEqual(done.result);
+        // the completion is tried again after an unknown commit: nothing changes
+        const again = await complete();
+        expect(again).toEqual(done);
+        expect(await settledRow(operationId)).toEqual(after);
+      },
+    );
+
+    test.each([
+      ['succeeded instead', 'DECLINED', (ref: string) => money('SUCCEEDED', ref, 1_500n), true],
+      [
+        'declined another payment',
+        'DECLINED',
+        (ref: string) => money('DECLINED', `${ref}_other`, null),
+        true,
+      ],
+      ['pending', 'DECLINED', (ref: string) => money('PENDING', ref, null), false],
+      ['unknown', 'DECLINED', () => scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'), false],
+      ['not taken', 'DECLINED', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'), true],
+    ] as const)(
+      'an early report, then an answer that does not say the same (%s): the report still settles it',
+      async (_name, outcome, result, conflict) => {
+        const { operationId, before, done, after } = await reported(outcome, result as never);
+        expect(done.conflict).toBe(conflict);
+        expect(after).toEqual(before);
+        expect((await standing(operationId))?.ownAnswer).toBeNull();
+        await lapse(operationId);
+        expect(await standing(operationId)).toMatchObject({
+          ownAnswer: null,
+          answerExpected: false,
+        });
+      },
+    );
+
+    test('a call never claimed, in flight, past its lease, and answered', async () => {
+      const fake = createScriptedPaymentProvider();
+      expect(await standing(randomUUID())).toBeUndefined();
+      const { call } = await inFlightCapture(fake, 1_510n);
+      const waiting = await standing(call.input.operationId);
+      expect(waiting).toMatchObject({ ownAnswer: null, answerExpected: true });
+      expect(waiting?.leaseEndsAt.getTime()).toBeGreaterThan(Date.now());
+      await lapse(call.input.operationId);
+      expect(await standing(call.input.operationId)).toMatchObject({
+        ownAnswer: null,
+        answerExpected: false,
+      });
+      for (const [script, ownAnswer] of [
+        [money('SUCCEEDED', 'ch_own', 1_520n), 'SUCCEEDED'],
+        [money('DECLINED', null, null), 'DECLINED'],
+        [money('PENDING', 'ch_own_pending', null), 'PENDING'],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'), 'NOT_APPLIED'],
+        [scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'), null],
+      ] as const) {
+        const asked = capture(USD(1_520n));
+        fake.scripts.capture.script(script);
+        await run(fake, asked);
+        expect(await standing(asked.input.operationId)).toMatchObject({
+          ownAnswer,
+          answerExpected: false,
+        });
+      }
+    });
+
+    test('a lost call settled by a later report or by a read has not answered for itself', async () => {
+      const fake = createScriptedPaymentProvider();
+      for (const how of ['EVENT', 'READ'] as const) {
+        const call = capture(USD(1_530n));
+        const { operationId } = call.input;
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+        await run(fake, call);
+        if (how === 'EVENT')
+          await early(`evt_own_late_${operationId}`, operationId, 'DECLINED', 1n);
+        else {
+          fake.scripts.getPaymentStatus.script(
+            succeed({
+              found: true,
+              subject: 'CAPTURE',
+              status: 'DECLINED',
+              providerReference: 'ch_own_read',
+              amount: null,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          await resolvePaymentCall(db(), fake.providers, operationId, CONTEXT);
+        }
+        expect(await row(operationId)).toMatchObject({ state: 'DECLINED', settled_by: how });
+        expect((await standing(operationId))?.ownAnswer).toBeNull();
+      }
+    });
+
+    test('a read settled a lost call, then its late answer agrees: it stays settled by the read, which needs a person', async () => {
+      const fake = createScriptedPaymentProvider();
+      const { call, claim } = await inFlightCapture(fake, 1_535n);
+      const { operationId } = call.input;
+      await lapse(operationId);
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'CAPTURE',
+          status: 'DECLINED',
+          providerReference: 'ch_own_late',
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await resolvePaymentCall(db(), fake.providers, operationId, CONTEXT);
+      const before = await settledRow(operationId);
+      expect(before).toMatchObject({ settled_by: 'READ' });
+      fake.scripts.capture.script(money('DECLINED', 'ch_own_late', null));
+      const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+      const done = await db().transaction((tx) => completeWithConflict(tx, dispatched));
+      expect(done.conflict).toBe(false);
+      expect(await settledRow(operationId)).toEqual(before);
+      expect((await standing(operationId))?.ownAnswer).toBeNull();
+    });
+
+    test('a call tried again counts its attempts; its own answer is that of the latest', async () => {
+      const fake = createScriptedPaymentProvider();
+      const asked = capture(USD(1_538n));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await run(fake, asked);
+      expect(await standing(asked.input.operationId)).toMatchObject({
+        ownAnswer: 'NOT_APPLIED',
+        attempts: 1,
+      });
+      fake.scripts.capture.script(money('DECLINED', null, null));
+      await run(fake, asked);
+      expect(await standing(asked.input.operationId)).toMatchObject({
+        ownAnswer: 'DECLINED',
+        attempts: 2,
+      });
+    });
+
+    test('it is one plain read: it runs in the claim, and refuses a malformed id', async () => {
+      const fake = createScriptedPaymentProvider();
+      const first = capture(USD(1_540n));
+      fake.scripts.capture.script(money('DECLINED', null, null));
+      await run(fake, first);
+      const second = capture(USD(1_540n));
+      fake.scripts.capture.script(money('DECLINED', null, null));
+      let seen: unknown;
+      await callPaymentProvider(db(), fake.providers, second, CONTEXT, {
+        beforeSend: async (tx) => {
+          seen = await readPaymentCallStanding(tx, first.input.operationId);
+        },
+      });
+      expect(seen).toMatchObject({ ownAnswer: 'DECLINED' });
+      await expect(standing('NOT-A-UUID')).rejects.toThrow('must be a lower-case uuid');
+    });
+  });
 
   test('final check: a webhook for a call whose answer was already lost still needs a person', async () => {
     const fake = createScriptedPaymentProvider();
