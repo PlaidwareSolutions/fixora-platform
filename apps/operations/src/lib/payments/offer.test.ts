@@ -236,3 +236,9 @@ describe('a request in words', () => {
     expect(requestInWords('RECONCILIATION', said('DECLINED'))).toContain('declined it.');
   });
 });
+
+it('closing an item about two answers says that the payout can then be sent again', () => {
+  expect(itemKind('PROVIDER_ANSWER_CONFLICT').before).toMatch(
+    /may already have been sent.*lets staff send that payout again/,
+  );
+});

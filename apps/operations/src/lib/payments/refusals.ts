@@ -227,6 +227,11 @@ const BY_DETAIL: Readonly<
         'Another staff member must send this payout',
         'You closed an item about a dispute of this payment, so the server does not let you send its payout. Ask a staff member who closed none of its dispute items. Nothing was sent.',
       ),
+      EARLIER_ANSWER_IN_CONFLICT: entry(
+        'refetch',
+        'The provider gave two different answers about an earlier try',
+        'The money may already have been sent, so the payout cannot be tried again yet. A person must look at the payout at the provider first, then close the open item on the payment’s page. Nothing was sent.',
+      ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
         'The provider’s answer is about another payout',

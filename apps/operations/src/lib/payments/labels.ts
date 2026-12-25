@@ -103,12 +103,15 @@ const kind = (label: string, before: string, dispute = false): ItemKindText =>
 const LOOKED =
   'Close it only when you have looked at the payment at the provider and know what happened.';
 
-/** Every kind Commerce opens today; `labels.test.ts` holds this to its list. */
+/** Every kind Commerce opens today; `offer.test.ts` holds this to its list. */
 export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PROVIDER_OUTCOME_UNKNOWN: kind('Nobody knows the outcome of a request', LOOKED),
   PROVIDER_NOT_APPLIED: kind('The provider did not take a request', LOOKED),
   PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
-  PROVIDER_ANSWER_CONFLICT: kind('Two answers of the provider disagree', LOOKED),
+  PROVIDER_ANSWER_CONFLICT: kind(
+    'Two answers of the provider disagree',
+    'Look at the provider at what really happened first. If it is about a payout, the money may already have been sent, and closing this item lets staff send that payout again.',
+  ),
   PROVIDER_FACT_REFUSED: kind(
     'A provider report did not fit the payment',
     'Close it only when you have found out at the provider what the report was, and that no dispute of this charge is open.',
