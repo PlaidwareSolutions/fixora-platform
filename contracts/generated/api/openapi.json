@@ -914,11 +914,134 @@
         ]
       }
     },
+    "/api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record": {
+      "post": {
+        "operationId": "recoverCustomerRecord",
+        "summary": "Settle a homeowner's unclear customer record (staff)",
+        "description": "RecoverCustomerRecord (G-COM-002-9; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a homeowner's customer record was lost, so the homeowner cannot enter a card. action LOOK reads the provider's records and answers when the one made for this request was created; CONFIRM looks again and stores it when provider_created_at still agrees, or stores the answer that arrived meanwhile (ANSWERED), at any time; REPEAT sends the same request again, with the same request id, within 23 hours of the first try (afterwards COMMERCE_PRECONDITION_NOT_MET, precondition REPEAT_WINDOW_OVER). It moves no money. A stored record closes the item under the caller. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) for a settled item (RESOLVED) and for one about anything else (NOT_RECOVERABLE). expected_version is the item version. Every ask is audited with its reason. No Idempotency-Key: a second call answers from the record. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reconciliationItemId",
+            "in": "path",
+            "required": true,
+            "description": "The reconciliation item id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverCustomerRecordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was found, recorded or answered; the item is resolved only when result is RECORDED or CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecoverCustomerRecordResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYMENT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_RECONCILIATION_ITEM_NOT_FOUND",
+          "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/resolve": {
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -1047,11 +1170,123 @@
         ]
       }
     },
+    "/api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account": {
+      "post": {
+        "operationId": "recoverPayeeAccount",
+        "summary": "Settle a contractor company's unclear account (staff)",
+        "description": "RecoverPayeeAccount (G-COM-002-11 b; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a contractor company's account was lost, so the company cannot be onboarded. The item names no payment; listReconciliationItems names its company. The actions, the 23 hours, the refusals and the audit are those of recoverCustomerRecord. The answer to a REPEAT may carry the provider's hosted onboarding address, which is never stored: it is answered once. Any other item is 404. Staff, two factors, a sign-in within 15 minutes; never a member of the company. Permission payee.onboard.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reconciliationItemId",
+            "in": "path",
+            "required": true,
+            "description": "The reconciliation item id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverPayeeAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was found, recorded or answered; the item is resolved only when result is RECORDED or CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecoverPayeeAccountResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_RECONCILIATION_ITEM_NOT_FOUND",
+          "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/reconciliation-items/{reconciliationItemId}/resolve": {
       "post": {
         "operationId": "resolveUnmatchedReconciliationItem",
         "summary": "Resolve the reconciliation item of an unmatched provider report (staff)",
-        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
+        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -57228,6 +57463,186 @@
           }
         }
       },
+      "RecoverCustomerRecordRequest": {
+        "description": "RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; the other actions ignore it. CONFIRM needs it, except after ANSWERED or NOT_TAKEN, which name no time: without it, CONFIRM only applies the answer the request already has, and is refused (COMMERCE_REQUEST_INVALID) while the request is unclear.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "action",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "LOOK",
+              "CONFIRM",
+              "REPEAT"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "provider_created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecoverCustomerRecordResponse": {
+        "description": "What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. A REPEAT answers TAKEN, and sends nothing, when Fixora already holds one for this homeowner. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; REPEAT may send it again within 23 hours of the first try; afterwards, or at once when the provider refused it, the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference.",
+        "type": "object",
+        "required": [
+          "payment_id",
+          "reconciliation_item_id",
+          "result",
+          "provider_created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reconciliation_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "FOUND",
+              "NONE",
+              "SEVERAL",
+              "TAKEN",
+              "UNREADABLE",
+              "ANSWERED",
+              "NOT_TAKEN",
+              "IN_PROGRESS",
+              "STILL_UNCLEAR",
+              "REPEAT_NOT_TAKEN",
+              "REPEAT_REFUSED",
+              "CONFLICT",
+              "RECORDED"
+            ]
+          },
+          "provider_created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RecoverPayeeAccountRequest": {
+        "description": "RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "action",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "LOOK",
+              "CONFIRM",
+              "REPEAT"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "provider_created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecoverPayeeAccountResponse": {
+        "description": "What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference.",
+        "type": "object",
+        "required": [
+          "payee_organization_id",
+          "reconciliation_item_id",
+          "result",
+          "provider_created_at",
+          "onboarding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payee_organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reconciliation_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "FOUND",
+              "NONE",
+              "SEVERAL",
+              "TAKEN",
+              "UNREADABLE",
+              "ANSWERED",
+              "NOT_TAKEN",
+              "IN_PROGRESS",
+              "STILL_UNCLEAR",
+              "REPEAT_NOT_TAKEN",
+              "REPEAT_REFUSED",
+              "CONFLICT",
+              "RECORDED"
+            ]
+          },
+          "provider_created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "onboarding": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "url",
+              "valid_until"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "valid_until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
       "ResolveReconciliationItemRequest": {
         "description": "A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit.",
         "type": "object",
@@ -58669,7 +59084,7 @@
         }
       },
       "ReconciliationItemListResponse": {
-        "description": "The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match.",
+        "description": "The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company.",
         "type": "object",
         "required": [
           "items",
@@ -58690,7 +59105,8 @@
                 "detected_at",
                 "version",
                 "payment_id",
-                "payout_id"
+                "payout_id",
+                "payee_organization_id"
               ],
               "additionalProperties": false,
               "properties": {
@@ -58728,6 +59144,13 @@
                   "format": "uuid"
                 },
                 "payout_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "payee_organization_id": {
                   "type": [
                     "string",
                     "null"
