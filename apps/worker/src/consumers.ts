@@ -6,8 +6,8 @@ import { AppError, isAppError } from '@fixora/platform-errors';
 import { type EventContracts, validateEvent } from '@fixora/platform-events';
 import {
   type EventConsumer,
-  consumeOnce,
   consumerOperation,
+  deliverEvent,
   isEventProcessed,
 } from '@fixora/platform-idempotency';
 import {
@@ -41,7 +41,9 @@ import { type KeepOutBefore, isKeptOut } from './redispatch.js';
  * `events.consumer.unknown_versions` and is recorded, never applied; otherwise the consumer runs in
  * a transaction of its own, under the event's correlation with the event as causation
  * (`continueCorrelation`), with `SET LOCAL` statement and lock timeouts at the job bound, through
- * `consumeOnce`. One consumer's failure retries the whole job (consumers already applied answer
+ * `consumeOnce`. A consumer that writes a file declares a step around that transaction
+ * (`EventConsumer.around`, G-PROD-004-1), so the file store is never called with a transaction open; it
+ * runs in the same attempt and fails like one. One consumer's failure retries the whole job (consumers already applied answer
  * `duplicate`); the last attempt's failures are recorded per consumer (`event-consumer:<name>`,
  * the event id, the error's stable code) and a later success resolves them. A type no consumer
  * handles completes with no effect. One log line per consumer and job: `consumer`, `event_type`,
@@ -294,6 +296,17 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     return undefined;
   }
 
+  /** A consumer's transaction, with the job bound as its statement and lock timeouts. */
+  const boundedTransaction = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    database.transaction(async (tx) => {
+      // F-4: an abandoned attempt's transaction ends on its own instead of holding its marker row
+      await tx.query(
+        "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true)",
+        [`${String(statementTimeoutMs)}ms`],
+      );
+      return work(tx);
+    });
+
   /** Runs one consumer under `consumeOnce`; resolves its failure record on either outcome. */
   async function runConsumer(
     consumer: EventConsumer,
@@ -304,16 +317,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
       { causation_id: event.event_id },
     );
     const outcome = await runWithContext(context, () =>
-      database.transaction(async (tx: Transaction) => {
-        // F-4: an abandoned attempt's transaction ends on its own instead of holding its marker row
-        await tx.query(
-          "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true)",
-          [`${String(statementTimeoutMs)}ms`],
-        );
-        return consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
-          consumer.handle(handlerTx, event),
-        );
-      }),
+      deliverEvent(boundedTransaction, consumer, event),
     );
     if (outcome.outcome === 'duplicate') {
       duplicates.add(1, { consumer: consumer.name });
