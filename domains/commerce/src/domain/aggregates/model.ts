@@ -807,7 +807,7 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
-/** One report about a refund or a charge, as `listRequestReports` answers it. */
+/** One report about a refund, a charge or a hold, as `listRequestReports` answers it. */
 export interface RequestReport {
   readonly outcome: ProviderEventFact['outcome'];
   readonly providerReference: string | null;
@@ -891,9 +891,10 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly subject: 'REFUND' | 'CAPTURE';
+      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION';
       readonly operationIds: readonly string[];
-      readonly providerReference: string;
+      /** `null`: only the reports that joined one of these requests. */
+      readonly providerReference: string | null;
     },
   ): Promise<readonly RequestReport[]>;
   /**

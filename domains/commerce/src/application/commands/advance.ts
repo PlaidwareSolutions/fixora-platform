@@ -47,6 +47,7 @@ import {
   itemsAboutRequest,
   providerReadStanding,
   repeatsConfirmedRead,
+  wrongHoldReference,
 } from './provider-record.js';
 import { countFailedRefundAgain, replacedRefundsStillFailed } from './refund-attempts.js';
 import {
@@ -1376,6 +1377,11 @@ async function askTheRecord(
       return undefined;
     }
     const scope = await statusReadScopeOf(runtime, tx, operationId);
+    if (intent.providerOperation === 'authorize') {
+      const holdReference = await wrongHoldReference(runtime, tx, intent);
+      if (holdReference === undefined) throw new Error('advance: the wrong hold has no reference');
+      return { scope: { holdReference } };
+    }
     if (intent.providerOperation !== 'capture') return { scope };
     const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
       (a) => a.id === intent.paymentAuthorizationId,

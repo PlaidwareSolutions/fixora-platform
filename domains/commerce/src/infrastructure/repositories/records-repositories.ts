@@ -969,10 +969,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       assertThat(input.operationIds.every(isUuid), operation, 'operationIds', 'lowercase uuids');
       assertThat(
-        isProviderReference(input.providerReference),
+        input.providerReference === null || isProviderReference(input.providerReference),
         operation,
         'providerReference',
-        'an opaque provider reference',
+        'an opaque provider reference or null',
       );
       const { rows } = await tx.query<
         FactRow & { readonly report_reference: string | null; readonly stored_at: Date }

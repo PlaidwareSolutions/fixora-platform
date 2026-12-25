@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
+  closedCallLastShown,
   readPaymentCallStanding,
   readUncomparedAnswer,
 } from '@fixora/platform-payments';
@@ -37,7 +38,8 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
  * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
  *   first: G-COM-005-9). A request that was never sent took nothing. Failing that, a person must have
- *   checked it (`isCheckByPerson`), with no item left open.
+ *   checked it (`isCheckByPerson`), with no item left open. For a hold, Fixora's own read that it is
+ *   gone counts as well (G-COM-005-15).
  *
  * The call's own "succeeded" is no proof while a decline was reported: the request then ended as
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
@@ -45,7 +47,10 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
 export async function requestInTheWay(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
-  request: Pick<ProviderCallIntent, 'operationId' | 'resolution' | 'updatedAt'>,
+  request: Pick<
+    ProviderCallIntent,
+    'operationId' | 'providerOperation' | 'resolution' | 'updatedAt'
+  >,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -67,6 +72,14 @@ export async function requestInTheWay(
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
   if (tookNothing && call.attempts === 1) return undefined;
+  // G-COM-005-15: Fixora itself read that this hold is gone, and a person confirmed it
+  if (
+    open.length === 0 &&
+    request.providerOperation === 'authorize' &&
+    (await closedCallLastShown(tx, operationId)) === 'DECLINED'
+  ) {
+    return undefined;
+  }
   const checked = open.length === 0 && items.some((item) => isCheckByPerson(item, call, request));
   return checked ? undefined : 'EARLIER_REQUEST_UNDECIDED';
 }

@@ -26,6 +26,8 @@ import type { CommerceRuntime } from './runtime.js';
  * - A charge that was declined, sent more than once, or never answered (G-COM-005-12; the third
  *   amendment). The hold it was asked on is read: it can be charged once only, so it answers for the
  *   payment, and the last request that was sent stands for every one before it.
+ * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
+ *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
@@ -105,6 +107,44 @@ async function chargeStanding(
 }
 
 /**
+ * The provider's reference of the hold this request got, when the provider made it for another amount
+ * than asked and the payment still waits: by the call's own answer, by its reports, or both. The request
+ * is closed, or open because its own answer was lost.
+ * `undefined` for every other request, and when what is known is not one hold of another amount: a hold
+ * without a reference, two different ones, or one that somewhere reads as exactly what was asked. A
+ * person who saw one hold gone would then say nothing about the other.
+ */
+export async function wrongHoldReference(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string | undefined> {
+  if (intent.providerOperation !== 'authorize' || intent.resolution === 'APPLIED') return undefined;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (intent.resolution === null && call?.status !== 'UNKNOWN') return undefined;
+  const answered = call?.status === 'SUCCEEDED' && call.fact !== null ? [call.fact] : [];
+  const reported = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION',
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  const holds = [...answered, ...reported.filter((report) => report.outcome === 'CONFIRMED')];
+  const held = holds[0]?.providerReference ?? null;
+  if (held === null) return undefined;
+  const oneWrongHold = holds.every(
+    ({ providerReference, amount }) =>
+      providerReference === held &&
+      amount !== null &&
+      (amount.currency !== intent.amount.currency ||
+        amount.amountMinor !== intent.amount.amountMinor),
+  );
+  return oneWrongHold ? held : undefined;
+}
+
+/**
  * `ASK`: a call was made for the request, it can answer no more, and nothing is recorded as paid or
  * charged. `ANSWER_EXPECTED`: the same, but an answer may still come. `NO`: any other request; the
  * ordinary rules apply.
@@ -115,9 +155,13 @@ export async function providerReadStanding(
   intent: ProviderCallIntent,
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
-  if (intent.resolution !== 'RECONCILIATION') return 'NO';
-  const refund = await refundOf(runtime, tx, intent);
-  if (refund === undefined || refund.status === 'COMPLETED') return 'NO';
+  if (intent.providerOperation === 'authorize') {
+    if ((await wrongHoldReference(runtime, tx, intent)) === undefined) return 'NO';
+  } else {
+    if (intent.resolution !== 'RECONCILIATION') return 'NO';
+    const refund = await refundOf(runtime, tx, intent);
+    if (refund === undefined || refund.status === 'COMPLETED') return 'NO';
+  }
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (call === undefined) return 'NO';
   return call.answerExpected ? 'ANSWER_EXPECTED' : 'ASK';
@@ -254,6 +298,32 @@ export async function reportDisagreesWithRead(
       report.amount?.currency !== fact.amount?.currency
     );
   });
+}
+
+/**
+ * Whether the provider reported a hold for this request since the read that showed it gone began. The
+ * read is then older news.
+ */
+export async function holdReportedSince(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly intent: ProviderCallIntent;
+    readonly holdReference: string;
+    readonly readAt: Date;
+  },
+): Promise<boolean> {
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: input.provider,
+    subject: 'AUTHORIZATION',
+    operationIds: [input.intent.operationId],
+    providerReference: input.holdReference,
+  });
+  return reports.some(
+    (report) =>
+      report.outcome === 'CONFIRMED' && report.storedAt.getTime() >= input.readAt.getTime(),
+  );
 }
 
 /**
