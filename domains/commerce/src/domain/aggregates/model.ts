@@ -927,6 +927,11 @@ export interface ProviderEventRepository {
     payoutId: string,
     named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
+  findHoldRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
   /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
   findPayoutRequestOfReference(
     tx: Transaction,

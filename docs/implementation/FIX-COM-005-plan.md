@@ -706,8 +706,10 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 | H-5 | The payment ends by the existing step for a hold that was never taken (`AUTH_FAILED`), with a reason of its own | A new state |
 | H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the latest read (a newer one that shows the hold again counts) and the items | The item's time alone: request and item change in one transaction and get the same time |
 | H-7 | Fixora does not cancel the hold | An automatic cancel: it would be a new kind of call to the provider, not decided |
+| H-8 | A charge reported for this hold, before or after the read, refuses the confirmation (`CHARGE_REPORTED`) and every new card for the job. The payment gets an item at once, and the last one cannot be closed | A newer read, or a closed item, clears it: the read never shows a charge of another amount, so the card could be charged twice |
+| H-9 | A colleague's read that is newer than the confirmed one and shows nothing opens an item when the payment has ended | Not counting that read: a failed read would then pass as proof that the hold is gone |
 
-**Tests:** `wrong-hold.integration` (23) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
+**Tests:** `wrong-hold.integration` (38) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
 
 **Broken by hand, each caught and restored** (`wrong-hold.integration` unless named otherwise):
 
@@ -725,3 +727,11 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 **Joined with part 1.** The last item about a wrong hold cannot be closed by hand (`REQUEST_STUCK`); confirming the read closes it. For a charge that the provider's record shows as made, `CONFIRMATION_WAITING` is answered before `REQUEST_STUCK`, because it names the way out (`closed-charge.integration`).
 
 **Joined with the newer refund and charge steps, and with the rules of G-COM-002-22 and G-COM-002-23 (2026-12-25, later).** No rule of part 2 changed. Whether the provider's record showed a charge is asked in one place, `isChargeReported`; the second copy that the join brought is gone. Two tests are new. Another attempt of the same call answered the asked amount, or something nobody kept the amount of: nothing is read or ended. A job taken back while its payment waits on a wrong hold: the payment still ends, and no new card is held for that company. A cancellation at the provider still reaches this rule as a report about the hold, because only a release that Fixora itself asked for is reported as a release (G-COM-004-1). Broken by hand again after the join, seven rules, each caught: the finding, a report since the read, the amount and the hold another attempt named, the new card after a gone hold, whoever closed a conflict, and the charge the record shows. Later the same day the corrected charge step was joined (G-COM-005-21, `FEES_DIFFER`): a read and what it means are saved together, and the payer and members of the company may no longer ask either, also about a wrong hold (tested here).
+
+**After the independent review (2026-12-25).** Three findings, each reproduced by a test that failed first:
+
+- **A new card refused and nobody told (H-9).** Ana's read showed the hold gone. Bob asked again, Ana confirmed, and Bob's read then failed. The new card was refused, and every item was closed. The payment now gets an open item in the transaction that keeps Bob's read. A read asked before the confirmed one is older news and opens none.
+- **A reported charge was not looked at (H-8).** The provider reported the wrong hold as charged. The report names only the hold, so it joined no request: the payment could end and a new card be held. A charge reported without an amount counts too; a declined one does not. The sweep names the payment when the charge was reported before Fixora knew the hold, and opens no second item.
+- **A test was missing.** A report that names only the hold, when the request's own answer was lost.
+
+Broken by hand, eleven, each caught by `wrong-hold.integration`: no item for the unclear read; an older read opens one; the confirmation not refused; the new card not refused; the item closable; nobody told at receipt; the sweep not looking at the hold; the sweep opening a second item; a declined charge counting; the holds that answers and reports named not looked at; the hold's reference not looked at. Two of them were first not caught, and their tests were made sharper.

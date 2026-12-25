@@ -126,15 +126,18 @@ A long reference number is sometimes refused by chance. Write only its last four
 The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows a hold of another amount than the request. Fixora never uses that hold. Closing the item does not help.
 
 1. Open the hold at the provider. Cancel it there, or wait until it lapses. Fixora's page does not cancel it.
-2. On the payment's page, press **Check with the provider whether the hold is gone**. The page then shows what the provider said, and when.
+2. On the payment's page, press **Check with the provider whether the hold is gone**. If the first answer about the hold was lost, the request is still open and that button is not there: press **Ask the provider what happened** instead. Then press **Refresh**. The page shows what the provider said, and when.
 3. When it says that the hold is gone, press **Confirm that the hold is gone**, with a reason. The payment ends, its items are closed, and the homeowner can enter a card again.
 
 If the page says no, it says why in words. The codes below are the server's:
 
 - **`NOTHING_TO_CONFIRM`:** the hold is still there, or Fixora could not see it. Go back to step 1.
+- **`CHARGE_REPORTED`:** the provider reported that this hold was charged, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
 - **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
 - **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
 - **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.
+
+**The payment has ended, and an item "outcome not known" is open?** A colleague had asked the provider at about the same time, and that later answer did not show the hold gone. Until the item is closed, the homeowner cannot enter a card. Look at the hold at the provider. If it is gone, close the item. If it is still there, cancel it there first.
 
 ## An item that names no payment (`UNMATCHED_...`)
 

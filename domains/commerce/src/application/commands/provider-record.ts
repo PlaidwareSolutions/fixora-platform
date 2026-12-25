@@ -355,6 +355,44 @@ export async function holdReportedSince(
 }
 
 /**
+ * Whether the provider ever reported a charge of a hold that Fixora never recorded: the one this
+ * request got, by every answer and report that names it. Fixora charges only a hold it recorded, so
+ * such a charge was made outside it, and the money may be gone. The report counts whenever it came and
+ * whatever a later read shows: a read says "cancelled" or nothing about a charge of another amount.
+ */
+export async function isHoldReportedCharged(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (intent.providerOperation !== 'authorize' || intent.resolution === 'APPLIED') return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined) return false;
+  const { provider } = payment;
+  const operationIds = [intent.operationId];
+  const call = await readPaymentCall(tx, intent.operationId);
+  const named = [
+    call !== undefined && 'fact' in call ? call.fact : null,
+    ...(await listOwnAnswers(tx, intent.operationId)),
+    ...(await runtime.providerEvents.listRequestReports(tx, {
+      provider,
+      subject: 'AUTHORIZATION',
+      operationIds,
+      providerReference: null,
+    })),
+  ];
+  return runtime.providerEvents.hasReportedCharge(tx, {
+    paymentId: payment.id,
+    provider,
+    operationIds,
+    holdReferences: named.flatMap((n) => {
+      const reference = n?.providerReference ?? null;
+      return reference === null ? [] : [reference];
+    }),
+  });
+}
+
+/**
  * Every item about the request: the one it names, and those recorded for it later. For a charge, the
  * items about every request to charge the payment.
  */
