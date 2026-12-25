@@ -9,7 +9,7 @@ import {
   providerFailure,
 } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import type { AppError } from '@fixora/platform-errors';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -1197,7 +1197,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     async function deliver(data: {
       readonly subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID';
       readonly outcome: 'CONFIRMED' | 'DECLINED';
-      readonly providerReference: string;
+      readonly providerReference: string | null;
       readonly amountMinor?: bigint | null;
       readonly operationId?: string | null;
       readonly occurredAt?: Date;
@@ -2730,10 +2730,20 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         occurredAt: PROVIDER_TIME,
       });
 
-      /** A release whose call is with the provider and has not answered; `answer` lets it answer. */
-      async function inFlight(database = db()) {
+      /**
+       * A release whose call is with the provider and has not answered; `answer` lets it answer.
+       * `first` runs before the call is sent; `database` is the one its process uses.
+       */
+      async function inFlight(
+        options: {
+          readonly first?: (call: { operationId: string; reference: string }) => Promise<unknown>;
+          readonly database?: Database;
+        } = {},
+      ) {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        await options.first?.({ operationId: followUp.operationId, reference });
         let open: (value: Answer) => void = () => undefined;
         const gate = new Promise<Answer>((resolve) => {
           open = resolve;
@@ -2744,7 +2754,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         });
         let sent = 0;
         const waiting = composeFor(
-          database,
+          options.database ?? db(),
           world,
           registerPaymentProviders({
             gateway: fake.gateway,
@@ -2764,7 +2774,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         return {
           s,
           operationId: followUp.operationId,
-          reference: `po_${randomUUID().slice(0, 8)}`,
+          reference,
           sent: () => sent,
           answer: (value: Answer) => {
             open(value);
@@ -3010,6 +3020,134 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
         }
       }
+
+      const sweepFacts = () =>
+        app.jobs.reconcileProviderFacts({
+          now: new Date(world.now.getTime()),
+          factBatch: 1000,
+          intentBatch: 1000,
+        });
+
+      // review of #762: a report held at receipt keeps `HELD`; that it was applied is on its sweep row
+      test.each([
+        ['the same payout', '', false],
+        ['ANOTHER payout', '_other', true],
+      ] as const)(
+        'a failed report held before the call and applied by the sweep, a retry, then a pending answer about %s',
+        async (_name, suffix, conflict) => {
+          const call = await inFlight({
+            first: async (early) => {
+              expect((await failedReport(early)).disposition).toBe('HELD');
+            },
+          });
+          const { s } = call;
+          await sweepFacts();
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          const again = followUpOf(await retryAfterLoss(call));
+          await call.answer(finalAnswer('PENDING', `${call.reference}${suffix}`));
+          expect(await itemsOf(s.payout.id)).toEqual(conflict ? [conflictItem] : []);
+          if (!conflict) fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(again)).kind).toBe(
+            conflict ? 'RECONCILIATION' : 'APPLIED',
+          );
+          expect(fake.scripts.createPayout.callCount).toBe(conflict ? 0 : 1);
+        },
+      );
+
+      /** `work` runs once: after the pending answer was saved, before Commerce compares it. */
+      const slowAfterSaving = (
+        work: (call: Awaited<ReturnType<typeof inFlight>>) => Promise<void>,
+      ) => {
+        const seen: { call?: Awaited<ReturnType<typeof inFlight>>; ran: boolean } = { ran: false };
+        const real = db();
+        const database: Database = {
+          ...real,
+          transaction: (async (step: Parameters<Database['transaction']>[0]) => {
+            const { call } = seen;
+            if (call !== undefined && !seen.ran) {
+              const saved = await inTx((tx) => readPaymentCall(tx, call.operationId));
+              if (saved?.status === 'PENDING' && saved.providerReference === call.reference) {
+                seen.ran = true;
+                await work(call);
+              }
+            }
+            return real.transaction(step);
+          }) as Database['transaction'],
+        };
+        return { seen, database };
+      };
+
+      test('a pending answer is saved, the sweep applies a held failure about that payout and staff retry before the comparison: no item', async () => {
+        const { seen, database } = slowAfterSaving(async ({ s }) => {
+          await sweepFacts();
+          expect((await retry(s.payout.id)).outcome).toBe('changed');
+        });
+        const call = await inFlight({ database });
+        seen.call = call;
+        const report = await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'DECLINED',
+          providerReference: call.reference,
+          amountMinor: null,
+          operationId: null,
+        });
+        expect(report.disposition).toBe('HELD');
+        await call.answer(finalAnswer('PENDING', call.reference));
+        expect(seen.ran).toBe(true);
+        expect(await itemsOf(call.s.payout.id)).toEqual([]);
+      });
+
+      test('the same with a second held failure, which names no payout and which the sweep found already applied: only the applied one is compared', async () => {
+        const { seen, database } = slowAfterSaving(async ({ s }) => {
+          await sweepFacts();
+          expect((await retry(s.payout.id)).outcome).toBe('changed');
+        });
+        const call = await inFlight({
+          database,
+          first: async (early) => {
+            expect((await failedReport(early)).disposition).toBe('HELD');
+            // the sweep takes the oldest provider time first
+            const nameless = await deliver({
+              subject: 'PAYOUT_RELEASE',
+              outcome: 'DECLINED',
+              providerReference: null,
+              amountMinor: null,
+              operationId: early.operationId,
+              occurredAt: new Date(EVENT_TIME.getTime() + 60_000),
+            });
+            expect(nameless.disposition).toBe('HELD');
+          },
+        });
+        seen.call = call;
+        await call.answer(finalAnswer('PENDING', call.reference));
+        expect(seen.ran).toBe(true);
+        expect(
+          await rows(
+            'SELECT outcome FROM commerce.provider_event_fact_sweeps WHERE restored_operation_id = $1 ORDER BY outcome',
+            [call.operationId],
+          ),
+        ).toEqual([{ outcome: 'ALREADY_APPLIED' }, { outcome: 'APPLIED' }]);
+        expect(await itemsOf(call.s.payout.id)).toEqual([]);
+      });
+
+      test.each([false, true])(
+        'a failed report that names no payout says nothing about which one was taken: a pending answer opens an item (retried first: %s)',
+        async (retried) => {
+          const call = await inFlight();
+          const { s } = call;
+          const report = await deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome: 'DECLINED',
+            providerReference: null,
+            amountMinor: null,
+            operationId: call.operationId,
+          });
+          expect(report.disposition).toBe('APPLIED');
+          if (retried) await retryAfterLoss(call);
+          await call.answer(finalAnswer('PENDING', call.reference));
+          expect(await itemsOf(s.payout.id)).toEqual([conflictItem]);
+        },
+      );
 
       /** `before` runs once, at the payments package's claim: the first insert outside Commerce. */
       const racedClaim = (before: () => Promise<unknown>) => {
@@ -3711,7 +3849,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
                 : 'the database fails on the item';
             test(`a failed report, then "it was made", and ${what} (${when}): no retry, then one item from the sweep`, async () => {
               const failing = failingDatabase(db(), how);
-              const call = await inFlight(failing.database);
+              const call = await inFlight({ database: failing.database });
               const { s, operationId } = call;
               await failedReport(call, settles);
               const before = await payoutNow(s.payout.id);
@@ -3749,7 +3887,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           let close = async (): Promise<void> => {
             await Promise.resolve();
           };
-          const call = await inFlight(pausedAfterAnswer(db(), () => close()));
+          const call = await inFlight({ database: pausedAfterAnswer(db(), () => close()) });
           await failedReport(call);
           close = async () => {
             await sweepAnswers();
@@ -3775,7 +3913,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('an answer that agrees, whose comparison was lost, delays no retry and tells nobody', async () => {
           const failing = failingDatabase(db(), 'STOP');
-          const call = await inFlight(failing.database);
+          const call = await inFlight({ database: failing.database });
           await failedReport(call);
           failing.arm();
           await expect(call.answer(finalAnswer('DECLINED', call.reference))).rejects.toThrow();
@@ -3824,7 +3962,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await closeItem(closed.s, told[0]?.id ?? '');
           // nobody was ever told
           const failing = failingDatabase(db(), 'STOP');
-          const untold = await inFlight(failing.database);
+          const untold = await inFlight({ database: failing.database });
           await failedReport(untold);
           failing.arm();
           await expect(untold.answer(finalAnswer('SUCCEEDED', untold.reference))).rejects.toThrow();
@@ -3852,7 +3990,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('a new answer whose request was closed after it was saved is not taken as dealt with: no retry, and one item', async () => {
           const failing = failingDatabase(db(), 'STOP');
-          const call = await inFlight(failing.database);
+          const call = await inFlight({ database: failing.database });
           await failedReport(call);
           failing.arm();
           await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
@@ -3866,7 +4004,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('an answer that cannot be compared for an hour, whose request is still open, goes to a person once, from the sweep of open requests', async () => {
           const failing = failingDatabase(db(), 'STOP');
-          const call = await inFlight(failing.database);
+          const call = await inFlight({ database: failing.database });
           failing.arm();
           await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
           const broken = composeFor(
@@ -3886,7 +4024,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('its "it was made" is saved and the process stops, then a failure is reported: one item, which stays', async () => {
           const failing = failingDatabase(db(), 'STOP');
-          const call = await inFlight(failing.database);
+          const call = await inFlight({ database: failing.database });
           failing.arm();
           await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
           await failedReport(call, true);
@@ -3924,7 +4062,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('an answer that cannot be compared for an hour goes to a person once; before that it is only counted', async () => {
           const failing = failingDatabase(db(), 'STOP');
-          const call = await inFlight(failing.database);
+          const call = await inFlight({ database: failing.database });
           await failedReport(call);
           failing.arm();
           await expect(call.answer(finalAnswer('DECLINED', call.reference))).rejects.toThrow();
@@ -3968,7 +4106,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             { correlationId: stray, cancellation: NEVER_CANCELLED },
           );
           const failing = failingDatabase(db(), 'STOP');
-          const call = await inFlight(failing.database);
+          const call = await inFlight({ database: failing.database });
           await failedReport(call);
           failing.arm();
           await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();

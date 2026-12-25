@@ -1166,8 +1166,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `SELECT DISTINCT e.provider_object_reference AS reference
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
           WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-            AND f.ask_operation_id = $2 AND f.disposition = 'APPLIED'`,
+            AND ((f.ask_operation_id = $2 AND f.disposition = 'APPLIED')
+              OR (s.restored_operation_id = $2 AND s.outcome = 'APPLIED'))`,
         [input.provider, input.operationId],
       );
       return Object.freeze(rows.map((row) => row.reference));
