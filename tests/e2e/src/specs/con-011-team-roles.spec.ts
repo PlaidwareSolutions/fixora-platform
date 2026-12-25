@@ -57,6 +57,8 @@ interface World {
   changes: { id: string; key: string | undefined; body: unknown }[];
   /** Answers for successive role changes; the last repeats. */
   answers: ('ok' | 'last_admin' | 'gone' | 'fail')[];
+  /** G-OPSW-007-8: the session is too old to make somebody an administrator, until it is renewed. */
+  oldSession: boolean;
   listed: number;
 }
 
@@ -70,6 +72,7 @@ function newWorld(role = 'contractor_admin'): World {
     ],
     changes: [],
     answers: ['ok'],
+    oldSession: false,
     listed: 0,
   };
 }
@@ -115,6 +118,9 @@ async function mockServer(page: Page, world: World): Promise<void> {
       const id = change[1] ?? '';
       const body = request.postDataJSON() as { role_keys: string[] };
       world.changes.push({ id, key: request.headers()['idempotency-key'], body });
+      if (world.oldSession && body.role_keys.includes('contractor_admin')) {
+        return answer(route, 401, refusal('AUTH_RECENT_SIGN_IN_REQUIRED'));
+      }
       const kind = world.answers[Math.min(world.changes.length - 1, world.answers.length - 1)];
       if (kind === 'last_admin') {
         return answer(route, 409, refusal('IDENTITY_ORGANIZATION_ADMIN_REQUIRED'));
@@ -142,11 +148,13 @@ async function mockServer(page: Page, world: World): Promise<void> {
   });
 }
 
-async function signIn(page: Page): Promise<void> {
+/** Signs in and returns the person's token. */
+async function signIn(page: Page): Promise<string> {
   const principal = await mintPrincipal('homeowner');
   await page.goto('/sign-in');
   await page.getByLabel('Test sign-in token (development only)').fill(principal.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  return principal.token;
 }
 
 async function openTeam(page: Page): Promise<void> {
@@ -297,6 +305,45 @@ test('AC: a retry of the same review keeps one idempotency key and sends the sam
   await expect.poll(() => world.changes.length).toBe(2);
   expect(world.changes[1]?.key).toBe(world.changes[0]?.key);
   expect(world.changes[1]?.body).toEqual(world.changes[0]?.body);
+});
+
+test('G-OPSW-007-8: an old session signs in again on the same screen, and the same change is then accepted', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const world = newWorld();
+  await mockServer(page, world);
+  const token = await signIn(page);
+  await openTeam(page);
+  world.oldSession = true;
+  const row = rowOf(page, 'abcdef01');
+  await row.getByRole('button', { name: 'Change roles of member abcdef01' }).click();
+  await row.getByLabel('Administrator').check();
+  await row.getByRole('button', { name: 'Review change' }).click();
+  await row.getByRole('button', { name: 'Yes, change roles' }).click();
+  // the reason, the review as it was, and the sign-in form, all on the same page
+  await expect(row.getByTestId('member-refusal')).toContainText('Nothing was changed yet');
+  await expect(row.getByTestId('change-summary')).toBeVisible();
+  await expect(page).toHaveURL(/\/team$/);
+  const signInAgain = page.locator('[data-state="session_expired"]');
+  await expect(signInAgain).toBeVisible();
+  expect(world.members[1]?.role_keys).toEqual(['technician']);
+  await checkAccessibility();
+  const refused = world.changes.length;
+  world.oldSession = false;
+  await signInAgain.getByLabel('Test sign-in token (development only)').fill(token);
+  await signInAgain.getByRole('button', { name: 'Sign in' }).click();
+  await expect(signInAgain).toHaveCount(0);
+  // signing in sends nothing by itself: the person confirms again
+  expect(world.changes).toHaveLength(refused);
+  await row.getByRole('button', { name: 'Yes, change roles' }).click();
+  await expect(rowOf(page, 'abcdef01').getByTestId('member-roles')).toHaveText(
+    'Administrator, Technician',
+  );
+  expect(world.changes).toHaveLength(refused + 1);
+  // the app may have sent it again once by itself: every request is the same one
+  expect(world.changes[0]?.key).toBeTruthy();
+  for (const change of world.changes) expect(change).toEqual(world.changes[0]);
 });
 
 test('AC: a member who is already gone reloads the list quietly', async ({ page }) => {

@@ -168,11 +168,12 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
   };
 
   /**
-   * G-OPSW-007-6: whoever joins as `contractor_admin` runs the company, so the person who invites one
-   * signed in within 15 minutes (ADR-0014 decision 2). The key is compared as the command reads it:
-   * exactly; a body it would refuse invites nobody.
+   * G-OPSW-007-6, G-OPSW-007-8: whoever is `contractor_admin` runs the company, so the person who
+   * invites one, or gives a member that role, signed in within 15 minutes (ADR-0014 decision 2). The key
+   * is compared as the commands read it: exactly; a body they would refuse makes nobody one. A change
+   * that only keeps the role asks as well: it names the complete set, and nothing is looked up first.
    */
-  const invitesAdministrator = (request: ApiRequest): boolean => {
+  const namesAdministrator = (request: ApiRequest): boolean => {
     const body = request.body;
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
     const roleKeys = (body as Record<string, unknown>).role_keys;
@@ -188,7 +189,7 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       idempotency: 'required',
       access: access(ORGANIZATION_INVITATION_CREATE, {
         organization: confirmedPath,
-        recentAuthenticationWhen: invitesAdministrator,
+        recentAuthenticationWhen: namesAdministrator,
       }),
       errors: [...COMMAND_ERRORS, INVITATIONS_UNAVAILABLE, ROLE_NOT_FOUND, ROLE_SCOPE_NOT_ALLOWED],
       handle: async (request) => {
@@ -266,7 +267,10 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       operationId: 'changeOrganizationMemberRoles',
       body: 'json',
       idempotency: 'required',
-      access: access(ORGANIZATION_MEMBER_ROLES_CHANGE, { organization: confirmedPath }),
+      access: access(ORGANIZATION_MEMBER_ROLES_CHANGE, {
+        organization: confirmedPath,
+        recentAuthenticationWhen: namesAdministrator,
+      }),
       errors: [
         ...COMMAND_ERRORS,
         REASON_REQUIRED,
