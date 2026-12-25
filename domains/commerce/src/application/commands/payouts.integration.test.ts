@@ -2654,9 +2654,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       // a read-settled fact moves nothing until a person confirms it (PC-5a B)
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
       expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+      // FIX-OPSW-008: the staff view asks for the person's confirmation until it is given
+      const answered = async () =>
+        (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests[0]?.provider_answer;
+      const found = { status: 'CONFIRMED', amount: { amount_minor: 8_700, currency: 'USD' } };
+      expect(await answered()).toEqual({ ...found, needs_confirmation: true });
 
       const confirmed = await reconcile(s.payout.id, operationId, 'CONFIRM');
       expect(confirmed).toMatchObject({ outcome: 'changed', data: { result: 'APPLIED' } });
+      expect(await answered()).toEqual({ ...found, needs_confirmation: false });
       expect(await payoutNow(s.payout.id)).toMatchObject({
         state: 'RELEASED',
         providerPayoutReference: reference,
