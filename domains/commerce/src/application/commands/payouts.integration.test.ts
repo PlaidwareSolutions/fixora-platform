@@ -6280,6 +6280,44 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(world.recorded).toEqual([]);
     });
 
+    test('G-COM-004-11: a payout that waits for the review period leaves no decision record; a new rule version counts on the next run', async () => {
+      const s = await favourable();
+      world.policies.set(RULE_POLICY, {
+        version: 1,
+        values: { requireCustomerSignoff: false, reviewPeriodSeconds: 86_400 },
+      });
+      for (let look = 0; look < 3; look += 1) {
+        const waiting = await runJob();
+        expect(waiting.outcomes.evaluation_reason_review_period_not_elapsed).toBe(1);
+        expect(waiting.outcomes.evaluation_held).toBeUndefined();
+      }
+      expect(world.decisions).toEqual([]);
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+
+      world.policies.set(RULE_POLICY, { version: 2, values: TEST_RULE });
+      expect((await runJob()).outcomes.evaluation_held).toBe(1);
+      // the payout that is held has its recorded decision, one
+      expect(world.decisions).toEqual([RULE_POLICY]);
+      expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+    });
+
+    test('G-COM-004-11: the preview says yes and the recorded answer says not yet: the payout stays', async () => {
+      const s = await favourable();
+      // a version with a longer period becomes active between the two questions
+      world.beforeDecision = () => {
+        world.policies.set(RULE_POLICY, {
+          version: 2,
+          values: { requireCustomerSignoff: false, reviewPeriodSeconds: 86_400 },
+        });
+      };
+      const summary = await runJob();
+      expect(world.decisions).toEqual([RULE_POLICY]);
+      expect(summary.outcomes.evaluation_reason_review_period_not_elapsed).toBe(1);
+      expect(summary.outcomes.evaluation_held).toBeUndefined();
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'NOT_ELIGIBLE', version: 1 });
+      expect(world.recorded).toEqual([]);
+    });
+
     test('a risk hold that cannot be read (as with no risk port composed): nothing is eligible', async () => {
       const s = await favourable();
       world.risk.delete(s.payeeOrganizationId);
@@ -6460,6 +6498,23 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await alertsOf(s.payout.id)).toEqual([]);
         await lookAt(270);
         expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('G-COM-004-11: a preview that keeps failing reaches a person too, holds nothing and leaves no decision record', async () => {
+        const s = await favourable();
+        world.previewFails = true;
+        await looks(4);
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        expect((await lookAt(120)).outcomes).toMatchObject({
+          evaluation_failed: 1,
+          evaluation_item_opened: 1,
+        });
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+        expect(world.decisions).toEqual([]);
+        expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+        world.previewFails = false;
+        expect((await lookAt(150)).outcomes.evaluation_held).toBe(1);
+        expect(world.decisions).toEqual([RULE_POLICY]);
       });
 
       test('a good evaluation later holds the payout and leaves the item open for a person', async () => {
