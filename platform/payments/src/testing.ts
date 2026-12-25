@@ -59,6 +59,7 @@ export { fail, succeed };
 export {
   PORT_SUITE_AMOUNTS,
   PORT_SUITE_OPERATION_ID,
+  PORT_SUITE_OTHER_AMOUNT,
   type PortMethod,
   type PortOutcome,
   type PortSuiteHost,

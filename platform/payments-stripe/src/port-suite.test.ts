@@ -1,4 +1,6 @@
 import {
+  PORT_SUITE_OPERATION_ID,
+  PORT_SUITE_OTHER_AMOUNT,
   type PortMethod,
   type PortOutcome,
   type PortUnderTest,
@@ -18,6 +20,31 @@ import { type Reply, error, object, ok, recorder } from './recorder.test-support
 const ACCOUNT = 'acct_Fx0000000001';
 const PI = 'payment_intent_requires_capture';
 
+/** What Stripe states instead of the amount asked for; the asked one stays elsewhere on the object. */
+const OTHER = Number(PORT_SUITE_OTHER_AMOUNT.amountMinor);
+
+/** Stripe's list of a kind: another call's record, then the ones of this operation. */
+const listOf = (name: 'customer' | 'account', prefix: string, count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: [
+      object(name, { id: `${prefix}_Fx0000000009` }),
+      ...Array.from({ length: count }, (_, n) =>
+        object(name, {
+          id: `${prefix}_Fx000000000${String(n + 1)}`,
+          metadata: { fixora_operation_id: PORT_SUITE_OPERATION_ID },
+        }),
+      ),
+    ],
+  });
+const searchReplies = (name: 'customer' | 'account', prefix: string) => ({
+  FOUND: listOf(name, prefix, 1),
+  SEVERAL: listOf(name, prefix, 2),
+  NOT_FOUND: listOf(name, prefix, 0),
+  PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
+});
+
 /** One reply for each outcome that differs by method; the failures every method shares follow. */
 const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>> = {
   createCustomerReference: {
@@ -30,35 +57,41 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
   },
   authorize: {
     SUCCEEDED: ok(object(PI)),
+    OTHER_AMOUNT: ok(object(PI, { amount_capturable: OTHER })),
     PENDING: ok(object(PI, { status: 'processing' })),
     DECLINED: error('card_declined'),
     PROVIDER_INVALID_RESPONSE: ok(object(PI, { status: 'succeeded' })),
   },
   adjustAuthorization: {
     SUCCEEDED: ok(object('payment_intent_incremented')),
+    OTHER_AMOUNT: ok(object('payment_intent_incremented', { amount_capturable: OTHER })),
     PENDING: ok(object('payment_intent_incremented', { status: 'processing' })),
     DECLINED: error('card_declined'),
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_incremented', { status: 'other' })),
   },
   capture: {
     SUCCEEDED: ok(object('payment_intent_captured')),
+    OTHER_AMOUNT: ok(object('payment_intent_captured', { amount_received: OTHER })),
     PENDING: ok(object('payment_intent_captured', { status: 'processing' })),
     DECLINED: error('capture_card_declined'),
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_captured', { amount_received: null })),
   },
   refund: {
     SUCCEEDED: ok(object('refund_succeeded')),
+    OTHER_AMOUNT: ok(object('refund_succeeded', { amount: OTHER })),
     PENDING: ok(object('refund_pending')),
     DECLINED: ok(object('refund_succeeded', { status: 'failed' })),
     PROVIDER_INVALID_RESPONSE: ok(object('refund_succeeded', { amount: null })),
   },
   getPaymentStatus: {
     SUCCEEDED: ok(object('payment_intent_captured')),
+    OTHER_AMOUNT: ok(object('payment_intent_captured', { amount_received: OTHER })),
     PENDING: ok(object('payment_intent_captured', { status: 'processing' })),
     DECLINED: ok(object('payment_intent_captured', { status: 'canceled' })),
     NOT_FOUND: error('not_found'),
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_captured', { amount_received: null })),
   },
+  findCustomerReferences: searchReplies('customer', 'cus'),
   onboardPayee: {
     ANSWERED: ok(object('account')),
     PROVIDER_INVALID_RESPONSE: ok(object('account', { id: 'cus_Fx0000000001' })),
@@ -75,17 +108,20 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
   },
   createPayout: {
     SUCCEEDED: ok(object('payout_pending', { status: 'paid' })),
+    OTHER_AMOUNT: ok(object('payout_pending', { status: 'paid', amount: OTHER })),
     PENDING: ok(object('payout_pending')),
     DECLINED: error('balance_insufficient'),
     PROVIDER_INVALID_RESPONSE: ok(object('payout_pending', { status: 'other' })),
   },
   getPayoutStatus: {
     SUCCEEDED: ok(object('payout_pending', { status: 'paid' })),
+    OTHER_AMOUNT: ok(object('payout_pending', { status: 'paid', amount: OTHER })),
     PENDING: ok(object('payout_pending')),
     DECLINED: ok(object('payout_pending', { status: 'failed' })),
     NOT_FOUND: error('not_found'),
     PROVIDER_INVALID_RESPONSE: ok(object('payout_pending', { status: 'other' })),
   },
+  findPayees: searchReplies('account', 'acct'),
 };
 const SHARED: Partial<Record<PortOutcome, Reply>> = {
   PROVIDER_UNAVAILABLE: error('rate_limited'),

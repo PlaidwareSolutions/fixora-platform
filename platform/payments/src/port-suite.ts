@@ -7,8 +7,10 @@ import {
   type ProviderFailureCode,
   isProviderFailure,
 } from '@fixora/platform-adapters';
+import { isRecord } from '@fixora/shared-types';
 
 import {
+  isProviderReference,
   readCustomerReferenceAnswer,
   readMoneyCallAnswer,
   readPayeeOnboardingAnswer,
@@ -32,7 +34,8 @@ import {
  *
  * A provider's side (`PortUnderTest`) only prepares its ports to give the outcome a case names. What
  * is asked, and what must then come back, is written here once: the port's own validators accept the
- * answer, the amount is the amount asked for, a failure is one of the four codes under the provider's
+ * answer, the amount is the one the provider stated (the amount asked for, and another one when the
+ * provider states another), a failure is one of the four codes under the provider's
  * and the method's labels, and a call that may change something reaches the provider once, under
  * Fixora's operation id.
  *
@@ -49,12 +52,20 @@ export type PortOutcome =
   | MoneyCallStatus
   | (typeof PAYEE_STATUSES)[number]
   | 'NOT_FOUND'
+  /** A success that states `PORT_SUITE_OTHER_AMOUNT` instead of the amount asked for. */
+  | 'OTHER_AMOUNT'
+  /** A search for a lost record: exactly one record carries the operation id, or two do. */
+  | 'FOUND'
+  | 'SEVERAL'
   | ProviderFailureCode;
 
 export interface PortUnderTest {
   readonly gateway: PaymentGateway;
   readonly payouts: MarketplacePayoutProvider;
-  /** The operation ids the provider received, one for each request that carried one. */
+  /**
+   * The operation ids the provider received to act under, one for each request that may change
+   * something. The id a search looks for is not one of them.
+   */
   sentOperationIds(): readonly string[];
 }
 
@@ -82,7 +93,10 @@ export const PORT_SUITE_AMOUNTS = Object.freeze({
   refund: USD(4_000n),
   createPayout: USD(11_464n),
 });
+/** What a provider states in the `OTHER_AMOUNT` outcome: no call of the suite asks for it. */
+export const PORT_SUITE_OTHER_AMOUNT = USD(9_900n);
 export const PORT_SUITE_OPERATION_ID = '00000000-0000-4000-8000-0000000005e7';
+const CLAIMED_AT = new Date('2026-12-01T12:00:00.000Z');
 const PERSON = '00000000-0000-4000-8000-0000000005e8';
 const CONTEXT: ProviderCallContext = Object.freeze({
   correlationId: 'payment-port-suite',
@@ -93,22 +107,30 @@ type References = PortSuiteHost['references'];
 interface MethodCases {
   readonly call: (ports: PortUnderTest, references: References) => Promise<unknown>;
   /** Every outcome but the four failures, which every method has, with what the answer must be. */
-  readonly answers: Readonly<Partial<Record<PortOutcome, (answer: unknown) => void>>>;
+  readonly answers: Readonly<
+    Partial<Record<PortOutcome, (answer: unknown, references: References) => void>>
+  >;
 }
 
 const id = { operationId: PORT_SUITE_OPERATION_ID };
 
-/** A call that moves money: a success states exactly the amount asked for. */
+/**
+ * A call that moves money: a success states the amount the provider stated. The record compares it
+ * with the ask, so a provider's side that repeats the ask would hide a wrong amount (`OTHER_AMOUNT`).
+ */
 function moneyAnswers(asked: Money): MethodCases['answers'] {
-  const read = (status: MoneyCallStatus) => (answer: unknown) => {
-    const valid = readMoneyCallAnswer(answer);
-    assert.equal(valid.status, status);
-    if (status === 'SUCCEEDED') assertAmount(valid.amount, asked);
-  };
+  const read =
+    (status: MoneyCallStatus, stated = asked) =>
+    (answer: unknown) => {
+      const valid = readMoneyCallAnswer(answer);
+      assert.equal(valid.status, status);
+      if (status === 'SUCCEEDED') assertAmount(valid.amount, stated);
+    };
   return {
     SUCCEEDED: read('SUCCEEDED'),
     PENDING: read('PENDING'),
     DECLINED: read('DECLINED'),
+    OTHER_AMOUNT: read('SUCCEEDED', PORT_SUITE_OTHER_AMOUNT),
   };
 }
 
@@ -117,28 +139,54 @@ function readAnswers(
   subjects: Parameters<typeof readStatusAnswer>[1],
   recorded: Money,
 ): MethodCases['answers'] {
-  const read = (status: MoneyCallStatus) => (answer: unknown) => {
-    const valid: StatusAnswer = readStatusAnswer(answer, subjects);
-    assert.ok(valid.found, 'the provider shows it');
-    assert.equal(valid.status, status);
-    if (status === 'SUCCEEDED') assertAmount(valid.amount, recorded);
-  };
+  const read =
+    (status: MoneyCallStatus, stated = recorded) =>
+    (answer: unknown) => {
+      const valid: StatusAnswer = readStatusAnswer(answer, subjects);
+      assert.ok(valid.found, 'the provider shows it');
+      assert.equal(valid.status, status);
+      if (status === 'SUCCEEDED') assertAmount(valid.amount, stated);
+    };
   return {
     SUCCEEDED: read('SUCCEEDED'),
     PENDING: read('PENDING'),
     DECLINED: read('DECLINED'),
+    OTHER_AMOUNT: read('SUCCEEDED', PORT_SUITE_OTHER_AMOUNT),
     NOT_FOUND: (answer) => {
       assert.deepEqual(readStatusAnswer(answer, subjects), { found: false });
     },
   };
 }
 
-function assertAmount(stated: Money | null, asked: Money): void {
+/**
+ * A search for a record whose answer was lost (G-COM-002-9): the records that carry the operation id
+ * and no other, every one of them, so that two are never taken for one. The provider's side lists a
+ * record of another call next to them in each outcome.
+ */
+function searchAnswers(reference: 'customer' | 'payee'): MethodCases['answers'] {
+  const read = (count: number) => (answer: unknown, references: References) => {
+    assert.ok(Array.isArray(answer), 'a list of records');
+    const found = answer.map((item: unknown) => {
+      assert.ok(isRecord(item) && isProviderReference(item.reference), 'each has its reference');
+      assert.ok(
+        item.occurredAt instanceof Date && Number.isFinite(item.occurredAt.getTime()),
+        'each has the time it was created',
+      );
+      return item.reference;
+    });
+    assert.equal(new Set(found).size, count, 'every record of this operation, and no other');
+    assert.equal(found.length, count, 'each once');
+    if (count > 0) assert.ok(found.includes(references[reference]), 'the record that was made');
+  };
+  return { FOUND: read(1), SEVERAL: read(2), NOT_FOUND: read(0) };
+}
+
+function assertAmount(stated: Money | null, expected: Money): void {
   assert.ok(isMoney(stated), 'a success states its amount');
   assert.deepEqual(
     [stated.amountMinor, stated.currency],
-    [asked.amountMinor, asked.currency],
-    'the amount asked for',
+    [expected.amountMinor, expected.currency],
+    'the amount the provider stated',
   );
 }
 
@@ -202,6 +250,14 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
       gateway.getPaymentStatus({ subject: 'CAPTURE', providerReference: capture }, CONTEXT),
     answers: readAnswers(['CAPTURE'], AMOUNTS.capture),
   },
+  findCustomerReferences: {
+    call: ({ gateway }, { payee }) =>
+      gateway.findCustomerReferences(
+        { ...id, notBefore: CLAIMED_AT, payeeReference: payee },
+        CONTEXT,
+      ),
+    answers: searchAnswers('customer'),
+  },
   onboardPayee: {
     call: ({ payouts }) => payouts.onboardPayee({ ...id, payeeOrganizationId: PERSON }, CONTEXT),
     answers: { ANSWERED: (answer) => void readPayeeOnboardingAnswer(answer) },
@@ -226,6 +282,10 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     call: ({ payouts }, { payout }) =>
       payouts.getPayoutStatus({ providerReference: payout }, CONTEXT),
     answers: readAnswers(['PAYOUT_RELEASE', 'PAYOUT_PAID'], AMOUNTS.createPayout),
+  },
+  findPayees: {
+    call: ({ payouts }) => payouts.findPayees({ ...id, notBefore: CLAIMED_AT }, CONTEXT),
+    answers: searchAnswers('payee'),
   },
 };
 
@@ -268,7 +328,7 @@ export function paymentPortSuite(
         name: `${method}: ${outcome}`,
         run: async () => {
           const ports = host.prepare(method, outcome as PortOutcome);
-          check(await call(ports, host.references));
+          check(await call(ports, host.references), host.references);
           sentOnce(ports);
         },
       });
