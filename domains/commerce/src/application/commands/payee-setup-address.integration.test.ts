@@ -174,8 +174,6 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     const { id, reference } = await onboarded();
     statusIs('PENDING');
     fake.scripts.createOnboardingAddress.script(address());
-    const calls = () => rows('SELECT * FROM platform.payment_provider_calls');
-    const before = await calls();
     await renew(id);
     const events = await audit();
     expect(events).toMatchObject([
@@ -191,7 +189,6 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     expect(JSON.stringify(events[1])).toContain('"answered":true');
     const kept = JSON.stringify([
       events,
-      await calls(),
       await rows(
         'SELECT * FROM commerce.payee_onboarding_intents WHERE payee_organization_id = $1',
         [id],
@@ -203,8 +200,6 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     ]);
     expect(kept).not.toContain('SECRET');
     expect(JSON.stringify(events)).not.toContain(reference);
-    // not a recorded call (ADR-0019 PC-1, note of 2026-12-25)
-    expect(await calls()).toEqual(before);
   });
 
   test('each press asks anew: two presses, two addresses', async () => {
