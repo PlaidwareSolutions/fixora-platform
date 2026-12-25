@@ -1,0 +1,208 @@
+import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import { getContext } from '@fixora/platform-observability';
+import {
+  type PaymentCallResult,
+  type RecordCallRequest,
+  callPaymentProvider,
+  confirmCreatedRecord,
+  findCreatedRecord,
+  isPaymentCallInRepeatWindow,
+} from '@fixora/platform-payments';
+
+import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
+import { precondition } from '../../domain/state-machines/common.js';
+import { reasonText } from './reason-text.js';
+import { type CommerceRuntime, requestInvalid, requireProviders } from './runtime.js';
+
+/**
+ * What a staff member can do about a customer record or a company's account whose answer was lost
+ * (ADR-0019, amendment 2026-12-24, part B; `docs/implementation/G-COM-002-9-plan.md`; test money
+ * only): look for it (`LOOK`), confirm the one that was found (`CONFIRM`), or send the same request
+ * again (`REPEAT`) while the provider still remembers it. None moves money. `RecoverCustomerRecord`
+ * and `RecoverPayeeAccount` own who may ask and what is stored; this owns the order of the steps.
+ */
+export const RECOVERY_ACTIONS = Object.freeze(['LOOK', 'CONFIRM', 'REPEAT'] as const);
+export type RecoveryAction = (typeof RECOVERY_ACTIONS)[number];
+
+export const RECOVERY_RESULTS = Object.freeze([
+  /** One record carries the request's id; `provider_created_at` says when it was made. */
+  'FOUND',
+  /** None was found, which is no proof that none was made. */
+  'NONE',
+  /** More than one was found: nothing here settles that. */
+  'SEVERAL',
+  /** The provider's list could not be read to its end. */
+  'UNREADABLE',
+  /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
+  'ANSWERED',
+  /** The request was not taken; the next ordinary request, or another repeat, may ask again. */
+  'NOT_TAKEN',
+  /** A request is on its way. */
+  'IN_PROGRESS',
+  /** The repeat's answer was lost too: it may be looked for, or repeated, again. */
+  'STILL_UNCLEAR',
+  /** Two different records were answered: a new item replaces this one. */
+  'CONFLICT',
+  /** The record is stored and the item closed. */
+  'RECORDED',
+] as const);
+export type RecoveryResult = (typeof RECOVERY_RESULTS)[number];
+
+export interface RecoveryInput {
+  readonly actor: unknown;
+  readonly reconciliationItemId: unknown;
+  readonly action: unknown;
+  readonly reason: unknown;
+  /** The item's version; required, since no pipeline reads it for these commands. */
+  readonly expectedVersion: unknown;
+  /** `CONFIRM` only: the time `LOOK` showed. */
+  readonly providerCreatedAt?: unknown;
+  /** The request's deadline: a call not yet sent when it passes is not sent. */
+  readonly cancellation?: ProviderCallContext['cancellation'];
+}
+
+export const notApplicable = (reason: string): AppError =>
+  new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason } });
+
+export interface RecoveryRequest {
+  readonly action: RecoveryAction;
+  readonly seenAt: Date | null;
+  readonly reason: string;
+}
+
+/** The closed parts of a request, checked before anything is read. */
+export function readRecoveryRequest(input: RecoveryInput): RecoveryRequest {
+  const action = RECOVERY_ACTIONS.find((known) => known === input.action);
+  if (action === undefined) throw requestInvalid(['action']);
+  let seenAt: Date | null = null;
+  if (action === 'CONFIRM') {
+    const { providerCreatedAt: value } = input;
+    seenAt = typeof value === 'string' ? new Date(value) : new Date(Number.NaN);
+    if (!Number.isFinite(seenAt.getTime())) throw requestInvalid(['provider_created_at']);
+  }
+  const reason = reasonText(input.reason);
+  if (input.expectedVersion === undefined) throw requestInvalid(['expected_version']);
+  return Object.freeze({ action, seenAt, reason });
+}
+
+/** The item is still open for an unclear request, and that request still has no result. */
+export async function requireRecoverable(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  itemId: string,
+  ask: { readonly resolution: string | null } | undefined,
+): Promise<void> {
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (ask === undefined) throw notApplicable('NOT_RECOVERABLE');
+  if (ask.resolution !== null || item?.status !== 'OPEN') throw notApplicable('RESOLVED');
+  // an answer in conflict, or an id used for another request, is not settled by looking again
+  if (item.kind !== 'PROVIDER_OUTCOME_UNKNOWN') throw notApplicable('NOT_RECOVERABLE');
+}
+
+export async function requireRepeatWindow(tx: Transaction, operationId: string): Promise<void> {
+  if (!(await isPaymentCallInRepeatWindow(tx, operationId))) {
+    throw precondition('REPEAT_WINDOW_OVER');
+  }
+}
+
+/** One ask, its request rebuilt from its fixed row, and what its own command does with a result. */
+export interface RecoverableAsk {
+  readonly provider: string;
+  readonly call: RecordCallRequest;
+  /** Under the ask's lock: `requireRecoverable`, said again just before a send. */
+  readonly stillOpen: (tx: Transaction) => Promise<void>;
+  /** Stores the reference once and closes the item, or hands two different answers to a person. */
+  readonly store: (tx: Transaction, reference: string) => Promise<'RECORDED' | 'CONFLICT'>;
+  readonly conflict: (tx: Transaction) => Promise<'CONFLICT'>;
+  /** The provider refused the only attempt: the ask ends, and a person closes the item. */
+  readonly refused: (tx: Transaction) => Promise<void>;
+}
+
+export interface RecoveryOutcome {
+  readonly result: RecoveryResult;
+  readonly providerCreatedAt: Date | null;
+  /** The provider's own answer to this request's repeat, when it was stored. */
+  readonly answered: PaymentCallResult | null;
+}
+
+/** After the ask was checked, audited and committed: outside any transaction (ADR-0019 PC-4). */
+export async function recoverRecord(
+  runtime: CommerceRuntime,
+  database: Database,
+  ask: RecoverableAsk,
+  { action, seenAt }: RecoveryRequest,
+  cancellation: ProviderCallContext['cancellation'] | undefined,
+): Promise<RecoveryOutcome> {
+  const providers = requireProviders(runtime);
+  if (ask.provider !== providers.provider) throw notApplicable('NOT_RECOVERABLE');
+  const { operationId } = ask.call.input;
+  const context: ProviderCallContext = Object.freeze({
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: cancellation ?? NEVER_CANCELLED,
+  });
+  const outcome = (
+    result: RecoveryResult,
+    providerCreatedAt: Date | null = null,
+    answered: PaymentCallResult | null = null,
+  ): RecoveryOutcome => Object.freeze({ result, providerCreatedAt, answered });
+
+  /** What a settled call record says, applied; a call still open there is on its way. */
+  const applySettled = async (result: PaymentCallResult): Promise<RecoveryOutcome> => {
+    if (result.status === 'SUCCEEDED') {
+      const stored = await database.transaction((tx) => ask.store(tx, result.providerReference));
+      return outcome(stored, null, stored === 'RECORDED' ? result : null);
+    }
+    if (result.status !== 'NOT_APPLIED') return outcome('IN_PROGRESS');
+    if (!result.retryable) await database.transaction((tx) => ask.refused(tx));
+    return outcome('NOT_TAKEN');
+  };
+
+  if (action === 'REPEAT') {
+    const sent = await callPaymentProvider(database, providers, ask.call, context, {
+      repeatUnclear: true,
+      // the last moment before the send, under the ask's lock
+      beforeSend: async (tx) => {
+        await ask.stillOpen(tx);
+        await requireRepeatWindow(tx, operationId);
+      },
+    });
+    switch (sent.kind) {
+      case 'MISMATCH':
+        throw notApplicable('NOT_RECOVERABLE');
+      case 'IN_PROGRESS':
+        return outcome('IN_PROGRESS');
+      case 'RECONCILE':
+        throw precondition('REPEAT_WINDOW_OVER');
+      case 'RESULT':
+        break;
+    }
+    if (sent.conflict) return outcome(await database.transaction((tx) => ask.conflict(tx)));
+    return sent.result.status === 'UNKNOWN' ? outcome('STILL_UNCLEAR') : applySettled(sent.result);
+  }
+
+  let search;
+  if (seenAt === null) {
+    search = await findCreatedRecord(database, providers, ask.call, context);
+  } else {
+    const confirmed = await confirmCreatedRecord(database, providers, ask.call, seenAt, context);
+    if (confirmed.kind === 'RECORDED') return applySettled(confirmed.result);
+    search = confirmed.search;
+  }
+  switch (search.kind) {
+    case 'MISMATCH':
+      throw notApplicable('NOT_RECOVERABLE');
+    case 'FOUND':
+      return outcome('FOUND', search.occurredAt);
+    case 'NOT_OPEN':
+      // looking changes nothing, whatever it finds
+      if (seenAt === null) {
+        if (search.result.status === 'SUCCEEDED') return outcome('ANSWERED');
+        return outcome(search.result.status === 'NOT_APPLIED' ? 'NOT_TAKEN' : 'IN_PROGRESS');
+      }
+      return applySettled(search.result);
+    default:
+      return outcome(search.kind);
+  }
+}

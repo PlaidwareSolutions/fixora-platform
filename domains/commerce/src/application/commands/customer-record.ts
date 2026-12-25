@@ -1,24 +1,22 @@
-import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
-import { getContext } from '@fixora/platform-observability';
-import {
-  type PaymentCallResult,
-  type RecordCallRequest,
-  callPaymentProvider,
-  confirmCreatedRecord,
-  findCreatedRecord,
-  isPaymentCallInRepeatWindow,
-} from '@fixora/platform-payments';
+import type { Transaction } from '@fixora/platform-database';
 
 import type { CustomerReferenceIntent, Payment } from '../../domain/aggregates/model.js';
-import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
-import { precondition } from '../../domain/state-machines/common.js';
 import { closeItem } from './advance.js';
-import { heldItemOf, openHeldItem } from './held-asks.js';
+import { replaceWithConflict } from './held-asks.js';
 import type { PaymentEntryRuntime } from './payment-entry.js';
-import { reasonText } from './reason-text.js';
+import {
+  type RecoverableAsk,
+  type RecoveryInput,
+  type RecoveryRequest,
+  type RecoveryResult,
+  notApplicable,
+  readRecoveryRequest,
+  recoverRecord,
+  requireRecoverable,
+  requireRepeatWindow,
+} from './record-recovery.js';
 import {
   type UserActor,
   auditPayment,
@@ -27,7 +25,6 @@ import {
   observed,
   organizationsOf,
   readId,
-  requestInvalid,
   requireDatabase,
   requireExpectedVersion,
   requireProviders,
@@ -37,88 +34,24 @@ import {
 /**
  * `RecoverCustomerRecord` (G-COM-002-9; ADR-0019, amendment 2026-12-24, part B; test money only): the
  * provider's answer about a homeowner's customer record was lost, so that homeowner cannot enter a
- * card. A staff member looks for the record (`LOOK`), confirms the one that was found (`CONFIRM`), or
- * sends the same request again (`REPEAT`) while the provider still remembers it. It moves no money.
+ * card. A staff member looks for the record, confirms it, or sends the same request again
+ * (`record-recovery.ts`). It moves no money.
  *
  * Like `PreparePaymentEntry` it runs in short transactions of its own, and calls the provider outside
  * any (ADR-0019 PC-4). Nobody sees or types a provider reference.
  */
-export const CUSTOMER_RECORD_ACTIONS = Object.freeze(['LOOK', 'CONFIRM', 'REPEAT'] as const);
-export type CustomerRecordAction = (typeof CUSTOMER_RECORD_ACTIONS)[number];
-
-export const CUSTOMER_RECORD_RESULTS = Object.freeze([
-  /** One record carries the request's id; `provider_created_at` says when it was made. */
-  'FOUND',
-  /** None was found, which is no proof that none was made. */
-  'NONE',
-  /** More than one was found: nothing here settles that. */
-  'SEVERAL',
-  /** The provider's list could not be read to its end. */
-  'UNREADABLE',
-  /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
-  'ANSWERED',
-  /** The request was not taken; the homeowner's next try, or another repeat, may ask again. */
-  'NOT_TAKEN',
-  /** A request is on its way. */
-  'IN_PROGRESS',
-  /** The repeat's answer was lost too: it may be looked for, or repeated, again. */
-  'STILL_UNCLEAR',
-  /** Two different records were answered: a new item replaces this one. */
-  'CONFLICT',
-  /** The record is stored and the item closed: the homeowner can enter a card. */
-  'RECORDED',
-] as const);
-export type CustomerRecordResult = (typeof CUSTOMER_RECORD_RESULTS)[number];
-
-export interface RecoverCustomerRecordInput {
-  readonly actor: unknown;
+export interface RecoverCustomerRecordInput extends RecoveryInput {
   readonly paymentId: unknown;
-  readonly reconciliationItemId: unknown;
-  readonly action: unknown;
-  readonly reason: unknown;
-  /** The item's version; required, since no pipeline reads it for this command. */
-  readonly expectedVersion: unknown;
-  /** `CONFIRM` only: the time `LOOK` showed. */
-  readonly providerCreatedAt?: unknown;
-  /** The request's deadline: a call not yet sent when it passes is not sent. */
-  readonly cancellation?: ProviderCallContext['cancellation'];
 }
 
 export interface CustomerRecordDto {
   readonly payment_id: string;
   readonly reconciliation_item_id: string;
-  readonly result: CustomerRecordResult;
+  readonly result: RecoveryResult;
   readonly provider_created_at: string | null;
 }
 
 const NAME = 'RecoverCustomerRecord';
-const KIND = 'PROVIDER_OUTCOME_UNKNOWN';
-
-const notApplicable = (reason: string): AppError =>
-  new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason } });
-
-interface Recovery {
-  readonly payment: Payment;
-  readonly intent: CustomerReferenceIntent;
-  readonly itemId: string;
-  readonly call: RecordCallRequest;
-}
-
-/** The item is still open for an unclear request, and the request still has no result. */
-async function requireOpen(
-  runtime: PaymentEntryRuntime,
-  tx: Transaction,
-  itemId: string,
-  operationId: string,
-): Promise<CustomerReferenceIntent> {
-  const intent = await runtime.customerReferences.lockIntent(tx, operationId);
-  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
-  if (intent === undefined) throw notApplicable('NOT_RECOVERABLE');
-  if (intent.resolution !== null || item?.status !== 'OPEN') throw notApplicable('RESOLVED');
-  // an answer in conflict, or an id used for another request, is not settled by looking again
-  if (item.kind !== KIND) throw notApplicable('NOT_RECOVERABLE');
-  return intent;
-}
 
 /** Checks everything, records who asks for what and why, and commits before any provider call. */
 async function recordAsk(
@@ -126,9 +59,8 @@ async function recordAsk(
   tx: Transaction,
   actor: UserActor,
   input: RecoverCustomerRecordInput,
-  action: CustomerRecordAction,
-  reason: string,
-): Promise<Recovery> {
+  { action, reason }: RecoveryRequest,
+): Promise<RecoverableAsk> {
   const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
   const payment = await loadPayment(runtime, tx, readId(input.paymentId, 'payment_id'));
   // never the payer and never a member of the company being paid, before the item is read
@@ -141,11 +73,10 @@ async function recordAsk(
   requireExpectedVersion(item.version, input.expectedVersion);
   const operationId = await runtime.reconciliation.operationOfItem(tx, itemId);
   if (operationId === undefined) throw notApplicable('NOT_RECOVERABLE');
-  const intent = await requireOpen(runtime, tx, itemId, operationId);
-  if (action === 'REPEAT' && !(await isPaymentCallInRepeatWindow(tx, operationId))) {
-    throw precondition('REPEAT_WINDOW_OVER');
-  }
-  // the request is rebuilt from the ask's fixed row, so it is the identical one
+  const intent = await runtime.customerReferences.lockIntent(tx, operationId);
+  await requireRecoverable(runtime, tx, itemId, intent);
+  if (intent === undefined) throw notApplicable('NOT_RECOVERABLE');
+  if (action === 'REPEAT') await requireRepeatWindow(tx, operationId);
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(
     tx,
     intent.payeeProviderReferenceId,
@@ -159,52 +90,63 @@ async function recordAsk(
     reason,
     extra: { operation_id: operationId, reconciliation_item_id: itemId },
   });
-  return {
-    payment,
-    intent,
-    itemId,
+  const conflict = (inner: Transaction): Promise<'CONFLICT'> =>
+    replaceWithConflict(runtime, inner, intent, itemId, actor.userId, NAME);
+  return Object.freeze({
+    provider: intent.provider,
     call: {
-      operation: 'createCustomerReference',
+      operation: 'createCustomerReference' as const,
       input: {
         operationId,
         customerId: intent.payerUserId,
         payeeReference: payee.providerPayeeReference,
       },
     },
-  };
+    stillOpen: async (inner: Transaction) =>
+      requireRecoverable(
+        runtime,
+        inner,
+        itemId,
+        await runtime.customerReferences.lockIntent(inner, operationId),
+      ),
+    store: async (inner: Transaction, reference: string) => {
+      if (!(await storeOnce(runtime, inner, actor, { payment, intent, itemId }, reference))) {
+        return conflict(inner);
+      }
+      await closeItem(runtime, inner, itemId, actor.userId);
+      return 'RECORDED' as const;
+    },
+    conflict,
+    refused: async (inner: Transaction) => {
+      const now = await runtime.customerReferences.lockIntent(inner, operationId);
+      if (now?.resolution !== null) return;
+      await runtime.customerReferences.resolveIntent(
+        inner,
+        operationId,
+        'NOT_APPLIED',
+        runtime.clock(),
+      );
+    },
+  });
 }
 
-/** Stores the record once, ends the ask and closes the item under the person who acted. */
-async function store(
+/** Stores the reference and ends the ask; `false` when another reference is stored already. */
+async function storeOnce(
   runtime: PaymentEntryRuntime,
   tx: Transaction,
   actor: UserActor,
-  { payment, intent: asked, itemId }: Recovery,
+  recovery: {
+    readonly payment: Payment;
+    readonly intent: CustomerReferenceIntent;
+    readonly itemId: string;
+  },
   reference: string,
-): Promise<CustomerRecordResult> {
-  const intent = await runtime.customerReferences.lockIntent(tx, asked.operationId);
+): Promise<boolean> {
+  const { payment, itemId } = recovery;
+  const { operationId } = recovery.intent;
+  const intent = await runtime.customerReferences.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
-  if (intent.resolution === null) {
-    await runtime.profiles.recordProfileReference(tx, {
-      payerUserId: intent.payerUserId,
-      provider: intent.provider,
-      payeeOrganizationId: intent.payeeOrganizationId,
-      providerCustomerReference: reference,
-    });
-    await runtime.customerReferences.resolveIntent(
-      tx,
-      intent.operationId,
-      'RECORDED',
-      runtime.clock(),
-    );
-    await auditPayment(runtime, tx, {
-      actor,
-      action: 'payment.customer-reference.record',
-      before: payment,
-      after: payment,
-      extra: { operation_id: intent.operationId, reconciliation_item_id: itemId },
-    });
-  } else {
+  if (intent.resolution !== null) {
     // the call's own answer, or another person, was first: a stored reference is never replaced
     const profile = await runtime.profiles.loadProfileReference(
       tx,
@@ -212,65 +154,23 @@ async function store(
       intent.provider,
       intent.payeeOrganizationId,
     );
-    if (profile?.providerCustomerReference !== reference) {
-      return conflict(runtime, tx, actor, intent, itemId);
-    }
+    return profile?.providerCustomerReference === reference;
   }
-  await closeItem(runtime, tx, itemId, actor.userId);
-  return 'RECORDED';
-}
-
-/** Two different answers: the item says so from now on, and this command no longer applies to it. */
-async function conflict(
-  runtime: PaymentEntryRuntime,
-  tx: Transaction,
-  actor: UserActor,
-  intent: CustomerReferenceIntent,
-  itemId: string,
-): Promise<CustomerRecordResult> {
-  await closeItem(runtime, tx, itemId, actor.userId);
-  if ((await heldItemOf(runtime, tx, intent.operationId)) === undefined) {
-    await openHeldItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', NAME);
-  }
-  return 'CONFLICT';
-}
-
-/** What a settled call record says, applied; a call still open there is on its way. */
-async function applySettled(
-  runtime: PaymentEntryRuntime,
-  database: Database,
-  actor: UserActor,
-  recovery: Recovery,
-  result: PaymentCallResult,
-): Promise<CustomerRecordResult> {
-  if (result.status === 'SUCCEEDED') {
-    return database.transaction((tx) =>
-      store(runtime, tx, actor, recovery, result.providerReference),
-    );
-  }
-  if (result.status !== 'NOT_APPLIED') return 'IN_PROGRESS';
-  if (!result.retryable) {
-    // refused at its only attempt: nothing was made, so the ask ends and a person closes the item
-    await database.transaction(async (tx) => {
-      const { operationId } = recovery.intent;
-      const intent = await runtime.customerReferences.lockIntent(tx, operationId);
-      if (intent?.resolution !== null) return;
-      await runtime.customerReferences.resolveIntent(
-        tx,
-        operationId,
-        'NOT_APPLIED',
-        runtime.clock(),
-      );
-    });
-  }
-  return 'NOT_TAKEN';
-}
-
-/** The time `LOOK` showed, as `CONFIRM` sends it back. */
-function readTime(value: unknown): Date {
-  const time = typeof value === 'string' ? new Date(value) : new Date(Number.NaN);
-  if (!Number.isFinite(time.getTime())) throw requestInvalid(['provider_created_at']);
-  return time;
+  await runtime.profiles.recordProfileReference(tx, {
+    payerUserId: intent.payerUserId,
+    provider: intent.provider,
+    payeeOrganizationId: intent.payeeOrganizationId,
+    providerCustomerReference: reference,
+  });
+  await runtime.customerReferences.resolveIntent(tx, operationId, 'RECORDED', runtime.clock());
+  await auditPayment(runtime, tx, {
+    actor,
+    action: 'payment.customer-reference.record',
+    before: payment,
+    after: payment,
+    extra: { operation_id: operationId, reconciliation_item_id: itemId },
+  });
+  return true;
 }
 
 export async function recoverCustomerRecordCommand(
@@ -280,92 +180,16 @@ export async function recoverCustomerRecordCommand(
   const actor = userActor(input.actor, NAME);
   const paymentId = readId(input.paymentId, 'payment_id');
   return observed(runtime, NAME, paymentId, async () => {
-    const action = CUSTOMER_RECORD_ACTIONS.find((known) => known === input.action);
-    if (action === undefined) throw requestInvalid(['action']);
-    const seenAt = action === 'CONFIRM' ? readTime(input.providerCreatedAt) : null;
-    const reason = reasonText(input.reason);
-    if (input.expectedVersion === undefined) throw requestInvalid(['expected_version']);
-    const providers = requireProviders(runtime);
+    const request = readRecoveryRequest(input);
+    requireProviders(runtime);
     const database = requireDatabase(runtime);
-    const recovery = await database.transaction((tx) =>
-      recordAsk(runtime, tx, actor, input, action, reason),
-    );
-    const { call, itemId, intent } = recovery;
-    const { operationId } = intent;
-    if (intent.provider !== providers.provider) throw notApplicable('NOT_RECOVERABLE');
-    const context: ProviderCallContext = Object.freeze({
-      correlationId: getContext()?.correlation_id ?? operationId,
-      cancellation: input.cancellation ?? NEVER_CANCELLED,
+    const ask = await database.transaction((tx) => recordAsk(runtime, tx, actor, input, request));
+    const outcome = await recoverRecord(runtime, database, ask, request, input.cancellation);
+    return Object.freeze({
+      payment_id: paymentId,
+      reconciliation_item_id: readId(input.reconciliationItemId, 'reconciliation_item_id'),
+      result: outcome.result,
+      provider_created_at: outcome.providerCreatedAt?.toISOString() ?? null,
     });
-    const answered = (
-      result: CustomerRecordResult,
-      createdAt: Date | null = null,
-    ): CustomerRecordDto =>
-      Object.freeze({
-        payment_id: paymentId,
-        reconciliation_item_id: itemId,
-        result,
-        provider_created_at: createdAt?.toISOString() ?? null,
-      });
-
-    if (action === 'REPEAT') {
-      const outcome = await callPaymentProvider(database, providers, call, context, {
-        repeatUnclear: true,
-        // the last moment before the send, under the ask's lock
-        beforeSend: async (tx) => {
-          await requireOpen(runtime, tx, itemId, operationId);
-          if (!(await isPaymentCallInRepeatWindow(tx, operationId))) {
-            throw precondition('REPEAT_WINDOW_OVER');
-          }
-        },
-      });
-      switch (outcome.kind) {
-        case 'MISMATCH':
-          throw notApplicable('NOT_RECOVERABLE');
-        case 'IN_PROGRESS':
-          return answered('IN_PROGRESS');
-        case 'RECONCILE':
-          throw precondition('REPEAT_WINDOW_OVER');
-        case 'RESULT':
-          break;
-      }
-      if (outcome.conflict) {
-        return answered(
-          await database.transaction((tx) => conflict(runtime, tx, actor, intent, itemId)),
-        );
-      }
-      return answered(
-        outcome.result.status === 'UNKNOWN'
-          ? 'STILL_UNCLEAR'
-          : await applySettled(runtime, database, actor, recovery, outcome.result),
-      );
-    }
-
-    if (seenAt !== null) {
-      const confirmed = await confirmCreatedRecord(database, providers, call, seenAt, context);
-      if (confirmed.kind === 'RECORDED') {
-        return answered(await applySettled(runtime, database, actor, recovery, confirmed.result));
-      }
-      return seen(confirmed.search, true);
-    }
-    return seen(await findCreatedRecord(database, providers, call, context), false);
-
-    async function seen(
-      search: Awaited<ReturnType<typeof findCreatedRecord>>,
-      apply: boolean,
-    ): Promise<CustomerRecordDto> {
-      switch (search.kind) {
-        case 'MISMATCH':
-          throw notApplicable('NOT_RECOVERABLE');
-        case 'FOUND':
-          return answered('FOUND', search.occurredAt);
-        case 'NOT_OPEN':
-          if (search.result.status === 'SUCCEEDED' && !apply) return answered('ANSWERED');
-          if (search.result.status === 'NOT_APPLIED' && !apply) return answered('NOT_TAKEN');
-          return answered(await applySettled(runtime, database, actor, recovery, search.result));
-        default:
-          return answered(search.kind);
-      }
-    }
   });
 }

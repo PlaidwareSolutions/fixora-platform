@@ -94,7 +94,7 @@ function warn(runtime: CommerceRuntime, message: string, code: string): void {
 }
 
 /** The audit row of one onboarding step: the company, the ask's id, closed codes; no reference. */
-async function auditOnboarding(
+export async function auditOnboarding(
   runtime: PayeeOnboardingRuntime,
   tx: Transaction,
   input: {
@@ -239,8 +239,9 @@ async function handToPerson(
   return database.transaction(async (tx) => {
     const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
     if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
-    // resolved meanwhile by another request: a retry reads how
-    if (intent.resolution !== null) return unavailable();
+    // resolved meanwhile by another request: a retry reads how. Two different answers still reach a
+    // person: the provider made two accounts (G-COM-002-9)
+    if (intent.resolution !== null && kind !== 'PROVIDER_ANSWER_CONFLICT') return unavailable();
     await openHeldItem(runtime, tx, { operationId, paymentId: null }, kind, NAME);
     return held();
   });
@@ -269,19 +270,23 @@ async function closeAsk(
   });
 }
 
+/** The provider's hosted page of an answer, for the staff member only (PC-8). */
+export function hostedOf(answer: PayeeOnboardingAnswer | null): PayeeOnboardingDto['onboarding'] {
+  const hosted = answer?.onboarding ?? null;
+  return hosted === null
+    ? null
+    : Object.freeze({ url: hosted.url, valid_until: hosted.expiresAt.toISOString() });
+}
+
 function viewOf(
   payeeOrganizationId: string,
   providers: RegisteredPaymentProviders,
   answer: PayeeOnboardingAnswer | null,
 ): PayeeOnboardingDto {
-  const hosted = answer?.onboarding ?? null;
   return Object.freeze({
     payee_organization_id: payeeOrganizationId,
     provider: providers.provider,
-    onboarding:
-      hosted === null
-        ? null
-        : Object.freeze({ url: hosted.url, valid_until: hosted.expiresAt.toISOString() }),
+    onboarding: hostedOf(answer),
   });
 }
 
