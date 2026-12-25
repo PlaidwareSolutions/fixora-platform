@@ -135,6 +135,7 @@ test('started again: the dispute warning first, by keyboard, on a screen 320 pix
   await tabTo(step.getByRole('button', { name: /^Confirm: / }));
   await page.keyboard.press('Enter');
   await expect(done(page)).toContainText('The outcome is not known yet');
+  await expect(done(page).locator('..')).toBeFocused();
   await expect(panel(page, START)).toHaveCount(0);
   await expect(payoutState(page)).toHaveText('Sent, not yet reported paid');
   expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
@@ -192,6 +193,8 @@ test('the request never reached the server: only the same one can be asked again
   await press(page, START);
   await expect(panel(page, AGAIN)).toBeVisible();
   await expect(panel(page, START)).toHaveCount(0);
+  // the pressed button is gone: the refusal that says why has the focus
+  await expect(refusal(page).locator('..')).toBeFocused();
   expect(posts(ps)).toHaveLength(1);
   ps.failAll = undefined;
   await review(page, AGAIN).click();
