@@ -794,7 +794,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 ### G-COM-005-9 Two disputed payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
-2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
+2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, and no command creates the payout later. For a disputed payment that holds even after the contractor wins. **The dispute is not the cause (corrected 2026-12-24, read in the code).** Disputed or not, the item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). From then on the payment is never read again, whether its item is open or closed. Whether Fixora may check again, and who starts it, is question E of pull request #764 (open).
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
@@ -816,12 +816,15 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **The risk of yes:** if the homeowner opens another dispute later, the money is already with the contractor. That is so for every payout.
 
-**E. The payout was never set up** (item 2 above). The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match. So it never set up the contractor's payout. May staff ask Fixora to try again?
+**E. The payout was never set up** (item 2 above; widened 2026-12-24, open, not answered). The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match. So it never set up the contractor's payout, and it does not look again. This can happen with or without a dispute. What should happen?
 
-1. **Yes (recommended).** Fixora reads Stripe's record once more and sets the payout up only if the numbers now match. Nobody types an amount. A person still has to release it, with every check. For a disputed payment, only after the contractor wins.
-2. **No.** That contractor cannot be paid through Fixora.
+1. **Fixora keeps checking by itself (recommended).** It reads Stripe's record again from time to time and sets the payout up only if the numbers match. Nobody types an amount.
+2. **Only when a staff member asks.** The same check, started by a person.
+3. **An engineer looks at each case.** Until then the contractor is not paid.
 
-**The risk of yes:** small; no money moves in this step. **Not included:** when Stripe's fee is higher than the contractor's share. On 2026-12-02 the owner decided that staff handle those case by case.
+**In 1 and 2 a person still releases the payout,** with every check. For a disputed payment that is possible only after the contractor wins (decided 2026-12-24).
+
+**The risk of 1 and 2:** small; no money moves in this step. **Not included:** when Stripe's fee is as large as the contractor's share or larger. On 2026-12-02 the owner decided that staff handle those case by case.
 
 **Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. Whether staff may repeat within 24 hours without that confirmation is question A, not decided.
 
