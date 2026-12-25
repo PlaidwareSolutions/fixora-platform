@@ -39,7 +39,13 @@ export interface SentRequest {
 }
 
 export type Reply =
-  | { readonly status: number; readonly body: unknown; readonly date?: string }
+  | {
+      readonly status: number;
+      readonly body: unknown;
+      readonly date?: string;
+      /** Stripe's id of the request; `null` for an answer that did not come from Stripe. */
+      readonly requestId?: string | null;
+    }
   | { readonly throws: unknown };
 
 export const ok = (body: unknown, date?: string): Reply =>
@@ -97,7 +103,9 @@ export function recorder(...replies: Reply[]): {
         status: reply.status,
         headers: {
           'content-type': 'application/json',
-          'request-id': 'req_Fx0000000001',
+          ...(reply.requestId === null
+            ? {}
+            : { 'request-id': reply.requestId ?? 'req_Fx0000000001' }),
           ...(reply.date === undefined ? {} : { date: reply.date }),
         },
       }),
