@@ -126,7 +126,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
     1. The payment still waits for its charge, a call for the request is recorded, and no answer to any request to charge this payment is still expected. Only the last request that was sent is asked about: a later one is sent only after the one before it had answered that it took nothing. Its request may be closed, or still open with an unknown outcome.
     2. The read is bound to the provider's reference of the hold, as Commerce recorded it.
     3. It counts as charged only with exactly the held amount and currency.
-    4. Reports and alerts about every request to charge this payment count, in both directions: for what refuses the confirmation, and for who may not confirm.
+    4. Reports about, own answers to, and alerts about every request to charge this payment count, in both directions: for what refuses the confirmation, and for who may not confirm.
     5. An open request is closed as applied by the confirmation. A closed one keeps its resolution.
     6. While the hold shows as charged and the charge is not recorded, the card is not asked again.
     7. A hold shown as cancelled is kept as "not charged" and records nothing. What follows then is not decided (register G-COM-005-14).

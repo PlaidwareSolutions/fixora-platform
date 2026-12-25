@@ -29,6 +29,8 @@ describe('the entry point', () => {
       'consumeOnce',
       'consumerOperation',
       'defineEventConsumer',
+      'deliverEvent', // G-PROD-004-1
+      'fileAround', // G-PROD-004-1
       'forgetHttpRecordsOf',
       'httpOperation',
       'isConsumerName',

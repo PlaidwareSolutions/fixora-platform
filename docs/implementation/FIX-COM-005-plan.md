@@ -585,12 +585,15 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | C-9 | It holds until a read shows the refund as not paid. A failed read or "nothing" does not lift it | The latest read alone: one failed read would allow a second refund |
 | C-10 | A read that shows it paid opens its own alert, and the last one cannot be closed by hand | Counting on the "declined" alert: it does not say the refund was paid |
 | C-11 | Another refund that holds the same reference is refused in the refund's own transition, so answers and reports are covered too | A database constraint: every recording takes the payment's version, so two cannot pass at once, and a constraint would fail the transaction that saves the provider's answer instead of telling a person |
+| C-12 | The call's own answer is judged as a report is: "made", for another amount or refund, refuses the confirmation. Its amount is kept with it, because the call's record does not show an answer that came after a report settled the call | Judging reports only: one person could confirm $50 although the provider had answered $40 |
 
 **Acceptance mapped to tests.**
 
 - `closed-refund.integration.test.ts` (Commerce): the read moves nothing; the confirmation records and publishes once; the binding to account, payment, amount and currency; everything that does not count; each change between the read and the confirmation; who may confirm; late reports in both directions; two confirmations at once; a confirmation and a contrary report at once; what is refused while the refund waits to be recorded; one provider refund for two refunds; the call's own late answer; the sweep joining a report kept since before the call.
 - `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
 - `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
+
+**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference: each caught and restored. Not caught on their own: the call's record as a second source, which only matters for an answer saved before amounts were kept, and skipping an answer that it was not made, which names nothing to compare.
 
 **Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
 
@@ -614,13 +617,14 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | K-5 | One module for refunds and charges (`provider-record.ts`), one confirmation path | A second copy for charges |
 | K-6 | A report about a lost charge that repeats exactly what a person confirmed opens nothing | Sending the same question to a person again |
 | K-7 | A cancelled hold is shown and records nothing | Inventing a state (G-COM-005-14) |
+| K-8 | The own answer to any request to charge the payment is judged as a report is: "charged", for another amount or hold, refuses the confirmation (as C-12) | Reports only: one person could confirm $125.50 although the provider had answered $40 |
 
 **Acceptance mapped to tests.**
 
 - `closed-charge.integration.test.ts` (Commerce): each kind of attempt recorded once; a second try, sent or stopped; what does not count; each change between the read and the confirmation; who may confirm; the card not asked again, also when the second try is pressed during the read; late reports; two confirmations at once; a confirmation and a report at once.
 - `calls.integration.test.ts` (payments): a charge is read only by its hold's reference.
 
-**Broken by hand (21), each caught and restored.** Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
+**Broken by hand (23), each caught and restored.** Its own answer: not asked, or its amount not compared. (Asking only the last request is not caught on its own: a second try is allowed only after the first was answered "declined".) Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
 
 **Not proven.** That Stripe shows a captured PaymentIntent the way the hand-written examples do: only its sandbox can show that (G-COM-005-11).
 

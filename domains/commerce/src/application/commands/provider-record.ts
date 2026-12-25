@@ -4,6 +4,7 @@ import {
   type PaymentProviderFact,
   closedCallLastShown,
   latestClosedCallRead,
+  listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
@@ -186,9 +187,39 @@ export async function repeatsConfirmedRead(
 }
 
 /**
- * Whether a report stands against what a read found: the money reported as not moved since that read
- * began, or as moved under another reference or for another amount. An earlier report that it did not
- * move is older news than the read. Reports about every request to charge the payment count.
+ * Whether the provider's own answer to the call stands against what a read found: it said that the money
+ * moved for another amount or under another reference. The latest answer may never have been compared,
+ * and an alert about it may be closed, so the kept answers are read, not the alerts. An amount nobody
+ * kept counts as another one when the answer contradicted what had settled the call.
+ */
+async function ownAnswerDisagrees(
+  tx: Transaction,
+  operationId: string,
+  fact: PaymentProviderFact,
+): Promise<boolean> {
+  const otherReference = (reference: string | null) =>
+    reference !== null && reference !== fact.providerReference;
+  const otherAmount = (amount: PaymentProviderFact['amount']) =>
+    amount?.amountMinor !== fact.amount?.amountMinor || amount?.currency !== fact.amount?.currency;
+  for (const { state, conflict, providerReference, amount } of await listOwnAnswers(
+    tx,
+    operationId,
+  )) {
+    if (state !== 'SUCCEEDED' && state !== 'PENDING') continue;
+    if (otherReference(providerReference)) return true;
+    if (state === 'SUCCEEDED' && (amount === null ? conflict : otherAmount(amount))) return true;
+  }
+  // an answer saved before amounts were kept with it, when it settled the call
+  const recorded = await readPaymentCall(tx, operationId);
+  if (recorded?.status !== 'SUCCEEDED' || recorded.fact === null) return false;
+  return otherReference(recorded.fact.providerReference) || otherAmount(recorded.fact.amount);
+}
+
+/**
+ * Whether a report, or the call's own answer, stands against what a read found: the money reported as
+ * not moved since that read began, or reported or answered as moved under another reference or for
+ * another amount. An earlier report that it did not move is older news than the read. For a charge,
+ * the reports about and the answers to every request to charge the payment count.
  */
 export async function reportDisagreesWithRead(
   runtime: CommerceRuntime,
@@ -205,6 +236,9 @@ export async function reportDisagreesWithRead(
   const requests = isCaptureAttempt(intent)
     ? (await chargesOf(runtime, tx, intent.paymentId)).requests
     : [intent];
+  for (const { operationId } of requests) {
+    if (await ownAnswerDisagrees(tx, operationId, fact)) return true;
+  }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
     subject: isCaptureAttempt(intent) ? 'CAPTURE' : 'REFUND',

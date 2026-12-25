@@ -14,6 +14,7 @@ import {
   readPaymentCall,
   readPaymentWebhook,
   registerPaymentProviders,
+  settleCallFromWebhook,
 } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
@@ -251,7 +252,12 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
   async function report(
     of: Asked,
     outcome: 'CONFIRMED' | 'DECLINED',
-    over: { readonly reference?: string; readonly amount?: Money; readonly from?: string } = {},
+    over: {
+      readonly reference?: string;
+      readonly amount?: Money;
+      readonly from?: string;
+      readonly settles?: boolean;
+    } = {},
   ) {
     const verified = await verifiedPaymentWebhook(
       `evt_${randomUUID().slice(0, 12)}`,
@@ -264,12 +270,11 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         operationId: over.from ?? of.ask.operationId,
       }),
     );
-    return inTx(async (tx) =>
-      app.providerWebhooks.record(
-        tx,
-        await readPaymentWebhook(tx, verified, fake.providers.provider),
-      ),
-    );
+    const delivery = await inTx((tx) => readPaymentWebhook(tx, verified, fake.providers.provider));
+    if (over.settles === true) {
+      expect(await settleCallFromWebhook(db(), delivery)).toBe('SETTLED');
+    }
+    return inTx((tx) => app.providerWebhooks.record(tx, delivery));
   }
 
   async function closeItems(of: Asked, actor: string): Promise<void> {
@@ -540,6 +545,78 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         );
       },
     );
+
+    /** A report says it was declined while the call is on its way; then the call answers. */
+    async function answeredLate(
+      own: (of: Asked) => Step,
+      over: { readonly settles?: boolean } = {},
+    ): Promise<Asked> {
+      const of = await asked();
+      let answerNow: () => void = () => undefined;
+      let started: () => void = () => undefined;
+      const gate = new Promise<void>((done) => (answerNow = done));
+      const sending = new Promise<void>((done) => (started = done));
+      const { gateway, payouts } = fake.providers;
+      const slow = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          capture: async (...args: Parameters<typeof gateway.capture>) => {
+            started();
+            await gate;
+            return gateway.capture(...args);
+          },
+        }),
+        payouts,
+      });
+      const outcome = composeFor(db(), world, slow, { outbox }).providerCalls.advance(of.ask);
+      await sending;
+      await report(of, 'DECLINED', { settles: over.settles === true });
+      fake.scripts.capture.script(own(of));
+      answerNow();
+      await outcome;
+      return of;
+    }
+    const FORTY = usd(4_000n);
+
+    test.each([
+      [
+        'the only answer',
+        async () => {
+          const of = await sent((asked) => answer('SUCCEEDED', asked.hold, FORTY));
+          expect(await kindsOf(of)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
+          return of;
+        },
+      ],
+      ['after a report', () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY))],
+      [
+        'after a report that settled the call',
+        () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY), { settles: true }),
+      ],
+      [
+        'after a report, for another hold',
+        () =>
+          answeredLate((of) => answer('SUCCEEDED', 'pi_another_one', of.job.price), {
+            settles: true,
+          }),
+      ],
+    ] as const)(
+      "the charge's own answer for another amount or hold stops it, whoever asks: %s",
+      async (_name, attempt) => {
+        const of = await attempt();
+        const readId = await seenCharged(of);
+        for (const actor of [STAFF, OTHER_STAFF]) {
+          expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+            notApplicable('REPORT_DISAGREES'),
+          );
+        }
+      },
+    );
+
+    test('its own answer for the same amount and hold does not stop it', async () => {
+      const of = await answeredLate((asked) => answer('SUCCEEDED', asked.hold, asked.job.price));
+      await confirm(of, await seenCharged(of));
+      await chargedOnce(of, 1);
+    });
 
     test('an answer that was recorded since and not applied yet goes the ordinary way, not by the read', async () => {
       let recorded = false;
