@@ -42,8 +42,8 @@ STANDARD, as FIX-VS-006: tests and documents only, but the exit proof of a P0 ro
 | 2 | A | **Scope change (W5-C6).** Raise refused while the change is only proposed; approved, the hold rises to the new price once; the superseded price is never charged |
 | 3 | A | Completion through the worker; staff charge once; fee and contractor amount under the test rule version |
 | 4 | A | An open claim stops the payout; its close lifts only that hold; a person releases; reported created, then paid |
-| 5 | B | **Refund.** Part, then the rest, each once; the payment's totals agree with the provider's |
-| 6 | B | **Webhooks.** Duplicate, re-signed with another body, and a report that arrives before its call's answer |
+| 5 | B | **Webhooks.** Duplicate, re-signed with another body, and a report that arrives before its call's answer |
+| 6 | B | **Refund.** Part, then the rest, each once; the payment's totals agree with the provider's |
 | 7 | C | **Failed payment.** The charge is declined, reaches the staff list, and staff charge again |
 | 8 | C | **Failed payout.** The release fails, reaches the Operations `PAYMENT` queue (FIX-OPS-004 D-21; by design not the staff reconciliation list), and staff retry; exactly one payout is paid |
 | 9 | D | **Reconciliation.** A timeout is never shown as success; a person reads and confirms the real outcome. A report of another amount reaches a person and moves nothing |
@@ -92,7 +92,7 @@ Each: a production rule changed, the packages of the API and the worker rebuilt,
 - a part refund and the rest; a declined charge and a refused payout, each found by a person and sent again as a new request, one charge and one payout in the end;
 - a timeout settled by a person from the provider's record; a report of another amount that moves nothing and reaches a person;
 - a report before the call's own answer, a duplicate, and the same event signed again with another body;
-- four people who may not act refused alike on every money route; one audit row for each money step; the events by type and version; no card number, secret, provider reference or street address in logs, events or audit rows.
+- four people who may not act refused alike on nine money routes (`commerce-matrix.integration.test.ts` holds the matrix for the others); one audit row for each money step; the events by type and version; no card number, secret, provider reference or street address in logs, events or audit rows.
 
 **Where a failed payout reaches a person:** the Operations `PAYMENT` queue (FIX-OPS-004 D-21), not the reconciliation list. A declined charge opens both.
 

@@ -1468,8 +1468,15 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       expect.objectContaining({ payment_id: job.paymentId, kind }),
     );
   }
-  /** The worker's Operations intake opens a case (FIX-OPS-004), which a person finds, works and closes. */
-  async function workedAsCase(subject: 'PAYMENT' | 'PAYOUT', id: string): Promise<void> {
+  /**
+   * The worker's Operations intake opens a case (FIX-OPS-004), which a person finds, takes and closes;
+   * `repair` is what is done about it, once the case has been found and taken.
+   */
+  async function workedAsCase(
+    subject: 'PAYMENT' | 'PAYOUT',
+    id: string,
+    repair?: () => Promise<void>,
+  ): Promise<void> {
     const M = '/manage/ops';
     const queues = await act(
       'operations agent lists the queues',
@@ -1522,6 +1529,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       );
       ok(r);
       version = (r.data.case as { version: number }).version;
+      if (operationId === 'assignOpsCase') await repair?.();
     }
   }
   let chargeC = '';
@@ -1563,9 +1571,10 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     expect((await items(C)).filter((one) => one.endsWith(':OPEN'))).toEqual([]);
     const sent = reference('po');
     fake.scripts.createPayout.script(succeed(taken(sent, payoutAmount(FIRST))));
-    ok(await onPayout(C, 'retryFailedPayout', '/retry'), 202);
-    await payoutIn(C, 'RELEASED');
-    await workedAsCase('PAYOUT', C.payoutId);
+    await workedAsCase('PAYOUT', C.payoutId, async () => {
+      ok(await onPayout(C, 'retryFailedPayout', '/retry'), 202);
+      await payoutIn(C, 'RELEASED');
+    });
     const [first, second] = fake.sentOperationIds('createPayout').slice(-2);
     expect(second).not.toBe(first);
     expect(
@@ -1705,7 +1714,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   });
 
   // ---- all jobs ------------------------------------------------------------------------------------------
-  test('10. authorization: a household member, another homeowner, another company and a colleague technician are refused with the same bytes on every money route, and nothing is written', async () => {
+  test('10. authorization: a household member, another homeowner, another company and a colleague technician are refused with the same bytes on nine money routes, and nothing is written', async () => {
     scenario = '10 authorization';
     const before = await Promise.all([A, B, C, D].map(fingerprint));
     const colleague = techActor(colleagueOf(A.technicianId));
