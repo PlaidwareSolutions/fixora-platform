@@ -28,12 +28,15 @@ export const isCaptureAttempt = (intent: ProviderCallIntent): boolean =>
  *   very request, and the call is over;
  * - a report ahead of the answer: no. The call is still out and may yet answer that it charged;
  * - a report or a status read after the answer was lost: no. What the request did is still unknown,
- *   and at the chosen provider a declined read means that the hold was cancelled.
+ *   and at the chosen provider a declined read means that the hold was cancelled;
+ * - its own answer to a request that was sent more than once: no. An earlier send failed as
+ *   unavailable and may have reached the provider, and the last answer says nothing about it.
  */
 const isProvenDecline = (
   intent: ProviderCallIntent,
   call: PaymentCallStanding | undefined,
-): boolean => intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED';
+): boolean =>
+  intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1;
 
 /** Whether an answer of one of these attempts disagreed with its record, now or before (PC-9). */
 async function hasConflictingAnswer(

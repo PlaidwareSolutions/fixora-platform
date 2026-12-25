@@ -617,6 +617,40 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   });
 
+  describe('a charge that was sent more than once and then declined (ruling of 2026-12-24)', () => {
+    /** The provider did not take the first send; a staff READ sends it again, and it is declined. */
+    async function sentTwice(payment: Held, ask: FollowUp): Promise<void> {
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await app.providerCalls.advance(ask);
+      const read = followUpOf(await reconcile(payment.paymentId, ask.operationId, 'READ'));
+      fake.scripts.capture.script(answer('DECLINED', payment.hold, null));
+      await app.providerCalls.advance(read, { resolverUserId: STAFF });
+      await closeItems(payment.paymentId);
+    }
+
+    test('is not proven declined: no second try, also after a person closed its alert', async () => {
+      const p = await held();
+      await sentTwice(p, await captureAsked(p));
+      expect(fake.scripts.capture.callCount).toBe(2);
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      expect((await paymentOf(p.paymentId)).state).toBe('CAPTURE_PENDING');
+    });
+
+    test('stops a third try too, whichever earlier request it was', async () => {
+      const p = await declined();
+      await sentTwice(p, await retried(p.paymentId));
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+
+    test('a charge sent once and declined may still be tried again, and works', async () => {
+      const p = await declined();
+      const second = await retried(p.paymentId);
+      fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
+      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });
+      expect(await capturesOf(p.paymentId)).toBe('1');
+    });
+  });
+
   /**
    * The review's double charge: a report says "declined" while the first charge is still out. The
    * report proves nothing about the call, which may yet answer that it worked. Whatever it answers,
