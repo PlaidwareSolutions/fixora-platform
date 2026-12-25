@@ -426,6 +426,8 @@ describe('FIX-PROD-004 outage drills: the API and the real worker', () => {
       async () => (await count('platform.outbox_events WHERE published_at IS NULL')) === 0,
     );
     await rd().cut();
+    // the worker has really lost Redis, not only its jobs
+    await until('the worker to notice', async () => (await workerReadiness()).redis === 'timeout');
     expect(await queueKeys(true)).toBeGreaterThan(0);
     expect(await queueKeys(false)).toBe(0);
     await hold.release();
