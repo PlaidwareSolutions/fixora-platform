@@ -18,8 +18,10 @@ import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   fail,
+  lapseTestPaymentCall,
   scriptedFailure,
   succeed,
+  setTestPaymentCall,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -31,6 +33,7 @@ import {
 import {
   type Job,
   type World,
+  STAFF,
   composeFor,
   newWorld,
   person,
@@ -70,15 +73,21 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
   let app: CommerceApplication;
   /** Whether each provider call the gateway received ran inside a transaction (T1, PC-4). */
   let insideAtCall: boolean[];
+  /** What happens elsewhere while the next provider call is on its way. */
+  let duringCall: (() => Promise<void>) | undefined;
 
   beforeEach(() => {
     world = newWorld();
     fake = createScriptedPaymentProvider();
     insideAtCall = [];
+    duringCall = undefined;
     const observed = (name: 'createCustomerReference' | 'createPaymentEntry') => {
       const method = fake.gateway[name].bind(fake.gateway) as (...a: unknown[]) => unknown;
-      return (...args: unknown[]) => {
+      return async (...args: unknown[]) => {
         insideAtCall.push(isInsideTransaction());
+        const meanwhile = duringCall;
+        duringCall = undefined;
+        await meanwhile?.();
         return method(...args);
       };
     };
@@ -118,7 +127,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     );
   const asks = (job: Job) =>
     rows<{ operation_id: string; resolution: string | null }>(
-      'SELECT operation_id, resolution FROM commerce.customer_reference_intents WHERE payer_user_id = $1 ORDER BY asked_at, operation_id',
+      'SELECT operation_id, resolution FROM commerce.customer_reference_intents WHERE payer_user_id = $1 ORDER BY asked_at, created_at, operation_id',
       [job.payerUserId],
     );
   const payeeAccount = (job: Job) => `acct_${job.payeeOrganizationId.slice(0, 12)}`;
@@ -293,6 +302,239 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     expect(await profiles(job)).toEqual([]);
   });
 
+  describe('Part 15 (G-COM-002-9): an unclear customer reference reaches a person', () => {
+    const items = (paymentId: string) =>
+      rows<{ id: string; kind: string; status: string; version: number; operation_id: string }>(
+        `SELECT i.id, i.kind, i.status, i.version, o.operation_id
+           FROM commerce.reconciliation_items i
+           LEFT JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+          WHERE i.payment_id = $1 ORDER BY i.detected_at, i.id`,
+        [paymentId],
+      );
+    /** The payer's first request, its answer lost; the item a person then has. */
+    async function heldPayer() {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      fake.scripts.createCustomerReference.script(fail(new Error('the answer was lost')));
+      await appRejection(prepare(job, paymentId));
+      const [item] = await items(paymentId);
+      if (item === undefined) throw new Error('no item');
+      return { job, paymentId, item };
+    }
+    test('one item, announced once, however often the payer asks; nothing is sent again', async () => {
+      const { job, paymentId, item } = await heldPayer();
+      const [ask] = await asks(job);
+      expect(item).toMatchObject({
+        kind: 'PROVIDER_OUTCOME_UNKNOWN',
+        status: 'OPEN',
+        operation_id: ask?.operation_id,
+      });
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(prepare(job, paymentId))).code).toBe(
+          'COMMERCE_PAYMENT_ENTRY_HELD',
+        );
+      }
+      expect(await items(paymentId)).toHaveLength(1);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+      // the item is announced once, by its id (the outbox writer turns it into the event)
+      expect(
+        world.recorded
+          .flatMap((one) => one.facts)
+          .filter((fact) => fact.kind === 'RECONCILIATION_ITEM_OPENED'),
+      ).toEqual([{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id }]);
+      expect((await asks(job)).map((one) => one.resolution)).toEqual([null]);
+      expect(await profiles(job)).toEqual([]);
+    });
+
+    test('a request while the first call is still on its way is asked to try again, and no item is opened', async () => {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      let second: string | undefined;
+      duringCall = async () => {
+        second = (await appRejection(prepare(job, paymentId))).code;
+      };
+      fake.scripts.createCustomerReference.script(customer(`acct_payee/cus_${randomUUID()}`));
+      fake.scripts.createPaymentEntry.script(fields(1));
+      await prepare(job, paymentId);
+      expect(second).toBe('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE');
+      expect(await items(paymentId)).toEqual([]);
+    });
+
+    /** The first request's answer comes after its lease; another request opened the item meanwhile. */
+    async function lateAnswer(answer: ReturnType<typeof customer>) {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      let second: string | undefined;
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          lapseTestPaymentCall(tx, String((await asks(job))[0]?.operation_id)),
+        );
+        second = (await appRejection(prepare(job, paymentId))).code;
+      };
+      fake.scripts.createCustomerReference.script(answer);
+      const first = await prepare(job, paymentId).then(
+        () => 'ANSWERED',
+        (error: unknown) => (error as { code: string }).code,
+      );
+      expect(second).toBe('COMMERCE_PAYMENT_ENTRY_HELD');
+      return { job, paymentId, first };
+    }
+    const closeItem = async (paymentId: string) => {
+      const [item] = await items(paymentId);
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: item?.id,
+          reason: 'checked on the provider side',
+          expectedVersion: 1,
+        }),
+      );
+    };
+
+    test('a late success is recorded beside the open item; the payer continues and a person closes the item', async () => {
+      fake.scripts.createPaymentEntry.script(fields(1), fields(2));
+      const { job, paymentId, first } = await lateAnswer(
+        customer(`acct_payee/cus_${randomUUID()}`),
+      );
+      expect(first).toBe('ANSWERED');
+      expect(await profiles(job)).toHaveLength(1);
+      expect((await asks(job)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+      expect((await items(paymentId)).map((item) => item.status)).toEqual(['OPEN']);
+      await prepare(job, paymentId);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+      await closeItem(paymentId);
+      expect((await items(paymentId)).map((item) => item.status)).toEqual(['RESOLVED']);
+    });
+
+    test('a late rejection closes the ask, but nothing new is sent until a person closes the item', async () => {
+      const { job, paymentId, first } = await lateAnswer(
+        scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference'),
+      );
+      expect(first).toBe('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE');
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(prepare(job, paymentId))).code).toBe(
+          'COMMERCE_PAYMENT_ENTRY_HELD',
+        );
+      }
+      expect((await asks(job)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
+      expect(await items(paymentId)).toHaveLength(1);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+
+      await closeItem(paymentId);
+      fake.scripts.createCustomerReference.script(customer(`acct_payee/cus_${randomUUID()}`));
+      fake.scripts.createPaymentEntry.script(fields(1));
+      await prepare(job, paymentId);
+      expect((await asks(job)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED', 'RECORDED']);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+    });
+
+    test('two requests held at once share one item', async () => {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      fake.scripts.createCustomerReference.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
+      );
+      await appRejection(prepare(job, paymentId));
+      const [ask] = await asks(job);
+      // the call went out and its process stopped: unclear for every request after it
+      await inTx(async (tx) => setTestPaymentCall(tx, String(ask?.operation_id), 'STALLED'));
+      const settled = await Promise.allSettled([
+        prepare(job, paymentId),
+        prepare(job, paymentId),
+        prepare(job, paymentId),
+      ]);
+      for (const one of settled) {
+        expect(one).toMatchObject({
+          status: 'rejected',
+          reason: { code: 'COMMERCE_PAYMENT_ENTRY_HELD' },
+        });
+      }
+      expect(await items(paymentId)).toHaveLength(1);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    });
+
+    test('the id claimed with another request (MISMATCH): a stable code, one item, nothing sent', async () => {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      fake.scripts.createCustomerReference.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
+      );
+      await appRejection(prepare(job, paymentId));
+      await inTx(async (tx) =>
+        setTestPaymentCall(tx, String((await asks(job))[0]?.operation_id), 'OTHER_REQUEST'),
+      );
+      expect(await appRejection(prepare(job, paymentId))).toMatchObject({
+        code: 'COMMERCE_PAYMENT_ENTRY_HELD',
+        retryable: false,
+      });
+      expect((await items(paymentId)).map((item) => item.kind)).toEqual(['PROVIDER_CALL_MISMATCH']);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    });
+
+    test('an answer that disagrees with its call record (PC-9): one item, and no later request records either', async () => {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          setTestPaymentCall(tx, String((await asks(job))[0]?.operation_id), {
+            ANSWERED_BY_A_READ: 'acct_payee/cus_other',
+          }),
+        );
+      };
+      fake.scripts.createCustomerReference.script(customer('acct_payee/cus_own'));
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(prepare(job, paymentId))).code).toBe(
+          'COMMERCE_PAYMENT_ENTRY_HELD',
+        );
+      }
+      expect((await items(paymentId)).map((item) => item.kind)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+      ]);
+      expect(await profiles(job)).toEqual([]);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    });
+
+    test('an ask resolved while its answer was lost needs no person: no item, and the payer may try again', async () => {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      duringCall = async () => {
+        await rows(
+          `UPDATE commerce.customer_reference_intents
+              SET resolution = 'NOT_APPLIED', resolved_at = asked_at WHERE payer_user_id = $1`,
+          [job.payerUserId],
+        );
+      };
+      fake.scripts.createCustomerReference.script(fail(new Error('the answer was lost')));
+      expect(await appRejection(prepare(job, paymentId))).toMatchObject({
+        code: 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+        retryable: true,
+      });
+      expect(await items(paymentId)).toEqual([]);
+    });
+
+    test('ResolveReconciliationItem alone never closes it: the payer would stay held with nothing showing it', async () => {
+      const { job, paymentId, item } = await heldPayer();
+      const refusal = await appRejection(
+        inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item.id,
+            reason: 'close it',
+            expectedVersion: 1,
+          }),
+        ),
+      );
+      expect(refusal).toMatchObject({
+        code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+        details: { reason: 'INTENT_OPEN' },
+      });
+      expect((await items(paymentId)).map((one) => one.status)).toEqual(['OPEN']);
+      expect((await asks(job)).map((ask) => ask.resolution)).toEqual([null]);
+    });
+  });
+
   test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {
     const job = seedJob(world);
     const paymentId = await payable(job);
@@ -371,6 +613,11 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     }
     const answer = await prepare(job, paymentId);
     expect(answer.entry).toMatchObject({ handle: 'seti_4_secret_test', provider_account: null });
+    // Part 15: no item for an unclear entry; each request made a new one and nothing waits for it
+    expect(new Set(fake.sentOperationIds('createPaymentEntry')).size).toBe(4);
+    expect(
+      await rows('SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1', [paymentId]),
+    ).toEqual([]);
     expect(fake.scripts.createCustomerReference.callCount).toBe(1);
     expect(await profiles(job)).toHaveLength(1);
   });
