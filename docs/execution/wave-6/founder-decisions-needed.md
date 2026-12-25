@@ -565,6 +565,8 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 
 **(1) built 2026-12-24 by FIX-COM-002 Part 15 (on its branch):** an item of an existing kind, on the payment, so version 1 of the event carries it. **(2) still open**, and still blocks live keys. Before it is built, the plan settles how a restart avoids a second customer record when the first request did succeed.
 
+**(2) built 2026-12-24 for test money (on its branch; `docs/implementation/G-COM-002-9-plan.md`, section 5; ADR-0019, amendment 2026-12-24, part B):** `RecoverCustomerRecord` looks for the record, confirms it, or sends the same request again under the same id within 23 hours, so Stripe answers a repeat with the first result and makes no second record. **Still blocks live keys:** the rule is accepted for test money only, the sandbox list in ADR-0019 has not been run, and after 23 hours with nothing found the payer stays held.
+
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
 
 **Decided for testing 2026-12-24 (a part-owner): option B, as built, for capture and refund.** To be decided again before real money. Payout release and retry keep refusing a member of the payee company. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
