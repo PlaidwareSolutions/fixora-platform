@@ -89,7 +89,7 @@ describe('the answers about a lost record', () => {
     for (const subject of SUBJECTS) {
       const text = words(subject, 'NOT_TAKEN');
       expect(text).toMatch(
-        /Send the same request again first\..*23 hours.*too late.*close the item/,
+        /Send the same request again first\..*23 hours.*too late.*already settled while the item is still open, close the item/,
       );
       expect(text).not.toContain('commerce lead');
     }
