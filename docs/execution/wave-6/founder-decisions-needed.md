@@ -594,7 +594,7 @@ Not a founder decision. Example: staff refund $50. A report says it was declined
 
 ### G-COM-002-18 The sweep's search for requests that hold back the next one is slow at volume (lead item; same review)
 
-Not a founder decision, and it does not block live keys. Measured by the reviewer: 382 ms for 72 requests beside 20,000 provider reports. It runs in the background job only. **Likely remedy:** a `UNION` instead of the `OR` in `listDoubtfulRequests`, and an index on `commerce.provider_event_fact_sweeps.restored_operation_id` (a migration).
+Not a founder decision, and it does not block live keys. Measured by the reviewer: 382 ms for 72 requests beside 20,000 provider reports. It runs in the background job only, but shares that job's time limit with the payout evaluation, so it can delay it. **Likely remedy:** a `UNION` instead of the `OR` in `listDoubtfulRequests`, and an index on `commerce.provider_event_fact_sweeps.restored_operation_id` (a migration).
 
 ### G-COM-002-19 A second payout is sent when a retry follows a reported failure before the first call has answered (lead item; proven while building G-COM-002-14). **Blocks live keys.**
 
