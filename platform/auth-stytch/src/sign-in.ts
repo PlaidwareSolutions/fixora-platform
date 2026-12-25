@@ -175,7 +175,12 @@ function enrolmentOf(body: Record<string, unknown>): StartEnrolmentServerOutcome
 }
 
 const SESSION_REFUSALS = [...INVALID_ERROR_TYPES, ...EXPIRED_ERROR_TYPES];
-const CODE_REFUSALS = ['otp_code_not_found', 'otp_expired', 'totp_code_expired'];
+const CODE_REFUSALS = [
+  'otp_code_not_found',
+  'otp_expired',
+  'totp_code_not_found',
+  'totp_code_expired',
+];
 
 /**
  * The provider's names for a refusal of what the person presented, per operation; used for the report

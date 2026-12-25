@@ -30,7 +30,7 @@ request is let through without a verified session, and there is no session cache
 1. Confirm the 503s carry `AUTH_PROVIDER_UNAVAILABLE` and that `/health/ready` is 200 (the database is
    fine). Read `outcome` in the log line: `credentials_rejected` is a Fixora-side cause (step 3 below);
    `provider_error`, `timeout`, `unreachable` and `throttled` point at the provider or the way to it;
-   `unreadable` is an answer Fixora does not know (for example a disabled project): read `http_status`.
+   `unreadable` is an answer Fixora does not know (for example a disabled project, or a mistyped code under a name that is not listed): read `http_status`.
 2. Check the provider's status page.
 3. Note the UTC start time.
 4. Do not loosen any authentication or authorization rule, and do not add a bypass, flag or test

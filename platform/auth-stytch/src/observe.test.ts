@@ -151,7 +151,12 @@ const SESSION_REFUSALS = [
   'jwt_expired',
   'session_jwt_expired',
 ];
-const CODE_REFUSALS = ['otp_code_not_found', 'otp_expired', 'totp_code_expired'];
+const CODE_REFUSALS = [
+  'otp_code_not_found',
+  'otp_expired',
+  'totp_code_not_found',
+  'totp_code_expired',
+];
 
 interface Operation {
   readonly operation: string;
