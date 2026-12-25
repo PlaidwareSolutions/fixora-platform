@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:work_order_cancelled:v1",
+  "title": "fixora.service_execution.work_order_cancelled payload, version 1",
+  "description": "The work order was cancelled, on any path into that state; the cause names the path. Registered by G-COM-004-1 step 1 (owner decision 2026-12-24). Identifiers, closed codes and instants only: never a staff reason, a person, a work description, a price or an address (Service Execution specification sections 9 and 18, amendment of 2026-12-24).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["work_order_id", "service_request_id", "state", "cause", "cancelled_at"],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["CANCELLED"]
+    },
+    "cause": {
+      "type": "string",
+      "enum": ["REJECTED_SCOPE_CHANGE", "SUPERSEDED", "ASSIGNMENT_ENDED"]
+    },
+    "cancelled_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

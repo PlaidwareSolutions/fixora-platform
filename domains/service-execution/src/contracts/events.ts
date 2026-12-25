@@ -1,8 +1,8 @@
 /**
  * @fixora/domain-service-execution - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * The fifteen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4): their
- * identities, producer and aggregate types, and the TypeScript shapes of their registered payloads,
+ * The sixteen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4;
+ * `WORK_ORDER_CANCELLED` by G-COM-004-1 step 1): their identities, producer and aggregate types, and the TypeScript shapes of their registered payloads,
  * which live in `@fixora/event-types` and are re-exported here so both paths agree. The
  * machine-readable contracts are `contracts/events/service-execution/*.v1.schema.json`, registered in
  * `contracts/events/registry.json`; `@fixora/platform-events` validates a value against them, and
@@ -31,6 +31,7 @@ export type {
   TechnicianFindingRecordedPayloadV1,
   WorkCompletedPayloadV1,
   WorkOrderAcceptedPayloadV1,
+  WorkOrderCancelledPayloadV1,
   WorkOrderClosedPayloadV1,
   WorkOrderCreatedPayloadV1,
   WorkStartedPayloadV1,
@@ -79,6 +80,8 @@ export const WORK_COMPLETED = identity('WORK_COMPLETED');
 export const CUSTOMER_SIGNED_OFF = identity('CUSTOMER_SIGNED_OFF');
 export const SERVICE_OUTCOME_RECORDED = identity('SERVICE_OUTCOME_RECORDED');
 export const WORK_ORDER_CLOSED = identity('WORK_ORDER_CLOSED');
+/** G-COM-004-1 step 1 (owner decision 2026-12-24): published on every path into `CANCELLED`. */
+export const WORK_ORDER_CANCELLED = identity('WORK_ORDER_CANCELLED');
 
 /** The events of specification section 9, in its order, at the version each is published. */
 export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
@@ -97,6 +100,7 @@ export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   CUSTOMER_SIGNED_OFF,
   SERVICE_OUTCOME_RECORDED,
   WORK_ORDER_CLOSED,
+  WORK_ORDER_CANCELLED,
 ]);
 
 /**

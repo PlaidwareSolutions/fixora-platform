@@ -1262,6 +1262,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "WORK_ORDER_CANCELLED",
+      "event_type": "fixora.service_execution.work_order_cancelled",
+      "owner": "service-execution",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "service-execution/work_order_cancelled.v1.schema.json",
+      "examples": "service-execution/work_order_cancelled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "PAYMENT_CREATED",
       "event_type": "fixora.commerce.payment_created",
       "owner": "commerce",
@@ -1438,6 +1450,18 @@
       "status": "registered",
       "payload_schema": "commerce/reconciliation_exception_created.v1.schema.json",
       "examples": "commerce/reconciliation_exception_created.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "RECONCILIATION_EXCEPTION_CREATED",
+      "event_type": "fixora.commerce.reconciliation_exception_created",
+      "owner": "commerce",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "commerce/reconciliation_exception_created.v2.schema.json",
+      "examples": "commerce/reconciliation_exception_created.v2.examples.json",
       "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
