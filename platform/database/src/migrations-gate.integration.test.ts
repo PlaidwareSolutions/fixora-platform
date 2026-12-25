@@ -610,7 +610,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // (migration 0146): the payee onboarding asks make 26
         // G-COM-005-2 (migration 0149): the sweep's failed attempts on a kept dispute make 27
         // G-COM-005-9 (migration 0153): the repeats of a payout release make 28
-        // G-COM-005-5 (migration 0152): the staff checks of a payment's disputes make 29
+        // G-COM-005-5 (migration 0156): the staff checks of a payment's disputes make 29
       ).toEqual([{ tables: '29', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {

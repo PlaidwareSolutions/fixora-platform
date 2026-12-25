@@ -111,7 +111,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_read_attempts',
         // G-COM-005-2 (migration 0149): the provider sweep's failed attempts on a kept dispute
         'provider_event_fact_sweep_failures',
-        // G-COM-005-5 (migration 0152): what a staff check of a payment's disputes found
+        // G-COM-005-5 (migration 0156): what a staff check of a payment's disputes found
         'dispute_checks',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
