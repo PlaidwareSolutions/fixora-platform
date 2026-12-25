@@ -18,7 +18,7 @@ import {
   toRefundDto,
   toStaffPaymentDto,
 } from './dto.js';
-import { readPaymentFacts, readStaffPaymentFacts } from './facts.js';
+import { type StaffPaymentRuntime, readPaymentFacts, readStaffPaymentFacts } from './facts.js';
 
 /**
  * The Part 1 queries of specification section 8 (FIX-COM-002 plan section 3): each runs in its own
@@ -52,9 +52,9 @@ export async function getPayment(
   });
 }
 
-/** `GetPayment`, the staff view: with the fee split, the intents and the reconciliation items. */
+/** `GetPayment`, the staff view: with the fee split, the intents, the items and the payouts. */
 export async function getPaymentAsStaff(
-  runtime: CommerceRuntime,
+  runtime: StaffPaymentRuntime,
   paymentId: unknown,
 ): Promise<StaffPaymentDto> {
   const id = readId(paymentId, 'payment_id');

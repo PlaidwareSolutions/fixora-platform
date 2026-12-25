@@ -36,7 +36,7 @@ async function start(
     authorizer: DENY_ALL_AUTHORIZER,
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
   });
-  const address = await server.listen(0);
+  const address = await server.listen(0, '127.0.0.1');
   open.push(server);
   const get = (path: string) => fetch(`http://127.0.0.1:${String(address.port)}${path}`);
   const lines = () => sink.records.filter((record) => record.message === 'api request');
