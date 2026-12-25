@@ -160,6 +160,7 @@ import {
   type PayoutRiskPort,
   type TechnicianWorkPort,
   type TransitionSink,
+  type WorkOrderClaimsPort,
 } from '../application/ports/ports.js';
 import type {
   PaymentDto,
@@ -320,6 +321,8 @@ export type {
   TechnicianWorkPort,
   TransitionContext,
   TransitionSink,
+  WorkOrderClaimState,
+  WorkOrderClaimsPort,
 } from '../application/ports/ports.js';
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
@@ -386,6 +389,11 @@ export interface CommerceApplicationDeps {
    * pool. Absent: every payout's risk hold is unknown, so nothing is eligible.
    */
   readonly riskHolds?: PayoutRiskPort;
+  /**
+   * G-COM-004-3: Trust & Risk's open-claim read of the work order, on the decision pool. Absent: every
+   * payout's claim status is unknown, so nothing is eligible.
+   */
+  readonly workOrderClaims?: WorkOrderClaimsPort;
   /**
    * FIX-COM-002 Part 11 (P11-D2): Marketplace Supply's `contractorExists`, on the decision pool.
    * Absent: starting a payee's onboarding is unavailable (fail closed).
@@ -624,6 +632,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeReferences: payeeReferenceRepository,
     releaseIntents: payoutReleaseIntentRepository,
     riskHolds: deps.riskHolds,
+    workOrderClaims: deps.workOrderClaims,
   });
   const entryRuntime: PaymentEntryRuntime = Object.freeze({
     ...runtime,
