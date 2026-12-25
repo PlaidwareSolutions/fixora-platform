@@ -74,3 +74,11 @@ No ADR changes: the outbox, the marker rule and the four queues of the Initial D
 - **The AI worker's own processors** on PostgreSQL: the three stops of section 3, both mixed states of section 4, a cancelled case, and a failure without a marker.
 - Hand breaks: section 8.
 - **Not proven:** the two deployables side by side in one test. They meet only in the marker names, which both read from `AI_WORKER_DELIVERIES`. Nothing was run on a hosted environment.
+
+## 8. Hand breaks
+
+Each was made by hand, the named suite failed, and it was taken back: the route without `core-jobs`; the sweep sending to every queue; the sweep without the AI half; AI failure records ignored; the worker composed without one AI delivery; an expiry record closed without the AI half; the case marker not written, written before the work, and not read; no second reading under the lease; a cancelled upload without its marker; the upload marker not written. All 12 were caught.
+
+## 9. Rollback
+
+Revert the pull request. Markers already written are ignored by the older code and expire after 30 days. The two events go to `ai-media` alone again.
