@@ -26,7 +26,7 @@ A look that is not a failure sets the count back to none.
 - **E-4. One open item per payout,** checked under the payment's lock. When a person closes it and the evaluation still fails, the next look opens one again, as `PAYOUT_NOT_CREATED` does (G-COM-005-9).
 - **E-5. A good evaluation later does not close the item.** A person closes it with `ResolveReconciliationItem`, with a reason and an audit row. It is not about a dispute, so whoever closes it may also release the payout.
 - **E-6. The item moves nothing.** The payout is still evaluated on every walk. Nothing is released, held or sent because of the item.
-- **E-7. An item that cannot be written** is counted (`evaluation_handoff_failed`), makes the run `partial`, and is tried on the next look.
+- **E-7. An item that cannot be written** is counted (`evaluation_handoff_failed`), makes the run `partial`, and is tried on the next look. The same now holds for the counts of the request half of `ReconcilePayments`: `handoff_failed`, `payout_failed` and `payout_handoff_failed` make a run `partial`, as `failed` already did. An item that was written does not: the run did its work, and a person has the rest.
 
 ## 4. What a person does with the item
 
@@ -47,8 +47,8 @@ The same steps for staff are in `docs/runbooks/payment-dispute-item.md`.
 
 - **While the item is open, a declined refund of that payment cannot be sent again** once pull request #795 is on `main`: it refuses while any other item of the payment is open. Closing the item ends that.
 
-- **The staff screen words this kind the same for every cause** ("Fixora could not finish a request by itself", pull request #757). Naming a payout does not tell the causes apart: a release request that `ReconcilePayments` could not finish opens the same kind, also with its payout, and there the money may have left. **The difference: that item is listed at one of the payout's release requests; the item of this plan is listed at none.** The payout's state does not tell it, because the item of this plan stays open after a good evaluation. The runbook says so; the screen's words follow once #757 is on `main`.
+- **The kind alone does not tell the causes apart.** A release request that `ReconcilePayments` could not finish opens the same kind, also with its payout, and there the money may have left. **The difference: that item is listed at one of the payout's release requests; the item of this plan is listed at none.** The payout's state does not tell it, because the item of this plan stays open after a good evaluation. The runbook says so, and so does the staff screen: an item of this kind that no request of the payment itself names has its own words ("Fixora could not finish something about a payout"), and the request of the payout that was handed over names its item.
 
 ## 6. Tests
 
-`payouts.integration.test.ts`, "an evaluation that keeps failing reaches a person", and `commerce-worker.integration.test.ts` for E-7. Every rule was broken by hand once; the results are in the pull request.
+`payouts.integration.test.ts`, "an evaluation that keeps failing reaches a person", and `commerce-worker.integration.test.ts` for E-7, and `offer.test.ts` of the operations app for the words. Every rule was broken by hand once; the results are in the pull request.

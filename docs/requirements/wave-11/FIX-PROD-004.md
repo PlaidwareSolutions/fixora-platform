@@ -1,6 +1,6 @@
 # FIX-PROD-004 - Failure drills for AI/payment/messaging/R2/Redis/Postgres
 
-**Status:** IN PROGRESS (Part 1, the PostgreSQL and Redis outages rehearsed locally and in CI, on branch `req/FIX-PROD-004-outage-drills`; plan `docs/implementation/FIX-PROD-004-plan.md`)
+**Status:** IN PROGRESS (Part 1, the PostgreSQL and Redis outages, on branch `req/FIX-PROD-004-outage-drills`; Part 2, file storage, AI and email failures, on branch `req/FIX-PROD-004-part-2`; both rehearsed locally and in CI; plan `docs/implementation/FIX-PROD-004-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 07 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). After FIX-PROD-006, so each drill follows a written runbook.
 **Priority:** P0
