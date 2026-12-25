@@ -111,6 +111,8 @@ export const refund = (amount: Money, status: RefundStatus = 'REQUESTED', id = R
     providerReference: null,
     requestedAt: T0,
     completedAt: status === 'COMPLETED' ? T0 : null,
+    failedAt: status === 'FAILED' ? T0 : null,
+    replacesRefundId: null,
     createdAt: T0,
     updatedAt: T0,
   });
