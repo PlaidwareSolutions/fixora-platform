@@ -31,6 +31,7 @@ import { ExceptionsStub, meWith } from './exceptions-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { AGENT_ID, QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from './queue-stub';
 import {
+  COMPANY_ID,
   PAYMENTS_ME,
   PaymentStub,
   itemId,
@@ -205,7 +206,11 @@ const payments = (filled: boolean) => (): Handler => {
       }),
     ];
     stub.payouts = [stubPayout(1)];
-    stub.looseItems = [stubItem(2, { kind: 'UNMATCHED_REFUND' })];
+    stub.looseItems = [
+      stubItem(2, { kind: 'UNMATCHED_REFUND' }),
+      stubItem(3, { kind: 'PROVIDER_OUTCOME_UNKNOWN' }),
+    ];
+    stub.lost.set(itemId(3), { companyId: COMPANY_ID, look: 'NONE', repeat: 'STILL_UNCLEAR' });
   }
   return stub.handler;
 };
