@@ -49,7 +49,7 @@ export function dispatchWorkbench(
   overrides: Partial<DispatchWorkbenchData> = {},
 ): DispatchWorkbenchData {
   return {
-    entry: exception(),
+    request: exception(),
     candidates: [candidate()],
     workOrders: [],
     ...overrides,
