@@ -45,10 +45,10 @@ Environment: a developer machine with PostgreSQL 16 and Redis 7, synthetic peopl
 
 | Drill | Fault | Expected | Observed |
 | --- | --- | --- | --- |
-| 1. PostgreSQL, a request | Cut while the request's last write is in progress | A retryable 503, nothing stored, both programs up and reporting not ready, the same request then succeeds once | As expected: `DATABASE_UNAVAILABLE`; property, audit row, event and request record all absent; after recovery the same key gives one property |
+| 1. PostgreSQL, a request | Cut while the request's last write is in progress | A retryable 503, nothing stored, both programs up and reporting not ready, the same request then succeeds once | As expected with the fix of #786; without it a lost connection in use ends the API process. `DATABASE_UNAVAILABLE`; property, audit row, event and request record all absent; after recovery the same key gives one property |
 | 2. PostgreSQL, worker jobs | Cut while two jobs write and a third waits, until the retries run out | The worker stays up; no job lost or applied twice; nothing marked done that is not | As expected with the fix of #786. Before it the worker process ended. The final failure cannot be recorded while PostgreSQL is away, so the job is kept and delivered again |
 | 3. Redis, lost | Cut, then two properties created | The API works; events wait in PostgreSQL without using attempts; delivered once afterwards | As expected |
-| 4. Redis, lost and rebuilt empty | Cut with two jobs running and three only in Redis; the queue's keys deleted | The lost jobs are sent again from PostgreSQL and applied once | As expected; the redispatch sweep sent them within its next run |
+| 4. Redis, lost and rebuilt empty | Cut with two jobs running and three only in Redis; the queue's keys deleted | The worker reports Redis as lost (`timeout`); the lost jobs are sent again from PostgreSQL and applied once | As expected; the redispatch sweep sent them within its next run |
 
 No drill ended with an ambiguous outcome recorded as success. A cut `COMMIT` is proved in
 `platform/database/src/connection-loss.integration.test.ts`: always "unknown", never success.

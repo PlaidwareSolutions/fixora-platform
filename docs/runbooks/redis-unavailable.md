@@ -40,9 +40,10 @@ was not yet published: every event stays in `platform.outbox_events` in PostgreS
    usual. An event that was published but whose job is gone is sent again from PostgreSQL by the
    worker's redispatch sweep, which runs every minute (FIX-EVT-003B; it closed gap DATA6-1); a
    consumer that already applied it ignores the repeat. The worker logs `event redispatched` for
-   each. An event past the sweep's cutoff is never sent again: it is an open `event-redispatch`
-   record in the job-failures read (`listJobFailures`), handled with `event-redelivery.md`. Only
-   events come back this way: work that existed as a Redis job and nothing else is outside the
+   each. Two kinds are not sent again by themselves; both are open records in the job-failures read
+   (`listJobFailures`), handled with `event-redelivery.md`: an event past the sweep's cutoff
+   (`event-redispatch`), and an event for a consumer that already has an open failure record for it
+   (`event-consumer:<consumer>`). Only events come back this way: work that existed as a Redis job and nothing else is outside the
    sweep. Never insert or edit an outbox or ledger row by hand.
 3. **Redis must be recreated or flushed:** **[owner]** (`postgresql-restore.md`, "Redis: rebuilt,
    never restored"). Redis is never restored from a backup.
