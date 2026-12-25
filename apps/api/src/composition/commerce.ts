@@ -87,26 +87,32 @@ export interface PartiesSources {
 
 /**
  * The request's creator pays (OD-W6-18 A). The contractor company of the work order's own assignment
- * is paid (FD-11), while it is live or once the completed work ended it (G-COM-002-21): OD-COM-004-01
- * lets a payment be created after completion, and completion ends the assignment. Any other end
- * (takeover, cancellation, an unrecorded reason) names nobody, and no other assignment of the request
+ * is paid (FD-11), while it is live or once its work was completed (G-COM-002-21, G-COM-002-22):
+ * OD-COM-004-01 lets a payment be created after completion, and completion ends the assignment. Any
+ * other end (takeover, cancellation, an unrecorded reason) names nobody, and no other assignment of the request
  * is looked at, so a reassigned job never pays the company that did not do this work order.
  */
 export function createPaymentPartiesAdapter(sources: PartiesSources): PaymentPartiesPort {
   return Object.freeze({
-    partiesOfRequest: async (serviceRequestId: string, assignmentId: string) => {
+    partiesOfRequest: async (
+      serviceRequestId: string,
+      assignmentId: string,
+      workCompleted: boolean,
+    ) => {
       const facts = await sources.requestFacts(serviceRequestId);
       if (facts === undefined) return null;
-      const assignment = await sources.assignmentContext(assignmentId);
+      const read = await sources.assignmentContext(assignmentId);
+      const assignment = read?.serviceRequestId === serviceRequestId ? read : undefined;
+      const assignmentStanding = assignmentStandingOf(assignment, workCompleted);
       const affiliation =
-        assignment?.serviceRequestId === serviceRequestId &&
-        isPayable(assignmentStandingOf(assignment))
+        assignment !== undefined && isPayable(assignmentStanding)
           ? await sources.supply.technicianAffiliation(assignment.technicianId)
           : null;
       return Object.freeze({
         serviceRequestId,
         payerUserId: facts.requesterUserId,
         payeeOrganizationId: affiliation?.contractorId ?? null,
+        assignmentStanding,
       });
     },
   });
