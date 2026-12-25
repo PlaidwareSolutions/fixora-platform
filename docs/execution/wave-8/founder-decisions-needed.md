@@ -731,7 +731,14 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **What would close it.** An Operations staff read of the working cases of a subject (a contract change of the Operations domain).
 - **Placeholder (as built).** One command, "Open or find the case": it opens the case or shows the one the server's duplicate refusal names. Nothing is looked up before the person asks.
 
-### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.6)
+### G-OPSW-006-6 An operations agent cannot open the dispatch workbench (lead for the screen, part-owner for the role; raised by the security review of FIX-OPSW-006 Part 3a, 2026-12-25)
+
+- **Gap.** The role `ops_agent` holds the four dispatch keys (migration `0102`; OD-W8-03 B gives it dispatch), but not `work-order.staff-read`, which only `platform_admin` holds (`0056`). The workbench needs three reads and shows nothing when one is refused (plan D-3); its third read, `listWorkOrdersForServiceRequestAsStaff`, asks for that key. Example: an agent opens a request from the list of open problems and sees a refusal instead of the request, although the server would let them assign it. This was so since Part 1. Confirmed by reading the migrations, the route and the read; `dispatch-api.test.ts` proves that one refused read fails the workbench.
+- **Options.** (A) The screen shows what the account may read: when only the work orders are refused for the missing key, the rest is shown and that section says the account cannot see them. Any other failed read still fails the workbench whole. (B) Give `ops_agent` the key `work-order.staff-read`: a change of a role, so it needs a part-owner's yes and a migration, and the key opens more staff reads than this list.
+- **Engineering recommendation.** A. It changes no authority, and the server still refuses what it must, for example a takeover while a visit is under way.
+- **Placeholder (fails closed).** The workbench stays closed to `ops_agent`; an administrator dispatches, or the staff script is used. No role changes here.
+
+### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
 
 - **Question.** All four acceptance boxes of FIX-OPSW-006 ask for a proof on the stubbed API, and that proof exists. Two things are still open: (1) the row's dependency line has `live: FIX-SEC-005`, whose proof on Staging is not done; (2) step 5 of the flow says to record an action as a `ManualAction`, and a takeover done directly on the workbench writes none (G-OPSW-006-5; it is audited). May the row be DONE now?
 - **Reading 1: yes.** The Wave 8 sequence treats a `live:` entry as a condition for staff using real data, not for building. FIX-MGMT-001 has the same entry and is DONE on stubs; its live proof belongs to FIX-SEC-005. G-OPSW-006-5 was decided A: with a case linked, the takeover is done in the case and is a `ManualAction`.

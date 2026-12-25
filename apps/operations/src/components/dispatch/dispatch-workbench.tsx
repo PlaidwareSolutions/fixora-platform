@@ -74,6 +74,14 @@ export function DispatchWorkbenchBody({
           <dt>Version</dt>
           <dd data-testid="request-version">{request.version}</dd>
         </dl>
+        {/* G-OPSW-006-3: no staff read tells these, so the person is told before a takeover */}
+        {request.state === 'ASSIGNED' || request.state === 'SCHEDULED' ? (
+          <p className="hint" data-testid="assignment-not-shown">
+            This screen cannot show which technician has this request, or whether they are already
+            on the way. The recorded reason is the last one saved and can be older than the
+            assignment.
+          </p>
+        ) : null}
       </section>
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>

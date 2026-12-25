@@ -438,9 +438,12 @@ test('the takeover a person decides on (AC-1): a request the list does not hold 
   await page.getByTestId('open-by-id').click();
   await expect(page.getByTestId('request-state')).toHaveText('Scheduled');
   await expect(page.getByTestId('request-version')).toHaveText('4');
+  // what the screen cannot know is said before the takeover (G-OPSW-006-3)
+  await expect(page.getByTestId('assignment-not-shown')).toContainText('can be older');
   await panel(page, 'take-over').getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
   await confirm(page, 'take-over');
   await decided(page, 'taken over');
+  await expect(page.getByTestId('assignment-not-shown')).toHaveCount(0);
   await panel(page, 'assign')
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));

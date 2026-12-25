@@ -248,7 +248,7 @@ FIX-OPSW-006 stays IN PROGRESS: Part 3 (the live proof on Staging, the staff-scr
 
 ## 12. Part 3a: one request by its identifier (plan and record, 2026-12-24)
 
-Base: pull request #757 at `3a155f0b0`. Review tier HIGH (staff authority). Rule R-1 still applies (stubs only).
+Base: pull request #757 at `3a155f0b0`, since then on `main`, which was merged in at `bdb0326b4` on 2026-12-25. Review tier HIGH (staff authority). Rule R-1 still applies (stubs only).
 
 ### 12.1 Why
 
@@ -273,16 +273,18 @@ Acceptance box 1 says every dispatch leg of the staff script can be done from th
 
 ### 12.4 What stays open
 
-G-OPSW-006-3 (no read of a request's assignment, offers or visits), G-OPSW-006-4 (no case lookup by subject), OD-FUL-008-01 (a visit under way), the recorded accessibility pass (FIX-OPSW-015 Part 2) and Part 3. None is an acceptance box of this row.
+G-OPSW-006-3 (no read of a request's assignment, offers or visits), G-OPSW-006-4 (no case lookup by subject), OD-FUL-008-01 (a visit under way), G-OPSW-006-6 (an operations agent cannot open the workbench, because its role lacks the work order read; found by the security review, older than this part), the recorded accessibility pass (FIX-OPSW-015 Part 2) and Part 3. None is an acceptance box of this row.
 
-The reason shown for an assigned request is the last one recorded for sending it to a person, so it can be older than the assignment. The list has the same rule.
+The reason shown for an assigned request is the last one recorded for sending it to a person, so it can be older than the assignment. The list has the same rule. For an assigned or scheduled request the workbench says so, and says that it cannot show the technician or whether they are on the way (G-OPSW-006-3).
 
 ### 12.5 Proof
 
 | Claim | Test |
 | --- | --- |
 | Seven fields only; a request whose technician is active is in no list, the single read gives its state and version, and the takeover accepts that version | Fulfillment `takeover.integration.test.ts` |
-| Every state, the shared mapping with the list, unknown and malformed identifiers | Fulfillment `queries-matrix.integration.test.ts` |
+| The shared mapping with the list; an unknown and a malformed identifier | Fulfillment `takeover.integration.test.ts` |
+| The answer holds no requester, property, case or contact detail | Fulfillment `queries-matrix.integration.test.ts` |
+| A person without the permission gets the same refusal for a real and an unknown request | API `fulfillment-matrix.integration.test.ts` |
 | Staff route: permission, two factors, session age, each role | API `staff-routes.test.ts`, `fulfillment.test.ts`, `fulfillment-matrix.integration.test.ts` |
 | The workbench reads the request and never the list; one failed read fails it whole | Operations `dispatch-api.test.ts`, `source-scan.test.ts` |
 | The takeover a person decides on, from the identifier to the assignment; a closed and an unknown request; a bad identifier | Operations `e2e/specs/dispatch.spec.ts` |
@@ -291,6 +293,10 @@ The reason shown for an assigned request is the last one recorded for sending it
 
 **Broken by hand, each caught by a named test and restored:** an eighth field in the answer; another reason rule; the route without its staff rule; the state and version from the list; actions left on after a failed re-read; no re-read after a refusal that says the state changed.
 
-### 12.6 Status and the question for the part-owner
+### 12.6 Security review (2026-12-25)
+
+The `/security-review` skill ran on the exact head `fd81bb63aa8332ab16324a9daca66495b9b26537` (39 files), by reading the code only. No HIGH, MEDIUM or LOW finding. One observation, older than this part: G-OPSW-006-6. After that head came the merge of `main`, and from the independent review: a hint on the workbench for an assigned or scheduled request, one more API access test, and corrections of this record. The skill has not read those.
+
+### 12.7 Status and the question for the part-owner
 
 FIX-OPSW-006 stays IN PROGRESS. OD-OPSW-006-01 in the Wave 8 register asks whether it may be DONE before the live proof, with both readings and the engineering recommendation. Nothing in this part decides it.

@@ -868,6 +868,22 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     expect(mismatches).toEqual([]);
   });
 
+  test('the staff read of one request tells nobody else whether a request exists (FIX-OPSW-006)', async () => {
+    const row = rowOf('getDispatchRequest');
+    const real = await seed(row.seed);
+    const unknown = { ...real, requestId: randomUUID() };
+    const mismatches: string[] = [];
+    for (const kind of KINDS.filter((k) => !row.allow.who.includes(k))) {
+      const wanted = denial(row, kind);
+      const got = await call(row, unknown, kind);
+      if (got.status !== wanted.status || got.code !== wanted.code)
+        mismatches.push(`${kind}: ${String(got.status)} ${String(got.code)}`);
+    }
+    expect(mismatches).toEqual([]);
+    const staff = await call(row, unknown, 'staff');
+    expect([staff.status, staff.code]).toEqual([404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND']);
+  });
+
   test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {
     const staffTech = await world.staffUser();
     const ownRow = randomUUID();
