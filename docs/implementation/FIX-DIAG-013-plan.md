@@ -132,3 +132,11 @@ Run on 2026-12-25 on one machine, with `main` as of #859 joined:
 - 21 rules broken by hand, one at a time, each failing a named test. One was missed at first (a second charge for the same read not counted); a test was added, and it is now caught.
 - The first full run found three problems, fixed or explained: a test expected a constraint name without digits; the memory test compared two readings that differ by chance with one tiny photo, and now only shows that the measurement still works; and `least-privilege.integration.test.ts` needs a PostgreSQL that accepts local logins without a password, as CI's does. It failed the same way on another branch, and passes with that setting.
 - Not proven: a real provider, key, label or photo; memory in the deployed service; a first rollout, which nothing can approve yet (OD-DIAG-011-01).
+
+Run again on 2026-12-25 before the last review, with `main` as of #870 joined:
+
+- **Migration 0156, provisional.** 0155 belongs to #823, which merges first. Until then the migration check refuses this branch by itself (`MIGRATION_VERSION_GAP`), so the suites ran in a local tree with that branch joined, which was never pushed.
+- In that tree, all passed: every unit suite of the repository; on PostgreSQL and Redis `platform/database` 89, retention 11, Diagnosis & AI 239, the AI worker 78 (18 skipped: they need FFmpeg) and the whole `fixora-api` suite 2,001; and lint, types, architecture, workspace tests, format, contracts, events, secrets, conflicts and the migration check.
+- The worker's suite, 189, found one miss: its start-up test lists every deferred retention class and did not name `diagnosis-label-read-call`. Fixed; that file was then run again by itself, and passes.
+- The month's lock removed by hand: the test of two reads and money for one fails, with two calls recorded.
+- The deadline test has 7.5 seconds of room for the other checks instead of 1.8, passes with 4.5 seconds added to one of them, and now also shows that the deadline ended the request, not the reader's own limit. It fails when that limit ends first, and when the deadline keeps its own error, which the client would repeat.
