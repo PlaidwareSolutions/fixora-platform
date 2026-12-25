@@ -20,6 +20,14 @@ export const PARK_EVENT_SQL =
 export const RETRY_PARKED_SQL =
   'UPDATE platform.outbox_events SET parked_at = NULL, next_attempt_at = NULL, attempt_count = 0, last_error = NULL WHERE id = $1 AND published_at IS NULL AND parked_at IS NOT NULL';
 
+/** G-PROD-006-2: the row a restart decides on, locked so that two restarts take turns. */
+export const READ_PARKED_FOR_RESTART_SQL =
+  'SELECT recorded_at, published_at, parked_at, attempt_count, last_error FROM platform.outbox_events WHERE id = $1 FOR UPDATE';
+
+/** G-PROD-006-2: any failure record of the event's dispatch, open or resolved. */
+export const WAS_EVER_PARKED_SQL =
+  'SELECT 1 FROM platform.job_failures WHERE job_type = $1 AND job_id = $2';
+
 export const READ_DISPATCH_FAILURES_SQL =
   'SELECT id, event_type, attempt_count, last_error, next_attempt_at, parked_at, recorded_at, correlation_id FROM platform.outbox_events WHERE published_at IS NULL AND attempt_count > 0 ORDER BY recorded_at, id LIMIT $1';
 

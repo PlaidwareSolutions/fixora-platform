@@ -51,6 +51,11 @@ export {
   EVENT_REDELIVERY_PENDING,
   EVENT_REDELIVERY_REQUEST_INVALID,
   EVENT_REDELIVERY_UNREADABLE,
+  EVENT_RESTART_ERRORS,
+  EVENT_RESTART_EVENT_NOT_FOUND,
+  EVENT_RESTART_EXPIRED,
+  EVENT_RESTART_NOT_PARKED,
+  EVENT_RESTART_REQUEST_INVALID,
   OUTBOX_PUBLISH_TIMEOUT,
 } from './errors.js';
 export {
@@ -96,6 +101,9 @@ export type {
   PendingRedeliveriesPosition,
   PublishedEvent,
 } from './redelivery.js';
+// G-PROD-006-2: the operator's restart of one parked event
+export { restartParkedEvent } from './restart.js';
+export type { ParkedEventRestartInput, ParkedEventRestartResult } from './restart.js';
 // FIX-INT-004 D-6: the replay read of recorded events (reference, type, instant and market only)
 export {
   RECORDED_EVENT_TYPES_LIMIT,

@@ -27,6 +27,8 @@ const consumer = (name: string, eventType = TYPE, versions: number[] = [1]) =>
 interface RowSpec {
   readonly n: number;
   readonly ageMs?: number;
+  /** How long ago it was recorded, when that is not when it was published (a restarted event). */
+  readonly recordedAgeMs?: number;
   readonly type?: string;
   readonly version?: number;
 }
@@ -45,7 +47,7 @@ function script(rows: readonly RowSpec[], markers: string[] = [], openFailures: 
     payload_json: { secret: 'payload-value' },
     metadata_json: {},
     occurred_at: NOW,
-    recorded_at: new Date(NOW.getTime() - (r.ageMs ?? 60_000)),
+    recorded_at: new Date(NOW.getTime() - (r.recordedAgeMs ?? r.ageMs ?? 60_000)),
     correlation_id: `corr-${String(r.n)}`,
     causation_id: null,
     market_id: null,
@@ -220,6 +222,20 @@ describe('the detection rule', () => {
     expect(pub.asked).toEqual([idOf(5)]);
     expect(pub.sent).toEqual([idOf(5)]);
     expect(result.summary).toMatchObject({ scanned: 5, settled: 4, redispatched: 1 });
+  });
+
+  test('G-PROD-006-2: a row published late (parked, then restarted) is judged by when it was recorded, so an expired marker never brings a second delivery', async () => {
+    const db = script([
+      { n: 1, ageMs: 60_000, recordedAgeMs: MAX_AGE + 1 },
+      { n: 2, ageMs: 60_000, recordedAgeMs: MAX_AGE - 1 },
+    ]);
+    const pub = publisherFake();
+    const { job, context } = build(db, pub);
+    await job.run(context);
+    expect(pub.sent).toEqual([idOf(2)]);
+    expect(db.recorded.map((r) => [r.jobType, r.jobId, r.code])).toEqual([
+      ['event-redispatch', idOf(1), 'EVENT_REDISPATCH_EXPIRED'],
+    ]);
   });
 
   test('only the consumers still owed are named: one has a marker, the other does not', async () => {

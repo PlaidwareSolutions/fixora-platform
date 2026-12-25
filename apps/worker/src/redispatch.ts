@@ -17,6 +17,7 @@ import {
   readOpenJobFailureKeys,
   readWatchedEvents,
   recordJobFailure,
+  redeliveryAnchor,
   settleRedispatch,
 } from '@fixora/platform-outbox';
 import {
@@ -147,6 +148,13 @@ export function isKeptOut(
   );
 }
 
+/**
+ * The earliest an event can have been applied: a parked event that an operator restarted is published
+ * long after it was recorded, but a publish that timed out may have arrived before (G-PROD-006-2).
+ */
+const anchorOf = (event: WatchedEvent): number =>
+  redeliveryAnchor(new Date(event.envelope.recorded_at), event.publishedAt).getTime();
+
 const pair = (consumer: string, eventId: string): string => `${consumer}|${eventId}`;
 
 export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob {
@@ -245,7 +253,7 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
         for (const event of page) {
           const owed = owedBy(event);
           if (owed.length === 0) settle.push(event.envelope.event_id);
-          else if (event.publishedAt.getTime() < expiryBefore) toRecord.push({ event, owed });
+          else if (anchorOf(event) < expiryBefore) toRecord.push({ event, owed });
           else candidates.push({ event, owed });
         }
         // PostgreSQL decisions first, in one transaction: settle the finished rows and record the
