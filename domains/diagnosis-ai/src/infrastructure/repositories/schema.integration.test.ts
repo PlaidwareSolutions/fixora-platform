@@ -100,6 +100,8 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
         'ai_rollouts',
         // FIX-DIAG-012: the AI provider cost record
         'ai_provider_calls',
+        // FIX-DIAG-013: the label reads about to be sent
+        'label_read_calls',
       ].sort(),
     );
   });
