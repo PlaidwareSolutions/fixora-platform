@@ -494,3 +494,28 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 | R-7 | The sweep is down for more than 30 days | A settlement still owed is then not made from the report. The sweep records it as awaiting a person (`NO_RECEIPT`) and counts it in a warning; an item opens only for a report whose payment is not known. A call whose answer was lost already has its own item, and a person's `READ` asks the provider. Accepted as a limit: 30 days without the sweep is an outage |
 
 **Proof of R-5.** `payments-webhook-commerce.integration.test.ts`, "a dispute still waiting for its charge": a real receipt, the item after a day, the receipt deleted by the real retention operation, a late resend, and still one open item. It fails on `main` alone and passed on 2026-12-24 on a trial merge with the G-COM-004-9 branch at `481f78c25`. Broken by hand there, both caught: a person told only after 40 days, and nobody told. The late capture is proven in `dispute-facts.integration.test.ts` ("a dispute whose receipt is gone is never applied").
+
+## P2-9. One port suite for both providers, and the stored ask (2026-12-25; tests and documents only)
+
+**Gap closed.** P2-3 item 1 promised one port suite that the fake and the adapter both pass. It did not exist: each had its own tests. No production code changes here.
+
+| # | What | Where |
+| --- | --- | --- |
+| S-1 | The suite. For every method: each good answer the method can give, and the four failures. It checks that the port's own validators accept the answer, that a success states the amount asked for, that a failure carries the provider's and the method's name, and that a call that may change something is sent once, under Fixora's operation id. It names no vendor | `platform/payments/src/port-suite.ts` (test-only, exported from `@fixora/platform-payments/testing`) |
+| S-2 | The fake passes it. Four more tests show that the suite refuses a provider with an extra method, a missing method, a wrong amount, a failure told as a success, or a call sent twice | `platform/payments/src/port-suite.test.ts` |
+| S-3 | The Stripe adapter passes it over fixtures, through the real SDK client, without network | `platform/payments-stripe/src/port-suite.test.ts` |
+| S-4 | The stored ask (acceptance item 10). For hold, raise, charge, refund and payout, on a real PostgreSQL: the amount asked for is recorded before anything is sent; it stays when the answer is lost; when the provider states another amount, both are kept and the fact carries the ask | `platform/payments/src/calls.integration.test.ts` |
+
+**The check against the ask** is Commerce's and was already proven: `commands.integration.test.ts`, "the provider answering another amount than the asked one is refused and reaches a person".
+
+**A wrong amount, and the two searches (2026-12-25, after the review of #872).**
+
+- `OTHER_AMOUNT`, for each of the five money calls and both status reads: the provider states another amount than the one asked for, and the port must state the provider's. Before this, a provider's side that repeated the ask passed the suite, and the check against the ask could never see a wrong amount.
+- `FOUND`, `SEVERAL` and `NOT_FOUND`, for `findCustomerReferences` and `findPayees` (G-COM-002-9, #827): the records that carry the operation id, all of them, and never the record of another call listed next to them. More than one page, and a list that does not end, stay in the adapter's own tests: only the adapter knows pages.
+
+**A new port method needs its cases.** The suite's table is keyed by the port's methods, so a method without cases does not compile, and the first case also fails at run time. The table of S-4 is keyed by the operations that move money. The release of a hold (G-COM-004-1, #862) adds `releaseAuthorization` and so must extend the suite and the adapter's replies.
+
+**Not proven by this:**
+
+- A run against Stripe's test mode. The fixtures are written from Stripe's published object shapes (P2-3 item 1), so the suite shows that the adapter reads those shapes, not that Stripe sends them. Acceptance item 4 stays open until that run is recorded (P2-O1).
+- A status read by Fixora's operation id. The suite reads by the provider's reference only; the adapter's own tests cover the other form.
