@@ -841,7 +841,7 @@ test('who closed a dispute item cannot send the payout: the button is there, and
   await expect(page.locator(`[data-item="${itemId(1)}"]`)).toContainText('Closed by you');
   await giveReason(page, 'payout-release');
   await confirm(page, 'payout-release');
-  await expect(refusal(page)).toContainText('Another staff member must send this payout');
+  await expect(refusal(page)).toContainText('Another staff member must do this');
   await expect(review(page, 'payout-release')).toBeEnabled();
   expect(ps.payout(1).state).toBe('HOLD');
   expect(await kept(page)).toBeNull();

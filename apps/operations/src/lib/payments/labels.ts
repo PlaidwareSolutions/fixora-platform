@@ -1,5 +1,6 @@
 import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
+import { isNoAmount } from './money';
 import type { PaymentState, PayoutState } from './offer';
 
 /** Plain labels for Commerce's closed values (FIX-OPSW-008). Functional text, not for release. */
@@ -95,10 +96,22 @@ export interface ItemKindText {
   readonly before: string;
   /** About a dispute, or possibly so: closing it can let the payout be sent (the runbook). */
   readonly dispute: boolean;
+  /** Said instead of `before` when the item shows no difference, where that changes the meaning. */
+  readonly beforeAtZero?: string;
 }
 
-const kind = (label: string, before: string, dispute = false): ItemKindText =>
-  Object.freeze({ label, before, dispute });
+const kind = (
+  label: string,
+  before: string,
+  dispute = false,
+  beforeAtZero?: string,
+): ItemKindText =>
+  Object.freeze({
+    label,
+    before,
+    dispute,
+    ...(beforeAtZero === undefined ? {} : { beforeAtZero }),
+  });
 
 const LOOKED =
   'Close it only when you have looked at the payment at the provider and know what happened.';
@@ -131,7 +144,10 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
-    'Closing it does not create the payout. Tell the commerce lead first.',
+    'The provider shows another amount, or the card fee is larger than the company’s share. Fixora does not try again, and closing it does not create the payout. Tell the commerce lead first.',
+    false,
+    // the page cannot tell a fee not read yet from a fee exactly as large as the share (G-COM-005-9)
+    'Never pay the company outside Fixora because of this item: it could be paid twice. Leave it open until this page shows a payout. Fixora usually could not read the card fee yet, and then it keeps trying by itself. If the fee is exactly as large as the company’s share, it has stopped, and this page cannot tell the two apart. If no payout appears after some days, look at the fee at the provider and tell the commerce lead.',
   ),
   DISPUTE_OPENED: kind(
     'The customer’s bank opened a dispute',
@@ -163,6 +179,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
 export const itemKind = (code: string): ItemKindText =>
   (Object.hasOwn(ITEM_KIND, code) ? ITEM_KIND[code] : undefined) ??
   kind(`Another kind of item (${code})`, LOOKED, true);
+
+/** What to do or check before this item is closed. */
+export const beforeClosing = (item: { readonly kind: string; readonly difference: unknown }) => {
+  const text = itemKind(item.kind);
+  return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
+};
 
 export const DISPUTE_CLOSE_EFFECT =
   'Closing an item about a dispute can let the payout be sent, even when the dispute is real. The server then does not let you send that payout yourself: another staff member must.';

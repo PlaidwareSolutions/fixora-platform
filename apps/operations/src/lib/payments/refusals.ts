@@ -235,8 +235,8 @@ const BY_DETAIL: Readonly<
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
-        'Another staff member must send this payout',
-        'You closed an item about a dispute of this payment, so the server does not let you send its payout. Ask a staff member who closed none of its dispute items. Nothing was sent.',
+        'Another staff member must do this',
+        'You closed an item of this payment about a dispute, or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who closed no such item. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',

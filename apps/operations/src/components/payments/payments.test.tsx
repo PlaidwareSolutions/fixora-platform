@@ -361,14 +361,19 @@ describe('the lists and the notice', () => {
     const markup = show(() => (
       <ItemTable
         data={{
-          items: [row, { ...row, id: READ_ID, kind: 'NEW', payment_id: null, payout_id: null }],
+          items: [
+            row,
+            { ...row, id: READ_ID, kind: 'UNMATCHED_CAPTURE', payment_id: null, payout_id: null },
+            { ...row, id: PAYMENT_ID, kind: 'NEW' },
+          ],
           truncated: true,
         }}
       />
     ));
     expect(markup).toContain(`href="/ops/payments/${PAYMENT_ID}"`);
     expect(markup).toContain(`href="/ops/payments/payouts/${PAYOUT_ID}"`);
-    expect(markup).toContain('Tied to no payment');
+    expect(markup).toContain('A charge was reported that matches no payment');
+    expect(markup.match(/Tied to no payment/g)).toHaveLength(1);
     expect(markup).toContain('Another kind of item (NEW)');
     expect(markup).toContain('data-testid="open-items-truncated"');
   });

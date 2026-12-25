@@ -589,7 +589,13 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 
 ### OD-COM-002-05 May the person who closed a refund or charge conflict then refund or charge again alone (beside OD-COM-002-04)
 
-**Decided for testing 2026-12-24: option B.** The engineering lead took the recommended option under a part-owner's standing instruction of 2026-12-24; the part-owner did not answer this question separately. Test money only: to be decided again before real money. **Not built.**
+**Decided for testing 2026-12-24: option B.** The engineering lead took the recommended option under a part-owner's standing instruction of 2026-12-24; the part-owner did not answer this question separately. Test money only: to be decided again before real money.
+
+**Built for charges 2026-12-24, and stricter than option B's wording.** Lead-adopted under the same standing instruction, not a separate answer.
+
+- **After a conflict nobody may charge again,** not another staff member either. When two answers about a charge disagreed, one of them may be right that the customer paid, and no second person can rule that out in Fixora. How to record what happened is missing: G-COM-005-12.
+- **After any other alert that a charge was in doubt,** for example an unclear answer, whoever closed it may not charge again; another staff member may, once the provider's own answer is a decline. The plain "declined" alert does not count.
+- For refunds the rule is in the pull request for a declined refund (`RetryDeclinedRefund`).
 
 - **Question.** Stripe's answer to a refund contradicts a report about it, so a staff member checks and closes the item. May the same person then send the refund again?
 - **Why.** If that person is wrong, the customer is refunded twice, or charged twice.
@@ -1006,7 +1012,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 **Two gaps of rule E that block live keys (added 2026-12-24, review of #794).**
 
 - **A fee that is never readable leaves the contractor unpaid.** Fixora reads it for good, and no staff command sets the payout up or settles the case. **Remedy:** a staff step for it, by a dated amendment. Owner: the lead.
-- **The payment screen must tell staff what to do.** For an open `PAYOUT_NOT_CREATED` item with difference zero it must say: "Fixora keeps trying. Do not pay outside Fixora. Leave this open." Today only the runbook says it, and a contractor paid outside Fixora could be paid a second time. **One exception for the builder:** when the fee is exactly as large as the share, the item shows zero too, but Fixora has recorded the fee and does not try again. The screen must not say "keeps trying" there. Owner: the lead; for the staff payment screen.
+- **The payment screen must tell staff what to do.** For an open `PAYOUT_NOT_CREATED` item with difference zero it must say: "Fixora keeps trying. Do not pay outside Fixora. Leave this open." Today only the runbook says it, and a contractor paid outside Fixora could be paid a second time. **One exception for the builder:** when the fee is exactly as large as the share, the item shows zero too, but Fixora has recorded the fee and does not try again. The screen must not say "keeps trying" there. Owner: the lead; for the staff payment screen. **Built with the payment workbench (FIX-OPSW-008, on its branch).** The page does not know the card fee, so at zero it says both: Fixora usually keeps trying, and it has stopped when the fee is exactly as large as the share. Beside a difference it says that Fixora does not try again.
 
 **LOW (same review): many new captures at once.** Each run reads at most 100 captures that have no item yet, oldest first. If more than 100 of them have a fee that cannot be read in their first 24 hours, newer captures wait until the older ones get an item. Nothing is lost; those payouts are set up later. Owner: the lead.
 

@@ -38,21 +38,21 @@ const isProvenDecline = (
 ): boolean =>
   intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1;
 
-/** Whether an answer of one of these attempts disagreed with its record, now or before (PC-9). */
-async function hasConflictingAnswer(
+/** The items about one of these attempts: the one it names, and those recorded for it later. */
+async function itemsAbout(
   runtime: CommerceRuntime,
   tx: Transaction,
   attempts: readonly ProviderCallIntent[],
   items: readonly ReconciliationItem[],
-): Promise<boolean> {
+): Promise<readonly ReconciliationItem[]> {
+  const about: ReconciliationItem[] = [];
   for (const item of items) {
-    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
-    const about =
+    const operationId =
       attempts.find((a) => a.reconciliationItemId === item.id)?.operationId ??
       (await runtime.reconciliation.operationOfItem(tx, item.id));
-    if (attempts.some((a) => a.operationId === about)) return true;
+    if (attempts.some((a) => a.operationId === operationId)) about.push(item);
   }
-  return false;
+  return about;
 }
 
 /** The standing of `attempts`, the payment's capture asks without the one being sent. */
@@ -62,6 +62,8 @@ export async function readCaptureStanding(
   payment: Payment,
   authorizations: readonly PaymentAuthorization[],
   attempts: readonly ProviderCallIntent[],
+  /** The person who asks; none when the claim checks again. */
+  userId?: string,
 ): Promise<CaptureStanding> {
   let everyDeclineProven = attempts.length > 0;
   for (const attempt of attempts) {
@@ -69,6 +71,7 @@ export async function readCaptureStanding(
     if (!isProvenDecline(attempt, call)) everyDeclineProven = false;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const about = await itemsAbout(runtime, tx, attempts, items);
   const chargeReported =
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
@@ -77,10 +80,17 @@ export async function readCaptureStanding(
       holdReferences: authorizations.flatMap((a) =>
         a.providerReference === null ? [] : [a.providerReference],
       ),
-    })) || (await hasConflictingAnswer(runtime, tx, attempts, items));
+    })) ||
+    // an answer of an attempt disagreed with its record, now or before (PC-9)
+    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT');
   return Object.freeze({
     everyDeclineProven,
     chargeReported,
     otherItemOpen: items.some((i) => i.status === 'OPEN' && i.kind !== 'PROVIDER_DECLINED'),
+    // OD-COM-002-05: whoever judged a doubt about a charge does not also charge again. The declined
+    // item itself raises none: its answer is proven, and the retry closes it
+    doubtClosedByActor:
+      userId !== undefined &&
+      about.some((i) => i.kind !== 'PROVIDER_DECLINED' && i.resolvedByUserId === userId),
   });
 }
