@@ -698,7 +698,12 @@ describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', 
     async (_call, run) => {
       const p = ports([{ status: 429, body: lockTimeout, requestId: null }]);
       expect(await failureCode(run(p))).toBe('PROVIDER_UNAVAILABLE');
-      // the exception is that code with that status only
+      // the exception is that code with that status only: another 429 without an id stays unclear
+      const uncoded = { type: 'invalid_request_error', message: 'fixture message' };
+      for (const body of [{ error: uncoded }, { error: { ...uncoded, code: 'rate_limit' } }]) {
+        const plain = ports([{ status: 429, body, requestId: null }]);
+        expect(await failureCode(run(plain))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      }
       for (const status of [400, 403, 409, 500]) {
         const other = ports([{ status, body: lockTimeout, requestId: null }]);
         expect([status, await failureCode(run(other))]).toEqual([
