@@ -542,3 +542,27 @@ At the chosen provider no webhook reports a declined capture (`verifier.ts` maps
 Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
 
 **Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.
+
+## A refund that was paid although its request was closed (G-COM-005-13, 2026-12-24, its own pull request)
+
+**The case.** Staff refund $50. Stripe declines, so Fixora closes the request and a person gets an item. Later Stripe's own record shows the $50 as paid. Before this change nothing could record it: the refund stayed `REQUESTED` for good.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| C-1 | `ReconcilePayment` serves it, with the same route, permission and actions as every other lost answer | A new command and route |
+| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0152, provisional), append only | Changing the call's row: it keeps the provider's first answer |
+| C-3 | `CONFIRM` names the read; the newest one counts | Confirming "whatever is latest": a colleague's newer read would be confirmed unseen |
+| C-4 | The request keeps `RECONCILIATION`; the completed refund itself says that the step is recorded (`isStepRecorded`), so later news is compared, not applied | Reopening a request: its resolution is written once |
+| C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
+| C-6 | The confirmation closes every open item about the request | Leaving an alert open that the confirmation answered |
+| C-7 | A finding "not paid" cannot be confirmed: there is nothing to record | A new state for it; that is the declined-refund rule |
+
+**Acceptance mapped to tests.**
+
+- `closed-refund.integration.test.ts` (Commerce): the read moves nothing; the confirmation records and publishes once; the binding to account, payment, amount and currency; everything that does not count; each change between the read and the confirmation; who may confirm; late reports in both directions; two confirmations at once; a confirmation and a contrary report at once.
+- `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
+- `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
+
+**Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
+
+**With the declined-refund change** (sending a declined refund again), a refund marked `FAILED` must count again before it is recorded as paid. Whichever of the two is merged second adds that and its test.

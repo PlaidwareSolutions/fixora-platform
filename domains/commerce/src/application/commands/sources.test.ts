@@ -30,7 +30,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // (the payments package's own transaction) are held to the same rule
 // G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',

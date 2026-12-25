@@ -599,12 +599,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           'operation_id',
           'action',
           'reason',
+          'provider_read_id',
         ]);
         const result = await commands.reconcilePayment(transactionOf(request), {
           ...onPayment(request),
           operationId: body.operation_id,
           action: body.action,
           reason: body.reason,
+          ...(body.provider_read_id === undefined ? {} : { providerReadId: body.provider_read_id }),
         });
         afterCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);

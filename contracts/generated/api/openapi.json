@@ -640,7 +640,7 @@
       "post": {
         "operationId": "reconcilePayment",
         "summary": "Reconcile a payment call (staff)",
-        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
+        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too (G-COM-005-13; ADR-0019 PC-5, second amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -56280,7 +56280,7 @@
         }
       },
       "ReconcilePaymentRequest": {
-        "description": "A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit.",
+        "description": "A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-005-13).",
         "type": "object",
         "required": [
           "expected_version",
@@ -56309,6 +56309,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "provider_read_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -57424,6 +57428,7 @@
                 "resolution",
                 "resolved_at",
                 "reconciliation_item_id",
+                "provider_read",
                 "provider_answer"
               ],
               "additionalProperties": false,
@@ -57476,6 +57481,37 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "provider_read": {
+                  "description": "What the latest staff-asked read of a refund whose request was closed found (G-COM-005-13); null when none was made. It is not a result until a person confirms it by its id.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "id",
+                    "found",
+                    "read_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "found": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCEEDED",
+                        "DECLINED",
+                        "NOTHING"
+                      ]
+                    },
+                    "read_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
                 },
                 "provider_answer": {
                   "$ref": "#/components/schemas/ProviderAnswer"

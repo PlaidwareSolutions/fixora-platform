@@ -986,6 +986,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'platform.payment_payout_reads',
         'What the payment provider showed when a staff member asked about a payout it never reported on (ADR-0019 PC-5, amendment 2026-12-24; G-COM-002-10).',
       ],
+      [
+        'payment-closed-call-read',
+        'platform.payment_closed_call_reads',
+        'What the payment provider showed when a staff member asked about a refund whose request was closed without a result (ADR-0019 PC-5, second amendment 2026-12-24; G-COM-005-13).',
+      ],
     ] as const
   ).map(([id, table, description]) =>
     Object.freeze({

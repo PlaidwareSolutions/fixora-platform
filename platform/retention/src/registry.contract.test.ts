@@ -606,6 +606,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_payout_reads',
         'CONFIDENTIAL',
       ],
+      [
+        'payment-closed-call-read',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_reads',
+        'CONFIDENTIAL',
+      ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
       [
         'event-redelivery-request',

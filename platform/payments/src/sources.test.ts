@@ -145,7 +145,7 @@ const callersOf = (pattern: RegExp): string[] =>
 const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
 const REGISTER = /\bregisterPaymentProviders\b/;
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readPayeeStatus|readPaymentCall|rejoinPaymentFact|readPaymentCallStanding|isPaymentCallInLease|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|latestSilentPayoutRead)\b/;
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readPayeeStatus|readPaymentCall|rejoinPaymentFact|readPaymentCallStanding|isPaymentCallInLease|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|latestSilentPayoutRead|readClosedCall|latestClosedCallRead)\b/;
 const STEPS =
   /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
 const VERIFY = /\bverifyDelivery\b/;
