@@ -558,7 +558,7 @@ Tier HIGH. Test money only. No migration, state, event or permission. Rule: `doc
 | S-3 | A charge reported for a rejected attempt opens its own item (R-12 widened) | Keeping it silently under the rejection |
 | S-4 | `PAYMENT_CAPTURE_FAILED` is published for the first **declined** attempt, also when a rejected one came before it | "The first attempt": a decline after a rejection would never be announced |
 | S-5 | The last open item about a request whose payment or refund still waits cannot be closed (`REQUEST_STUCK`): made for another amount; a rejected charge; a charge sent more than once and then declined or rejected | Every item of the request: a second alert, or a doubt, could then never be settled |
-| S-6 | A declined charge sent once and a declined refund are left alone: a command goes on from there | Holding every item of a waiting payment |
+| S-6 | A declined charge sent once and a refund that was refused are left alone. A new refund can be asked for. The entry for a refund rejected for another reason (G-COM-005-17) needs a way out, not only an alert that stays: an open alert would stop another declined refund of the payment from being sent again | Holding every item of a waiting payment |
 
 **Tests, and each rule broken by hand once** (`capture-retry.integration` unless named otherwise):
 
@@ -574,6 +574,6 @@ Tier HIGH. Test money only. No migration, state, event or permission. Rule: `doc
 
 The first breaking found two gaps (the answer's amount under an older alert, the payment's state); "also under an older alert ..." and "once the payment has moved on ..." were added for them.
 
-**Part 1 of 2.** A hold of another amount is only kept in sight by this change, not solved: box 4 stays open. Part 2 is a pull request of its own, on the reads that G-COM-005-13 keeps: Fixora reads at the provider that the wrong hold is gone, a named staff member confirms that read with a reason, the payment ends, and the homeowner may enter a card again. It needs an amendment to ADR-0019 PC-5.
+**Part 1 of 2.** A hold of another amount is only kept in sight by this change, not solved: box 4 stays open. This is register entry G-COM-005-15, which comes with the completion evidence (#781), like -16 and -17. Part 2 is a pull request of its own, on the reads that G-COM-005-13 keeps: Fixora reads at the provider that the wrong hold is gone, a named staff member confirms that read with a reason, the payment ends, and the homeowner may enter a card again. It needs an amendment to ADR-0019 PC-5.
 
-**Limits.** A rejected charge can no longer be tried once its hold is 7 days old; its item then stays open (G-COM-005-14 covers a hold that is gone). Items closed before this change are not opened again. A raise of another amount is not covered. No command ends a charge or refund of another amount (G-COM-005-15). The button for `retryDeclinedCapture` on the Operations page is a pull request of its own (FIX-OPSW-008).
+**Limits.** A rejected charge can no longer be tried once its hold is 7 days old; its item then stays open (G-COM-005-14 covers a hold that is gone). Items closed before this change are not opened again. A raise of another amount is not covered. No command ends a charge or refund of another amount (G-COM-005-16). The button for `retryDeclinedCapture` on the Operations page is a pull request of its own (FIX-OPSW-008).
