@@ -1097,6 +1097,8 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 **Now (fails closed):** in cases 2 and 3 less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
 
+**Case 2 built 2026-12-24 (its own pull request; test money only):** staff ask for the provider's record of the refund, and one staff member confirms it by name (ADR-0019 PC-5, second amendment). A refund that was replaced meanwhile counts again as soon as the record shows it as paid, and the new one is not sent. Case 3 has a pull request of its own.
+
 ### G-COM-005-14 A payment whose hold was cancelled at the provider waits for its charge for good (lead item; split from G-COM-005-12, 2026-12-24). **Blocks live keys.**
 
 When staff ask about a charge and the provider shows the hold as cancelled, nothing was charged and nothing can be charged on it any more. Fixora keeps that finding and shows it, but no state or command records it. **Placeholder (fails closed):** the payment stays `CAPTURE_PENDING`, its item stays open, another try is refused by the provider and goes to a person, and no payout exists. **Remedy to decide:** a state for a payment whose hold ended before the charge, and what follows (a new hold with the homeowner present, or a person). It belongs with G-COM-006-1, a hold that lapses. **Deadline:** before live keys. Owner: the lead.

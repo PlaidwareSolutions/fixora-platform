@@ -575,7 +575,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | # | Decision | Rejected |
 | --- | --- | --- |
 | C-1 | `ReconcilePayment` serves it, with the same route, permission and actions as every other lost answer | A new command and route |
-| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0152, provisional), append only | Changing the call's row: it keeps the provider's first answer |
+| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0155), append only | Changing the call's row: it keeps the provider's first answer |
 | C-3 | `CONFIRM` names the read; the newest one counts | Confirming "whatever is latest": a colleague's newer read would be confirmed unseen |
 | C-4 | The request keeps `RECONCILIATION`; the completed refund itself says that the step is recorded (`isStepRecorded`), so later news is compared, not applied | Reopening a request: its resolution is written once |
 | C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
@@ -594,7 +594,12 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 
 **Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
 
-**With the declined-refund change** (sending a declined refund again), a refund marked `FAILED` must count again before it is recorded as paid. Whichever of the two is merged second adds that and its test.
+**With the declined-refund change** (sending a declined refund again):
+
+- A refund whose record shows it as paid is not sent again (`REFUND_REPORTED_PAID`), when staff ask and in the claim, also if a later read finds nothing.
+- If it was replaced already, the read makes it count again (`FAILED` to `REQUESTED`) in the transaction that opens its alert. The new refund is then not sent. If that one was paid too, both are recorded, because both were paid.
+
+**With the kept answers** (G-COM-002-13): a call's own late "succeeded" that was saved and not compared is compared by the next sweep with the refund a person recorded. One that agrees opens nothing; another refund reaches a person once.
 
 ## A charge that worked although its attempt reads declined or unknown (G-COM-005-12, 2026-12-24, its own pull request, on the refund part above)
 
