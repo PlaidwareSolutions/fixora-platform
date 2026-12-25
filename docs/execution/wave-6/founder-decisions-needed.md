@@ -1170,6 +1170,10 @@ Not a founder decision yet. The Contractor App Specification section 17 asks tha
 
 Not a founder decision. The specification asks that "download/export actions should be logged where appropriate" (section 17). **Now:** the CSV is built in the browser from the current answer; the client reports `payout_report_exported` (name only) and the server's read is not audited (no partner read is). **Remedy, if the lead wants a server record:** an audit row per `listContractorPayouts` read (the FIX-PLAT-009 staff-read pattern), or a server export route that audits; neither changes what the company sees. Owner: the lead.
 
+### G-HO-013-1 No homeowner screen raises the card hold after extra work is approved (lead item; raised 2026-12-25 by the FIX-VS-007 plan, P-2; first noted as H-5 of the FIX-HO-013 plan)
+
+Not a founder decision: OD-W6-03 already says that the hold rises on approved extra work. **Now:** `AdjustAuthorization` has a route, only the payer may call it, and the homeowner application never sends it; its source scan forbids it. **Effect (fails closed):** after an approved change the hold keeps the earlier price, the charge for the new price is refused, and a person has to help. **Remedy:** the homeowner raises the hold on a screen, under FIX-HO-013. It is being built as H-5 of that plan (#868). Needed for FIX-VS-007 Part 2 (box 2, the scope change in the browser). An approved price equal to or below the hold stays OD-COM-003-02. Owner: the lead.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W2-06 (no estimate figures).** Stands for the AI estimate under every option; OD-W6-04 option A would show technician-confirmed prices only.
