@@ -367,6 +367,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce.claim-opened',
         'commerce.claim-closed',
         'commerce.eligibility-block-created',
+        // G-COM-004-1 step 3: the hold of a cancelled job
+        'commerce.work-order-cancelled',
         // G-COM-DEL-1 (reporting half): the Commerce held report of the ADR-0017 run
         'commerce.erasure-held-report',
         // FIX-RISK-011 D-6: the three Trust & Risk payment consumers (record only, OD-W6-22)

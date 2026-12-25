@@ -24,6 +24,7 @@ import {
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
+import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
 import {
   ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   createEngagementWorkflowHealthSampler,
@@ -125,6 +126,7 @@ import {
   PAYMENTS_RUNNER_SETTINGS,
   createCommerceWorker,
 } from './commerce-worker.js';
+import { createJobEndPorts } from './composition/job-ends.js';
 import { composeWorkerPayments, paymentsSection } from './composition/payments.js';
 import { createConsumerRouter } from './consumers.js';
 import {
@@ -726,6 +728,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           outbox,
           signal: options.signal,
           ...(paymentProviders === undefined ? {} : { providers: paymentProviders }),
+          // G-COM-004-1 step 3: whether a job ended, read on the decision pool
+          jobEnds: createJobEndPorts({
+            serviceExecution: createServiceExecutionFacade({ database: decisionDatabase }),
+            requestFacts: decisionFulfillment.lookups.requestFacts,
+            assignmentContext: decisionFulfillment.lookups.assignmentContext,
+          }),
           // FIX-COM-002 Part 9: the payout evaluation reads the release rule and the payee's block
           // state of Trust & Risk on the decision pool
           payoutEvaluation: {

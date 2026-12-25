@@ -390,6 +390,32 @@ export function createPaymentRepository(): PaymentRepository {
       return Object.freeze(rows.map(toPayment));
     },
 
+    async listHeldPayments(tx: Transaction, input) {
+      const operation = 'listHeldPayments';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const after = input.afterPaymentId ?? null;
+      assertThat(after === null || isUuid(after), operation, 'afterPaymentId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      // the creation time never changes, so a payment that moved meanwhile keeps its place
+      const { rows } = await tx.query<PaymentRow>(
+        `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments
+          WHERE provider = $3 AND state IN ('AUTHORIZED', 'CAPTURE_PENDING')
+            AND ($1::uuid IS NULL OR (created_at, id) >
+                 (SELECT a.created_at, a.id FROM commerce.payments a WHERE a.id = $1::uuid))
+          ORDER BY created_at, id
+          LIMIT $2`,
+        [after, input.limit, input.provider],
+      );
+      return Object.freeze(rows.map(toPayment));
+    },
+
     async savePayment(tx: Transaction, next) {
       const operation = 'savePayment';
       assertTransaction(tx, operation);

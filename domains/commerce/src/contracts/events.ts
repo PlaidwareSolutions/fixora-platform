@@ -56,6 +56,7 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYMENT_CREATED,
   PAYMENT_AUTHORIZED,
   PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_AUTHORIZATION_VOIDED,
   PAYMENT_CAPTURED,
   PAYMENT_CAPTURE_FAILED,
   REFUND_REQUESTED,
@@ -192,6 +193,8 @@ export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({
   CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
   CLAIM_CLOSED: 'fixora.trust_risk.claim_closed',
   ELIGIBILITY_BLOCK_CREATED: 'fixora.trust_risk.eligibility_block_created',
+  /** G-COM-004-1 step 3 (ADR-0023 RH-3): the hold of the cancelled job is freed. */
+  WORK_ORDER_CANCELLED: 'fixora.service_execution.work_order_cancelled',
   /** G-COM-DEL-1 (reporting half): the held report of the ADR-0017 account-deletion run. */
   ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
 } as const);

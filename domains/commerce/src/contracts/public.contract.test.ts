@@ -62,6 +62,7 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'fixora.commerce.payment_created',
       'fixora.commerce.payment_authorized',
       'fixora.commerce.payment_authorization_failed',
+      'fixora.commerce.payment_authorization_voided',
       'fixora.commerce.payment_captured',
       'fixora.commerce.payment_capture_failed',
       'fixora.commerce.refund_requested',

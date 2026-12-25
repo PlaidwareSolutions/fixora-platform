@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 48,
+  version: 49,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1266,6 +1266,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 48,
       description:
         'The Growth consumer of WORK_COMPLETED (FIX-VS-011 plan F-1, F-3, OD-W9-10 A): records, once per event and recipient, the fact that a home whose reminder was sent later had a job completed. It claims no cause, moves no recipient and publishes no event.',
+    }),
+    // G-COM-004-1 step 3: version 49 (a provisional number; renumbered if another lane takes it first)
+    Object.freeze({
+      key: 'commerce.release-hold',
+      actor_id: '70914ce7-3608-4893-b29f-0692b604d889',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 49,
+      description:
+        'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
     }),
   ]),
 });
