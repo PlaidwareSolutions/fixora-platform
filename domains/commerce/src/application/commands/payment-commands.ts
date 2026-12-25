@@ -30,6 +30,7 @@ import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import type { PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -176,6 +177,8 @@ export async function createPaymentCommand(
       },
       existing,
     );
+    // G-COM-002-14: the earlier payment ended, but its hold may still be made
+    await requireNoEarlierRequest(runtime, tx, 'authorize', { workOrderId });
     const payment = await runtime.payments.createPayment(tx, prepared);
     // FIX-COM-004 D-3: PAYMENT_CREATED in the transaction of the creation
     await handOver(runtime, tx, name, [], personActor(actor), [
@@ -249,6 +252,7 @@ export async function authorizePaymentCommand(
       throw precondition('EARLIER_HOLDS_NEED_REVIEW');
     }
     const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
+    await requireNoEarlierRequest(runtime, tx, 'authorize', payment);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
@@ -296,6 +300,7 @@ export async function adjustAuthorizationCommand(
       authorizations,
       approvedPrice: price,
     });
+    await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
     const held = latestHold(authorizations);
     if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
     const saved = await runtime.payments.savePayment(tx, asked.change);
@@ -504,6 +509,7 @@ export async function refundPaymentCommand(
       amount,
       requestedAt: now,
     });
+    await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),

@@ -558,10 +558,26 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 **Remedy (owed before any live provider key is composed):**
 
 1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
-2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Not built.**
+2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Built** (FIX-COM-002 plan, Part 17), with the limits below.
 3. The same check for a payout retry. **Not built.**
 
+**Limits of item 2:**
+
+- News that arrives between the last check and the send itself is not seen. That window cannot be closed on Fixora's side.
+- A raise or refund Stripe answers with "pending" holds back the next one until Stripe reports the first. While the first is open, no person can clear it: **G-COM-002-16**.
+- A refund whose own answer was a decline and that is later reported as made opens no conflict item while its decline item is open, so a second refund is not held back by it. The change for a declined refund (OD-COM-003-03) adds that item. **Both must be on `main` before this entry can close.**
+- One person may close the item and then ask for the refund again (OD-COM-002-05, decided, not built). For a hold or a raise the homeowner asks, not the person who closed it.
+- The sweep looks back seven days for a request that is still in the way. If the worker stood still for longer, no item is opened by itself; the next request is still refused.
+
 **What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
+
+### G-COM-002-16 A raise or refund whose answer is lost, and that Stripe does not know, can never be cleared (lead item; raised by the review of pull request #803). **Blocks live keys.**
+
+Not a founder decision. Example: staff refund $50 and Stripe's answer never arrives. Staff press READ, and Stripe has no record of the request. The refund stays open for good, and every later refund of that payment is refused.
+
+- **Why.** `READ` leaves the request open when Stripe shows nothing (ADR-0019 PC-5: a lookup that finds nothing is not a confirmation). `CONFIRM` is refused, because there is nothing to confirm. Closing the item is refused (`INTENT_OPEN`). A raise or refund that Stripe answered with "pending" and never reports on ends the same way. Before G-COM-002-14 a later refund was still possible, which is the risk that rule removes.
+- **Now.** Fails closed: a person has the item, and nothing more is sent. Test money only; an engineer must act.
+- **Remedy (owed before any live provider key is composed).** A staff command that ends such a request once Stripe itself confirms that it never took it, with a reason, audited, and with another person than the one who then asks again (OD-COM-002-05). **Not built.**
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
