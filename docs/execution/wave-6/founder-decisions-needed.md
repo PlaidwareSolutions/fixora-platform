@@ -561,6 +561,12 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 
 **What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
 
+### G-COM-002-15 Staff could see an early report as the provider's own answer (lead item; raised by the follow-up to pull request #761). Built 2026-12-24.
+
+Not a founder decision. Example: Fixora asks for a $300 charge. Before the provider answers, a report says it was declined. The staff view then said `DECLINED`, with nothing to confirm, although the call was still running and could still answer something else. An early success had the same fault. It was a display fault only: it freed nothing and sent nothing.
+
+**Built:** the view says `IN_PROGRESS` until the call answers for itself or its lease of 120 seconds ends. From then it shows the answer, or the reported result. An answer that a person must confirm is still shown at once (`docs/implementation/FIX-OPSW-008-commerce-reads.md`, R-7b). The published contract is unchanged.
+
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
