@@ -969,25 +969,54 @@ With the payout code of `main` at 4b99c112e: a release is asked, a report says t
 
 ## P18-4. Limits
 
-Those of the register entry G-COM-002-19. Starting a refused or withheld payout again (`StartPayoutAgain`) is another change and calls the same check. FIX-COM-002 stays IN PROGRESS.
+Those of the register entry G-COM-002-19. Starting a refused or withheld payout again (`StartPayoutAgain`, Part 20) calls the same check. FIX-COM-002 stays IN PROGRESS.
 
-# Part 19: staff start a refused or withheld payout again (`StartPayoutAgain`; G-COM-005-9, rules C and D; 2026-12-24)
+# Part 19: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; 2026-12-25)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field.
 
 ## P19-1. Check before building
 
-A payout whose last release request was refused or withheld stays `RELEASE_PENDING`. Release, retry and the read of the provider's answer were all refused, so no command moved it. The rules are in the register, G-COM-005-9. Test money only.
+Two payouts of one request were reported failed. A "paid" report about the second one followed, without the request's id. It was held, joined to nothing, and the retry was allowed. A database run on pull request #823 sent the second payout in the same order with one payout. The Stripe verifier passes no request id when the event names no request key (ADR-0021 SC-5).
 
 ## P19-2. Decisions
 
 | # | Decision | Chosen | Rejected |
 | --- | --- | --- | --- |
-| P19-D1 | **The command** | `StartPayoutAgain`, `POST /api/v1/manage/payouts/{payoutId}/start-again`, on the same ask as the release and the retry, so every check is the same code. The payout keeps its state and its version moves; a screen that is out of date is refused | A new arrow; the ordinary retry for a payout that is not `FAILED` |
-| P19-D2 | **What the earlier requests must have proven** | One function, `earlierRequestsRefuse`, asked at the press, in the check before the send and in the claim. It calls Part 18's `earlierPayoutInTheWay` (reports, own answers, who closed a conflict) and adds its own stricter `isSettled`: Part 18 also accepts a request that the provider was too busy to take, because there the provider reported the failure | A list of conditions in each place |
-| P19-D3 | **C and D in one payout** | Every request is judged by itself: never sent, or settled as C says. **Lead-adopted 2026-12-24 at the recommended option, under the part-owner's standing instruction; not a separate answer.** The register's two lists, read strictly, left such a payout stuck for good although no money can have left | Both cases refused |
-| P19-D4 | **A provider report blocks D too** | The register names it for C only. A report about a payout that Fixora never sent means that something is unclear. **Lead-approved 2026-12-24** | D as the register lists it |
-| P19-D5 | **The old item** | Closed by the command, under the person. Left open, a late report about the replaced request would only be kept with it, and nobody would be told | Leaving it for a person to close |
-| P19-D6 | **The ordinary retry** | Asks the same function. The stricter `isSettled` applies only when an earlier request ended without moving the payout, which only happens after this command; every other retry has the rules of Part 18 | The stricter rule for every retry |
-| P19-D7 | **No migration** | The database already allows one open request per payout (0144), and the audit row names the replaced request | A column that names it |
+| P19-D1 | **When such a report is about a request** | It names, at the same provider, exactly a payout that a kept own answer, the call's record or a report with the request's id named | Company, amount or time: they do not prove whose payout it is (part 3 of the register entry) |
+| P19-D2 | **What it does** | It counts in the check of Part 18 like a report with the id: "paid" refuses, a later "failed" about the same payout allows. It never moves a payout (PC-7) | Counting only "paid", which would refuse for ever |
+| P19-D3 | **What a person sees** | The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, or joins the open one. Closing it does not free the retry, and who closed it may not retry (OD-COM-002-04) | `UNMATCHED_PAYOUT`, which names nothing |
+| P19-D4 | **When** | The check sees the report as soon as it is recorded; the item follows once the report has been held for the sweep's margin (10 minutes) | An item at the receipt: most held reports are joined within one run |
+
+## P19-3. Acceptance mapped to tests
+
+- `payouts.integration.test.ts`, "G-COM-002-20": at the request and in the claim of the send; a payout named by a report, or only by the call's own contradicting answer; the later failure that ends it; one item, on the payout, that does not free the retry; a payout known for another contractor payout or for none.
+- `calls.integration.test.ts` of the payments package, "G-COM-002-20": the call that named a provider object.
+
+**Broken by hand:** each rule, one at a time; the pull request lists the result.
+
+## P19-4. Limits
+
+Parts 2 and 3 of the register entry G-COM-002-20. The lookup reads every payout report of the database, as Part 18's did; it is slow at volume. FIX-COM-002 stays IN PROGRESS.
+
+# Part 20: staff start a refused or withheld payout again (`StartPayoutAgain`; G-COM-005-9, rules C and D; 2026-12-24)
+
+## P20-1. Check before building
+
+A payout whose last release request was refused or withheld stays `RELEASE_PENDING`. Release, retry and the read of the provider's answer were all refused, so no command moved it. The rules are in the register, G-COM-005-9. Test money only.
+
+## P20-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P20-D1 | **The command** | `StartPayoutAgain`, `POST /api/v1/manage/payouts/{payoutId}/start-again`, on the same ask as the release and the retry, so every check is the same code. The payout keeps its state and its version moves; a screen that is out of date is refused | A new arrow; the ordinary retry for a payout that is not `FAILED` |
+| P20-D2 | **What the earlier requests must have proven** | One function, `earlierRequestsRefuse`, asked at the press, in the check before the send and in the claim. It calls Part 18's `earlierPayoutInTheWay` (reports, own answers, who closed a conflict) and adds its own stricter `isSettled`: Part 18 also accepts a request that the provider was too busy to take, because there the provider reported the failure | A list of conditions in each place |
+| P20-D3 | **C and D in one payout** | Every request is judged by itself: never sent, or settled as C says. **Lead-adopted 2026-12-24 at the recommended option, under the part-owner's standing instruction; not a separate answer.** The register's two lists, read strictly, left such a payout stuck for good although no money can have left | Both cases refused |
+| P20-D4 | **A provider report blocks D too** | The register names it for C only. A report about a payout that Fixora never sent means that something is unclear. **Lead-approved 2026-12-24** | D as the register lists it |
+| P20-D5 | **The old item** | Closed by the command, under the person. Left open, a late report about the replaced request would only be kept with it, and nobody would be told | Leaving it for a person to close |
+| P20-D6 | **The ordinary retry** | Asks the same function. The stricter `isSettled` applies only when an earlier request ended without moving the payout, which only happens after this command; every other retry has the rules of Part 18 | The stricter rule for every retry |
+| P20-D8 | **"Send again" (`RepeatPayoutRelease`)** | Asks the same function, `earlierRequestsRefuse`, at the button, before the send and in the claim. A payout started again can be too busy at the provider and then be sent again, so the requests before it must still meet both rules | Only the rules of Part 18, which let an older request pass that never answered for itself |
+| P20-D7 | **No migration** | The database already allows one open request per payout (0144), and the audit row names the replaced request | A column that names it |
 
 **Limits.**
 
@@ -1004,19 +1033,19 @@ A payout whose last release request was refused or withheld stays `RELEASE_PENDI
 
 Without it every retry after a confirmed failure is refused for good.
 
-## P19-3. Acceptance mapped to tests
+## P20-3. Acceptance mapped to tests
 
 - `payouts.integration.test.ts`, "G-COM-005-9 (C, D)": both rules, both mixed chains, a chain with "send again" (`RepeatPayoutRelease`), a failed payout before a refusal, each refusal, two people at once, news after the press and inside the claim, and both orders of a race with a send that is claiming the old request.
 - `dispute-facts.integration.test.ts`, "G-COM-005-9 (D)": a payout withheld for a dispute, the contractor wins, and only another person than the one who closed the alerts starts it again.
 - `commerce-matrix.integration.test.ts`: the route for every kind of person.
 
-## P19-4. Rules broken by hand
+## P20-4. Rules broken by hand
 
-Each rule was removed on its own and the payout tests of P19-3 were run; at least one failed each time, and the rule was put back.
+Each rule was removed on its own and the payout tests of P20-3 were run; at least one failed each time, and the rule was put back. **Not caught on their own (2):** "at its only attempt", for a refusal and for a decline. Part 18's own check refuses a request that was sent twice as well; this one is a second line.
 
 - What counts as settled (`isSettled`): a refusal at its only attempt; "refused" and not "too busy"; a decline at its only attempt; an answer of the call's own.
 - Every earlier request is asked, not the last one only; the last one must be closed.
-- A report about a request that made no payout refuses. A report about a declined one refuses unless it also says declined. A report that a failed payout was paid refuses, unless the failure is newer. Another payout reported under the same request is judged by its own reports, and must have failed last (added after the second look). Each also after the alert is closed (added after the review of #811, which showed that closing it was enough to start again).
+- A report about a request that made no payout refuses. A report about a declined one refuses unless it also says declined. A report that a failed payout was paid refuses, unless the failure is newer. Another payout reported under the same request is judged by its own reports, and must have failed last (added after the second look). Each also after the alert is closed (added after the review of #811, which showed that closing it was enough to start again). A report that names only the provider's payout counts too (Part 19).
 - The payer of the job is refused.
 - The second person after a closed conflict, also when the item names only the request.
 - The lock on the earlier requests; the checks at the press, before the send and inside the claim.
