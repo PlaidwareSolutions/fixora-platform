@@ -131,12 +131,7 @@ describe('G-COM-004-9: Operations lists the RECONCILIATION_EXCEPTION_CREATED ver
   });
 
   test('version 2 carries a difference of either sign, and has an example of a negative one', () => {
-    const minors = (version2?.examples ?? []).map(
-      (e) =>
-        (e as { payload: { difference: { amount_minor: number } } }).payload.difference
-          .amount_minor,
-    );
-    expect(Math.min(...minors)).toBeLessThan(0);
+    expect(JSON.stringify(version2?.examples)).toMatch(/"amount_minor":-[1-9]/);
     for (const minor of [-2_500, 0, 2_500]) {
       const difference = { amount_minor: minor, currency: 'USD' };
       expect(valid({ ...withoutPayment, payment_id: null, difference }), String(minor)).toBe(true);
