@@ -19,6 +19,7 @@ import {
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  forgetAnswerAmounts,
   paymentWebhookData,
   scriptedFailure,
   succeed,
@@ -612,11 +613,30 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       },
     );
 
-    test('its own answer for the same amount and hold does not stop it', async () => {
-      const of = await answeredLate((asked) => answer('SUCCEEDED', asked.hold, asked.job.price));
-      await confirm(of, await seenCharged(of));
-      await chargedOnce(of, 1);
-    });
+    test.each([false, true])(
+      'its own answer saved before its amount was kept stops it too (a report had settled the call: %s)',
+      async (settles) => {
+        const of = await answeredLate((asked) => answer('SUCCEEDED', asked.hold, FORTY), {
+          settles,
+        });
+        await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
+        const readId = await seenCharged(of);
+        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      },
+    );
+
+    test.each([false, true])(
+      'its own answer for the same amount and hold does not stop it (a report had settled the call: %s)',
+      async (settles) => {
+        const of = await answeredLate((asked) => answer('SUCCEEDED', asked.hold, asked.job.price), {
+          settles,
+        });
+        await confirm(of, await seenCharged(of));
+        await chargedOnce(of, 1);
+      },
+    );
 
     test('an answer that was recorded since and not applied yet goes the ordinary way, not by the read', async () => {
       let recorded = false;

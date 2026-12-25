@@ -384,6 +384,8 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       const of = await askRefund(await captured());
       fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
       await app.providerCalls.advance(of.ask);
+      // sent once, and the provider was not there: that is no refusal of the request
+      expect(await refused(of)).toEqual(precondition('DECLINE_NOT_PROVEN'));
       const { version } = await paymentOf(of.paymentId);
       const read = await inTx((tx) =>
         app.commands.reconcilePayment(tx, {
