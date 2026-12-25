@@ -504,7 +504,7 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 
 # Completion evidence (2026-12-24)
 
-**FIX-COM-004 is not DONE.** This part lists the proof of each of the 16 acceptance boxes, read test by test at `main` `1ada59e00`. **11 are ticked, 5 stay open.** The named tests were read, not run again for this record; the merge checks run them.
+**FIX-COM-004 is not DONE.** This part lists the proof of each of the 16 acceptance boxes, read test by test at `main` `1ada59e00`. **12 are ticked, 4 stay open.** The named tests were read, not run again for this record; the merge checks run them.
 
 Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.integration`, **P** `payouts.integration`, **PS** `provider-sweep.integration`, **PW** `provider-webhook.integration`, **D** `dispute-facts.integration`, **S** `sweep.integration`, **SRC** `sources.test` (all in `domains/commerce/src/application/commands/`); **WE** `commerce-events.integration`, **WW** `commerce-worker.integration` (`apps/worker/src/`); **WH** `payments-webhook.integration`, **WC** `payments-webhook-commerce.integration`, **M** `commerce-matrix.integration` (`apps/api/src/`); **PC** `platform/payments/src/calls.integration`.
 
@@ -522,7 +522,7 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 | 10 | The sweep `ReconcilePayments` | **Ticked** | S "a call answered before a crash is applied from its record"; PS for held facts and unknown calls; WW: the provider half runs on the `payments` queue. **Limit:** the half that reads only Fixora's own record runs on the ordinary scheduler (P3-D1); ADR-0019 PC-11 asks for the queue only for work that calls the provider |
 | 11 | A refund made on the provider's dashboard always reaches a person | **Open: waits for #772** | Never recorded by itself: PW "a refund made on the provider dashboard", PS "a fact still held". **Missing:** it reaches a log line and a list no screen or route shows. #772 opens an item |
 | 12 | A lost settlement is run again | **Ticked** | PS "a lost settlement is run again from the recorded fact"; PC "the settlement from a recorded event is idempotent" (`NOT_OPEN` the second time) |
-| 13 | Never a new operation over a recorded step | **Open: the lead confirms the reading** | The sweeps send nothing (SRC); no command starts again a call whose answer is unclear. **But the words are wider than the rule now:** `RetryFailedPayout` starts a new operation after a recorded failure, by the owner's decision of 2026-12-02, and #770 does the same for a declined charge. ADR-0019 PC-5 states the rule for unclear calls. A dated note under the box would settle it |
+| 13 | Never a new operation over a recorded step | **Ticked** | The sweeps send nothing (SRC); no command starts again a call whose answer is unclear. The lead confirmed the reading on 2026-12-24 (note under the box): after a proven failure, a retry a person starts is a new decision with its own operation. `RetryFailedPayout` is that case (owner, 2026-12-02), and #770 is the same for a declined charge |
 | 14 | A held capture or raise without Fixora's id | **Open: waits for #772** | It never joins by its reference alone: PC "second review Maj2"; `restore.integration`, "condition 2". **Missing:** "always becomes a reconciliation item" is true only with #772 |
 | 15 | The sweep before the webhook address | **Ticked** | The three duties of the sweep are on `main` (boxes 10 and 12), and the address is off: `composition/payments.test` "unselected ... no webhook route"; `scripts/railway/manifest.test.mjs` "the payment provider ships merged and off" |
 | 16 | The writer and the sweep before any provider | **Ticked** | `compose-guard.test`: a provider without the outbox is refused. E and S: each applied answer has one audit row under a registered system actor. S: a call never sent, an answer never applied and a lost answer; nothing is sent |
@@ -555,8 +555,7 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 
 1. FIX-COM-002 is IN PROGRESS; the precondition asks that it is DONE. The others named there are DONE.
 2. #772 on `main` (boxes 5, 9, 11 and 14). It includes #761. Then run its named suites and tick.
-3. Box 5: an alert when a payout evaluation keeps failing, or a lead ruling that a `partial` run is enough, and one test either way.
-4. Box 13: the dated note.
+3. Box 5: an alert for a person when a payout evaluation keeps failing. The lead ruled on 2026-12-24 that a run reported as `partial` is not enough. It is built after #772.
 
 **Blocks live keys, not DONE:** G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout) and the other G-COM-005 entries of the register.
 

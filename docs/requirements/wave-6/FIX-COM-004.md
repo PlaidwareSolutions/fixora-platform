@@ -124,7 +124,8 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 ## Hand-off from FIX-COM-006 (2026-11-25, third review)
 
 - [x] **Re-settling a lost settlement (ADR-0019 PC-7, third review Maj3).** The after-commit settlement of a lost answer can be lost (Fixora stops between the receipt's commit and the step, or the step fails). The sweep `ReconcilePayments` runs `settleFromRecordedEvent` of `@fixora/platform-payments` again for every recorded provider event whose fact is matched to a call still open; it is idempotent (`NOT_OPEN` once done).
-- [ ] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
+- [x] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
+  - **Note 2026-12-24 (confirmed by the engineering lead).** This is about a call whose outcome is unclear or still open. After a **proven** failure, a retry that a person starts is a new decision with its own operation. It is not a repeat over a recorded step: the failed call keeps its record and nothing in it changes. Example: `RetryFailedPayout` (owner, 2026-12-02).
 - [ ] **Held captures and raises.** A held fact about a capture or a raised authorization whose webhook did not echo Fixora's operation id can never re-join (a reference alone is refused for these subjects); it always becomes a reconciliation item. Expected until criterion 13 (OD-W6-17) is confirmed for the chosen provider.
 
 ## Hand-off from FIX-COM-006 (2026-11-25, final check)
