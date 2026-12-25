@@ -170,6 +170,8 @@ export class DispatchStub {
   selfTechnicianId: string | undefined;
   /** Work orders per request id. */
   workOrders = new Map<string, { id: string; state: string; version: number }[]>();
+  /** False for an account without `work-order.staff-read` (an operations agent, G-OPSW-006-6). */
+  workOrdersAllowed = true;
   /** The working dispatch case per service request id (FIX-OPSW-006 Part 2). */
   cases = new Map<string, string>();
   readonly requests: Recorded[] = [];
@@ -283,6 +285,7 @@ export class DispatchStub {
     if (m !== null) {
       const id = m[1] ?? '';
       if (m[2] === 'work-orders') {
+        if (!this.workOrdersAllowed) return err(403, 'AUTH_FORBIDDEN');
         return ok({
           work_orders: (this.workOrders.get(id) ?? []).map((w) => ({
             ...w,

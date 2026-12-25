@@ -342,6 +342,19 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     expect(markup).not.toContain('href=');
   });
 
+  it('an account that may not see the work orders is told so, and keeps the request and its actions (G-OPSW-006-6)', () => {
+    const markup = body(
+      dispatchWorkbench({ request: exception({ state: 'ASSIGNED' }), workOrders: 'not_permitted' }),
+    );
+    expect(markup).toContain('data-testid="work-orders-not-permitted"');
+    // hidden is not "none": the screen never says that no work order exists
+    expect(markup).not.toContain('data-testid="work-orders-none"');
+    expect(has(markup, 'take-over')).toBe(true);
+    expect(enabledConfirms(markup)).toBe(
+      enabledConfirms(body(dispatchWorkbench({ request: exception({ state: 'ASSIGNED' }) }))),
+    );
+  });
+
   it('the work orders are listed as the server read them', () => {
     const markup = body(dispatchWorkbench({ workOrders: [workOrder({ state: 'IN_PROGRESS' })] }));
     expect(markup).toContain('IN_PROGRESS');

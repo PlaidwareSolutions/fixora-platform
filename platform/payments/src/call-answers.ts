@@ -4,6 +4,7 @@ import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
   INSERT_CALL_ANSWER_SQL,
+  LIST_CALL_ANSWERS_SQL,
   LIST_UNCOMPARED_ANSWERS_SQL,
   MARK_ANSWER_COMPARED_SQL,
   READ_CALL_ANSWER_SQL,
@@ -126,6 +127,34 @@ export async function markAnswerCompared(
   ]);
   if (marked.rowCount === 1) return 'MARKED';
   return (await latest(tx, operationId))?.compared === true ? 'SEEN' : 'NONE';
+}
+
+/** What the call itself answered to one attempt, and the provider object it named. */
+export interface OwnAnswer {
+  readonly state: PaymentCallState;
+  readonly providerReference: string | null;
+}
+
+/**
+ * Every own answer of the call that was kept, by attempt, compared or not, and also one that
+ * contradicts what settled the call (G-COM-002-19): the call's record does not show that one.
+ */
+export async function listOwnAnswers(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly OwnAnswer[]> {
+  checkTransaction(tx, 'listOwnAnswers');
+  checkOperationId(operationId, 'listOwnAnswers');
+  const { rows } = await tx.query<{
+    readonly state: PaymentCallState;
+    readonly provider_reference: string | null;
+    readonly [column: string]: unknown;
+  }>(LIST_CALL_ANSWERS_SQL, [operationId]);
+  return Object.freeze(
+    rows.map((row) =>
+      Object.freeze({ state: row.state, providerReference: row.provider_reference }),
+    ),
+  );
 }
 
 /** Where a page of `listUncomparedAnswers` ended. */
