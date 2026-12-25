@@ -828,6 +828,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-adapters':
         specifier: workspace:*
         version: link:../../platform/adapters
