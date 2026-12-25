@@ -308,6 +308,24 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect(fake.scripts.onboardPayee.callCount).toBe(1);
     });
 
+    test('another answer was already stored: the first stays, and a person hears of the second account', async () => {
+      const id = company();
+      const other = `acct_${randomUUID()}`;
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), {
+            ANSWERED_BY_A_READ: other,
+          }),
+        );
+        await start(id);
+      };
+      fake.scripts.onboardPayee.script(account('acct_own_late'));
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect((await references(id)).map((one) => one.provider_payee_reference)).toEqual([other]);
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
     test('a call whose process stopped, past its lease: one item, nothing sent again', async () => {
       const id = company();
       fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
