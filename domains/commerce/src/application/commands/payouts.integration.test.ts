@@ -2560,7 +2560,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       );
     const sweep = () => app.jobs.reconcilePayments({ now: world.now, batch: 1000 });
     const failed = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
-    /** The ways a release ends without paying, each leaving the payout `RELEASE_PENDING`. */
+    /** The ways a release request ends without moving the payout, each leaving the payout `RELEASE_PENDING`. */
     const WAYS = [
       ['not taken by the provider', 'PROVIDER_NOT_APPLIED'],
       ['refused by the provider', 'PROVIDER_NOT_APPLIED'],
@@ -2656,6 +2656,31 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         'OPEN',
         'RESOLVED',
       ]);
+    });
+
+    test('a release handed over earlier shows nothing once a later release was asked', async () => {
+      const { s, followUp } = await stuck('not taken by the provider');
+      const [first] = await intents(s.payout.id);
+      if (first === undefined) throw new Error('setup: no release');
+      await inTx((tx) =>
+        payoutReleaseIntentRepository.recordReleaseIntent(tx, {
+          operationId: randomUUID(),
+          payoutId: first.payoutId,
+          amount: first.amount,
+          payeeOrganizationId: first.payeeOrganizationId,
+          provider: first.provider,
+          payeeProviderReferenceId: first.payeeProviderReferenceId,
+          rule: first.rule,
+          askedByUserId: STAFF,
+          askedAt: new Date(first.askedAt.getTime() + 1_000),
+        }),
+      );
+      const [item] = await itemsOf(s.payout.id);
+      expect((await close(s, item?.id)).data.reconciliation_item.status).toBe('RESOLVED');
+      const listed = await inTx((tx) =>
+        payoutReleaseIntentRepository.listUnshownStuckReleases(tx, { limit: 1000 }),
+      );
+      expect(listed.map((one) => one.operationId)).not.toContain(followUp.operationId);
     });
 
     test('an item about an earlier release closes, and once the payout has moved so does the last one', async () => {

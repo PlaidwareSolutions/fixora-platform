@@ -8,8 +8,8 @@ import type { PayoutRuntime } from './payout-commands.js';
 import { requireDatabase } from './runtime.js';
 
 /**
- * G-COM-005-9: a payout whose last release ended without paying it (not taken, refused, withheld or
- * in conflict). It stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused.
+ * G-COM-005-9: a payout whose last release request ended without moving it (not taken, refused,
+ * withheld or in conflict). It stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused.
  * Until a command moves it, one open item always shows it to a person.
  */
 

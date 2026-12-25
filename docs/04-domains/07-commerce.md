@@ -652,3 +652,11 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 - `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
 - No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
+
+# Amendment 2026-12-24: a stuck payout stays visible (G-COM-005-9; section 7)
+
+Recorded under the delegated authority of the engineering lead. Record: `docs/implementation/G-COM-005-9-plan.md`. No state, arrow, event or permission changes.
+
+- **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
+- **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
+- **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.

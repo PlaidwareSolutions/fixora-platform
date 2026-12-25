@@ -803,7 +803,11 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
+4. **Not taken, refused or in conflict (added 2026-12-24, completion review of #768).** The provider was too busy, could not be reached or refused the request; or its answers disagree, or do not fit the payout. The release request ends, the payout stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused.
+
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
+
+**Items 1 and 4 stay visible since 2026-12-24 (on its branch; `docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **No command moves such a payout yet, so this still blocks live keys.** The `PAYOUT_NOT_CREATED` item of case 2 can still be closed, and then nothing shows that payout.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
