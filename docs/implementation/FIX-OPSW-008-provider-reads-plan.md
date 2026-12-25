@@ -1,8 +1,8 @@
 # FIX-OPSW-008: staff check a charge or a wrong hold at the provider, and confirm what it shows (plan)
 
 **Requirement:** `docs/requirements/wave-8/FIX-OPSW-008.md`. It stays IN PROGRESS.
-**Review tier:** STANDARD. **Test money only.** No contract, migration or permission change.
-**Follows:** `FIX-OPSW-008-refund-buttons-plan.md` (the same two steps for a refund). **Needs first:** #858 (the server part for a hold), the charge read (G-COM-005-12) it stands on, and the refund buttons.
+**Review tier:** HIGH since the refund buttons are part of the same pull request (they refund money). **Test money only.** No contract, migration or permission change.
+**Follows:** `FIX-OPSW-008-refund-buttons-plan.md` (the same two steps for a refund). **Needs first:** #858 (the server part for a hold) and the refund and charge steps it stands on (#821, #836, #888). The refund buttons have no pull request of their own: they are in this one.
 
 ## 1. Two examples
 
@@ -52,6 +52,8 @@ On the join with the corrected #858: 1,100 unit tests of the Operations app and 
 - in `payment-workbench.tsx`: the permission ignored, and the new buttons not counted among the page's actions.
 
 After the first review (#863) and the join with `main` (#859): 1,129 unit tests of the app and 74 browser tests (the three above, `charge-again` and `charge-check`) passed. The browser stub now answers first and shows the read later, as the server does. 9 more rules were broken by hand and a named unit test failed each time: the older read stays confirmable, the waiting is not said, the page waits for ever, "charge the card again" beside a charge that was made, a missing permission ignored, and four counts of the actions an account may lack. With the note that a read was asked for taken away, 9 browser tests failed.
+
+**Joined with the newer server parts (2026-12-25, later):** #858 with #888, #877, #883, #862 and `main`, and the last version of the refund buttons, whose own copy of P-9 is replaced by the shared forms and whose two tests of an older read are kept. One rule is new: "send again" is also offered for a refund the provider did not take (B-9 of the refund buttons' plan). 85 browser tests passed (the five files above). Three rules broken by hand, each caught by a named unit test: that offer, its words, and an older read that stays confirmable.
 
 ## 5. Not here
 
