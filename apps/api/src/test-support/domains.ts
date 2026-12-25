@@ -261,6 +261,10 @@ export const STUB_LABEL_READING: LabelReadingComposition = Object.freeze({
   maxPhotoBytes: 1024,
   maxPhotoPixels: 1024,
   timeoutMs: 1000,
+  maxReadsAtOnce: 1,
+  callCostCeilingMicroUsd: 1,
+  monthlySpendLimitMicroUsd: 1,
+  runsAs: { providerKey: 'stub', modelKey: 'stub', promptChecksum: 'a'.repeat(64) },
 });
 
 /**
@@ -393,7 +397,9 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
         outbox: NO_OUTBOX,
         logger,
         telemetry: NOOP_TELEMETRY,
-        ...(labelReading === undefined ? {} : { labelReading }),
+        ...(labelReading === undefined
+          ? {}
+          : { labelReading, environment: 'development' as const }),
       }),
       propertyContext: () =>
         Promise.reject(new Error('the route-table stub reads no property context')),

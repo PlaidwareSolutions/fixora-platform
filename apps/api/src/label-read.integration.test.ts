@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
+import { connect, createServer } from 'node:net';
 
 import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
 import { createApiClient, runCommand } from '@fixora/api-client';
@@ -20,17 +21,19 @@ import {
   startIdentityApi,
 } from './test-support/identity-api.js';
 import { createScriptedLabelReader } from './test-support/label-reader.js';
+import { LABEL_RUNS_AS, activateLabelRollout } from './test-support/label-rollout.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
- * FIX-DIAG-013 step 2 over HTTP, the real pipeline, PostgreSQL, Redis and the real `Authorizer`, with
+ * FIX-DIAG-013 steps 2 and 3 over HTTP, the real pipeline, PostgreSQL, Redis and the real `Authorizer`, with
  * a fake reader and synthetic pictures: who may read a label, in which order the checks run, and that
- * a read leaves one audit row and nothing else. Fails closed without `DATABASE_URL` and `REDIS_URL`.
+ * a read leaves one audit row, what it cost, and nothing else. Fails closed without `DATABASE_URL` and `REDIS_URL`.
  */
 const LIMIT = 5;
 const RUN = randomUUID().slice(0, 8);
 const DEADLINE_MS = 4000;
 const MAX_PHOTO_BYTES = 40_000;
+const AT_ONCE = 2;
 
 const SERIAL = 'CANARY-SERIAL-77';
 const PLACE = 'GPS=51.5,-0';
@@ -97,8 +100,11 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
   };
   const sent: Uint8Array[] = [];
   let answer: () => unknown = () => READING;
-  const reader = createScriptedLabelReader((photo) => {
+  /** Whether the provider says what the call cost. */
+  let bills = true;
+  const reader = createScriptedLabelReader((photo, _signal, used) => {
     sent.push(photo.bytes);
+    if (bills) used({ inputUnits: 1500, outputUnits: 40, costMicroUsd: 1700 });
     return answer();
   });
   const evidence = createMemoryObjectStore();
@@ -122,6 +128,10 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     maxPhotoPixels: 2000,
     timeoutMs: 2000,
     syntheticWorkOrderReads: true,
+    maxReadsAtOnce: AT_ONCE,
+    callCostCeilingMicroUsd: 5000,
+    monthlySpendLimitMicroUsd: 1_000_000,
+    runsAs: LABEL_RUNS_AS,
   };
 
   beforeAll(async () => {
@@ -217,6 +227,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     workOrderId = (made.data.work_order as { id: string }).id;
+    await activateLabelRollout(a().database);
   }, 180_000);
   afterAll(async () => {
     await api?.close();
@@ -225,6 +236,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
   beforeEach(() => {
     window += 1;
     answer = () => READING;
+    bills = true;
     sent.length = 0;
     a().diagnosis.consent.fail(undefined);
     a().diagnosis.consent.grant(owner.userId);
@@ -258,7 +270,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     return [...store.issued(), ...store.deleted(), ...evidence.issued(), ...evidence.deleted()];
   };
 
-  test('AC: a read changes no table but one audit row, keeps no key and no object, and shows no value anywhere', async () => {
+  test('AC: a read writes one audit row and what it cost, keeps no key and no object, and shows no value anywhere', async () => {
     const calls = [
       ['property', () => propertyId, 'HOMEOWNER_EQUIPMENT', owner.userId, () => readHome()],
       [
@@ -286,6 +298,9 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
         const got = await read();
         expect(changed(before, await everyRow(a())), `${type} ${result}`).toEqual({
           'platform.audit_events': 1,
+          // the call, before the photo is sent, and what the provider said it cost
+          'diagnosis.label_read_calls': 1,
+          'diagnosis.ai_provider_calls': 1,
         });
         expect(got.status, JSON.stringify(got.body)).toBe(result === 'FAILED_PROVIDER' ? 502 : 200);
         if (result === 'READ') {
@@ -305,7 +320,21 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
           resource_id: id(),
           actor_id: actorId,
         });
-        const kept = JSON.stringify([row, a().sink.records]);
+        const money = await a().admin.rows(
+          `SELECT to_jsonb(s) AS sent, to_jsonb(c) AS answered FROM diagnosis.label_read_calls s
+             JOIN diagnosis.ai_provider_calls c USING (id) ORDER BY s.started_at DESC LIMIT 1`,
+        );
+        expect(money).toMatchObject([
+          {
+            sent: { cost_ceiling_micro_usd: 5000 },
+            answered: { purpose: 'LABEL_READING', cost_micro_usd: 1700 },
+          },
+        ]);
+        // the cost names nobody and no home
+        for (const who of [propertyId, workOrderId, owner.userId, company.tech.userId]) {
+          expect(JSON.stringify(money)).not.toContain(who);
+        }
+        const kept = JSON.stringify([row, money, a().sink.records]);
         expect(kept).toContain(purpose);
         expect(kept).toContain(result);
         for (const secret of ['CANARY', PLACE, PHOTO]) expect(kept).not.toContain(secret);
@@ -344,7 +373,11 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     const unknown = `/api/v1/technician/work-orders/${randomUUID()}/equipment-label-reads`;
     expect(outcome(await readJob(company.tech, unknown))).toEqual([403, 'AUTH_FORBIDDEN']);
     expect(sent).toHaveLength(1);
-    expect(changed(before, await everyRow(a()))).toEqual({ 'platform.audit_events': 1 });
+    expect(changed(before, await everyRow(a()))).toEqual({
+      'platform.audit_events': 1,
+      'diagnosis.label_read_calls': 1,
+      'diagnosis.ai_provider_calls': 1,
+    });
   });
 
   test("a technician's read needs the homeowner's consent, not their own", async () => {
@@ -524,11 +557,11 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       }
     };
     /** One press in an app: the shared client's own runner, with its default three attempts. */
-    const press = () =>
+    const press = (baseUrl = a().base) =>
       runCommand(
         (intent) =>
           createApiClient({
-            baseUrl: a().base,
+            baseUrl,
             client: { app: 'homeowner-web', version: 'test', buildId: 'test' },
             credential: () => owner.principal.token,
           }).call('readEquipmentLabel', {
@@ -578,6 +611,41 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       expect(sent).toHaveLength(1);
     });
 
+    test('the connection drops after the photo is sent: one reader call, and the call is counted', async () => {
+      const before = await everyRow(a());
+      const release = Promise.withResolvers<undefined>();
+      answer = () => release.promise.then(() => READING);
+      const base = new URL(a().base);
+      // a proxy that hangs up once the reader has the photo
+      const proxy = createServer((from) => {
+        const to = connect(Number(base.port), base.hostname);
+        from.pipe(to);
+        to.on('error', () => from.destroy());
+        from.on('error', () => to.destroy());
+        void expect
+          .poll(() => sent.length)
+          .toBe(1)
+          .finally(() => {
+            from.destroy();
+            release.resolve(undefined);
+          });
+      });
+      await new Promise<void>((listening) => proxy.listen(0, '127.0.0.1', listening));
+      const { port } = proxy.address() as { port: number };
+      try {
+        expect(await press(`http://127.0.0.1:${String(port)}`)).toMatchObject({
+          ok: false,
+          failure: { kind: 'network', singleAttempt: true },
+        });
+      } finally {
+        await new Promise((closed) => proxy.close(closed));
+      }
+      expect(sent).toHaveLength(1);
+      await expect
+        .poll(async () => changed(before, await everyRow(a())))
+        .toMatchObject({ 'diagnosis.label_read_calls': 1, 'platform.audit_events': 1 });
+    });
+
     test('the reader fails: one reader call', async () => {
       answer = () => {
         throw new Error('down');
@@ -586,13 +654,77 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       expect(sent).toHaveLength(1);
     });
 
-    test('a refusal before the reader is still repeated, and calls no reader', async () => {
+    test('a refusal before the reader is not repeated either: the contract says once, whatever the app asks', async () => {
       a().diagnosis.consent.fail(new Error('consent down'));
       const readsBefore = a().diagnosis.consent.reads;
       expect(await press()).toMatchObject({ ok: false, failure: { status: 503 } });
-      expect(a().diagnosis.consent.reads - readsBefore).toBe(3);
+      expect(a().diagnosis.consent.reads - readsBefore).toBe(1);
       expect(sent).toHaveLength(0);
     });
+  });
+
+  test('a time-out, or an answer with no cost, is not repeated and counts at the most it can cost', async () => {
+    const cost = async () => {
+      const month = new Date().toISOString().slice(0, 7);
+      const { queries } = a().diagnosis.application;
+      const got = await queries.getAiCost({ month });
+      return [got.unanswered_calls, got.label_reading_cost_micro_usd] as const;
+    };
+    bills = false;
+    for (const [scripted, reason] of [
+      [() => new Promise(() => undefined), 'TIMEOUT'],
+      [() => ({ make: 'cut' }), 'MALFORMED'],
+    ] as const) {
+      answer = scripted;
+      const [calls, spent] = await cost();
+      const got = await readHome();
+      expect([got.status, got.code]).toEqual([502, 'DIAGNOSIS_LABEL_READ_FAILED']);
+      expect(JSON.stringify(got.body)).toContain(reason);
+      expect(await cost()).toEqual([calls + 1, spent + 5000]);
+    }
+    expect(sent).toHaveLength(2);
+  });
+
+  test('only so many reads hold a photo at once, both purposes together; the next is refused before its photo is received', async () => {
+    const release = Promise.withResolvers<undefined>();
+    answer = () => release.promise.then(() => READING);
+    const running = [readHome(), readJob()];
+    await expect.poll(() => sent.length).toBe(AT_ONCE);
+    expect(outcome(await readHome())).toEqual([503, 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE']);
+    expect(sent).toHaveLength(AT_ONCE);
+    release.resolve(undefined);
+    for (const read of running) expect((await read).status).toBe(200);
+    expect((await readHome()).status).toBe(200);
+    expect(sent).toHaveLength(AT_ONCE + 1);
+  });
+
+  test('with no active rollout for label reading, or another one, a read is "not available"', async () => {
+    const set = (statement: string) =>
+      a().database.transaction(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(statement);
+      });
+    for (const [off, on] of [
+      [
+        "UPDATE diagnosis.ai_rollouts SET purpose = 'DIAGNOSIS' WHERE purpose = 'LABEL_READING'",
+        "UPDATE diagnosis.ai_rollouts SET purpose = 'LABEL_READING' WHERE evidence_reference = 'EVAL-SEED'",
+      ],
+      [
+        "UPDATE diagnosis.prompt_versions SET content_checksum = repeat('d', 64) WHERE prompt_key = 'label-prompt'",
+        "UPDATE diagnosis.prompt_versions SET content_checksum = repeat('c', 64) WHERE prompt_key = 'label-prompt'",
+      ],
+    ] as const) {
+      await set(off);
+      try {
+        const before = await everyRow(a());
+        expect(outcome(await readHome())).toEqual([503, 'DIAGNOSIS_LABEL_READING_NOT_AVAILABLE']);
+        expect(changed(before, await everyRow(a()))).toEqual({});
+      } finally {
+        await set(on);
+      }
+      expect((await readHome()).status).toBe(200);
+    }
+    expect(sent).toHaveLength(2);
   });
 
   // the last of this group: an ended assignment is not reopened

@@ -81,7 +81,9 @@ describe('FIX-DIAG-012: the AI cost route', () => {
       unpriced_calls: 1,
       input_units: 1507,
       output_units: 303,
+      unanswered_calls: 0,
       cost_micro_usd: 6600,
+      label_reading_cost_micro_usd: 0,
       monthly_ceiling_micro_usd: 50_000_000,
     });
     expect(await auditRows()).toBe(before);

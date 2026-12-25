@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-12/FIX-DIAG-013.md` (Wave 12, sequence 01, P1, owner `diagnosis-ai`). **Review tier: HIGH** (an external provider would receive customer photos).
 **Branch:** `req/FIX-DIAG-013-label-reading`, from `main` at `bdf1018e4`.
-**Status of this plan:** steps 1 and 2 are built. Steps 3 and 4 are not, and the requirement is not complete.
+**Status of this plan:** steps 1 and 2 are merged. Step 3 is two pull requests: part 1 (rollout, cost and limits) is built, part 2 (the adapter) is not. Step 4 is not built, and the requirement is not complete.
 
 ## 1. Facts read on `main`
 
@@ -38,24 +38,39 @@ Step 2 (2026-12-24). The lead adopted O-1 and O-3 to O-5 on 2026-12-24 under the
 | D-16 | The record (O-4) | One audit row with the purpose and the outcome, committed before the answer; if it cannot be written no value is returned. Two metrics, by purpose and outcome | An event: nothing reads one |
 | D-17 | A failure after the reader was called (review of #725) | One answer the client does not repeat, 502, whatever failed; the route says when the paid call starts (`answerFailuresWith`) and the pipeline keeps to it. The reader's time limit has to end inside the request deadline, or the API does not start | Relying on `retryable: false`: the client also repeats every 503 and every timeout |
 
+Step 3, part 1 (2026-12-25). O-2 is answered in ADR-0016, amendment of 2026-12-25.
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-18 | The version set a read runs as | The rollout record of FIX-DIAG-011 with a `purpose`; every rule of it applies within one purpose. The domain compares provider, model and prompt checksum with what the reader runs, before the photo is received | A second table with the same rules; or the diagnosis rollout, which names another prompt |
+| D-19 | A record before the photo is sent | One row with an id, the versions, the instant and the most the call can cost, committed first. No photo is sent if it cannot be written | The audit row first: it says what came of the read, and is per person |
+| D-20 | A call whose cost is never heard | It counts at its ceiling until its answer's row, with the same id, exists. A caller who leaves between the row and the send leaves a call counted that was not made: too much, never too little | Counting it as zero, or as "no price" |
+| D-21 | Two tables or one | The row before the send is its own append-only table; the answer stays in `ai_provider_calls` with a `purpose`. Nothing is ever updated | One row that is completed later, which breaks append-only |
+| D-22 | The month's limit | Enforced inside the transaction that records the call, one read after another (an advisory lock), so two reads cannot both take the last money. The value is the owner's (OD-W12-08); without it no reader can be composed. It counts label reading only; if the owner chooses one shared ceiling (option A), the sum it compares changes | Monitoring only, as for diagnosis: this service faces the internet |
+| D-23 | Reads at once | One bound for both routes in one process, taken before the body is read and given back when the work has settled, not when the deadline answered | A queue: people wait on this screen, and each waiting request would hold a connection |
+| D-24 | One attempt | A mark in the contract that the shared client keeps to, whatever the app asks. A refusal before the photo is sent is not repeated by itself either | A rule in each app, which the next app forgets |
+| D-25 | Photo limit and reads at once | 5,000,000 bytes and 4, from the measurement in section 8; adopted by the lead, configuration within a safe maximum in part 2 | A number without a measurement |
+
 ## 3. Steps
 
 | Step | What | State |
 | --- | --- | --- |
 | 1 | The rules, the port, a scripted reader and the operation, in the domain; composed nowhere | Built |
 | 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment (A-55) and the manifest entry | Built, with a fake reader in tests and "not available" everywhere else |
-| 3 | (After the hard conditions of section 4.) The provider adapter, its prompt and rollout record (FIX-DIAG-011) and cost record (FIX-DIAG-012), switched off | Not built. To settle first: where it runs (O-2) |
+| 3, part 1 | The rollout record for label reading, the record and cost of a call, the month's limit, reads at once, one attempt, the memory measurement. Nothing composed | Built |
+| 3, part 2 | The provider adapter with its own key, prompt, price list and configuration, switched off; a scripted provider in tests, no real call | Not built |
 | 4 | The synthetic label set and the per-field measurement | Not built. A real measurement needs an approved trial and a spend limit (OD-W12-08) |
 
 ## 4. Open points
 
 - **O-1, answered 2026-12-24:** the photo travels in the request body, with its own size limit, and is never stored.
-- **O-2, to be decided with step 3:** the adapter runs in `fixora-api`, which today holds no AI provider key and no Redis for the rate limit, or behind `fixora-ai-worker`, which only takes queued work. This changes which service holds a secret and may need an ADR.
+- **O-2, answered 2026-12-25:** the adapter runs in `fixora-api`, with a key of its own. The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer. The options and the cost are in ADR-0016. It decides the design only: a real key, a spend limit and switching it on are the owners' own steps.
 - **O-3, answered 2026-12-24:** no replay. A repeat is a new read, bounded by the rate limit; the idempotency key only refuses a second read while the first is running.
 - **O-4, answered 2026-12-24:** counts, durations and outcomes are measured, and a read is audited (who, for which property or work order, purpose, outcome). Never the photo, a value read or a serial number.
 - **O-5, answered 2026-12-24:** the purposes are a closed list in the contract, one for a homeowner's own equipment and one for a technician's work order, each checked against its relation and consent.
-- **For step 3 to settle:** the photo, pixel, time and rate limits (no number is chosen; the reader's time limit has to end inside the request deadline, which the API now enforces, with room for the checks before it); the active rollout record (FIX-DIAG-011) and the cost record (FIX-DIAG-012); and whether a read needs a record written before the photo is sent, because a process that stops during a read leaves no audit row.
-- **Hard conditions of step 3 (review of #725), before any reader is composed:** (1) the apps send this operation with `attempts: 1`, because a dropped connection or the client's own timeout would otherwise pay for up to three reads; the same condition stands in FIX-HO-023 and FIX-TECH-023. (2) A limit on how many reads run at once in one process, and a photo limit chosen with it (D-9).
+- **For part 2 to settle:** the pixel and time limits (the reader's time limit has to end inside the request deadline, which the API enforces, with room for the checks before it), and a rate limiter in `fixora-api`. The rate limit, the month's limit (OD-W12-08) and the accuracy bar (OD-W12-10) stay open, and without the first two no reader is composed.
+- **Known and accepted:** a process that stops during a read leaves the call's row and no audit row, so the money is counted and the person is not named.
+- **Hard conditions of step 3 (review of #725), before any reader is composed; both met by part 1 (D-23, D-24), the photo limit by the measurement in section 8:** (1) the apps send this operation with `attempts: 1`, because a dropped connection or the client's own timeout would otherwise pay for up to three reads; the same condition stands in FIX-HO-023 and FIX-TECH-023. (2) A limit on how many reads run at once in one process, and a photo limit chosen with it (D-9).
 - **Technician photos (OD-W12-04):** until counsel answers, a technician's read is for synthetic data only, and is refused everywhere else (D-14).
 - **What cleaning does not do (D-8):** the picture itself is still sent, so a face or an address in view is too. The rotation note is dropped with the rest, so a sideways photo arrives sideways; step 4 has to measure that. Both belong to O-1 and O-2 as well: whichever way the photo travels, it is cleaned before a provider sees it.
 - **Owner:** OD-W12-04 (with counsel), OD-W12-08, OD-W12-10 and the provider terms of OD-W2-09. All gate real use, and so DONE; none gates step 2.
@@ -66,9 +81,9 @@ Step 2 (2026-12-24). The lead adopted O-1 and O-3 to O-5 on 2026-12-24 under the
 | --- | --- |
 | Three fields returned; a missing one returned as missing | Proved with a scripted reader |
 | An unreadable photo answers "could not read" and stores nothing | Proved with a scripted reader, over the database; a real blurred photo needs step 3 |
-| No home fact, part or diagnosis record after a read | Proved over the database: for each purpose and each answer (read, could not read, failed), the only row added to any table is one audit row |
+| No home fact, part or diagnosis record after a read | Proved over the database: for each purpose and each answer (read, could not read, failed), the only rows added to any table are one audit row and the two cost rows of step 3, which name nobody and no home |
 | Refused before any provider call without the relation or the consent | Proved over HTTP with the real authoriser, for both purposes; also before the body is received |
-| "Not available" with no provider | Proved over HTTP. "No active rollout" is step 3, with the adapter |
+| "Not available" with no provider, no active rollout, another model or prompt, or no money left | Proved over HTTP (step 3, part 1) |
 | No position or device data sent | Proved in the domain, for JPEG and PNG |
 | The photo is not kept | Proved: no object is written or signed in the two stores the test API holds, and no value or photo is in a log or audit row |
 | The measured label set | Step 4 |
@@ -89,3 +104,26 @@ Step 2 (2026-12-24). The lead adopted O-1 and O-3 to O-5 on 2026-12-24 under the
 - Changes after the first review of step 2 (#725): D-17, with the shared client's own `runCommand` and its three attempts against the real API, counting reader calls. One call each when the audit row cannot be written, when the deadline passes after the reader answered, when it passes while the reader runs, and when the reader fails; a refusal before the reader is still repeated and calls none. Not covered by code, and so a condition: a dropped connection. The scripted reader left the shipped code; it is test support only. Ten new rules broken by hand, each failing a named test: a failure after the call keeping its own error; any error, or a 503 or 429, declared for it; the start check removed, and a limit equal to the deadline allowed; the route naming no limit, or never saying that the call starts; the reader called without telling the route, and the route told although the read was refused; the limit allowed on any route.
 - Not proven: any real photo, label or provider; the memory use of many large photos at once; behaviour in a deployed environment. No browser suite ran locally: there is no screen.
 - What remains before DONE: steps 3 and 4, O-2, the owner and counsel decisions of section 4, and an independent review of step 2.
+
+## 8. Memory of a label read (step 3, part 1)
+
+`pnpm --filter @fixora/api measure:label-read` with `LABEL_PHOTO_BYTES` and `LABEL_READS` sends that many photos at once to the real route, over HTTP, and reports the memory of the API's process. The reader holds each photo the way a provider adapter does, as base64 in one JSON text, until every read has arrived. CI runs the same test with one tiny photo, only to show that it still works. Two runs on 2026-12-25, on a busy development machine, each pair in its own process:
+
+| Photo | At once | Held while the provider answers | Highest growth of the process |
+| --- | --- | --- | --- |
+| 5,000,000 bytes | 1 | 32 to 37 MiB | up to 43 MiB |
+| 8,000,000 bytes | 1 | 45 to 60 MiB | 49 to 72 MiB |
+| 12,000,000 bytes | 1 | 78 to 79 MiB | 76 to 99 MiB |
+| 5,000,000 bytes | 4 | 127 to 141 MiB | 151 to 162 MiB |
+| 8,000,000 bytes | 4 | 187 to 212 MiB | 238 to 272 MiB |
+| 5,000,000 bytes | 8 | 223 to 248 MiB | 190 to 200 MiB |
+
+A read holds 6 to 8 times its photo, and the process grew by up to 9.4 times. The earlier 3.3 times (D-9) was without an adapter's own copies. The growth is counted from the highest point before the reads, so it can read low: once it read 0.
+
+**Adopted by the lead (D-25): photos of at most 5,000,000 bytes, 4 reads at once in one process.** That grew the process by up to 162 MiB; `fixora-api` has 1 GiB in Development. Both become configuration in part 2, and the API will refuse to start above 8,000,000 bytes or 4 reads at once (up to 272 MiB), because nothing larger was measured with room to spare. A change of the service's memory, or of what the adapter holds, needs a new measurement.
+
+Not measured: the deployed service, a real photo decoded by anyone (the API never decodes one), and other traffic at the same time.
+
+## 9. Evidence (step 3, part 1)
+
+EVIDENCE

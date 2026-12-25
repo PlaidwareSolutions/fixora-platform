@@ -27,6 +27,23 @@ function failure(
 }
 
 describe('runCommand', () => {
+  it('sends an operation the contract marks as one attempt once, whatever the caller asks (FIX-DIAG-013)', async () => {
+    for (const kind of ['timeout', 'network'] as const) {
+      let sent = 0;
+      const outcome = await runCommand<never>(
+        () => {
+          sent += 1;
+          return Promise.resolve({
+            ok: false,
+            failure: { kind, correlationId: C, singleAttempt: true },
+          });
+        },
+        { sleep: noSleep, attempts: 5 },
+      );
+      expect([outcome.ok, sent]).toEqual([false, 1]);
+    }
+  });
+
   it('retries a timeout and an in-progress answer with the same key, and a replay is success (AC-09)', async () => {
     const keys: string[] = [];
     const answers: ApiResult<{ id: string }>[] = [

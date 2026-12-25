@@ -942,14 +942,20 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
                 settings.requestTimeoutMs * EXCLUSIVE_LEASE_DEADLINES,
               ),
             },
-            async () =>
-              route.handle(
-                Object.freeze({
-                  ...apiRequest,
-                  ...(early === undefined ? {} : { body: await readBodyOf(route) }),
-                  answerFailuresWith,
-                }),
-              ),
+            async () => {
+              const leave = route.admission?.();
+              try {
+                return await route.handle(
+                  Object.freeze({
+                    ...apiRequest,
+                    ...(early === undefined ? {} : { body: await readBodyOf(route) }),
+                    answerFailuresWith,
+                  }),
+                );
+              } finally {
+                leave?.();
+              }
+            },
           ),
           controller.signal,
         ).catch((cause: unknown) => {
