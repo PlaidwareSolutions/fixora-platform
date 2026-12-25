@@ -657,5 +657,5 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
 
-- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says "pending" or nothing clear, opens none.
+- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says nothing clear, opens none. "Pending" is no result, so it opens none when it names the same payout; when it names another payout, that payout may still pay, and a person gets the item.
 - **`RetryFailedPayout` waits for that person.** While such an item is open for any release request of the payout, a retry is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`): the first payout may have been made. The check is repeated just before the provider is called; when it fails there, nothing is sent and the new request is closed with an item. That payout stays `RELEASE_PENDING`.

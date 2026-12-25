@@ -1825,8 +1825,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(fake.scripts.createPayout.callCount).toBe(0);
       });
 
-      test('a lost call read and confirmed by staff, then its late answer agrees: no item', async () => {
-        const call = await inFlight();
+      /** The call's lease lapses; staff read what the provider shows and confirm it. */
+      const staffSettle = async (
+        call: Awaited<ReturnType<typeof inFlight>>,
+        status: 'SUCCEEDED' | 'DECLINED',
+      ) => {
         const { s, operationId } = call;
         await rows(
           "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 minute' WHERE operation_id = $1",
@@ -1850,7 +1853,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           succeed({
             found: true,
             subject: 'PAYOUT_RELEASE',
-            status: 'SUCCEEDED',
+            status,
             providerReference: call.reference,
             amount: usd(8_700n),
             occurredAt: PROVIDER_TIME,
@@ -1858,10 +1861,56 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         );
         await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
         expect(await ask('CONFIRM')).toMatchObject({ data: { result: 'APPLIED' } });
-        const before = await itemsOf(s.payout.id);
+      };
+
+      test('a lost call read and confirmed by staff, then its late answer agrees: no item', async () => {
+        const call = await inFlight();
+        await staffSettle(call, 'SUCCEEDED');
+        const before = await itemsOf(call.s.payout.id);
         await call.answer(finalAnswer('SUCCEEDED', call.reference));
-        expect(await itemsOf(s.payout.id)).toEqual(before);
+        expect(await itemsOf(call.s.payout.id)).toEqual(before);
         expect(before.filter((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')).toEqual([]);
+      });
+
+      test.each([
+        ['the same payout', '', false],
+        ['ANOTHER payout', '_other', true],
+      ] as const)(
+        'staff read and confirmed that a lost call failed and retried; a late pending answer about %s',
+        async (_name, suffix, conflict) => {
+          const call = await inFlight();
+          await staffSettle(call, 'DECLINED');
+          const again = followUpOf(await retry(call.s.payout.id));
+          await call.answer(finalAnswer('PENDING', `${call.reference}${suffix}`));
+          const kinds = (await itemsOf(call.s.payout.id)).map((item) => item.kind);
+          expect(kinds.includes('PROVIDER_ANSWER_CONFLICT')).toBe(conflict);
+          if (conflict) {
+            expect(await app.payoutCalls.advance(again)).toMatchObject({
+              reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+              resolved: true,
+            });
+            expect(fake.scripts.createPayout.callCount).toBe(0);
+          }
+        },
+      );
+
+      test('a replaced attempt is compared with its applied reports only, not with a refused one', async () => {
+        const call = await inFlight();
+        const { s } = call;
+        await failedReport(call);
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: `${call.reference}_other`,
+          amountMinor: null,
+          operationId: call.operationId,
+        });
+        for (const item of await itemsOf(s.payout.id)) await closeItem(s, item.id);
+        await retry(s.payout.id);
+        const before = await itemsOf(s.payout.id);
+        expect(before.length).toBeGreaterThan(0);
+        await call.answer(finalAnswer('PENDING', call.reference));
+        expect(await itemsOf(s.payout.id)).toEqual(before);
       });
 
       test('a release already with a person: its answer opens no second item', async () => {
