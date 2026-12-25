@@ -134,7 +134,7 @@ describe('what a payment’s page offers (D-4)', () => {
     const open = [item()];
     expect(
       actions(paymentPage(payment({ state: 'DISPUTED', reconciliation_items: open }))),
-    ).toEqual([`close-${ITEM_ID}`]);
+    ).toEqual(['payment-check-disputes', `close-${ITEM_ID}`]);
     expect(
       actions(
         paymentPage(
