@@ -368,12 +368,12 @@ export function runtimeFor(
 
 /**
  * FIX-COM-002 Part 14: the same real database, with `before` run (and committed, by its own
- * connection) between a transaction's reads and its first statement that starts with `statement`.
+ * connection) between a transaction's reads and its first statement that starts with (or matches) `statement`.
  * It gives a real lost race on every try, without a mocked repository.
  */
 export function racedDatabase(
   database: Database,
-  statement: string,
+  statement: string | RegExp,
   before: () => Promise<unknown>,
 ): Database {
   return Object.freeze({
@@ -383,7 +383,10 @@ export function racedDatabase(
         work({
           ...tx,
           query: async (sql: string, params?: readonly unknown[]) => {
-            if (sql.trimStart().startsWith(statement)) await before();
+            const text = sql.trimStart();
+            const starts =
+              typeof statement === 'string' ? text.startsWith(statement) : statement.test(text);
+            if (starts) await before();
             return tx.query(sql, params as never);
           },
         }),

@@ -24,6 +24,7 @@ import {
   paymentWebhookData,
   scriptedFailure,
   succeed,
+  lapseTestPaymentCall,
   recordTestWebhookReceipt,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -1755,24 +1756,33 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         }
       }
 
-      test('a conflict that opens between the last check and the claim: the claim sends nothing and the request is closed', async () => {
-        const call = await inFlight();
-        await failedReport(call);
-        const again = followUpOf(await retry(call.s.payout.id));
-        let claims = 0;
-        const raced = composeFor(
-          racedDatabase(db(), 'INSERT INTO platform.payment_provider_calls', async () => {
-            claims += 1;
-            await call.answer(finalAnswer('SUCCEEDED', call.reference));
+      /** `before` runs once, at the payments package's claim: the first insert outside Commerce. */
+      const racedClaim = (before: () => Promise<unknown>) => {
+        let claimed = false;
+        return composeFor(
+          racedDatabase(db(), /^INSERT INTO (?!commerce\.)/, async () => {
+            if (claimed) return;
+            claimed = true;
+            await before();
           }),
           world,
           fake.providers,
         );
+      };
+
+      test('a conflict that opens between the last check and the claim: the claim sends nothing and the request is closed', async () => {
+        const call = await inFlight();
+        await failedReport(call);
+        const again = followUpOf(await retry(call.s.payout.id));
+        const raced = racedClaim(async () => {
+          // still open here: the check before the claim had let the request through
+          expect((await intents(call.s.payout.id)).at(-1)).toMatchObject({ resolution: null });
+          await call.answer(finalAnswer('SUCCEEDED', call.reference));
+        });
         expect(await raced.payoutCalls.advance(again)).toMatchObject({
           reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
           resolved: true,
         });
-        expect(claims).toBe(1);
         expect(fake.scripts.createPayout.callCount).toBe(0);
         expect(await inTx((tx) => readPaymentCall(tx, again.operationId))).toBeUndefined();
       });
@@ -1782,13 +1792,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const { s } = call;
         await failedReport(call);
         const again = followUpOf(await retry(s.payout.id));
-        const raced = composeFor(
-          racedDatabase(db(), 'INSERT INTO platform.payment_provider_calls', () =>
-            call.answer(finalAnswer('SUCCEEDED', call.reference)),
-          ),
-          world,
-          fake.providers,
-        );
+        const raced = racedClaim(() => call.answer(finalAnswer('SUCCEEDED', call.reference)));
         // the second check reads the risk hold before it looks for the conflict
         const get = world.risk.get.bind(world.risk);
         world.risk.get = (async (id: string) => {
@@ -1831,10 +1835,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         status: 'SUCCEEDED' | 'DECLINED',
       ) => {
         const { s, operationId } = call;
-        await rows(
-          "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 minute' WHERE operation_id = $1",
-          [operationId],
-        );
+        await inTx((tx) => lapseTestPaymentCall(tx, operationId));
         const ask = async (action: 'READ' | 'CONFIRM') => {
           const { version } = await payoutNow(s.payout.id);
           return inTx((tx) =>
