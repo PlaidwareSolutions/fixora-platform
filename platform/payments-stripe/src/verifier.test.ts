@@ -427,7 +427,9 @@ describe('the mapping (SC-6)', () => {
     test("1. with the release's key: the report of that release, with the amount held, whatever the reason", async () => {
       for (const reason of [null, 'automatic']) {
         expect(
-          await payloadOf(event(type, canceled(reason), {}, `fixora.v1.releaseAuthorization.${OP}`)),
+          await payloadOf(
+            event(type, canceled(reason), {}, `fixora.v1.releaseAuthorization.${OP}`),
+          ),
           String(reason),
         ).toEqual({
           subject: 'AUTHORIZATION_RELEASE',
