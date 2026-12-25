@@ -592,9 +592,9 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### G-OPSW-007-7 `ops_agent` cannot open the company page (lead, Identity seed; raised by the security review of FIX-OPSW-007 Part 2; OD-W8-03)
 
-- **Gap.** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
-- **What would close it.** A decision whether an operations agent works on companies; if so, a migration that adds the key. To settle before real use.
-- **Placeholder (as built, fails closed).** Only `platform_admin` can use the page.
+- **Closed for the screen (2026-12-25, FIX-OPSW-007 plan section 10.5; a lead decision, no role changed).** When only the company's own record is refused for the missing key, the page shows the rest and says that the account may not see that record.
+- **Gap (as found).** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
+- **Still a part-owner's to choose.** Whether an operations agent should also read the company's record; if so, a migration that adds the key.
 
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 

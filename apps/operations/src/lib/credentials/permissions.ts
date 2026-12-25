@@ -3,6 +3,8 @@
  * R19): a control is shown to a person whose server list holds its key, and every call is authorised
  * again by its route. `onboarding.test.ts` ties each key to the seed.
  */
+/** Without it the company's own record is not asked for (G-OPSW-007-7). */
+export const COMPANY_READ_PERMISSION = 'contractor.read';
 export const COMPANY_CREATE_PERMISSION = 'contractor.create';
 export const INVITATION_CREATE_PERMISSION = 'organization-invitation.create';
 export const INVITATION_CANCEL_PERMISSION = 'organization-invitation.revoke';

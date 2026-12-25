@@ -170,7 +170,8 @@ trade or a skill stays on the Management app, and the technician's own two steps
   rule against two companies of one name and no read finds one by its name (G-OPSW-007-4), so the page warns
   before every creation that the company may already exist.
 - **One company** (`/ops/credentials/companies/{contractorId}`): its technicians in every status, its
-  credentials, its blocks and their history, its case, and the invitation of its administrator.
+  credentials, its blocks and their history, its case, and the invitation of its administrator. An account
+  that may not read the company itself (an operations agent) sees the rest, without the company's name.
 - **The invitation's one-time link** is shown once and lives in one component's memory. It goes when the person
   puts it away, leaves the page, signs out, or is signed out from another tab. The server side does not keep or
   write it: the forwarder answers `no-store`, holds no cache and logs nothing. With
