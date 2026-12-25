@@ -53,7 +53,7 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
-import { WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
+import { INSERT_CALL_ANSWER_AMOUNT_SQL, WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
 
 export { fail, succeed };
 export {
@@ -358,18 +358,37 @@ export async function forgetAnswerAmounts(tx: Transaction, operationId: string):
   if (rowCount === 0) throw new Error('forgetAnswerAmounts: no amount was kept');
 }
 
-/** G-COM-005-9: another attempt of the call answers late, "pending", and names `reference`. */
+/**
+ * Another attempt of the call answers late and names `reference`: "pending" (G-COM-005-9), or, with
+ * `made`, that it was done, for that amount or with none kept (G-COM-005-15).
+ */
 export async function keepLateTestAnswer(
   tx: Transaction,
   operationId: string,
   reference: string,
+  made?: { readonly amount: Money | null; readonly conflict: boolean },
 ): Promise<void> {
-  await tx.query(
+  const { rows } = await tx.query<{ readonly attempt: number }>(
     `INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference)
-     SELECT operation_id, max(attempt) + 1, 'PENDING', true, $2 FROM platform.payment_call_answers
-      WHERE operation_id = $1::uuid GROUP BY operation_id`,
-    [operationId, reference],
+     SELECT operation_id, max(attempt) + 1, $3, $4, $2 FROM platform.payment_call_answers
+      WHERE operation_id = $1::uuid GROUP BY operation_id RETURNING attempt`,
+    [
+      operationId,
+      reference,
+      made === undefined ? 'PENDING' : 'SUCCEEDED',
+      made === undefined || made.conflict,
+    ],
   );
+  const kept = rows[0];
+  if (kept === undefined) throw new Error('keepLateTestAnswer: the call has no kept answer');
+  const amount = made?.amount ?? null;
+  if (amount === null) return;
+  await tx.query(INSERT_CALL_ANSWER_AMOUNT_SQL, [
+    operationId,
+    kept.attempt,
+    amount.currency,
+    amount.amountMinor.toString(),
+  ]);
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   type ScriptedOutcome,
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  keepLateTestAnswer,
   paymentWebhookData,
   scriptedFailure,
   succeed,
@@ -437,20 +438,12 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     async (_name, amountOf, reason) => {
       const of = await wronglyHeld();
       const amount = amountOf(of);
-      await inTx(async (tx) => {
-        await tx.query(
-          `INSERT INTO platform.payment_call_answers
-             (operation_id, attempt, state, conflict, provider_reference)
-           VALUES ($1, 2, 'SUCCEEDED', $2, $3)`,
-          [of.ask.operationId, reason !== undefined, of.hold],
-        );
-        if (amount === null) return;
-        await tx.query(
-          `INSERT INTO platform.payment_call_answer_amounts
-             (operation_id, attempt, amount_minor, currency) VALUES ($1, 2, $2, $3)`,
-          [of.ask.operationId, amount.amountMinor.toString(), amount.currency],
-        );
-      });
+      await inTx((tx) =>
+        keepLateTestAnswer(tx, of.ask.operationId, of.hold, {
+          amount,
+          conflict: reason !== undefined,
+        }),
+      );
       if (reason !== undefined) {
         expect(await refused(of, () => reconcile(of, 'READ'))).toBe(reason);
         return;
