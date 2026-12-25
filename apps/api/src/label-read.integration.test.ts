@@ -783,6 +783,7 @@ describe('FIX-DIAG-013: the last money of the month', () => {
         }),
         maxPhotoBytes: MAX_PHOTO_BYTES,
         maxPhotoPixels: 2000,
+        maxPhotoSidePixels: 2000,
         timeoutMs: 2000,
         maxReadsAtOnce: 4,
         callCostCeilingMicroUsd: 600,

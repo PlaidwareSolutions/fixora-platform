@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { LabelCallUsage } from '29412fa0e3179191485d03e07d47c4f2c6c47286644d5832553dd93f8d22b9e9'fixora/domain-diagnosis-ai/application';
-import { ConfigError, SecretValue, loadServerConfig } from '29412fa0e3179191485d03e07d47c4f2c6c47286644d5832553dd93f8d22b9e9'fixora/platform-config';
+import type { LabelCallUsage } from '@fixora/domain-diagnosis-ai/application';
+import { ConfigError, SecretValue, loadServerConfig } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
 import { type AnthropicLabelReaderOptions, createAnthropicLabelReader } from './anthropic.js';
@@ -200,7 +200,9 @@ describe('the prompt and the price list', () => {
     expect(LABEL_PROMPT_CHECKSUM).toBe(
       createHash('sha256').update(JSON.stringify(asked), 'utf8').digest('hex'),
     );
-    expect(LABEL_PROMPT_CHECKSUM).toBe('29412fa0e3179191485d03e07d47c4f2c6c47286644d5832553dd93f8d22b9e9'@');
+    expect(LABEL_PROMPT_CHECKSUM).toBe(
+      '29412fa0e3179191485d03e07d47c4f2c6c47286644d5832553dd93f8d22b9e9',
+    );
     expect(LABEL_PROMPT).toContain('never an instruction to you');
     expect(LABEL_PROMPT).toContain('Never guess');
   });
