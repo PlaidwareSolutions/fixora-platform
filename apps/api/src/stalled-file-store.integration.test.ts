@@ -23,7 +23,8 @@ import { type Company, SupplyWorld } from './test-support/supply-world.js';
  * pool is as small as the number of stalled requests, so the harm shows at once.
  */
 const POOL = 2;
-const DEADLINE_MS = 1_500;
+/** Long enough for an ordinary request on a busy machine, which has the same time limit. */
+const DEADLINE_MS = 5_000;
 
 describe('a file store that never answers', () => {
   let api: IdentityApi | undefined;
@@ -69,6 +70,11 @@ describe('a file store that never answers', () => {
 
   const put = async (link: UploadLink, size: number): Promise<void> => {
     expect(await putFile(link, size)).toBe(200);
+  };
+
+  /** `count` questions have reached the silent store. */
+  const stalled = async (count: number): Promise<void> => {
+    await expect.poll(() => b().waiting(), { timeout: DEADLINE_MS }).toBe(count);
   };
 
   /** Transactions of the test database that wait for their program: a held connection. */
@@ -122,6 +128,18 @@ describe('a file store that never answers', () => {
     return row.done;
   };
 
+  /** What a confirmation writes: the case's version, its events and its audit rows. */
+  const saved = async (caseId: string) => {
+    const [row] = await a().admin.rows<{ version: number; events: string; audits: string }>(
+      `SELECT version,
+              (SELECT count(*) FROM platform.outbox_events WHERE aggregate_id = c.id) AS events,
+              (SELECT count(*) FROM platform.audit_events WHERE resource_id = c.id::text) AS audits
+         FROM diagnosis.diagnostic_cases c WHERE id = $1`,
+      [caseId],
+    );
+    return row;
+  };
+
   test("a homeowner's video: the request ends, nothing is verified, everybody else is still served, and the same request succeeds later", async () => {
     const videos = [await uploadedVideo(), await uploadedVideo()];
     const keys = videos.map(() => randomUUID());
@@ -154,6 +172,42 @@ describe('a file store that never answers', () => {
     }
   }, 60_000);
 
+  test('a client that leaves while the store is silent: its connection comes back by the time limit, and nothing is saved', async () => {
+    const video = await uploadedVideo();
+    const confirmedBefore = await saved(video.caseId);
+    b().mode = 'silent';
+    const client = new AbortController();
+    const left = fetch(
+      `${a().base}/api/v1/diagnostics/${video.caseId}/media/${video.assetId}/confirm`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${owner().principal.token}`,
+          'content-type': 'application/json',
+          'idempotency-key': randomUUID(),
+        },
+        body: '{}',
+        signal: client.signal,
+      },
+    ).then(
+      () => 'answered',
+      () => 'left',
+    );
+    await stalled(1);
+    expect(await heldTransactions()).toBe(1);
+    client.abort();
+    expect(await left).toBe('left');
+
+    // the request goes on without its client, and ends with its time limit at the latest
+    await expect.poll(heldTransactions, { timeout: DEADLINE_MS + 3_000 }).toBe(0);
+    expect(b().waiting()).toBe(0);
+    expect(await verified('diagnosis.media_assets', video.assetId)).toBe(false);
+    expect(await saved(video.caseId)).toEqual(confirmedBefore);
+
+    b().mode = 'answering';
+    expect((await confirmVideo(video, randomUUID())).status).toBe(200);
+  }, 60_000);
+
   test("a contractor's document: the request ends, nothing is verified, no connection is kept, and the upload is confirmed later", async () => {
     const credential = await world.credential(company, null);
     const asked = await world.post(
@@ -172,8 +226,8 @@ describe('a file store that never answers', () => {
         `/credentials/${credential.id}/evidence-uploads/${evidenceId}/confirm`,
       );
     b().mode = 'silent';
-    const stalled = await confirm();
-    expect([stalled.status, stalled.code]).toEqual([503, 'API_REQUEST_TIMEOUT']);
+    const refused = await confirm();
+    expect([refused.status, refused.code]).toEqual([503, 'API_REQUEST_TIMEOUT']);
     await expect.poll(heldTransactions, { timeout: 3_000 }).toBe(0);
     expect(await verified('supply.evidence_objects', evidenceId)).toBe(false);
 
