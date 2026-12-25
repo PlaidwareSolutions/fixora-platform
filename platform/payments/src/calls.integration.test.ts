@@ -1298,7 +1298,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       const before = await settledRow(operationId);
       expect(before).toMatchObject({ settled_by: 'READ' });
       // its answer was possible to the end of its lease, not until somebody asked
-      expect(await standing(operationId)).toEqual(lapsed);
+      expect(await standing(operationId)).toEqual({ ...lapsed, settledAfterLoss: true });
       fake.scripts.capture.script(money('DECLINED', 'ch_own_late', null));
       const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
       const done = await db().transaction((tx) => completeWithConflict(tx, dispatched));

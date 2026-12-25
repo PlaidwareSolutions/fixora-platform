@@ -320,6 +320,31 @@ export function seedPayeeReference(
   });
 }
 
+/**
+ * Leaves every capture without a payout to a person for good (an item that shows a difference is not
+ * read again, G-COM-005-9 rule E), so a run of the payout job sees only the test's own captures.
+ */
+export async function settleOpenCaptures(tx: Transaction): Promise<void> {
+  const { rows } = await tx.query<{ payment_id: string }>(
+    `SELECT DISTINCT c.payment_id FROM commerce.payment_captures c
+      WHERE NOT EXISTS (SELECT 1 FROM commerce.processing_fees f WHERE f.payment_capture_id = c.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM commerce.reconciliation_items i
+           WHERE i.payment_id = c.payment_id AND i.kind = 'PAYOUT_NOT_CREATED'
+             AND i.difference_minor <> 0)`,
+    [],
+  );
+  for (const row of rows) {
+    await reconciliationRepository.createReconciliationItem(tx, {
+      id: randomUUID(),
+      kind: 'PAYOUT_NOT_CREATED',
+      paymentId: row.payment_id,
+      difference: usd(1n),
+      detectedAt: new Date(),
+    });
+  }
+}
+
 export const person = (userId: string): { readonly type: 'user'; readonly userId: string } =>
   Object.freeze({ type: 'user', userId });
 
