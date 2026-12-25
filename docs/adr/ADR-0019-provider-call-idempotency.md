@@ -111,12 +111,13 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 
     **Second amendment 2026-12-24 (G-COM-005-13; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask about a refund whose request was closed.** The case: the provider declined a refund, or answered in a way that closed its request, and paid it after all. Without this rule nothing can record that refund as paid. Every condition must hold:
 
-    1. Commerce closed the request without a result, a call for it is recorded, its own answer can no longer arrive, and the refund is not recorded as paid.
+    1. Commerce closed the request without a result, a call for it is recorded, its own answer is no longer expected, and the refund is not recorded as paid. An answer that comes after all is compared (condition 6).
     2. A staff member asks. The read is bound to the reference the call's row holds; without one, to the operation id on the company's account and the captured payment, both recorded by Commerce.
-    3. Only that refund counts, and as paid only with exactly the asked amount and currency. Anything else, a read that failed included, is "nothing", and it replaces an earlier finding.
+    3. Only that refund counts, and as paid only with exactly the asked amount and currency. Anything else, a read that failed included, is "nothing", and it replaces an earlier finding for the confirmation. The reference must not belong to another refund of the payment: one refund at the provider is recorded for one refund here.
     4. The finding is kept in a record of its own. The call's row keeps the first answer.
     5. One staff member confirms, and names the read they saw. A newer read refuses it. So does a report received since that read began that the refund was not paid, and any report that it was paid under another reference or for another amount. They are never the payer, never a member of the company being paid, and never somebody who closed an alert about conflicting answers on this refund.
-    6. The refund is then recorded as paid, once. The request keeps the resolution it was closed with. Later news about it is compared with the recorded refund, never applied.
+    6. The refund is then recorded as paid, once. The request keeps the resolution it was closed with. Later news about it, the call's own late answer included, is compared with the recorded refund, never applied. News that agrees opens nothing; news that disagrees reaches a person.
+    7. While the latest read that found anything says paid, and the refund is not recorded, nothing more of that payment is refunded and the refund is not sent again. This is checked when staff ask and again just before the send. A read that finds nothing does not lift it; a read that shows the refund as not paid does. An open alert tells a person to confirm, and it cannot be closed without that.
 
     A change at the provider that Fixora neither read nor was told about cannot be seen. A hold, a raise of a hold and a charge are still not covered.
 

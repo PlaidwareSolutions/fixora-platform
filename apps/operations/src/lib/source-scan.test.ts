@@ -51,6 +51,8 @@ describe('source scans', () => {
     ['ops/dispatch', 'DispatchExceptionsOnly', 2],
     // FIX-OPSW-002 D-8: one page so far (the case page is FIX-OPSW-010's)
     ['ops/queues', 'QueuesOnly', 1],
+    // FIX-OPSW-008 D-1: the exceptions, one payment, one payout
+    ['ops/payments', 'PaymentsOnly', 3],
   ] as const)(
     'every page under app/%s wraps its whole screen in %s, and never in another gate (founder round 32)',
     (dir, gate, least) => {
@@ -59,6 +61,7 @@ describe('source scans', () => {
         'CredentialReviewOnly',
         'DispatchExceptionsOnly',
         'QueuesOnly',
+        'PaymentsOnly',
       ].filter((g) => g !== gate);
       const pages = PAGES.filter(
         ({ path }) => path.startsWith(`app/${dir}/`) && path.endsWith('/page.tsx'),
@@ -94,10 +97,12 @@ describe('source scans', () => {
     }
   });
 
-  it('uses no browser storage and writes no cookie, except handing the tab storage to the provider', () => {
+  it('uses no browser storage and writes no cookie, except handing the tab storage to the provider and one kept payout request (FIX-OPSW-008 D-15)', () => {
     expect(hits(/localStorage|indexedDB|document\.cookie|cookieStore/)).toEqual([]);
-    // the tab's sessionStorage is touched in one place: the composition root hands it to the provider
-    expect(hits(/sessionStorage/)).toEqual(['lib/app-context.tsx']);
+    // the tab's sessionStorage is touched in two places: the composition root hands it to the provider,
+    // and (FIX-OPSW-008 D-15) one module keeps the request code of a payout release with no answer yet
+    expect(hits(/sessionStorage/)).toEqual(['lib/app-context.tsx', 'lib/payments/release-keys.ts']);
+    expect(hits(/setItem\(['A-Z]/)).toEqual(['lib/payments/release-keys.ts']);
   });
 
   it('makes no HTTP call of its own: the generated client is the only transport', () => {
@@ -111,15 +116,15 @@ describe('source scans', () => {
     // shell since FIX-SEC-005 Part 2b and scanned there (packages/staff-shell/src/source-scan.test.ts)
     const loose = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(([\s\S]{0,40})/g)]
-        .filter((m) => !/^\s*'[A-Za-z]+'/.test(m[1] ?? ''))
+        .filter((m) => !/^\s*'[A-Za-z0-9]+'/.test(m[1] ?? ''))
         .map((m) => `${path}:${(m[1] ?? '').trim().split(/\s/)[0] ?? ''}`),
     );
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search and (FIX-OPSW-004) the timeline and (FIX-OPSW-012) the audit trails and (FIX-OPSW-013) the case age and (FIX-OPSW-009) the claims, complaints and incidents, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search and (FIX-OPSW-004) the timeline and (FIX-OPSW-012) the audit trails and (FIX-OPSW-013) the case age and (FIX-OPSW-009) the claims, complaints and incidents and (FIX-OPSW-008) the payments, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
-      [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
+      [...text.matchAll(/\.call\(\s*'([A-Za-z0-9]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
     const credentials = [
       'activateTechnician',
@@ -203,6 +208,21 @@ describe('source scans', () => {
     const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
       (operation) => `lib/incidents/incident-api.ts:${operation}`,
     );
+    // FIX-OPSW-008: three reads and eight commands of Commerce, one literal call each (the retired
+    // `capturePayment` is not among them)
+    const payments = [
+      'capturePaymentV2',
+      'evaluatePayoutEligibility',
+      'getPaymentAsStaff',
+      'getPayoutAsStaff',
+      'listReconciliationItems',
+      'reconcilePayment',
+      'reconcilePayout',
+      'refundPayment',
+      'releasePayout',
+      'resolveReconciliationItem',
+      'retryFailedPayout',
+    ].map((operation) => `lib/payments/payment-api.ts:${operation}`);
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
@@ -237,6 +257,7 @@ describe('source scans', () => {
         // FIX-OPSW-009 Part 2: the complaint and incident screens (Trust & Risk staff routes)
         ...complaints,
         ...incidents,
+        ...payments,
       ].sort(),
     );
   });
@@ -320,6 +341,18 @@ describe('source scans', () => {
     ]);
   });
 
+  it('reads and formats money in one module, never through a binary number (FIX-OPSW-008 D-7)', () => {
+    expect(hits(/from '@fixora\/money'/).sort()).toEqual([
+      'lib/payments/money.ts',
+      'lib/payments/payment-api.ts',
+    ]);
+    const amounts = SOURCES.filter(({ path }) => path.includes('payments/') && notFixture(path));
+    expect(amounts.length).toBeGreaterThan(8);
+    for (const { path, text } of amounts) {
+      expect(text, path).not.toMatch(/amount_minor|parseFloat|toFixed|Number\(|\/ 100\b/);
+    }
+  });
+
   it('names no vendor outside the composition and configuration modules', () => {
     expect(hits(/stytch/i).sort()).toEqual([
       'lib/public-config.ts',
@@ -339,7 +372,9 @@ describe('source scans', () => {
     const called = new Set(
       SOURCES.flatMap(({ text }) =>
         // a call, or (FIX-OPSW-014) a stream opened
-        [...text.matchAll(/\.(?:call|openStatusStream)\(\s*'([A-Za-z]+)'/g)].map((m) => m[1] ?? ''),
+        [...text.matchAll(/\.(?:call|openStatusStream)\(\s*'([A-Za-z0-9]+)'/g)].map(
+          (m) => m[1] ?? '',
+        ),
       ),
     );
     const { FORWARDED_OPERATION_IDS } = await import('./server/forwarded-operations');

@@ -329,7 +329,8 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
           version: before.version,
           state: 'CAPTURE_PENDING',
         });
-        expect(await kindsOf(of)).toEqual([`${item}:OPEN`]);
+        // the older item does not say that the money moved, so another one does
+        expect(await kindsOf(of)).toEqual(['CONFIRMATION_REQUIRED:OPEN', `${item}:OPEN`]);
 
         const readId = String((await readOf(of))?.id);
         expect(await confirm(of, readId)).toMatchObject({
@@ -346,7 +347,10 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     test('an attempt whose answer was lost: its open request is applied, and CONFIRM must name the read', async () => {
       const of = await unknown();
       const readId = await seenCharged(of);
-      expect(await kindsOf(of)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+      expect(await kindsOf(of)).toEqual([
+        'CONFIRMATION_REQUIRED:OPEN',
+        'PROVIDER_OUTCOME_UNKNOWN:OPEN',
+      ]);
       expect(await refused(of, () => reconcile(of, 'CONFIRM'))).toEqual(notApplicable('OPEN'));
       await confirm(of, readId);
       await chargedOnce(of, 1);
@@ -603,7 +607,52 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     });
   });
 
+  test('the item that says the hold was charged cannot be closed instead of confirmed', async () => {
+    for (const attempt of [declined, unknown]) {
+      const of = await attempt();
+      const readId = await seenCharged(of);
+      const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
+        (i) => i.kind === 'CONFIRMATION_REQUIRED',
+      );
+      if (item === undefined) throw new Error('no item says so');
+      const close = () =>
+        inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item.id,
+            reason: 'looked at it',
+            expectedVersion: item.version,
+          }),
+        );
+      const reason = attempt === declined ? 'CONFIRMATION_WAITING' : 'INTENT_OPEN';
+      expect(await refused(of, close)).toEqual(notApplicable(reason));
+      await confirm(of, readId);
+      appended.length = 0;
+    }
+  });
+
   describe('news after the confirmation', () => {
+    const less = () => ({ amount: usd(4_000n) });
+    const elsewhere = () => ({ reference: `pi_${randomUUID().slice(0, 12)}` });
+    test.each([
+      ['less, of a declined one', declined, less, 'RECONCILIATION'],
+      ['less, of a lost one', unknown, less, 'RECONCILIATION'],
+      ['on another hold, of a lost one', unknown, elsewhere, 'RECONCILIATION'],
+      // the call record names another hold, so the report joins nothing yet: the sweep judges it
+      ['on another hold, of a declined one', declined, elsewhere, 'HELD'],
+    ] as const)(
+      'a report that something else was charged is never taken for the same: %s',
+      async (_name, attempt, over, disposition) => {
+        const of = await attempt();
+        await confirm(of, await seenCharged(of));
+        expect(await report(of, 'CONFIRMED', over())).toMatchObject({ disposition });
+        const alerted = (await kindsOf(of)).includes('PROVIDER_ANSWER_CONFLICT:OPEN');
+        expect(alerted).toBe(disposition === 'RECONCILIATION');
+        expect(await capturesOf(of)).toBe(1);
+      },
+    );
+
     test.each([
       ['declined', declined],
       ['unknown', unknown],

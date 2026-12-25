@@ -646,11 +646,23 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 - **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline, and is also the answer when the provider reported another amount than was asked. `needs_confirmation` says that a person must still confirm the answer (ADR-0019 PC-5a); it is false once the request is resolved. It is the answer to the call itself: a later report about a call already answered (`PENDING`, then a webhook) shows in the state and the resolution, for payments and payouts alike.
 - **Never answered:** a provider reference, event or text, card data, a person's name.
 
+# Amendment 2026-12-24: a provider report that matches no payment (G-COM-004-9, G-COM-005-7; sections 7, 9, 16 and 17)
+
+Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implementation/G-COM-004-9-plan.md`. The text above is unchanged and reads together with this note. It replaces, in the amendment of 2026-12-01 (FIX-COM-004 Part 3), the statement that a fact with no payment has no reconciliation item. No state, arrow, table or permission changes.
+
+- **Section 17.** The provider sweep opens one reconciliation item, naming no payment and no payout, for a report it concludes with no payment: a refund, capture, hold, raise or payout report that joins nothing after the margin, a call Commerce never asked, a dispute that names no charge, a report without its receipt and one the sweep failed on. A dispute whose charge no capture holds after a day gets one too, and stays unconcluded so a later capture still joins it. The kinds are `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`; the difference is zero, because nothing is compared.
+- **One report never opens two items.** Reports about the same provider object join its open item. A report that arrives later opens a new one.
+- **Section 7: `ResolveUnmatchedReconciliationItem`.** A staff member with two factors within 15 minutes and `payment.reconcile` closes such an item with a reason and one audit row. It changes no payment and no payout. No payment is known, so the payer and payee checks of `ResolveReconciliationItem` cannot be made.
+- **Closing an item never settles a report.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge. A live dispute therefore still refuses the payout after its item is closed.
+- **Closing the last item can free a payout whose dispute has ended.** An `UNMATCHED_DISPUTE` item that is open holds the payout like the payment's own items, because its report belongs to a dispute of the payment. Whoever closed it may not release that payout (the next amendment, item 1).
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
+- **Decided for test money, not built:** while an `UNMATCHED_DISPUTE` item is open, staff see a warning before they release any payout; it does not block (G-COM-005-7). Today nothing warns them, and the gap still blocks live keys.
+
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
 **Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
 
-1. **Who is refused.** Whoever closed an item about a dispute of a payment may not release its payout (`ReleasePayout`) or retry it (`RetryFailedPayout`). The items are `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED`, and `PROVIDER_FACT_REFUSED` when the refused report is about a dispute.
+1. **Who is refused.** Whoever closed an item about a dispute of a payment may not release its payout (`ReleasePayout`) or retry it (`RetryFailedPayout`). The items are `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED`, and `PROVIDER_FACT_REFUSED` when the refused report is about a dispute. **Added with G-COM-004-9:** `UNMATCHED_DISPUTE`, which names no payment, when its report names a charge of the payment or is about a dispute recorded for it. It does not matter whether it was closed before or after the payment was known.
 2. **Several closers.** Each person who closed one is refused. Someone who closed none must act.
 3. **Read from the record.** The server reads who closed the item from the item itself. Every closed item has always named its closer, so items closed before this rule count too.
 4. **The answer.** `COMMERCE_PRECONDITION_NOT_MET` with `details.precondition` `SECOND_PERSON_NEEDED`. It names no person. The other release checks are made first.
@@ -707,6 +719,18 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
 
+# Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
+
+- **Refused at the request.** `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `RefundPayment` are refused (`COMMERCE_PRECONDITION_NOT_MET`) while an earlier request of the same kind is in the way. A hold is looked for on every payment of the work order, a raise and a refund on their own payment. `details.precondition` is `EARLIER_ANSWER_IN_CONFLICT` while an open `PROVIDER_ANSWER_CONFLICT` item names the earlier request, and `EARLIER_REQUEST_UNDECIDED` otherwise.
+- **When the earlier request is out of the way.** It was never sent; it succeeded and that is applied; the call itself answered, at its only attempt, that it took nothing; or, once it has ended, a person closed an item about it after the call could no longer answer, and no item about it is open. A decline that only a report states is not enough: the call may still answer that it succeeded. While a decline is reported, the call's own "succeeded" is not enough either: the two disagree, and Commerce may not have compared them yet. Times are the database's, for the call and the item alike.
+- **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
+- **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
+- **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for an ended request that is still in the way (its call never answered for itself, or its answer was saved and not compared), unless an item about it is open already. A request sent twice whose second answer is a decline gets that item at once.
+- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
+- **Not covered.** A capture and a payout have rules of their own.
+
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
 Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
@@ -734,8 +758,10 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 - **Section 7: `ReconcilePayment` also serves a refund whose request was closed without a result.** `READ` keeps what the provider's own record shows for exactly that refund and moves nothing. `CONFIRM` names that read (`provider_read_id`) and records the refund as paid; the payment moves as for any completed refund. Nobody types a result.
 - **Refused** (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`): `OPEN` while the call's own answer may still come; `NOTHING_TO_CONFIRM` when nothing was read, or the read did not show it paid; `READ_REPLACED` when a newer read exists; `REPORT_DISAGREES` when a provider report stands against the read; `SECOND_PERSON_NEEDED` for whoever closed an alert about conflicting answers on this refund; `RESOLVED` once it is recorded.
 - **Who.** One staff member, as for every `ReconcilePayment`: two factors within 15 minutes, a reason, never the payer, never a member of the payee company.
-- **Alerts.** The confirmation closes the open items about that request, an open alert about conflicting answers included: the provider's record is the answer to them.
-- **Later reports.** One that says the same changes nothing. One that says otherwise moves nothing and opens an alert.
+- **Until it is recorded.** While the latest read that found anything says paid, no other refund of that payment is asked for or sent (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`), because the money may have moved. A read that shows it as not paid lifts this.
+- **One refund at the provider is one refund here.** A confirmation is refused when another refund of the payment already holds that reference (`PROVIDER_REFERENCE_MISMATCH`).
+- **Alerts.** A read that shows the refund as paid opens `CONFIRMATION_REQUIRED`, unless that alert or one about conflicting answers is open. The last such alert cannot be closed by hand (`CONFIRMATION_WAITING`). The confirmation closes every open item about that request, an open alert about conflicting answers included: the provider's record is the answer to them.
+- **Later reports, and the call's own late answer.** One that says the same changes nothing. One that says otherwise moves nothing and opens an alert.
 - **Section 8.** `getPaymentAsStaff` shows the latest read of each refund request (`provider_read`).
 - **Section 15.** `payment.reconcile.read` records who asked and why, `payment.reconcile.read-result` what the provider's record said, and `payment.reconcile.confirm` who confirmed which read.
 - **Not covered.** A refund shown as not paid stays with a person. A charge that worked but reads as declined is G-COM-005-12.

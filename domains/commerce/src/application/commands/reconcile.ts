@@ -25,8 +25,10 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import {
-  providerReadStanding,
+  AWAITS_PERSON,
+  isShownDoneOnly,
   itemsAboutRequest,
+  providerReadStanding,
   reportDisagreesWithRead,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
@@ -384,7 +386,8 @@ export async function reconcilePaymentCommand(
  * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
- * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9). Staff,
+ * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), and the last item that tells of a refund
+ * or charge the provider shows as made and nobody recorded (`CONFIRMATION_WAITING`, G-COM-005-13). Staff,
  * two factors within 15 minutes (the route); never the payer, never a member of the payee company.
  * `expected_version` is the item's version (the record that changes).
  */
@@ -439,6 +442,15 @@ export async function resolveReconciliationItemCommand(
       const locked = await runtime.intents.lockIntent(tx, linkedOperation);
       if (locked?.paymentId === paymentId) {
         if (locked.resolution === null) throw notApplicable('INTENT_OPEN');
+        // G-COM-005-13: the last item that tells of money shown as moved stays until it is recorded
+        if (await isShownDoneOnly(runtime, tx, locked)) {
+          const telling = (await itemsAboutRequest(runtime, tx, locked)).filter(
+            (i) => i.status === 'OPEN' && AWAITS_PERSON.has(i.kind),
+          );
+          if (telling.length === 1 && telling[0]?.id === itemId) {
+            throw notApplicable('CONFIRMATION_WAITING');
+          }
+        }
         operationId = locked.operationId;
       } else if (locked === undefined) {
         // PR #579 HIGH review, finding 2: an item a payout release's advance opened names the

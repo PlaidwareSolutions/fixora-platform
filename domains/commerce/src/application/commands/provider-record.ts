@@ -2,6 +2,8 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
   type PaymentProviderFact,
+  closedCallLastShown,
+  latestClosedCallRead,
   readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
@@ -25,8 +27,14 @@ import type { CommerceRuntime } from './runtime.js';
  *   payment, and the last request that was sent stands for every one before it.
  */
 
+/** The open items that tell a person about money the provider shows as moved. */
+export const AWAITS_PERSON: ReadonlySet<string> = new Set([
+  'CONFIRMATION_REQUIRED',
+  'PROVIDER_ANSWER_CONFLICT',
+]);
+
 async function refundOf(
-  runtime: CommerceRuntime,
+  runtime: Pick<CommerceRuntime, 'payments'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<Refund | undefined> {
@@ -40,9 +48,13 @@ interface SentCharge {
   readonly call: PaymentCallStanding;
 }
 
-/** Every request to charge the payment, oldest first, and the last of them that was ever sent. */
+/**
+ * Every request to charge the payment, and the last of them that was ever sent. A second one is sent only
+ * after the first had answered, so the order is that of the call records (the database's clock), not that
+ * of when the requests were made (a server's).
+ */
 async function chargesOf(
-  runtime: CommerceRuntime,
+  runtime: Pick<CommerceRuntime, 'intents'>,
   tx: Transaction,
   paymentId: string,
 ): Promise<{
@@ -57,7 +69,13 @@ async function chargesOf(
     const call = await readPaymentCallStanding(tx, intent.operationId);
     if (call !== undefined) sent.push({ intent, call });
   }
-  return { requests, sent, last: sent.at(-1) };
+  let last: SentCharge | undefined;
+  for (const charge of sent) {
+    if (last === undefined || charge.call.answerPossibleUntil > last.call.answerPossibleUntil) {
+      last = charge;
+    }
+  }
+  return { requests, sent, last };
 }
 
 /**
@@ -111,7 +129,7 @@ export async function providerReadStanding(
  * that way. News about such a request is compared, never applied.
  */
 export async function isStepRecorded(
-  runtime: CommerceRuntime,
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
@@ -122,6 +140,49 @@ export async function isStepRecorded(
     return last?.intent.operationId === intent.operationId;
   }
   return (await refundOf(runtime, tx, intent))?.status === 'COMPLETED';
+}
+
+/**
+ * Whether the provider's own record shows this refund as paid, or the payment's hold as charged, while
+ * Fixora has not recorded it. Until a person records it, nothing more of the payment is refunded and
+ * the card is not asked again (`chargeReported`): the money may already have moved.
+ */
+export async function isShownDoneOnly(
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (isCaptureAttempt(intent)) {
+    // the hold answers for every request to charge the payment
+    const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+    if (payment?.state !== 'CAPTURE_PENDING') return false;
+    for (const { intent: request } of (await chargesOf(runtime, tx, payment.id)).sent) {
+      if ((await closedCallLastShown(tx, request.operationId)) === 'SUCCEEDED') return true;
+    }
+    return false;
+  }
+  if (intent.providerOperation !== 'refund') return false;
+  if ((await closedCallLastShown(tx, intent.operationId)) !== 'SUCCEEDED') return false;
+  return !(await isStepRecorded(runtime, tx, intent));
+}
+
+/**
+ * Whether later news about a recorded step says exactly what the read did that a person confirmed. Once
+ * the step is recorded nobody can ask again, so the latest read is that one.
+ */
+export async function repeatsConfirmedRead(
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+): Promise<boolean> {
+  const read = (await latestClosedCallRead(tx, intent.operationId))?.fact;
+  return (
+    read?.outcome === 'CONFIRMED' &&
+    fact.outcome === 'CONFIRMED' &&
+    fact.providerReference === read.providerReference &&
+    fact.amount?.amountMinor === read.amount?.amountMinor &&
+    fact.amount?.currency === read.amount?.currency
+  );
 }
 
 /**

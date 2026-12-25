@@ -461,7 +461,7 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 
 | ID | Topic | Decision |
 | --- | --- | --- |
-| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute |
+| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute. An `UNMATCHED_DISPUTE` item, which names no payment, counts when its report is one of the payment's (added with G-COM-004-9) |
 | E-20 | Where | `askRelease`, so a release and a retry; after the eligibility rule and before any write. Eligibility needs every dispute item closed, so a close that races the release is either seen or refuses it. Again just before the call, for the person who released |
 | E-21 | The answer | `COMMERCE_PRECONDITION_NOT_MET`, `details.precondition: SECOND_PERSON_NEEDED`. A code of its own would be an added error code on two published operations; not needed |
 
@@ -556,10 +556,14 @@ Two findings from the breaking. The payment lock at the send was first held by n
 | C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
 | C-6 | The confirmation closes every open item about the request | Leaving an alert open that the confirmation answered |
 | C-7 | A finding "not paid" cannot be confirmed: there is nothing to record | A new state for it; that is the declined-refund rule |
+| C-8 | A refund shown as paid holds back every other refund of the payment until it is recorded: one check (`earlierRequestInTheWay`, G-COM-002-14), used when staff ask and in the claim | Judging by open alerts: a person can close those |
+| C-9 | It holds until a read shows the refund as not paid. A failed read or "nothing" does not lift it | The latest read alone: one failed read would allow a second refund |
+| C-10 | A read that shows it paid opens its own alert, and the last one cannot be closed by hand | Counting on the "declined" alert: it does not say the refund was paid |
+| C-11 | Another refund that holds the same reference is refused in the refund's own transition, so answers and reports are covered too | A database constraint: every recording takes the payment's version, so two cannot pass at once, and a constraint would fail the transaction that saves the provider's answer instead of telling a person |
 
 **Acceptance mapped to tests.**
 
-- `closed-refund.integration.test.ts` (Commerce): the read moves nothing; the confirmation records and publishes once; the binding to account, payment, amount and currency; everything that does not count; each change between the read and the confirmation; who may confirm; late reports in both directions; two confirmations at once; a confirmation and a contrary report at once.
+- `closed-refund.integration.test.ts` (Commerce): the read moves nothing; the confirmation records and publishes once; the binding to account, payment, amount and currency; everything that does not count; each change between the read and the confirmation; who may confirm; late reports in both directions; two confirmations at once; a confirmation and a contrary report at once; what is refused while the refund waits to be recorded; one provider refund for two refunds; the call's own late answer; the sweep joining a report kept since before the call.
 - `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
 - `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
 

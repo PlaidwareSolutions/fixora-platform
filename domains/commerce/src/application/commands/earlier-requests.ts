@@ -1,0 +1,121 @@
+import type { Transaction } from '@fixora/platform-database';
+import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
+
+import type {
+  IntentProviderOperation,
+  Payment,
+  ProviderCallIntent,
+  ReconciliationItem,
+} from '../../domain/aggregates/model.js';
+import { type Precondition, precondition } from '../../domain/state-machines/common.js';
+import { isShownDoneOnly } from './provider-record.js';
+import type { CommerceRuntime } from './runtime.js';
+
+/**
+ * Whether an earlier request may still move money (G-COM-002-14). A provider report can say
+ * "declined" before the call itself answers, and the call may then answer that it succeeded. So a
+ * second hold, raise or refund is sent only once the earlier one is out of the way. It is asked twice:
+ * when a person asks, and in the claim just before the send, because news can arrive in between.
+ */
+export type EarlierRequestInTheWay = Extract<
+  Precondition,
+  'EARLIER_ANSWER_IN_CONFLICT' | 'EARLIER_REQUEST_UNDECIDED'
+>;
+
+/** The requests this check covers. A capture has rules of its own (FIX-COM-005). */
+export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
+
+/**
+ * Why this request is still in the way, or `undefined` when it is not:
+ *
+ * - two answers about it disagree and a person has not closed the item;
+ * - it is not decided yet;
+ * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
+ *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
+ *   first: G-COM-005-9). A request that was never sent took nothing. Failing that, a person must have
+ *   checked it (`isCheckByPerson`), with no item left open.
+ *
+ * The call's own "succeeded" is no proof while a decline was reported: the request then ended as
+ * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
+ */
+export async function requestInTheWay(
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
+  tx: Transaction,
+  request: Pick<ProviderCallIntent, 'operationId' | 'resolution' | 'updatedAt'>,
+): Promise<EarlierRequestInTheWay | undefined> {
+  const { operationId, resolution } = request;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+  const open = items.filter((item) => item.status === 'OPEN');
+  if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
+    return 'EARLIER_ANSWER_IN_CONFLICT';
+  }
+  if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
+  const call = await readPaymentCallStanding(tx, operationId);
+  if (call === undefined) return undefined;
+  if (resolution === 'APPLIED') {
+    if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
+    const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
+    if (call.ownAnswer === 'SUCCEEDED' && declines.length === 0) return undefined;
+  }
+  const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
+  if (tookNothing && call.attempts === 1) return undefined;
+  const checked = open.length === 0 && items.some((item) => isCheckByPerson(item, call, request));
+  return checked ? undefined : 'EARLIER_REQUEST_UNDECIDED';
+}
+
+/**
+ * Whether the closing of this item was a person's check of a request that had already ended. All
+ * times are the database's (`updated_at`), like the call record's, so a server clock that runs ahead
+ * or behind changes nothing. A closing counts when
+ *
+ * - the call could no longer answer, and
+ * - it came after the request ended. The transaction that applies the call's own answer closes the
+ *   item it settles, in the name of whoever pressed READ: that person checked nothing about an
+ *   earlier attempt. A lost answer is different: only a person's CONFIRM applies what settled it.
+ */
+export function isCheckByPerson(
+  item: ReconciliationItem,
+  call: PaymentCallStanding,
+  request: Pick<ProviderCallIntent, 'updatedAt'>,
+): boolean {
+  if (item.status !== 'RESOLVED' || item.updatedAt < call.answerPossibleUntil) return false;
+  return call.settledAfterLoss || item.updatedAt > request.updatedAt;
+}
+
+/**
+ * The first earlier request of the same kind that is in the way. A hold is looked for on every
+ * payment of the work order, because a new card means a new payment; a raise and a refund on their
+ * own payment. `except` is the request about to be sent. A refund the provider's own record shows as
+ * paid, and which nobody recorded yet, is in the way whatever its call answered (G-COM-005-13).
+ */
+export async function earlierRequestInTheWay(
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
+  tx: Transaction,
+  operation: GuardedOperation,
+  of: Pick<Payment, 'workOrderId'> & { readonly id?: string },
+  except?: string,
+): Promise<EarlierRequestInTheWay | undefined> {
+  const paymentIds =
+    operation === 'authorize'
+      ? (await runtime.payments.listPaymentsForWorkOrder(tx, of.workOrderId)).map((p) => p.id)
+      : of.id === undefined
+        ? []
+        : [of.id];
+  for (const paymentId of paymentIds) {
+    for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+      if (intent.providerOperation !== operation || intent.operationId === except) continue;
+      const reason = await requestInTheWay(runtime, tx, intent);
+      if (reason !== undefined) return reason;
+      if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+    }
+  }
+  return undefined;
+}
+
+/** Refuses a new request of this kind while an earlier one is in the way. */
+export async function requireNoEarlierRequest(
+  ...args: Parameters<typeof earlierRequestInTheWay>
+): Promise<void> {
+  const reason = await earlierRequestInTheWay(...args);
+  if (reason !== undefined) throw precondition(reason);
+}
