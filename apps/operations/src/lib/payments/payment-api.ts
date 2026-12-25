@@ -5,6 +5,7 @@ import {
   type PayoutCommandResponse,
   type ReconciliationItemListResponse,
   type ResolveReconciliationItemResponse,
+  type ResolveUnmatchedReconciliationItemResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
   createIntent,
@@ -49,6 +50,7 @@ export const isReason = (typed: string): boolean => {
 };
 
 export const paymentScope = (paymentId: string): string => `payment-${paymentId}`;
+export const unmatchedScope = (itemId: string): string => `payment-item-${itemId}`;
 export const payoutScope = (payoutId: string): string => `payout-${payoutId}`;
 
 // reads -------------------------------------------------------------------------------------------
@@ -133,6 +135,23 @@ export function closeItem(
   return submit(deps, `${paymentScope(paymentId)}:close:${itemId}`, body, (intent) =>
     deps.api.call('resolveReconciliationItem', {
       params: { paymentId, reconciliationItemId: itemId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Closes the item of a report that matches no payment, at the ITEM's version (G-COM-004-9). */
+export function closeUnmatchedItem(
+  deps: PaymentDeps,
+  itemId: string,
+  itemVersion: number,
+  reason: string,
+): Promise<PaymentResult<ResolveUnmatchedReconciliationItemResponse>> {
+  const body = { expected_version: itemVersion, reason };
+  return submit(deps, `${unmatchedScope(itemId)}:close`, body, (intent) =>
+    deps.api.call('resolveUnmatchedReconciliationItem', {
+      params: { reconciliationItemId: itemId },
       body,
       ...keyed(intent),
     }),

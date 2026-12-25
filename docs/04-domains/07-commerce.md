@@ -656,7 +656,7 @@ Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implemen
 - **Closing an item never settles a report.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge. A live dispute therefore still refuses the payout after its item is closed.
 - **Closing the last item can free a payout whose dispute has ended.** An `UNMATCHED_DISPUTE` item that is open holds the payout like the payment's own items, because its report belongs to a dispute of the payment. Whoever closed it may not release that payout (the next amendment, item 1).
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
-- **Decided for test money, not built:** while an `UNMATCHED_DISPUTE` item is open, staff see a warning before they release any payout; it does not block (G-COM-005-7). Today nothing warns them, and the gap still blocks live keys.
+- **Decided and built for test money:** from the moment a dispute that matches no payment is recorded, staff see a warning before they release any payout; it does not block (G-COM-005-7). It does not wait for the `UNMATCHED_DISPUTE` item, which can open a day later. It ends when a person closes that item or when a payment gets the dispute. The staff payout view answers `unmatched_dispute_open`, and the payout's page and its confirmation show it. It is decided again before live keys.
 
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
@@ -731,6 +731,16 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 - **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
 - **Not covered.** A capture and a payout have rules of their own.
 
+# Amendment 2026-12-25: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 18. Test money only. The text above is unchanged; this amendment adds to it.
+
+- **`RetryFailedPayout` waits for the earlier call.** It is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`) while an earlier request of the payout may still turn out to have paid. A request is settled when it was never sent, when its call answered for itself (a refusal only at its only attempt), or when no answer can come any more, it was sent once and the provider reported the failure.
+- **What the reports say.** A payout that a report calls paid after its last reported failure, or made although its own call was declined, is not sent again (`EARLIER_REQUEST_UNDECIDED`), also after a person closed the item about it. Reports count in the order the provider dates them, and each only for the payout it names: when a request turns out to have a second payout, the failure of one says nothing about the other. A payout the call's own answer names counts as made, also when that answer contradicts what a report had recorded.
+- **A second person.** Whoever closed a `PROVIDER_ANSWER_CONFLICT` item about the payout may not retry it (`SECOND_PERSON_NEEDED`).
+- **Checked again before the send,** and in its claim. When it fails there, nothing is sent and the new request is closed with an item (`PROVIDER_CALL_NOT_SENT`).
+- **A known failure reported again is no news.** The report that the payout failed, about the same call and with the same provider reference as one already applied, changes nothing and no longer holds back the retry. Any other report about a replaced request still goes to a person.
+
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
 Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
@@ -750,6 +760,15 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: a payout evaluation that keeps failing reaches a person (FIX-COM-004; section 14)
+
+Recorded under the delegated authority of the engineering lead. Implementation record: `docs/implementation/FIX-COM-004-evaluation-alert-plan.md`. The text above is unchanged; this amendment adds to it.
+
+- **`EvaluatePayouts` now has an escalation.** When a payout cannot be evaluated five counted times in a row, at least 30 minutes apart, a person gets one open `SWEEP_ADVANCE_FAILED` item that names the payment and the payout.
+- **A look fails** when the evaluation throws, or when the only thing missing is an answer from Trust & Risk about a claim or a risk hold. A payout that waits for a known reason opens nothing.
+- **The item changes no payout.** It never releases, holds or sends money. The job keeps trying, and a later good evaluation leaves the item open for a person to close.
+- **Limit: the count is kept in the memory of one worker.** A restart counts again from none, and each worker counts for itself. A worker that restarts more often than every two hours never opens the item; a run in which an evaluation throws is then only reported as `partial`. Accepted by the engineering lead on 2026-12-24.
 
 # Amendment 2026-12-24: an answer nobody compared is found again (G-COM-002-13; sections 7 and 16)
 

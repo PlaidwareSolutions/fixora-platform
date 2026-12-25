@@ -25,11 +25,14 @@ export const READ_DISPATCH_FAILURES_SQL =
 
 /** One open row per (job_type, job_id); a repeated failure updates the count, code and last time; a reopened (resolved) record restarts its first failure time and clears its resolution time (FIX-DATA-007 D6). */
 export const UPSERT_JOB_FAILURE_SQL =
-  "INSERT INTO platform.job_failures (job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, 'open') ON CONFLICT (job_type, job_id) DO UPDATE SET last_error_code = EXCLUDED.last_error_code, attempt_count = EXCLUDED.attempt_count, first_failed_at = CASE WHEN platform.job_failures.status = 'resolved' THEN EXCLUDED.first_failed_at ELSE platform.job_failures.first_failed_at END, last_failed_at = EXCLUDED.last_failed_at, status = 'open', resolved_at = NULL";
+  "INSERT INTO platform.job_failures (job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, 'open') ON CONFLICT (job_type, job_id) DO UPDATE SET last_error_code = CASE WHEN platform.job_failures.status = 'open' AND platform.job_failures.last_error_code = $9 THEN platform.job_failures.last_error_code ELSE EXCLUDED.last_error_code END, attempt_count = EXCLUDED.attempt_count, first_failed_at = CASE WHEN platform.job_failures.status = 'resolved' THEN EXCLUDED.first_failed_at ELSE platform.job_failures.first_failed_at END, last_failed_at = EXCLUDED.last_failed_at, status = 'open', resolved_at = NULL RETURNING last_error_code";
 
 /** Resolution records its time on the database clock; resolved records expire one year after it (FIX-DATA-007 D6). */
 export const RESOLVE_JOB_FAILURE_SQL =
   "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id = $2 AND status = 'open'";
+
+export const JOB_FAILURE_OPEN_WITH_SQL =
+  "SELECT 1 FROM platform.job_failures WHERE job_type = $1 AND job_id = $2 AND status = 'open' AND last_error_code = $3";
 
 export const READ_OPEN_JOB_FAILURES_SQL =
   "SELECT id, job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status, ops_case_id FROM platform.job_failures WHERE status = 'open' ORDER BY last_failed_at, id LIMIT $1";

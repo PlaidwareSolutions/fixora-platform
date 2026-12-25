@@ -22,7 +22,7 @@ import { type HeldRelease, createReleaseKeys } from '../../lib/payments/release-
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { ASKED, type PaymentContext, confirmed } from './payment-forms';
-import { ItemTable } from './payment-list';
+import { CloseUnmatchedForm, ItemTable } from './payment-list';
 import { PaymentNotice } from './payment-notice';
 import { PaymentBody } from './payment-workbench';
 import { PayoutBody } from './payout-workbench';
@@ -89,6 +89,13 @@ function payoutPage(data: StaffPayoutResponse, options: Options = {}): string {
     options,
   );
 }
+
+const HELD: HeldRelease = {
+  kind: 'release',
+  key: '55555555-5555-4555-8555-555555555555',
+  version: 3,
+  reason: 'Checked the work',
+};
 
 const actions = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
@@ -196,12 +203,6 @@ describe('what a payout’s page offers (D-4, D-15)', () => {
     expect(actions(payoutPage(payout({ state })))).toEqual([...offered]);
   });
 
-  const HELD: HeldRelease = {
-    kind: 'release',
-    key: '55555555-5555-4555-8555-555555555555',
-    version: 3,
-    reason: 'Checked the work',
-  };
   const pending = payout({
     state: 'RELEASE_PENDING',
     version: 4,
@@ -279,6 +280,43 @@ describe('unknown is never success (D-6)', () => {
   });
 });
 
+describe('a dispute that matches no payment (G-COM-005-7)', () => {
+  const warned = (state: StaffPayoutResponse['state'], options?: Options): string =>
+    payoutPage(payout({ state, unmatched_dispute_open: true }), options);
+
+  it.each(['NOT_ELIGIBLE', 'HOLD', 'FAILED'] as const)(
+    '%s: the page warns before the payout is sent, and takes no action away',
+    (state) => {
+      const markup = warned(state);
+      expect(markup).toContain('data-testid="unmatched-dispute"');
+      expect(actions(markup)).toEqual(actions(payoutPage(payout({ state }))));
+    },
+  );
+
+  it.each(['ELIGIBLE', 'RELEASE_PENDING', 'RELEASED', 'PAID'] as const)(
+    '%s: the page offers no way to send it, so the page does not warn',
+    (state) => {
+      expect(warned(state)).not.toContain('unmatched-dispute');
+    },
+  );
+
+  it('asking again to send it is warned about too', () => {
+    const pending = payout({
+      state: 'RELEASE_PENDING',
+      version: 4,
+      release_requests: [release()],
+      unmatched_dispute_open: true,
+    });
+    const markup = payoutPage(pending, { held: HELD });
+    expect(actions(markup)).toEqual(['payout-ask-again']);
+    expect(markup).toContain('unmatched-dispute');
+  });
+
+  it('no such dispute, no warning', () => {
+    expect(payoutPage(payout({ state: 'HOLD' }))).not.toContain('unmatched-dispute');
+  });
+});
+
 describe('two people for a disputed payout: shown, never worked out (D-9)', () => {
   const closedByMe = payment({
     state: 'DISPUTED',
@@ -338,6 +376,29 @@ describe('the lists and the notice', () => {
     expect(markup.match(/Tied to no payment/g)).toHaveLength(1);
     expect(markup).toContain('Another kind of item (NEW)');
     expect(markup).toContain('data-testid="open-items-truncated"');
+  });
+
+  const unmatched = { ...row, kind: 'UNMATCHED_REFUND', payment_id: null, payout_id: null };
+  const table = (item: typeof row, mayClose: boolean) =>
+    show(() => <ItemTable data={{ items: [item], truncated: false }} mayClose={mayClose} />);
+
+  it('an unmatched report says where it is closed, or that this account cannot', () => {
+    expect(table(unmatched, true)).toContain('Close it below');
+    expect(table(unmatched, false)).toContain('Your account can see it, but not close it');
+    for (const may of [true, false]) {
+      expect(table(unmatched, may)).not.toContain('commerce lead');
+      // an item of another kind has no command here, whoever looks
+      expect(table({ ...unmatched, kind: 'DISPUTE_OPENED' }, may)).toContain('commerce lead');
+    }
+  });
+
+  it('closing one asks for a reason and says what to check first; a dispute warns about the payout', () => {
+    const form = (kind: string) =>
+      show((context) => <CloseUnmatchedForm context={context} item={{ ...unmatched, kind }} />);
+    expect(actions(form('UNMATCHED_REFUND'))).toEqual([`close-${ITEM_ID}`]);
+    expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
+    expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
+    expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
   });
 
   it('a refused payout lists each condition in words', () => {
