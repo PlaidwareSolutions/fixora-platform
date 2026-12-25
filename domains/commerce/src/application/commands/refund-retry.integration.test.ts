@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import type { Money } from '@fixora/money';
 import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
@@ -31,10 +32,12 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
 
 /**
  * FIX-COM-005, "A declined refund may be sent again" (OD-COM-003-03; plan F-1 to F-10), on a real
@@ -471,8 +474,24 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       fake.scripts.refund.script(answer('DECLINED', null, null));
       await app.providerCalls.advance(read, { resolverUserId: STAFF });
       expect(fake.scripts.refund.callCount).toBe(2);
-      await closeItems(asked.paymentId);
       expect(await refused(asked)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+
+      // G-COM-002-14: the guard on earlier requests refuses it too, but only while its item is open: a
+      // person who closes the item has checked it. So the retry must ask before it closes that item
+      const runtime = runtimeFor(db(), world, fake.providers);
+      const guard = (tx: Transaction) =>
+        requireNoEarlierRequest(runtime, tx, 'refund', { workOrderId: '', id: asked.paymentId });
+      expect((await appRejection(inTx(guard))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      await closeItems(asked.paymentId);
+      await expect(inTx(guard)).resolves.toBeUndefined();
+      expect(await refused(asked)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      // the rule above refuses first, so no result shows the order; the source does
+      const source = readFileSync(new URL('./refund-retry.ts', import.meta.url), 'utf8');
+      const asks = source.indexOf('await requireNoEarlierRequest(');
+      expect(asks).toBeGreaterThan(-1);
+      expect(source.indexOf('await closeItem(')).toBeGreaterThan(asks);
     });
 
     test('once a report said it was paid, also after a person closed the alert', async () => {
