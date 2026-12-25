@@ -56,6 +56,7 @@ operations:
     - StartPayeeOnboarding
     # Amendment 2026-12-24 (FIX-COM-005, OD-COM-003-03)
     - RetryDeclinedCapture
+    - RetryDeclinedRefund
   # Section 8
   queries:
     - GetPayment

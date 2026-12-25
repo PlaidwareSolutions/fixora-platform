@@ -39,6 +39,8 @@ const OPERATIONS = [
   // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
   'retryDeclinedCapture',
   'refundPayment',
+  // FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again
+  'retryDeclinedRefund',
   'reconcilePayment',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
@@ -148,6 +150,11 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // FIX-COM-005: a declined refund sent again requires one too
+    expect(requestSchema(operation('retryDeclinedRefund'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -162,6 +169,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
+    'retryDeclinedRefund',
     'retryFailedPayout',
     'reconcilePayout',
   ])(
@@ -350,6 +358,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'releasePayout',
       // FIX-COM-005: the second try's capture call, never re-sent on a replay
       'retryDeclinedCapture',
+      // FIX-COM-005: the new refund's call, never re-sent on a replay
+      'retryDeclinedRefund',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
       'retryFailedPayout',
     ]);

@@ -216,6 +216,20 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return row?.id;
     },
 
+    async hasItemOfOperation(tx: Transaction, operationId, kind) {
+      const operation = 'hasItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+          WHERE o.operation_id = $1 AND i.kind = $2 LIMIT 1`,
+        [operationId, kind],
+      );
+      return rows.length > 0;
+    },
+
     async listReconciliationItemsForPayment(tx: Transaction, paymentId) {
       const operation = 'listReconciliationItemsForPayment';
       assertTransaction(tx, operation);
@@ -793,6 +807,21 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [operationId],
       );
       return rows.rows.length > 0;
+    },
+
+    async hasReportedRefund(tx: Transaction, operationId) {
+      const operation = 'hasReportedRefund';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts
+            WHERE subject = 'REFUND' AND outcome <> 'DECLINED'
+              AND (ask_operation_id = $1 OR echoed_operation_id = $1)
+         ) AS found`,
+        [operationId],
+      );
+      return rows[0]?.found === true;
     },
 
     async reportedDeclineReferences(tx: Transaction, operationId) {

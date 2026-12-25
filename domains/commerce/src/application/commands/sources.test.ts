@@ -188,10 +188,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(advance.text).toMatch(
       /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send;
-    // G-COM-002-14: and that no earlier hold, raise or refund is in the way
+    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then the
+    // refunds this one replaces; G-COM-002-14: and that no earlier hold, raise or refund is in the way
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -307,16 +307,27 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
     expect(callers).toEqual(['commands/payout-commands.ts']);
   });
 
+  // the commands of FIX-COM-005 that move money again are pressed by a person; nothing else names them
+  const naming = (pattern: RegExp) =>
+    sources
+      .filter(({ text }) => pattern.test(text))
+      .map(({ name }) => name)
+      .sort();
+
   test('FIX-COM-005: only the person-initiated RetryDeclinedCapture names retryDeclinedCapture; no job, sweep, report or advance does', () => {
-    const naming = (pattern: RegExp) =>
-      sources
-        .filter(({ text }) => pattern.test(text))
-        .map(({ name }) => name)
-        .sort();
     expect(naming(/\bretryDeclinedCapture\s*\(/)).toEqual(['commands/payment-commands.ts']);
     expect(naming(/\bretryDeclinedCaptureCommand\b/)).toEqual(['commands/payment-commands.ts']);
     expect(find('commands/payment-commands.ts').text).toMatch(
       /retryDeclinedCapture\(payment, \{\s*actor: personOf\(actor\),/,
+    );
+  });
+
+  test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
+    for (const pattern of [/\bretryDeclinedRefund\s*\(/, /\bfailRefund\s*\(/]) {
+      expect(naming(pattern), String(pattern)).toEqual(['commands/refund-retry.ts']);
+    }
+    expect(find('commands/refund-retry.ts').text).toMatch(
+      /retryDeclinedRefund\(payment, \{\s*actor: personOf\(actor\),/,
     );
   });
 

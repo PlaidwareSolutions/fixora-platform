@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  type PaymentCallStanding,
+  readPaymentCallStanding,
+  readUncomparedAnswer,
+} from '@fixora/platform-payments';
 
 import type {
   IntentProviderOperation,
@@ -28,7 +32,7 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
 /**
  * Why this request is still in the way, or `undefined` when it is not:
  *
- * - two answers about it disagree and a person has not closed the item;
+ * - two answers about it disagree and a person has not closed the item, or was not told yet;
  * - it is not decided yet;
  * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
@@ -47,6 +51,10 @@ export async function requestInTheWay(
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
   const open = items.filter((item) => item.status === 'OPEN');
   if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
+    return 'EARLIER_ANSWER_IN_CONFLICT';
+  }
+  // G-COM-002-13: a contradiction that is saved and nobody was told about yet
+  if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) {
     return 'EARLIER_ANSWER_IN_CONFLICT';
   }
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
