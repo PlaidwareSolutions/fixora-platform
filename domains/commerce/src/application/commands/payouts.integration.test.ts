@@ -3945,7 +3945,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await alertsOf(s.payout.id)).toHaveLength(1);
       });
 
-      /** `write` runs while the payment is locked; the look starts before it is committed. */
+      /**
+       * `write` runs while the payment is locked, and is committed only once the look waits for that
+       * lock: seen in the database, never assumed after some time (review of #818).
+       */
       const lookDuring = async (s: Seeded, write: (tx: Transaction) => Promise<unknown>) => {
         let written: () => void = () => undefined;
         const isWritten = new Promise<void>((resolve) => {
@@ -3964,8 +3967,22 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await isWritten;
         breakRule();
         const looking = lookAt(120);
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        commit();
+        try {
+          await vi.waitFor(
+            async () => {
+              const { rows } = await inTx((tx) =>
+                tx.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                ),
+              );
+              expect(rows[0]?.n).toBe(1);
+            },
+            { timeout: 10_000 },
+          );
+        } finally {
+          commit();
+        }
         await other;
         return (await looking).outcomes;
       };

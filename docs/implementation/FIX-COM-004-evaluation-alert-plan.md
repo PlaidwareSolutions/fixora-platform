@@ -36,12 +36,16 @@ A look that is not a failure sets the count back to none.
 
 Closing the item does not mend the evaluation and pays nobody.
 
+The same steps for staff are in `docs/runbooks/payment-dispute-item.md`.
+
 ## 5. What stays open
 
 - **A worker that restarts more often than every two hours never reaches the count.** The run is still reported as `partial` when an evaluation throws. A count that survives a restart needs a table.
 - **A long outage of Trust & Risk opens one item for each payout that waits only for its answer.** That follows from one item per payout.
 
 - **While the item is open, a declined refund of that payment cannot be sent again** once pull request #795 is on `main`: it refuses while any other item of the payment is open. Closing the item ends that.
+
+- **The staff screen words this kind for both causes** ("Fixora could not finish a request by itself", pull request #757). The item names its payout, so the screen can tell the two apart. Its own words follow once #757 is on `main`.
 
 ## 6. Tests
 

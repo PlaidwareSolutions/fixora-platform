@@ -62,6 +62,20 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
+## A payout that Fixora cannot check (`SWEEP_ADVANCE_FAILED` that names a payout)
+
+Fixora checks by itself whether a contractor's payout may wait for release. This item says that the check kept failing for two hours or more, or that Trust & Risk gave no answer about a claim or a risk hold in that time. Example: Ali's job is finished and he is owed $87, but the check breaks each time, so nobody can release his payout.
+
+The same kind without a payout means something else: Fixora could not finish a request about the payment. Look at that request at the provider.
+
+1. Open the payment and look at the payout.
+2. **It waits for release (`HOLD`):** a later check worked. Close the item and write that in the reason.
+3. **It is not ready (`NOT_ELIGIBLE`):** ask for the check yourself (`EvaluatePayoutEligibility`).
+   - The answer names an ordinary reason, such as an open claim: the check works again. Close the item; the payout waits for that reason.
+   - The check fails, or the answer names `CLAIM_STATUS_UNKNOWN` or `RISK_HOLD_UNKNOWN`: tell the engineering lead. The fault is in Fixora, not in the payout. Leave the item open until it is mended.
+
+Closing the item mends nothing and pays nobody. If the check still fails, Fixora opens a new item. **Never pay the contractor outside Fixora because of it:** once the check works, the payout can be released, and it could then be paid a second time.
+
 ## What never to write in a reason
 
 Never write a card number, bank account number, social security number, security code (the three or four digits on a card), password or key. **Fixora only detects card numbers.** It refuses a reason that holds one and answers `REASON_LOOKS_LIKE_CARD_NUMBER`. It cannot see any of the others, so they would stay in the audit record.
