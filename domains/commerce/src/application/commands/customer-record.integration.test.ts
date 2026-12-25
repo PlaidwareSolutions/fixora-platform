@@ -1,0 +1,373 @@
+import { randomUUID } from 'node:crypto';
+
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { type PaymentGateway, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  ageTestPaymentCall,
+  createScriptedPaymentProvider,
+  fail,
+  scriptedFailure,
+  setTestPaymentCall,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type {
+  CommerceApplication,
+  RecoverCustomerRecordInput,
+} from '../../contracts/application.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  type Job,
+  type World,
+  STAFF,
+  composeFor,
+  newWorld,
+  person,
+  seedJob,
+  seedPayeeReference,
+} from './application.test-support.js';
+
+/**
+ * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B; `docs/implementation/G-COM-002-9-plan.md`) on a
+ * real PostgreSQL with the scripted provider: a staff member looks for, confirms or asks again for a
+ * homeowner's customer record whose answer was lost.
+ */
+const MADE_AT = new Date('2026-12-24T09:59:58.000Z');
+const HOUR = 60 * 60;
+
+describe('G-COM-002-9: RecoverCustomerRecord', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    inContext(() => handle.inTx(work));
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+  let insideAtCall: boolean[];
+  /** What happens elsewhere while the next provider call is on its way. */
+  let duringCall: (() => Promise<void>) | undefined;
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    insideAtCall = [];
+    duringCall = undefined;
+    const observed = (name: 'createCustomerReference' | 'findCustomerReferences') => {
+      const method = fake.gateway[name].bind(fake.gateway) as (...a: unknown[]) => unknown;
+      return async (...args: unknown[]) => {
+        insideAtCall.push(isInsideTransaction());
+        const meanwhile = duringCall;
+        duringCall = undefined;
+        await meanwhile?.();
+        return method(...args);
+      };
+    };
+    const gateway = Object.freeze({
+      ...fake.gateway,
+      provider: fake.gateway.provider,
+      createCustomerReference: observed('createCustomerReference'),
+      findCustomerReferences: observed('findCustomerReferences'),
+    }) as unknown as PaymentGateway;
+    app = composeFor(db(), world, registerPaymentProviders({ gateway, payouts: fake.payouts }));
+  });
+
+  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
+    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const items = (paymentId: string) =>
+    rows<{ id: string; kind: string; status: string; resolved_by_user_id: string | null }>(
+      `SELECT id, kind, status, resolved_by_user_id FROM commerce.reconciliation_items
+        WHERE payment_id = $1 ORDER BY detected_at, created_at, id`,
+      [paymentId],
+    );
+  const stored = async (job: Job) =>
+    (
+      await rows<{ reference: string }>(
+        'SELECT provider_customer_reference AS reference FROM commerce.customer_payment_profile_references WHERE payer_user_id = $1',
+        [job.payerUserId],
+      )
+    ).map((row) => row.reference);
+  const resolutions = async (job: Job) =>
+    (
+      await rows<{ resolution: string | null }>(
+        'SELECT resolution FROM commerce.customer_reference_intents WHERE payer_user_id = $1',
+        [job.payerUserId],
+      )
+    ).map((row) => row.resolution);
+
+  const made = (reference: string) =>
+    succeed({ customerReference: reference, occurredAt: MADE_AT });
+  const listed = (...references: string[]) =>
+    succeed(references.map((reference) => ({ reference, occurredAt: MADE_AT })));
+  const prepare = (job: Job, paymentId: string) =>
+    inContext(() => app.paymentEntry.prepare({ actor: person(job.payerUserId), paymentId }));
+
+  /** A homeowner whose customer record's answer was lost, and the item a person then has. */
+  async function held() {
+    const job = seedJob(world);
+    await inTx((tx) => seedPayeeReference(tx, job, fake.providers.provider));
+    const payment = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const paymentId = payment.data.payment.id;
+    fake.scripts.createCustomerReference.script(fail(new Error('the answer was lost')));
+    await appRejection(prepare(job, paymentId));
+    const [item] = await items(paymentId);
+    const [ask] = await rows<{ operation_id: string }>(
+      'SELECT operation_id FROM commerce.customer_reference_intents WHERE payer_user_id = $1',
+      [job.payerUserId],
+    );
+    if (item === undefined || ask === undefined) throw new Error('the payer is not held');
+    insideAtCall = [];
+    const recover = (action: string, more: Partial<RecoverCustomerRecordInput> = {}) =>
+      inContext(() =>
+        app.customerRecords.recover({
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: item.id,
+          action,
+          reason: 'the homeowner called',
+          expectedVersion: 1,
+          ...more,
+        }),
+      );
+    return {
+      job,
+      paymentId,
+      itemId: item.id,
+      operationId: ask.operation_id,
+      recover,
+      reference: `acct_payee/cus_${randomUUID()}`,
+    };
+  }
+  /** Nothing changed: the homeowner is still held by the same open item. */
+  async function unchanged({ job, paymentId, itemId }: Awaited<ReturnType<typeof held>>) {
+    expect(await items(paymentId)).toEqual([
+      expect.objectContaining({ id: itemId, status: 'OPEN' }),
+    ]);
+    expect(await resolutions(job)).toEqual([null]);
+    expect(await stored(job)).toEqual([]);
+  }
+  async function settled({ job, paymentId, reference }: Awaited<ReturnType<typeof held>>) {
+    expect(await items(paymentId)).toEqual([
+      expect.objectContaining({ status: 'RESOLVED', resolved_by_user_id: STAFF }),
+    ]);
+    expect(await resolutions(job)).toEqual(['RECORDED']);
+    expect(await stored(job)).toEqual([reference]);
+  }
+
+  test('look, then confirm: the record is stored, the item closes under the person, and the homeowner can enter a card', async () => {
+    const one = await held();
+    fake.scripts.findCustomerReferences.script(listed(one.reference), listed(one.reference));
+    const looked = await one.recover('LOOK');
+    expect(looked).toEqual({
+      payment_id: one.paymentId,
+      reconciliation_item_id: one.itemId,
+      result: 'FOUND',
+      provider_created_at: MADE_AT.toISOString(),
+    });
+    await unchanged(one);
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: looked.provider_created_at }),
+    ).toMatchObject({ result: 'RECORDED', provider_created_at: null });
+    await settled(one);
+    // ADR-0019 PC-4: no provider call inside a transaction
+    expect(insideAtCall).toEqual([false, false]);
+    fake.scripts.createPaymentEntry.script(
+      succeed({
+        kind: 'PROVIDER_HOSTED_FIELDS',
+        entryReference: 'seti_1',
+        clientToken: 'seti_1_secret_test',
+        accountReference: 'acct_payee',
+        expiresAt: new Date('2026-12-24T10:30:00.000Z'),
+      }),
+    );
+    expect((await prepare(one.job, one.paymentId)).entry.kind).toBe('PROVIDER_HOSTED_FIELDS');
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === one.paymentId,
+    );
+    expect(audit.map((row) => row.action)).toEqual([
+      'payment.customer-reference.look',
+      'payment.customer-reference.confirm',
+      'payment.customer-reference.record',
+    ]);
+    expect(JSON.stringify(audit)).toContain('the homeowner called');
+    expect(JSON.stringify([audit, looked])).not.toMatch(/acct_|cus_/);
+  });
+
+  test('ask again: the identical request goes out under the same id, and its answer is stored', async () => {
+    const one = await held();
+    fake.scripts.createCustomerReference.script(made(one.reference));
+    expect(await one.recover('REPEAT')).toMatchObject({ result: 'RECORDED' });
+    await settled(one);
+    const sent = fake.sentInputs('createCustomerReference');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(insideAtCall).toEqual([false]);
+  });
+
+  test('ask again is refused after 23 hours, and nothing is sent', async () => {
+    const one = await held();
+    await inTx((tx) => ageTestPaymentCall(tx, one.operationId, 23 * HOUR + 1));
+    expect(await appRejection(one.recover('REPEAT'))).toMatchObject({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'REPEAT_WINDOW_OVER' },
+    });
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    await unchanged(one);
+    // looking has no time limit
+    fake.scripts.findCustomerReferences.script(listed());
+    expect(await one.recover('LOOK')).toMatchObject({ result: 'NONE' });
+  });
+
+  test.each([
+    ['its answer is lost too', () => fail(new Error('lost again'))],
+    ['it is not taken', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference')],
+    ['it is refused', () => scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference')],
+  ])(
+    'ask again when %s: the first request stays unclear, and may be asked again',
+    async (_, answer) => {
+      const one = await held();
+      fake.scripts.createCustomerReference.script(answer(), made(one.reference));
+      expect(await one.recover('REPEAT')).toMatchObject({ result: 'STILL_UNCLEAR' });
+      await unchanged(one);
+      expect(await one.recover('REPEAT')).toMatchObject({ result: 'RECORDED' });
+      await settled(one);
+    },
+  );
+
+  test.each([
+    ['none', 'NONE', () => listed()],
+    ['two', 'SEVERAL', () => listed('acct_payee/cus_a', 'acct_payee/cus_b')],
+    [
+      'an unreadable list',
+      'UNREADABLE',
+      () => scriptedFailure(PROVIDER_UNAVAILABLE, 'findCustomerReferences'),
+    ],
+  ])('looking and confirming with %s change nothing', async (_, result, list) => {
+    const one = await held();
+    fake.scripts.findCustomerReferences.script(list(), list());
+    expect(await one.recover('LOOK')).toMatchObject({ result, provider_created_at: null });
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result });
+    await unchanged(one);
+  });
+
+  test('a confirmation of another time stores nothing and shows the time there is now', async () => {
+    const one = await held();
+    fake.scripts.findCustomerReferences.script(listed(one.reference));
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: '2026-12-24T09:00:00.000Z' }),
+    ).toMatchObject({ result: 'FOUND', provider_created_at: MADE_AT.toISOString() });
+    await unchanged(one);
+  });
+
+  test('two people ask again at once: one request goes out, and the record is stored once', async () => {
+    const one = await held();
+    let second: string | undefined;
+    duringCall = async () => {
+      second = (await one.recover('REPEAT')).result;
+    };
+    fake.scripts.createCustomerReference.script(made(one.reference));
+    expect(await one.recover('REPEAT')).toMatchObject({ result: 'RECORDED' });
+    expect(second).toBe('IN_PROGRESS');
+    expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+    await settled(one);
+  });
+
+  test('two different answers: the first stays out, this item closes and a new one says so', async () => {
+    const one = await held();
+    duringCall = () =>
+      inTx((tx) =>
+        setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: 'acct_payee/cus_other' }),
+      );
+    fake.scripts.createCustomerReference.script(made(one.reference));
+    expect(await one.recover('REPEAT')).toMatchObject({ result: 'CONFLICT' });
+    const after = await items(one.paymentId);
+    expect(after.map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(one.job)).toEqual([]);
+    // the homeowner stays held, and this command does not settle a conflict
+    expect((await appRejection(prepare(one.job, one.paymentId))).code).toBe(
+      'COMMERCE_PAYMENT_ENTRY_HELD',
+    );
+    expect(
+      await appRejection(one.recover('LOOK', { reconciliationItemId: after[1]?.id })),
+    ).toMatchObject({ details: { reason: 'NOT_RECOVERABLE' } });
+  });
+
+  test('an answer that arrived meanwhile is shown by looking and stored by confirming, without a search', async () => {
+    const one = await held();
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: one.reference }),
+    );
+    expect(await one.recover('LOOK')).toMatchObject({ result: 'ANSWERED' });
+    await unchanged(one);
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result: 'RECORDED' });
+    await settled(one);
+    expect(fake.scripts.findCustomerReferences.callCount).toBe(0);
+  });
+
+  test('every refusal comes before any provider call and writes nothing', async () => {
+    const one = await held();
+    const member = randomUUID();
+    world.memberships.set(member, [one.job.payeeOrganizationId]);
+    const other = await held();
+    const refusals: readonly [Partial<RecoverCustomerRecordInput>, object][] = [
+      [{ actor: person(one.job.payerUserId) }, { code: 'COMMERCE_ACTOR_NOT_PERMITTED' }],
+      [{ actor: person(member) }, { code: 'COMMERCE_ACTOR_NOT_PERMITTED' }],
+      [{ action: 'DELETE' }, { details: { fields: ['action'] } }],
+      [{ reason: ' ' }, { code: 'COMMERCE_REQUEST_INVALID' }],
+      [{ expectedVersion: undefined }, { details: { fields: ['expected_version'] } }],
+      [{ expectedVersion: 2 }, { details: { current_version: 1 } }],
+      [{ action: 'CONFIRM' }, { details: { fields: ['provider_created_at'] } }],
+      [{ reconciliationItemId: randomUUID() }, { code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' }],
+      // the item of another payment is not found through this one
+      [{ reconciliationItemId: other.itemId }, { code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' }],
+    ];
+    for (const [change, refusal] of refusals) {
+      expect(await appRejection(one.recover('LOOK', change))).toMatchObject(refusal);
+    }
+    expect(fake.scripts.findCustomerReferences.callCount).toBe(0);
+    expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+    expect(await readAuditEvents(db(), { actorId: member })).toEqual([]);
+    await unchanged(one);
+  });
+
+  test('a settled item is refused, whoever asks next', async () => {
+    const one = await held();
+    fake.scripts.createCustomerReference.script(made(one.reference));
+    await one.recover('REPEAT');
+    const [item] = await rows<{ version: number }>(
+      'SELECT version FROM commerce.reconciliation_items WHERE id = $1',
+      [one.itemId],
+    );
+    expect(
+      await appRejection(one.recover('REPEAT', { expectedVersion: item?.version })),
+    ).toMatchObject({
+      code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+      details: { reason: 'RESOLVED' },
+    });
+    expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+  });
+});

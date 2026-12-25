@@ -35,6 +35,7 @@ rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
 refundPayment
 registerModelVersion
@@ -44,6 +45,7 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem

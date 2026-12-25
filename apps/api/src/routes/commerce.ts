@@ -132,8 +132,15 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
-  const { commands, queries, providerCalls, payoutCalls, paymentEntry, payeeOnboarding } =
-    application;
+  const {
+    commands,
+    queries,
+    providerCalls,
+    payoutCalls,
+    paymentEntry,
+    payeeOnboarding,
+    customerRecords,
+  } = application;
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -665,6 +672,49 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         return ok(result.data);
       },
     }),
+    route({
+      // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person looks for, confirms or asks
+      // again for a customer record whose answer was lost. The command calls the provider itself,
+      // outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms
+      method: 'POST',
+      path: '/manage/payments/:paymentId/reconciliation-items/:reconciliationItemId/customer-record',
+      operationId: 'recoverCustomerRecord',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'action',
+          'reason',
+          'provider_created_at',
+        ]);
+        return ok(
+          await customerRecords.recover({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+            expectedVersion: body.expected_version,
+            action: body.action,
+            reason: body.reason,
+            providerCreatedAt: body.provider_created_at,
+            cancellation: request.signal,
+          }),
+        );
+      },
+    }),
     // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
     route({
       method: 'POST',
@@ -724,6 +774,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) => {
         const body = readBody(request.body, ['expected_version', 'reason']);
         const result = await commands.retryFailedPayout(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again for
+      // a payout the provider did not take, under the same operation id and inside its window
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/repeat',
+      operationId: 'repeatPayoutRelease',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.repeatPayoutRelease(transactionOf(request), {
           ...onPayout(request),
           reason: body.reason,
         });

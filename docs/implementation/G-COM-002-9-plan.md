@@ -1,0 +1,63 @@
+# G-COM-002-9: a customer record or a company account whose answer was lost
+
+Rule: ADR-0019, amendment 2026-12-24, part B; ADR-0021, amendment 2026-12-24. Decided for test money only: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Tier HIGH (payments).
+
+**The problem.** Fixora asks Stripe to create a homeowner's customer record or a contractor company's account, and the answer is lost. Nobody can go on until someone starts again by script.
+
+**The rule.** A named staff member looks for the record and confirms it, or sends the same request again within 24 hours.
+
+## 1. Three pull requests
+
+| # | What | State |
+| --- | --- | --- |
+| 1 | The payments package and the Stripe adapter can look, confirm and repeat | Built |
+| 2 | Staff command for a homeowner's customer record (`RecoverCustomerRecord`; section 5) | Built |
+| 3 | Staff command for a contractor company's account, with the staff list that names the company | Not built; the adapter still withholds this call |
+
+Until 3 exists, nobody can settle a company's account.
+
+## 2. Decisions of this part
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B-1 | The repeat is an option of the one way to call the provider (`repeatUnclear`), limited in code and in the SQL to the two calls | A second way to send would need its own proof of the claim, the lease and the completion |
+| B-2 | The window is checked in the statement that claims the call again, on the database clock, from the first claim: 23 hours | The last moment before the send. The hour is engineering's choice |
+| B-3 | **A repeat that is not taken or refused leaves the call unknown** | It says nothing about the first request. Recorded as "not taken", PC-3 could send it again after the window, when Stripe has forgotten the id |
+| B-4 | Looking and confirming name the whole request, compared with the recorded fingerprint | A search on another company's account is refused |
+| B-5 | Confirming looks again. It records the reference only if there is still exactly one record, created at the time the person was shown | Nobody types or sees a reference, and the answer is not older than the confirmation |
+| B-6 | A confirmed reference is recorded as settled by a read | The record shows that it did not come from the call's own answer |
+| B-7 | The search reads every page. A page that fails, or a list longer than 50 pages, is unclear, never "none" | "None" lets a person repeat |
+| B-8 | The first attempt's late answer that names another record is a conflict | Then Stripe made two. The caller gets `conflict: true`, as for other calls |
+
+**Pull request 1 has no migration and no published contract change.** The two ports get one read each.
+
+## 3. Limits
+
+- Finding none is never proof. Stripe may create the record later.
+- After the window, and with nothing found, the call stays blocked until Stripe confirms in writing.
+- A contractor can edit records on their own account. A false match needs a person's confirmation and stays on that same account.
+- More than 5,000 customers or accounts since the claim cannot be searched.
+- Nothing was run against Stripe. **Before this is switched on anywhere,** the sandbox list in ADR-0019 must be run.
+
+## 4. Tests
+
+`created-records.integration.test.ts` (payments), each for both calls: the repeat and its answer; a stopped caller; the window; each way a repeat can fail; two people at once; another request; the late first answer; looking and confirming; every list a confirmation refuses; an answer landing during the search. `adapter.test.ts` (Stripe): the request shape, several pages, two matches, every unreadable list.
+
+## 5. The staff command for a homeowner's customer record (pull request 2)
+
+One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`. No migration.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B-9 | One command with three actions (`LOOK`, `CONFIRM`, `REPEAT`) on the reconciliation item | The same person, checks and item each time |
+| B-10 | Permission `payment.reconcile`, two factors, a sign-in within 15 minutes, a reason; never the payer or a member of the company being paid | As the other commands on an item. No money moves, so no second person: the owner asked for one only for a payout |
+| B-11 | The request is rebuilt from the recorded ask, and the person never sees or sends a reference | Nothing typed can reach the provider |
+| B-12 | The reason is audited and committed before the provider is called; the command has no request transaction and no idempotency key | ADR-0019 PC-4, as `PreparePaymentEntry`. A second request answers from the record |
+| B-13 | Checked again inside the claim of a repeat: the item is open, the ask has no result, the window | The last moment before the send |
+| B-14 | A stored record closes the item under the person who acted | The homeowner can go on, and nothing is left to settle |
+| B-15 | Two different answers close the item and open a `PROVIDER_ANSWER_CONFLICT` item, also when one of them is already stored | The provider made two records. The stored one is never replaced |
+| B-16 | It does not apply to a conflict or to an id used for another request (`NOT_RECOVERABLE`) | Looking again does not settle which is right |
+
+**Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
+
+**Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two different answers; an answer that arrived meanwhile; every refusal. The API's route test and role matrix cover the route.

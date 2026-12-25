@@ -42,6 +42,8 @@ const OPERATIONS = [
   'reconcilePayment',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
+  // G-COM-002-9: a staff member settles a homeowner's unclear customer record
+  'recoverCustomerRecord',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
@@ -50,6 +52,8 @@ const OPERATIONS = [
   'releasePayout',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02): a staff member retries a failed payout
   'retryFailedPayout',
+  // G-COM-005-9 (owner decision 2026-12-24): a second staff member repeats a release not taken
+  'repeatPayoutRelease',
   'getPayoutAsStaff',
   // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call
   'reconcilePayout',
@@ -163,6 +167,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'evaluatePayoutEligibility',
     'releasePayout',
     'retryFailedPayout',
+    'repeatPayoutRelease',
     'reconcilePayout',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
@@ -194,6 +199,16 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // Part 10: a retry is a release asked again, on the same key
     expect(access.retryFailedPayout).toMatchObject({
       permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    // G-COM-005-9: so is a repeat
+    expect(access.repeatPayoutRelease).toMatchObject({
+      permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    // G-COM-002-9: moves no money, so the reconciler's key
+    expect(access.recoverCustomerRecord).toMatchObject({
+      permission: { key: 'payment.reconcile' },
       recentAuthentication: true,
     });
     expect(access.getPayoutAsStaff?.permission?.key).toBe('payment.staff-read');
@@ -337,6 +352,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'releasePayout',
       // FIX-COM-005: the second try's capture call, never re-sent on a replay
       'retryDeclinedCapture',
+      // G-COM-005-9: the repeat's createPayout call, never re-sent on a replay
+      'repeatPayoutRelease',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
       'retryFailedPayout',
     ]);
@@ -350,6 +367,13 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
   const application = {
     commands: {
       releasePayout: () =>
+        Promise.resolve({
+          outcome: 'changed',
+          aggregateId: 'x',
+          data: { payout: {}, request: { operation_id: OPERATION, status: 'WAITING' } },
+          followUp: { operationId: OPERATION },
+        }),
+      repeatPayoutRelease: () =>
         Promise.resolve({
           outcome: 'changed',
           aggregateId: 'x',
@@ -454,6 +478,28 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
     expect(advances.at(-1)).toEqual([{ operationId: OPERATION }, { noResend: true }]);
     await expect(
       byId('retryFailedPayout').handle(
+        request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
+      ),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+  });
+
+  test('G-COM-005-9: a repeat answers 202, asks the provider only after its commit, and a replay never re-sends', async () => {
+    const before = committed.length;
+    const response = await byId('repeatPayoutRelease').handle(
+      request({ expected_version: 3, reason: 'the provider was busy' }),
+    );
+    expect(response.status).toBe(202);
+    expect(committed).toHaveLength(before + 1);
+    advances.length = 0;
+    await committed.at(-1)?.();
+    expect(advances).toEqual([[{ operationId: OPERATION }]]);
+    await byId('repeatPayoutRelease').afterReplay?.(request({}), {
+      payout: {},
+      request: { operation_id: OPERATION, status: 'WAITING' },
+    });
+    expect(advances.at(-1)).toEqual([{ operationId: OPERATION }, { noResend: true }]);
+    await expect(
+      byId('repeatPayoutRelease').handle(
         request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
       ),
     ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
@@ -741,6 +787,82 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
       ['onboarding', 'payee_organization_id', 'provider', 'url', 'valid_until'].sort(),
     );
     expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+  });
+});
+
+describe('G-COM-002-9: recoverCustomerRecord (ADR-0019, amendment 2026-12-24, part B)', () => {
+  const PAYMENT = '00000000-0000-4000-8000-0000000000e1';
+  const ITEM = '00000000-0000-4000-8000-0000000000e2';
+  const USER = '00000000-0000-4000-8000-0000000000e3';
+  const asked: unknown[] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      customerRecords: {
+        recover: (input: unknown) => {
+          asked.push(input);
+          return Promise.resolve({ result: 'NONE' });
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'recoverCustomerRecord');
+  if (route === undefined) throw new Error('recoverCustomerRecord is not mounted');
+  const signal = new AbortController().signal;
+  const request = (body: unknown, reconciliationItemId = ITEM) =>
+    ({
+      params: { paymentId: PAYMENT, reconciliationItemId },
+      body,
+      actor: { kind: 'user', id: USER },
+      signal,
+    }) as never;
+
+  test('no request transaction and no idempotency record, on payment.reconcile with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({ method: 'POST', idempotency: 'none', concurrency: 'none' });
+    expect(route.access?.permission.key).toBe('payment.reconcile');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the command takes the signed-in person, the ids of the path, the body and the deadline; the body is closed', async () => {
+    const body = {
+      expected_version: 1,
+      action: 'CONFIRM',
+      reason: 'seen',
+      provider_created_at: '2026-12-24T10:00:00.000Z',
+    };
+    expect(await route.handle(request(body))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        paymentId: PAYMENT,
+        reconciliationItemId: ITEM,
+        expectedVersion: 1,
+        action: 'CONFIRM',
+        reason: 'seen',
+        providerCreatedAt: '2026-12-24T10:00:00.000Z',
+        cancellation: signal,
+      },
+    ]);
+    await expect(
+      route.handle(request({ ...body, customer_reference: 'cus_1' })),
+    ).rejects.toMatchObject({ details: { fields: ['customer_reference'] } });
+    await expect(route.handle(request(body, 'not-a-uuid'))).rejects.toMatchObject({
+      details: { fields: ['reconciliation_item_id'] },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer carries no provider reference', () => {
+    const names = responseSchemas(operation('recoverCustomerRecord')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'payment_id',
+      'provider_created_at',
+      'reconciliation_item_id',
+      'result',
+    ]);
   });
 });
 

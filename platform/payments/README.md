@@ -23,6 +23,8 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 (ADR-0018); every mutating input carries the Fixora `operationId`, which an adapter sends as the
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
+Two more reads, `findCustomerReferences` and `findPayees`, list the records that carry an operation id
+(G-COM-002-9, below).
 
 Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
@@ -61,6 +63,13 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `PROVIDER_UNAVAILABLE`; an unknown money call is settled only by `resolvePaymentCall`, from a read
   bound to that operation (its recorded reference, else its operation id) of its own subject and
   exactly the asked amount, or by a joined verified webhook; never re-sent (PC-5).
+- **One exception: a lost customer or payee record** (G-COM-002-9; ADR-0019, amendment 2026-12-24, part
+  B). These two calls move no money. When a person asks, `callPaymentProvider(..., { repeatUnclear: true })`
+  sends the same request again under the same id, within 23 hours of the first claim. If that attempt is
+  not taken or refused, the call stays unknown, because the earlier attempt may have made the record.
+  `findCreatedRecord` looks for the record at any time and changes nothing; `confirmCreatedRecord` looks
+  again and records the reference, only when it is the one record listed and the one the person was shown. Who may ask
+  is the owning domain's rule; no command uses these yet.
 
 ## Provider facts
 
@@ -92,7 +101,9 @@ production caller, the Commerce provider sweep (`src/sources.test.ts`). A record
 have written is a `TypeError` before any read. `settleFromRecordedEvent` then runs the settlement
 of a lost answer again from it, idempotently. Both `settleFromRecordedEvent` and `resolvePaymentCall` refuse to run inside a caller's transaction (ADR-0011 T1), as `callPaymentProvider` does. `isPaymentCallInLease(tx, operationId)` is true only
 for a call recorded `IN_FLIGHT` within its lease (G-COM-004-4): the owning domain asks it before
-reading an unknown record as a lost answer. `readPaymentCallStanding(tx, operationId)` says whether a
+reading an unknown record as a lost answer. `isPaymentCallInRepeatWindow(tx, operationId)` (G-COM-005-9;
+ADR-0019, amendment 2026-12-24, part A) is true while the FIRST claim of an operation id is less than
+23 hours old on the database clock; a later attempt does not restart it. `readPaymentCallStanding(tx, operationId)` says whether a
 call answered for itself (G-COM-002-14): a webhook that beat the answer settles the record, but the
 call may still answer something else, and `readPaymentCall` cannot show that. The owning domain asks it
 before it sends another request of the same kind; it is one plain read, so it also runs in the claim's

@@ -133,6 +133,8 @@ const POWER_ACTIONS = [
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
   'recordCustomerSignoff',
+  // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B; as reconcilePayment)
+  'recoverCustomerRecord',
   // FIX-ECO-002 D-3
   'recoverIntegration',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
@@ -147,6 +149,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 3 (P3-D10, as evaluatePayoutEligibility)
   'releasePayout',
   'releaseRetentionHold',
+  // G-COM-005-9 (owner decision 2026-12-24; as releasePayout)
+  'repeatPayoutRelease',
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
   // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
   'requestEventRedelivery',

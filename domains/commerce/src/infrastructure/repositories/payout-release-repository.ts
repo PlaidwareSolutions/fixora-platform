@@ -126,10 +126,30 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
 
 // the release intent ------------------------------------------------------------------------------
 
-const INTENT_COLUMNS = `operation_id, payout_id, currency, amount_minor::text AS amount_minor,
-  payee_organization_id, provider, payee_provider_reference_id, rule_policy_name,
-  rule_policy_version, asked_by_user_id, asked_at, resolution, resolved_at, reconciliation_item_id,
-  created_at, updated_at`;
+/**
+ * A release request as everything reads it (G-COM-005-9): once a second person asked for it to be sent
+ * again, the last repeat's result and item stand for the request's own, which never change.
+ */
+const RELEASES = `(SELECT i.operation_id, i.payout_id, i.currency, i.amount_minor,
+    i.payee_organization_id, i.provider, i.payee_provider_reference_id, i.rule_policy_name,
+    i.rule_policy_version, i.asked_by_user_id, i.asked_at, i.created_at,
+    CASE WHEN n.id IS NULL THEN i.resolution ELSE n.resolution END AS resolution,
+    CASE WHEN n.id IS NULL THEN i.resolved_at ELSE n.resolved_at END AS resolved_at,
+    CASE WHEN n.id IS NULL THEN i.reconciliation_item_id ELSE n.reconciliation_item_id END
+      AS reconciliation_item_id,
+    COALESCE(n.updated_at, i.updated_at) AS updated_at,
+    n.id AS repeat_id, n.asked_by_user_id AS repeat_asked_by_user_id, n.asked_at AS repeat_asked_at
+  FROM commerce.payout_release_intents i
+  LEFT JOIN LATERAL (
+    SELECT * FROM commerce.payout_release_repeats r
+     WHERE r.operation_id = i.operation_id ORDER BY r.sequence_number DESC LIMIT 1
+  ) n ON true)`;
+
+const INTENT_COLUMNS = `r.operation_id, r.payout_id, r.currency, r.amount_minor::text AS amount_minor,
+  r.payee_organization_id, r.provider, r.payee_provider_reference_id, r.rule_policy_name,
+  r.rule_policy_version, r.asked_by_user_id, r.asked_at, r.resolution, r.resolved_at,
+  r.reconciliation_item_id, r.repeat_id, r.repeat_asked_by_user_id, r.repeat_asked_at,
+  r.created_at, r.updated_at`;
 
 interface IntentRow extends QueryRow {
   readonly operation_id: string;
@@ -146,6 +166,9 @@ interface IntentRow extends QueryRow {
   readonly resolution: IntentResolution | null;
   readonly resolved_at: Date | null;
   readonly reconciliation_item_id: string | null;
+  readonly repeat_id: string | null;
+  readonly repeat_asked_by_user_id: string | null;
+  readonly repeat_asked_at: Date | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -167,11 +190,21 @@ const toIntent = (row: IntentRow): PayoutReleaseIntent =>
     resolution: row.resolution,
     resolvedAt: row.resolved_at,
     reconciliationItemId: row.reconciliation_item_id,
+    repeat:
+      row.repeat_id === null || row.repeat_asked_by_user_id === null || row.repeat_asked_at === null
+        ? null
+        : Object.freeze({
+            id: row.repeat_id,
+            askedByUserId: row.repeat_asked_by_user_id,
+            askedAt: row.repeat_asked_at,
+          }),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
 
-const SELECT_SQL = `SELECT ${INTENT_COLUMNS} FROM commerce.payout_release_intents WHERE operation_id = $1`;
+const SELECT_SQL = `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r WHERE r.operation_id = $1`;
+const LOCK_SQL =
+  'SELECT operation_id FROM commerce.payout_release_intents WHERE operation_id = $1 FOR UPDATE';
 
 function assertNewIntent(input: NewPayoutReleaseIntent, operation: string): void {
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -211,13 +244,23 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
     if (found === undefined) throw new Error(`${operation}: the release intent cannot be read`);
     return found;
   };
+  /** The row an item or a result is written on: the last repeat's when there is one. */
+  const rowOf = async (tx: Transaction, id: string, operation: string) => {
+    const { repeat } = await reload(tx, id, operation);
+    return repeat === null
+      ? {
+          table: 'commerce.payout_release_intents',
+          key: { column: 'operation_id', value: id },
+        }
+      : { table: 'commerce.payout_release_repeats', key: { column: 'id', value: repeat.id } };
+  };
 
   return Object.freeze<PayoutReleaseIntentRepository>({
     async recordReleaseIntent(tx: Transaction, input) {
       const operation = 'recordReleaseIntent';
       assertTransaction(tx, operation);
       assertNewIntent(input, operation);
-      const row = await insertOne<IntentRow>(
+      await insertOne(
         tx,
         operation,
         `INSERT INTO commerce.payout_release_intents
@@ -225,7 +268,7 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
             payee_provider_reference_id, rule_policy_name, rule_policy_version, asked_by_user_id,
             asked_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING ${INTENT_COLUMNS}`,
+         RETURNING operation_id`,
         [
           input.operationId,
           input.payoutId,
@@ -240,7 +283,7 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
           input.askedAt,
         ],
       );
-      return toIntent(row);
+      return reload(tx, input.operationId, operation);
     },
 
     async loadReleaseIntent(tx: Transaction, operationId) {
@@ -252,8 +295,10 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
     async lockReleaseIntent(tx: Transaction, operationId) {
       assertTransaction(tx, 'lockReleaseIntent');
       assertThat(isUuid(operationId), 'lockReleaseIntent', 'operationId', 'a lowercase uuid');
-      const row = (await tx.query<IntentRow>(`${SELECT_SQL} FOR UPDATE`, [operationId])).rows[0];
-      return row === undefined ? undefined : toIntent(row);
+      // the request's own row is the lock; read again after it, so a repeat recorded or resolved
+      // while this waited is seen
+      await tx.query(LOCK_SQL, [operationId]);
+      return load(tx, operationId);
     },
 
     async listReleaseIntents(tx: Transaction, payoutId) {
@@ -261,11 +306,35 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       assertTransaction(tx, operation);
       assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${INTENT_COLUMNS} FROM commerce.payout_release_intents WHERE payout_id = $1
-           ORDER BY asked_at, created_at, operation_id`,
+        `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r WHERE r.payout_id = $1
+           ORDER BY r.asked_at, r.created_at, r.operation_id`,
         [payoutId],
       );
       return Object.freeze(rows.map(toIntent));
+    },
+
+    async recordReleaseRepeat(tx: Transaction, operationId, input) {
+      const operation = 'recordReleaseRepeat';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.askedByUserId), operation, 'askedByUserId', 'a lowercase uuid');
+      assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
+      // who released is copied from the request, and the foreign key holds it there
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.payout_release_repeats
+           (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
+         SELECT i.operation_id,
+                1 + (SELECT count(*) FROM commerce.payout_release_repeats r
+                      WHERE r.operation_id = i.operation_id),
+                i.asked_by_user_id, $2, $3
+           FROM commerce.payout_release_intents i WHERE i.operation_id = $1
+         RETURNING id`,
+        [operationId, input.askedByUserId, input.askedAt],
+      );
+      return reload(tx, operationId, operation);
     },
 
     async listReleaseSweepCandidates(tx: Transaction, input) {
@@ -281,9 +350,10 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       );
       // unresolved, no item yet, asked before the margin; oldest first (open_idx)
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${INTENT_COLUMNS} FROM commerce.payout_release_intents
-           WHERE resolution IS NULL AND reconciliation_item_id IS NULL AND asked_at < $1
-           ORDER BY asked_at, operation_id
+        `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
+           WHERE r.resolution IS NULL AND r.reconciliation_item_id IS NULL
+             AND COALESCE(r.repeat_asked_at, r.asked_at) < $1
+           ORDER BY COALESCE(r.repeat_asked_at, r.asked_at), r.operation_id
            LIMIT $2`,
         [input.askedBefore, input.limit],
       );
@@ -301,11 +371,8 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
         'limit',
         'an integer from 1 to 1000',
       );
-      const columns = INTENT_COLUMNS.split(',')
-        .map((column) => `r.${column.trim()}`)
-        .join(', ');
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${columns} FROM commerce.payout_release_intents r
+        `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
            JOIN commerce.payouts p ON p.id = r.payout_id
           WHERE p.state = $3 AND r.resolution = 'APPLIED' AND r.resolved_at < $1
             AND NOT EXISTS (
@@ -336,11 +403,8 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
         'limit',
         'an integer from 1 to 1000',
       );
-      const columns = INTENT_COLUMNS.split(',')
-        .map((column) => `r.${column.trim()}`)
-        .join(', ');
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${columns} FROM commerce.payout_release_intents r
+        `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
            JOIN commerce.payouts p ON p.id = r.payout_id
           WHERE p.state = $2 AND r.resolution = 'RECONCILIATION'
             AND NOT EXISTS (
@@ -364,12 +428,12 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       assertTransaction(tx, operation);
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
       assertThat(isUuid(reconciliationItemId), operation, 'reconciliationItemId', 'a uuid');
+      const { table, key } = await rowOf(tx, operationId, operation);
       const updated = await write(
         tx,
-        `UPDATE commerce.payout_release_intents
-           SET reconciliation_item_id = $2, updated_at = now()
-           WHERE operation_id = $1 AND reconciliation_item_id IS NULL AND resolution IS NULL`,
-        [operationId, reconciliationItemId],
+        `UPDATE ${table} SET reconciliation_item_id = $2, updated_at = now()
+           WHERE ${key.column} = $1 AND reconciliation_item_id IS NULL AND resolution IS NULL`,
+        [key.value, reconciliationItemId],
       );
       return Object.freeze({
         linked: updated.rowCount === 1,
@@ -389,12 +453,12 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
         'APPLIED or RECONCILIATION',
       );
       assertThat(isDate(input.resolvedAt), operation, 'resolvedAt', 'a valid Date');
+      const { table, key } = await rowOf(tx, operationId, operation);
       const updated = await write(
         tx,
-        `UPDATE commerce.payout_release_intents
-           SET resolution = $2, resolved_at = $3, updated_at = now()
-           WHERE operation_id = $1 AND resolution IS NULL`,
-        [operationId, input.resolution, input.resolvedAt],
+        `UPDATE ${table} SET resolution = $2, resolved_at = $3, updated_at = now()
+           WHERE ${key.column} = $1 AND resolution IS NULL`,
+        [key.value, input.resolution, input.resolvedAt],
       );
       return Object.freeze({
         resolved: updated.rowCount === 1,

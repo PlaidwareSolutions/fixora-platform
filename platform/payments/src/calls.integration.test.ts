@@ -27,12 +27,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   type PaymentCallRequest,
+  PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   type PaymentCallResult,
   callPaymentProvider,
   claimPaymentCall,
   completePaymentCall,
   completeWithConflict,
   dispatchPaymentCall,
+  isPaymentCallInRepeatWindow,
   readPaymentCall,
   readPaymentCallStanding,
   resolvePaymentCall,
@@ -43,6 +45,7 @@ import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
 import {
   type ScriptedPaymentProvider,
+  ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
   scriptedFailure,
@@ -450,6 +453,35 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       call.input.operationId,
       call.input.operationId,
     ]);
+  });
+
+  test('G-COM-005-9: the repeat window runs from the first claim, on the database clock, and a second attempt does not restart it', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.createPayout.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'),
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'),
+    );
+    const operationId = randomUUID();
+    const call: PaymentCallRequest = {
+      operation: 'createPayout',
+      input: { operationId, payeeReference: 'acct_1', amount: USD(8_700n) },
+    };
+    const inWindow = (id: string = operationId) =>
+      db().transaction((tx) => isPaymentCallInRepeatWindow(tx, id));
+    const age = (seconds: number) =>
+      db().transaction((tx) => ageTestPaymentCall(tx, operationId, seconds));
+    // never sent: nothing to repeat
+    expect(await inWindow()).toBe(false);
+    await run(fake, call);
+    expect(await inWindow()).toBe(true);
+    // one hour less than the 24 hours the provider promises
+    expect(PAYMENT_CALL_REPEAT_WINDOW_SECONDS).toBe(23 * 3_600);
+    await age(PAYMENT_CALL_REPEAT_WINDOW_SECONDS - 30);
+    expect(await inWindow()).toBe(true);
+    await run(fake, call);
+    await age(PAYMENT_CALL_REPEAT_WINDOW_SECONDS + 1);
+    expect(await inWindow()).toBe(false);
+    await expect(inWindow('not-an-id')).rejects.toThrow(TypeError);
   });
 
   test('a repeated completion is harmless; a completion whose row moved writes nothing (review A6)', async () => {

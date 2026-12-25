@@ -413,6 +413,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payout-release-repeat',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_repeats',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-customer-reference-intent',
         'deferred',
         '@fixora/domain-commerce',
@@ -1384,6 +1391,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact-sweep-failure',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),

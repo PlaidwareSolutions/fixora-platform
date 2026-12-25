@@ -47,6 +47,13 @@ export const INSERT_CLAIM_SQL =
 export const RECLAIM_SQL =
   "UPDATE platform.payment_provider_calls SET state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, lease_expires_at = clock_timestamp() + make_interval(secs => $3::int), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'NOT_APPLIED' AND failure_code = 'PROVIDER_UNAVAILABLE' AND attempt = $2 RETURNING attempt";
 
+/**
+ * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): the next attempt of a customer or payee call
+ * whose outcome is unknown, only inside the window from the first claim, on the database clock.
+ */
+export const RECLAIM_UNCLEAR_SQL =
+  "UPDATE platform.payment_provider_calls SET state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, answered_at = NULL, lease_expires_at = clock_timestamp() + make_interval(secs => $3::int), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND operation IN ('createCustomerReference', 'onboardPayee') AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp())) AND attempt = $2 AND created_at > clock_timestamp() - make_interval(secs => $4::int) RETURNING attempt";
+
 /** An amount; nothing when the role is recorded already (the caller then compares, review minor). */
 export const INSERT_AMOUNT_SQL =
   'INSERT INTO platform.payment_provider_call_amounts (operation_id, role, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, role) DO NOTHING';
@@ -99,3 +106,7 @@ export const INSERT_PAYOUT_READ_SQL =
   "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
 export const LATEST_PAYOUT_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+
+/** Whether the first claim of an operation id is younger than the given seconds (database clock). */
+export const IN_REPEAT_WINDOW_SQL =
+  'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';

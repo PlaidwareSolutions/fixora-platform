@@ -702,6 +702,21 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
 - **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
+# Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
+
+**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
+
+- **Section 7, Command contract.** `RepeatPayoutRelease` (Mutation), by the rules below.
+
+1. **`RepeatPayoutRelease`** sends the same release request again, under the same operation id, when the provider was too busy or could not be reached. A staff person asks, with the reason, permission and sign-in of a release (`POST /manage/payouts/{payoutId}/repeat`).
+2. **A second person.** Whoever released cannot repeat (`SECOND_PERSON_NEEDED`); the server and the database both refuse. Neither person may have closed an item about a dispute of the payment. The payer and members of the paid company are refused too.
+3. **The window** ends 23 hours after the first request (`REPEAT_WINDOW_OVER`); a repeat does not restart it. The missing hour is engineering's choice.
+4. **Refused** also after any provider report about the payout (`PROVIDER_REPORTED`), while an earlier answer is in conflict (`EARLIER_ANSWER_IN_CONFLICT`), when the payout's last request ended in any other way (`REPEAT_NOT_APPLICABLE`), and when any release check fails.
+5. **Checked again in the claim**, the last moment before the call: points 2 to 4, from Fixora's own records. Claims and risk are read again just before it. If a check fails there, or the process stopped, nothing goes out; a person has to ask again.
+6. **The result.** Taken: the ordinary release, and the item closes under the person who repeated. Not taken again: the item stays, and it may be repeated once more inside the window. Unclear: one `PROVIDER_OUTCOME_UNKNOWN` item takes over, and nothing repeats it.
+7. **No new id while an earlier attempt's outcome is unknown.** A repeat that the provider refuses, or declines without making a payout, says nothing about the first request. The payout stays `RELEASE_PENDING` with its item, never `FAILED`, so `RetryFailedPayout` stays refused. A later provider report about the payout is applied once, by the ordinary rules; it does not contradict the repeat's answer.
+8. **Record.** `commerce.payout_release_repeats`: one row for each repeat; what was asked is fixed and the result written once. The request's own row does not change. Audit: `payout.release.repeat`. Kept like every Commerce record (OD-W6-14).
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
@@ -737,3 +752,14 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: a staff member settles an unclear customer record (G-COM-002-9; sections 7 and 15)
+
+**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the company's account still has none.
+
+- **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation): a staff member settles the open item of a customer record whose answer was lost, by the rules below.
+- **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
+- **Finding nothing proves nothing.** `NONE`, `SEVERAL` and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
+- **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.
+- **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item.
+- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called) and `payment.customer-reference.record`. No provider reference in any of them, nor in the answer.

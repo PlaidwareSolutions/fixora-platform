@@ -315,6 +315,7 @@ recordRejectionPathChoice
 recordTechnicianFinding
 recordWarranty
 recordWorkTask
+recoverCustomerRecord
 recoverIntegration
 refundPayment
 registerModelVersion
@@ -331,6 +332,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload

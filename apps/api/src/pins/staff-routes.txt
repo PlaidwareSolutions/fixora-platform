@@ -160,6 +160,7 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
 refundPayment
 registerModelVersion
@@ -173,6 +174,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveComplaint
