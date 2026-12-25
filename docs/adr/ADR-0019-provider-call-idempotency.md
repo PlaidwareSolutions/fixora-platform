@@ -109,7 +109,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 
     Holds, charges and refunds are not covered: a read never changes their pending rows. (For a refund whose request was closed, see the second amendment below.)
 
-    **Second amendment 2026-12-24 (G-COM-005-13; the recommended options, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask about a refund whose request was closed.** The case: the provider declined a refund, or answered in a way that closed its request, and paid it after all. Without this rule nothing can record that refund as paid. Every condition must hold:
+    **Second amendment 2026-12-24 (G-COM-005-13; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask about a refund whose request was closed.** The case: the provider declined a refund, or answered in a way that closed its request, and paid it after all. Without this rule nothing can record that refund as paid. Every condition must hold:
 
     1. Commerce closed the request without a result, a call for it is recorded, its own answer can no longer arrive, and the refund is not recorded as paid.
     2. A staff member asks. The read is bound to the reference the call's row holds; without one, to the operation id on the company's account and the captured payment, both recorded by Commerce.
