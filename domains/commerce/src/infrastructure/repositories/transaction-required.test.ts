@@ -55,7 +55,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-9: the reports of a stuck payout's request, and who closed its items (two)
     // G-COM-002-19: a payout failure applied already, the reports of a payout, who closed a conflict
     // G-COM-002-13: whether an operation ever had an item of a kind (one)
-    expect(entries).toHaveLength(94);
+    // G-COM-002-20: the payout request whose report names a provider payout (one)
+    expect(entries).toHaveLength(95);
   });
 
   test.each(entries)('$name', async ({ call }) => {

@@ -110,6 +110,10 @@ export const LATEST_PAYOUT_READ_SQL =
 export const LATEST_PAYOUT_FAILURE_READ_SQL =
   "SELECT r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
+/** Whether the first claim of an operation id is younger than the given seconds (database clock). */
+export const IN_REPEAT_WINDOW_SQL =
+  'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
+
 /** G-COM-002-13: the provider's own answer to an attempt, kept once (`call-answers.ts`). */
 export const INSERT_CALL_ANSWER_SQL =
   'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
@@ -122,6 +126,9 @@ export const READ_CALL_ANSWER_SQL =
   'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
 
 /** Every own answer the call gave, compared or not, by attempt. */
+export const FIND_CALL_OF_ANSWER_SQL =
+  'SELECT a.operation_id::text AS operation_id FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE c.provider = $1 AND c.operation = $2 AND a.provider_reference = $3 ORDER BY a.saved_at, a.operation_id LIMIT 1';
+
 export const LIST_CALL_ANSWERS_SQL =
   'SELECT state, provider_reference FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt';
 

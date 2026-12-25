@@ -30,19 +30,19 @@ Staff release a $400 payout. Stripe takes it, and its report then states $390. F
 
 **Migration:** five nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0153 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
 
-## 3. JOINING CONDITION with `StartPayoutAgain` (pull request #811) and the payout-retry guard
+## 3. Joined with `StartPayoutAgain` (pull request #811) and the payout-retry guard (#837)
 
 **The stored fact is `payoutFailureConfirmed(runtime, tx, release)` in `domains/commerce/src/application/commands/payout-stuck.ts`.** It is true when the release request ended as `RECONCILIATION`, a row in `platform.payment_payout_reads` has `finding = 'FAILED'` with `asked_references` set, no read that started later showed one of those payouts pending or paid, no answer of the call names a payout the read did not ask about, none of its reconciliation items is open, and no report recorded since that read says anything but "failed". `payoutFailureInDoubt` is its opposite for such a read; `earlierAnswerInConflict` asks it, so the retry, the send and the claim all refuse.
 
-Whichever of this change and #811 merges second must, with a test:
+**Joined with both here.** While the fact is true:
 
-1. count such a request as settled in #811's `earlierRequestsRefuse` (`isSettled`), whatever its call record says;
-2. accept the reports recorded about it there, as for a payout that was made and failed, only while the fact is true. A report after the confirmation that says something else opens a `PROVIDER_ANSWER_CONFLICT` item and makes the fact false for good, also once that item is closed;
-3. test: a stuck payout is confirmed failed, another person retries it, and one new payout goes out.
+1. `earlierPayoutInTheWay` (every new request) counts the request as settled, and its reports and answers as dealt with. A report that fits none of the earlier requests still refuses.
+2. The stricter rule of #811, `earlierRequestsRefuse`, counts it as settled too, whatever its call record says. The retry, "start again" and "send again" all ask it.
+3. "Send again" (`RepeatPayoutRelease`) is stricter by its own rule: after any provider report about the payout it is refused (`PROVIDER_REPORTED`), also when that failure was confirmed. That is safe, but the new request then waits for a person.
 
-**Joined with the payout-retry guard (#837) here:** `earlierPayoutInTheWay` counts a request as settled, and its reports and answers as dealt with, only while the fact is true. #811 still has to do it.
+4. Whoever confirmed the failure does not send the payout again in any of these ways (`SECOND_PERSON_NEEDED`): not as the person who asks, nor as the one who sends it again. Closing an item by starting a payout again is not such a confirmation.
 
-Without this, every retry after a confirmed failure is refused for good: safe, but stuck. The payout-retry guard must read the same fact when it widens the check to every retry.
+A later report that says something else opens a `PROVIDER_ANSWER_CONFLICT` item and makes the fact false for good, also once that item is closed.
 
 ## 4. Way 2 (not built): Stripe confirmed that nothing went out
 
@@ -79,9 +79,9 @@ Also without a command: after a confirmed failure, a late "created" report holds
 
 ## 8. Acceptance mapped to tests
 
-- `payouts.integration.test.ts`, "G-COM-005-9: a person asks about a stuck payout whose answers disagree": paid and failed, with the reports that follow; ten combinations of two references; a report since the read; every request that cannot be read; who may ask and confirm; an unconfirmed finding does not count; a paid report after a confirmed failure holds the retry, also with its item closed; two people, or a person and a report, at once. From the review of #823: a paid report without the request id, before and after the confirmation; a second read that ends after the confirmation, with five answers; a call sent twice; a late answer that names another payout; a retry after two payouts were confirmed failed, sent once.
+- `payouts.integration.test.ts`, "G-COM-005-9: a person asks about a stuck payout whose answers disagree": paid and failed, with the reports that follow; ten combinations of two references; a report since the read; every request that cannot be read; who may ask and confirm; an unconfirmed finding does not count; a paid report after a confirmed failure holds the retry, also with its item closed; two people, or a person and a report, at once. From the review of #823: a paid report without the request id, before and after the confirmation; a second read that ends after the confirmation, with five answers; a call sent twice; a late answer that names another payout; a retry after two payouts were confirmed failed, sent once. From the join with #811 and #814: after a confirmed failure the retry is too busy and is sent again, or is refused and started again twice by the same person; each time not by the person who confirmed, and not after a report.
 - `calls.integration.test.ts` (payments): the read, what is kept, and what the table refuses.
 
-**Broken by hand:** 20 rules, one at a time; at least one test failed for each. A first round of 17 missed four (the call's own reference, a confirmed "paid", closing every item, a report about a replaced request); tests were added for them. After the review nine more: the first round missed two (the guard's own use of the confirmation, and a report about a payout only a late answer named); both have a test now.
+**Broken by hand:** 20 rules, one at a time; at least one test failed for each. A first round of 17 missed four (the call's own reference, a confirmed "paid", closing every item, a report about a replaced request); tests were added for them. After the review nine more: the first round missed two (the guard's own use of the confirmation, and a report about a payout only a late answer named); both have a test now. Joined with #811, five more: the stricter rule without the confirmation, and with it for any request; the shared rule for any request; the person who confirmed; the person who sends it again. At least one test failed for each.
 
 **What tests cannot show:** nothing was run against Stripe. That a payout read by its reference shows its present state is Stripe's documentation.

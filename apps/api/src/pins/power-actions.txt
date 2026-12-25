@@ -45,6 +45,7 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem
@@ -66,6 +67,7 @@ scheduleCampaign
 sendTestDelivery
 startCampaignRun
 startPayeeOnboarding
+startPayoutAgain
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest

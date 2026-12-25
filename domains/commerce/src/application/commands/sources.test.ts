@@ -29,8 +29,9 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // FIX-COM-004 Part 3: the provider sweep's bound read and its re-settlement of a recorded event
 // (the payments package's own transaction) are held to the same rule
 // G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
+// G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -319,6 +320,19 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
     expect(naming(/\bretryDeclinedCaptureCommand\b/)).toEqual(['commands/payment-commands.ts']);
     expect(find('commands/payment-commands.ts').text).toMatch(
       /retryDeclinedCapture\(payment, \{\s*actor: personOf\(actor\),/,
+    );
+  });
+
+  test('G-COM-005-9: only the person-initiated StartPayoutAgain names startPayoutAgain; no job, sweep, report or advance does', () => {
+    const naming = (pattern: RegExp) =>
+      sources
+        .filter(({ text }) => pattern.test(text))
+        .map(({ name }) => name)
+        .sort();
+    expect(naming(/\bstartPayoutAgain\s*\(/)).toEqual(['commands/payout-commands.ts']);
+    expect(naming(/\bstartPayoutAgainCommand\b/)).toEqual(['commands/payout-commands.ts']);
+    expect(find('commands/payout-commands.ts').text).toMatch(
+      /startPayoutAgain\(payout, \{\s*facts,\s*rule,\s*now: runtime\.clock\(\),\s*actor: personOf\(actor\),\s*\}\)/,
     );
   });
 

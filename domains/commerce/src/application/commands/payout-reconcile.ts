@@ -38,7 +38,7 @@ import {
   recordPaid,
   reportDisagreesWith,
 } from './payout-silence.js';
-import { openItemOfRelease, sameBasis, stuckBasis } from './payout-stuck.js';
+import { openItemOfRelease, resolveApplied, sameBasis, stuckBasis } from './payout-stuck.js';
 import {
   type UserActor,
   handOver,
@@ -208,10 +208,7 @@ async function confirmRead(
       : failReleasedPayout(payout, move);
   if (applied.outcome === 'ALREADY_APPLIED') throw notApplicable('RESOLVED');
   if (open) {
-    await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
-      resolution: 'APPLIED',
-      resolvedAt: runtime.clock(),
-    });
+    await resolveApplied(runtime, tx, intent);
   }
   // G-COM-002-13: this person has compared the call's own answer with the provider's record, so the
   // sweep does not ask about it again. An answer that contradicts the call record keeps no mark
@@ -375,10 +372,7 @@ export async function reconcilePayoutCommand(
       });
       kind = 'RECONCILIATION';
     } else {
-      await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
-        resolution: 'APPLIED',
-        resolvedAt: runtime.clock(),
-      });
+      await resolveApplied(runtime, tx, intent);
       if (applied.outcome === 'ALREADY_APPLIED') {
         kind = 'ALREADY_APPLIED';
       } else {

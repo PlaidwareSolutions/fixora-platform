@@ -97,6 +97,23 @@ async function start(verifier?: AccountVerifier): Promise<{ base: string; calls:
       }),
       defineRoute({
         method: 'POST',
+        path: '/api/v1/sometimes',
+        operationId: 'sometimes',
+        auth: 'authenticated',
+        body: 'json',
+        access: {
+          ...TEST_ROUTE_ACCESS,
+          resource: () => {
+            calls.push('resource');
+            return undefined;
+          },
+          recentAuthenticationWhen: (request) =>
+            (request.body as { readonly grave?: boolean }).grave === true,
+        },
+        handle: handle('sometimes'),
+      }),
+      defineRoute({
+        method: 'POST',
         path: '/api/v1/staff',
         operationId: 'staff',
         auth: 'authenticated',
@@ -194,6 +211,26 @@ describe('recent sign-in (ADR-0014 decision 2)', () => {
     });
     expect(response.status).toBe(200);
     expect(calls).toEqual(['plain']);
+  });
+
+  test('a route where only some requests need it: refused before the resource is looked at, and only those', async () => {
+    const { base, calls } = await start();
+    const send = async (token: string, body: unknown) => {
+      const response = await fetch(`${base}/api/v1/sometimes`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const answer = (await response.json()) as { error?: { code: string } };
+      return [response.status, answer.error?.code];
+    };
+    for (const token of ['stale', 'untimed']) {
+      expect(await send(token, { grave: true })).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    }
+    expect(calls).toEqual([]);
+    expect(await send('stale', { grave: false })).toEqual([200, undefined]);
+    expect(await send('fresh', { grave: true })).toEqual([200, undefined]);
+    expect(calls).toEqual(['resource', 'sometimes', 'resource', 'sometimes']);
   });
 
   test('a client-sent claim of recency is never consulted', async () => {

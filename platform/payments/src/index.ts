@@ -84,7 +84,9 @@ export {
   COMPLETION_ATTEMPTS,
   PAYMENT_CALL_LEASE_SECONDS,
   callPaymentProvider,
+  PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   isPaymentCallInLease,
+  isPaymentCallInRepeatWindow,
   paymentCallFingerprint,
   readPaymentCall,
   readPaymentCallStanding,
@@ -120,6 +122,7 @@ export type {
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
 export {
+  findCallOfAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,
