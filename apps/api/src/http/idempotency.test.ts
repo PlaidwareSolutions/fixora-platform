@@ -363,7 +363,7 @@ describe('idempotent routes', () => {
         settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
       });
       open.push(server);
-      const { port } = await server.listen(0);
+      const { port } = await server.listen(0, '127.0.0.1');
       const response = await fetch(`http://127.0.0.1:${String(port)}/api/v1/things`, {
         method: 'POST',
         headers: { authorization: 'Bearer token-1', 'idempotency-key': 'key-of-the-press-1' },
