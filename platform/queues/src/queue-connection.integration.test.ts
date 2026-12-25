@@ -176,4 +176,29 @@ describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
       failed: 0,
     });
   }, 30_000);
+
+  test('what waits on a copy of a lost connection fails after the stop signal, before anybody closes it', async () => {
+    const proxy = await createTestRedisProxy(redisUrl());
+    cleanups.push(() => proxy.close());
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(proxy.url) },
+      logger,
+    });
+    cleanups.push(() => connection.close());
+    const copy = connection.client.duplicate();
+    copy.on('error', () => undefined);
+    const controller = new AbortController();
+    connection.endOnStop(controller.signal);
+    await copy.ping();
+    await proxy.become('down');
+    const waiting = copy.ping().then(
+      () => 'answered',
+      () => 'failed',
+    );
+    // before the signal a lost connection is tried again without end: nothing fails
+    expect(await Promise.race([waiting, pause(3_000).then(() => 'waiting')])).toBe('waiting');
+    controller.abort();
+    expect(await Promise.race([waiting, pause(NEVER_MS).then(() => 'waiting')])).toBe('failed');
+    await until(() => copy.status === 'end');
+  }, 30_000);
 });
