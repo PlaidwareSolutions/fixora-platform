@@ -10,7 +10,11 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentCall, readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  readPaymentCall,
+  readPaymentWebhook,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
