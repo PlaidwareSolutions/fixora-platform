@@ -244,7 +244,7 @@ Tier HIGH. No migration.
 
 ## 13. When a technician can work: the last staff leg (2026-12-25, its own pull request)
 
-Tier STANDARD: Operations client only, no server change, no migration. The runbook's skills section names a staff fallback, `overrideTechnicianAvailability`, which no screen had, so box 1 was not proven. The requirement stays IN PROGRESS in this pull request.
+Tier HIGH, as the requirement says: Operations client only, no server change, no migration. The runbook's skills section names a staff fallback, `overrideTechnicianAvailability`, which no screen had, so box 1 was not proven. The requirement stays IN PROGRESS in this pull request.
 
 | ID | Decision | Rejected |
 | --- | --- | --- |
@@ -255,7 +255,7 @@ Tier STANDARD: Operations client only, no server change, no migration. The runbo
 | V-5 | The confirmation names each time added and taken away and how many remain; with none left it says that no job is offered. A time that is typed and not added holds the confirmation back | A warning after sending |
 | V-6 | The route asks for no reason and no recent sign-in, so the screen asks for none. If the server asks for a sign-in, the screen shows it as the others do and keeps the changes | A reason the server would not record |
 
-**Limit, as the server was built:** `overrideTechnicianAvailability` does not refuse a staff member who belongs to the technician's company. The audit row names who changed the times and how many there were, not the times.
+**Limit, as the server was built:** `overrideTechnicianAvailability` did not refuse a staff member who belongs to the technician's company. Closed on 2026-12-25 with the rule of the credential decisions (`SUPPLY_SELF_APPROVAL_REFUSED`; when Identity cannot say whom the person acts for, `SUPPLY_DECIDER_SCOPE_UNKNOWN`): the recommended option taken under the part-owner's standing instruction. The technician's own page is not affected. The audit row names who changed the times and how many there were, not the times.
 
 **Tests.** `availability.test.ts` (the list and the changes), `onboarding.test.ts` (the runbook leg is called and forwarded; the request), `credential-workbench.test.tsx`; in a browser `onboarding.spec.ts`: the AC-1 journey now sets a time, and three tests of its own (a change made meanwhile is kept; no key, no form; a sign-in the server asks for).
 
