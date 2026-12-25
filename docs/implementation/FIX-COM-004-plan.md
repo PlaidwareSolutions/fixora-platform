@@ -500,6 +500,23 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 
 **Pointer (2026-12-02): `RetryFailedPayout` built by FIX-COM-002 Part 10** as a staff command, not a job (owner decision 2026-12-02: a staff member retries, nothing retries by itself).
 
+# Part 4: old operation keys expire (2026-12-24)
+
+**Branch:** `req/FIX-COM-004-key-expiry`, from `origin/main`. **Review tier: HIGH** (it deletes rows in the money schema). No migration, no published contract change, no owner value invented: a part-owner chose the 30 days for this table on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). FD-14 statement 8 names stored HTTP idempotency keys; reading it to cover these was engineering's reading, and the decision replaces it.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| P4-D1 | The class `commerce-aggregate-operation` is active with 30 days; the domain exports `COMMERCE_AGGREGATE_OPERATION_RETENTION` and `fixora-worker` binds it | The pattern of Supply, Fulfillment, Service Execution, Engagement, Ecosystem and Growth |
+| P4-D2 | Rows recorded at or before the job's cutoff are deleted, oldest first, one batch at a time, skipping rows another transaction holds | The table has no delete guard, by design, and an index on `recorded_at` |
+| P4-D3 | Only the registered `retention-expiry` actor is accepted; its id is a constant here, held equal to the registry file by a test | D-2: Commerce takes no dependency on `@fixora/platform-events` |
+| P4-D4 | Nothing else in the schema expires | OD-W6-14 is open (counsel with a CPA) |
+
+**Why a deleted key cannot repeat a charge, refund or payout.** Every operation id is a new id made inside the command that records it, and only that command reads it back. What stops a repeat, and never expires: the `expected_version` the request must name, which the first run already used up; the provider call's own record (ADR-0019), so an advance of the same operation sends nothing; and the state of the payment or payout. The HTTP key store is not one of them: its keys expire after 30 days too. The regression tests delete every key and replay a refund and a payout.
+
+**Tests.** `commands.integration.test.ts` and `payouts.integration.test.ts` (a refund and a payout replayed after every key is gone: refused, nothing sent), `retention.integration.test.ts` (cutoff, batch, its largest size, oldest first, a row another transaction holds, the oldest overdue key, second run, refused actors), `system-actors.test.ts`, `retention.test.ts` (this class alone is active), `erasure-held-report.test.ts` (the account-deletion report says `EXPIRES`, 30 days), the worker's `bindings.test.ts` and `bootstrap.integration.test.ts`, and the registry's own suites.
+
+**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS.
+
 # G-COM-004-3: Trust & Risk's own claims before a payout (2026-12-24)
 
 **Branch:** `req/G-COM-004-3-claims-read`, from `origin/main`. **Review tier: HIGH** (a payout gate). No migration, no published contract change (`CLAIM_OPEN` and `CLAIM_STATUS_UNKNOWN` are already published reasons), no owner decision: OD-W6-16's rule, an open claim holds the payout, is unchanged.

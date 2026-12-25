@@ -231,6 +231,12 @@ export {
   type CommerceRetentionEntry,
   type HeldReport as CommerceHeldReport,
 } from '../application/commands/erasure-held-report.js';
+// FIX-COM-004 Part 4: the operation-key expiry, bound by fixora-worker (owner decision 2026-12-24)
+export {
+  COMMERCE_AGGREGATE_OPERATION_CLASS_ID,
+  COMMERCE_AGGREGATE_OPERATION_RETENTION,
+  createCommerceAggregateOperationRetention,
+} from '../application/commands/retention.js';
 export { COMMERCE_APPLICATION_ERRORS } from '../domain/errors/commerce-application-errors.js';
 export { COMMERCE_ERRORS } from '../domain/errors/commerce-errors.js';
 export { COMMERCE_RULE_ERRORS } from '../domain/errors/commerce-rule-errors.js';

@@ -32,7 +32,6 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-retention": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
@@ -50,6 +49,7 @@
     "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-payments": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

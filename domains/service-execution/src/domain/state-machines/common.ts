@@ -8,7 +8,7 @@ import {
   SERVICE_WRITE_NOT_ALLOWED_IN_STATE,
 } from '../errors/service-rule-errors.js';
 import { assertThat, isDate, isRecord, isUuid } from '../value-objects/checks.js';
-import { isWorkOrderState } from '../value-objects/vocabulary.js';
+import { type CancellationCause, isWorkOrderState } from '../value-objects/vocabulary.js';
 import {
   CHILD_WRITE_STATES,
   type ChildRecord,
@@ -36,6 +36,12 @@ export interface TransitionRecord {
    * the saved row inside the transaction. Closed ids only, as every other field.
    */
   readonly workOrderId?: string;
+  /**
+   * Set by every record that enters `CANCELLED` (G-COM-004-1 step 1, D-1): why, as the rule that
+   * decided it states it. The operation does not tell it: the staff close takes the table row of the
+   * state it leaves, which may be the supersession's or the rejection's.
+   */
+  readonly cancellationCause?: CancellationCause;
 }
 
 /**
