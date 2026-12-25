@@ -405,7 +405,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.provider_event_fact_sweep_failures',
         'INTERNAL',
       ],
-      // G-COM-005-5 (migration 0157)
+      // G-COM-005-5 (migration 0159)
       [
         'commerce-dispute-check',
         'deferred',
