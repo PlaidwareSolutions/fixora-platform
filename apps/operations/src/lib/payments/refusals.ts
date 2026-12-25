@@ -285,7 +285,7 @@ const BY_DETAIL: Readonly<
       REFUND_REPORTED_PAID: entry(
         'refetch',
         'The provider reported that this refund was paid',
-        `The customer may already have the money, so the refund cannot be sent again. ${STAYS_WITH_STAFF}`,
+        `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',

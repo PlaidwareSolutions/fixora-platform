@@ -1,0 +1,120 @@
+import type { StaffPaymentResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import { OPERATION_ID, READ_ID, intent, payment, refund, usd } from './fixtures';
+import type { PaymentIntent } from './offer';
+import { type Refund, refundInWords, refundOffer } from './refund-offer';
+
+/** The buttons of a refund that did not go through, as a table (FIX-OPSW-008, the refund buttons). */
+
+const AT = '2026-12-20T11:00:00.000Z';
+type Status = PaymentIntent['provider_answer']['status'];
+type Found = NonNullable<PaymentIntent['provider_read']>['found'] | null;
+
+const answer = (status: Status): PaymentIntent['provider_answer'] => ({
+  status,
+  amount: status === 'CONFIRMED' ? usd(5000) : null,
+  needs_confirmation: false,
+});
+const read = (found: Found): PaymentIntent['provider_read'] =>
+  found === null ? null : { id: READ_ID, found, read_at: AT };
+
+function offerOf(one: Refund, request: Partial<PaymentIntent>) {
+  const data: StaffPaymentResponse = payment({
+    state: 'CAPTURED',
+    refunds: [one],
+    intents: [
+      // the charge comes first: it is about no refund
+      intent({ operation_id: READ_ID, resolution: 'RECONCILIATION' }),
+      intent({ command: 'RefundPayment', refund_id: one.id, ...request }),
+    ],
+  });
+  return refundOffer(data, one);
+}
+
+function offered(one: Refund, request: Partial<PaymentIntent>): string[] {
+  const offer = offerOf(one, request);
+  if (offer.request === undefined) return [];
+  expect(offer.request.operation_id).toBe(OPERATION_ID);
+  return (['again', 'withdraw', 'check', 'confirm'] as const).filter((name) => {
+    const value = offer[name];
+    return value !== false && value !== undefined;
+  });
+}
+
+describe('a refund whose request was closed with a person', () => {
+  // the provider's answer, the latest read, what a waiting refund offers, what a given-up one offers
+  it.each<[Status, Found, string[], string[]]>([
+    ['NOT_ASKED', null, ['withdraw'], []],
+    ['IN_PROGRESS', null, [], []],
+    ['PENDING', null, ['check'], ['check']],
+    ['NOT_APPLIED', null, ['check'], ['check']],
+    ['UNKNOWN', null, ['check'], ['check']],
+    ['CONFIRMED', null, ['check'], ['check']],
+    ['DECLINED', null, ['again', 'check'], ['check']],
+    ['DECLINED', 'NOTHING', ['again', 'check'], ['check']],
+    ['DECLINED', 'DECLINED', ['again', 'check'], ['check']],
+    ['DECLINED', 'SUCCEEDED', ['check', 'confirm'], ['check', 'confirm']],
+    ['UNKNOWN', 'NOTHING', ['check'], ['check']],
+    ['UNKNOWN', 'DECLINED', ['check'], ['check']],
+    ['UNKNOWN', 'SUCCEEDED', ['check', 'confirm'], ['check', 'confirm']],
+  ])('%s, last read %s: waiting offers %j, given up offers %j', (status, found, waiting, over) => {
+    const request = {
+      resolution: 'RECONCILIATION' as const,
+      provider_answer: answer(status),
+      provider_read: read(found),
+    };
+    expect(offered(refund(), request)).toEqual(waiting);
+    expect(offered(refund({ failed_at: AT }), request)).toEqual(over);
+  });
+
+  it('names the read that is confirmed', () => {
+    const offer = offerOf(refund(), {
+      resolution: 'RECONCILIATION',
+      provider_answer: answer('DECLINED'),
+      provider_read: read('SUCCEEDED'),
+    });
+    expect(offer).toMatchObject({ confirm: { id: READ_ID, read_at: AT } });
+  });
+});
+
+it.each<Status>([
+  'NOT_ASKED',
+  'IN_PROGRESS',
+  'PENDING',
+  'NOT_APPLIED',
+  'UNKNOWN',
+  'CONFIRMED',
+  'DECLINED',
+])('%s: nothing for a paid refund, an open request or an applied one', (status) => {
+  const closed = {
+    resolution: 'RECONCILIATION' as const,
+    provider_answer: answer(status),
+    provider_read: read('SUCCEEDED'),
+  };
+  expect(offered(refund({ status: 'COMPLETED', completed_at: AT }), closed)).toEqual([]);
+  expect(offered(refund(), { ...closed, resolution: null })).toEqual([]);
+  expect(offered(refund(), { ...closed, resolution: 'APPLIED' })).toEqual([]);
+});
+
+it('nothing when no request names the refund: one of the same amount is not taken for it', () => {
+  expect(
+    offered(refund(), {
+      refund_id: READ_ID,
+      amount: usd(5000),
+      resolution: 'RECONCILIATION',
+      provider_answer: answer('DECLINED'),
+    }),
+  ).toEqual([]);
+});
+
+it('says paid, given up or waiting; a given-up refund is never shown as waited for', () => {
+  const at = (instant: string): string => `on ${instant.slice(0, 10)}`;
+  expect(refundInWords(refund({ status: 'COMPLETED', completed_at: AT }), at)).toBe(
+    'refunded on 2026-12-20',
+  );
+  expect(refundInWords(refund({ failed_at: AT }), at)).toBe(
+    'given up on 2026-12-20, because it was sent again or withdrawn',
+  );
+  expect(refundInWords(refund(), at)).toBe('asked for, not known to be refunded');
+});
