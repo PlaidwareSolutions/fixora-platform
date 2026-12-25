@@ -95,7 +95,7 @@ function warn(runtime: CommerceRuntime, message: string, code: string): void {
 
 /** The audit row of one onboarding step: the company, the ask's id, closed codes; no reference. */
 export async function auditOnboarding(
-  runtime: PayeeOnboardingRuntime,
+  runtime: CommerceRuntime,
   tx: Transaction,
   input: {
     readonly actor: UserActor;
@@ -320,6 +320,13 @@ export async function startPayeeOnboardingCommand(
       providers,
       { operation: 'onboardPayee', input: { operationId, payeeOrganizationId } },
       contextOf(operationId, input.cancellation),
+      {
+        // a person may have ended the ask since it was read (`mayEndUntaken`): nothing goes out then
+        beforeSend: async (tx) => {
+          const now = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+          if (now?.resolution !== null) throw unavailable();
+        },
+      },
     );
     switch (outcome.kind) {
       case 'MISMATCH':

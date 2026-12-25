@@ -378,4 +378,66 @@ describe('idempotent routes', () => {
     }
     expect(paid).toEqual(['502']);
   });
+
+  test('FIX-DIAG-013: a request leaves the bound when its work has settled, not when the deadline answered', async () => {
+    const steps: string[] = [];
+    const work = Promise.withResolvers<undefined>();
+    const server = createApiServer({
+      router: createRouter([
+        defineRoute({
+          method: 'POST',
+          path: '/api/v1/things',
+          operationId: 'readThing',
+          auth: 'authenticated',
+          access: TEST_ROUTE_ACCESS,
+          idempotency: 'exclusive',
+          body: 'json',
+          beforeBody: () => {
+            steps.push('checked');
+            return Promise.resolve();
+          },
+          admission: () => {
+            steps.push('entered');
+            return () => steps.push('left');
+          },
+          handle: async (request) => {
+            steps.push(JSON.stringify(request.body));
+            await work.promise;
+            return { status: 204 };
+          },
+        }),
+      ]),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      provider: createFakeAuthenticationProvider({
+        credentials: { 'token-1': { subject: 'user-1' } },
+      }),
+      authorizer: TEST_ROUTE_AUTHORIZER,
+      actorResolver: createStubActorResolver(),
+      database: {
+        transaction: (inside: (tx: unknown) => unknown) =>
+          inside({ query: () => Promise.resolve({ rows: [{ lease: 'l' }], rowCount: 1 }) }),
+      } as never,
+      settings: { bodyLimitBytes: 1024, requestTimeoutMs: 300 },
+    });
+    open.push(server);
+    const { port } = await server.listen(0, '127.0.0.1');
+    const send = (body: string) =>
+      fetch(`http://127.0.0.1:${String(port)}/api/v1/things`, {
+        method: 'POST',
+        body,
+        headers: {
+          authorization: 'Bearer token-1',
+          'idempotency-key': 'key-of-the-press-1',
+          'content-type': 'application/json',
+        },
+      });
+    expect((await send('{"a":1}')).status).toBe(503);
+    expect(steps).toEqual(['checked', 'entered', '{"a":1}']);
+    work.resolve(undefined);
+    await expect.poll(() => steps.at(-1)).toBe('left');
+    // a body that cannot be read leaves too
+    steps.length = 0;
+    expect((await send('{')).status).toBe(400);
+    expect(steps).toEqual(['checked', 'entered', 'left']);
+  });
 });

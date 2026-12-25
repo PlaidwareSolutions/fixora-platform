@@ -777,7 +777,10 @@ export const DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED = labelError(
   false,
   'Labels cannot be read from a photo for this purpose. Type the details instead.',
 );
-/** The relation or the consent could not be read: fail closed, nothing was sent (ADR-0011 S6). */
+/**
+ * The relation, the consent or the cost record could not be read or written, or as many reads as this
+ * process may run at once are running: fail closed, nothing was sent (ADR-0011 S6).
+ */
 export const DIAGNOSIS_LABEL_CHECK_UNAVAILABLE = labelError(
   'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE',
   'INTERNAL',

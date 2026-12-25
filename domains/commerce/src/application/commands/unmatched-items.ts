@@ -7,6 +7,8 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { ReconciliationKind } from './advance.js';
+import { mayEndUntaken } from './held-asks.js';
+import { auditOnboarding } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -96,7 +98,8 @@ export interface ResolveUnmatchedItemData {
  * audit row names the person. Closing says what a person found: it never settles the report, so a
  * dispute that a later capture joins still stops its payout (plan D-4).
  *
- * It also closes the item of a company's onboarding request that has ended (G-COM-002-11 (b)): that item
+ * It also closes the item of a company's onboarding request that has ended, or that the provider never
+ * took, which then ends too (G-COM-002-11 (b)): that item
  * names no payment either, and while it is open the company cannot be onboarded again. Here the company
  * is known, so its own members are refused.
  */
@@ -129,8 +132,26 @@ export async function resolveUnmatchedItemCommand(
     }
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw refused('RESOLVED');
-    // the company would stay refused with nothing showing it
-    if (onboarding?.resolution === null) throw refused('INTENT_OPEN');
+    if (onboarding?.resolution === null) {
+      // the company would stay refused with nothing showing it
+      if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
+        throw refused('INTENT_OPEN');
+      }
+      // the provider never made the account: the request ends with its item
+      const resolution = 'NOT_APPLIED';
+      await runtime.onboardingIntents.resolveOnboardingIntent(
+        tx,
+        onboarding.operationId,
+        resolution,
+        runtime.clock(),
+      );
+      await auditOnboarding(runtime, tx, {
+        actor,
+        action: 'payee.onboarding.close',
+        intent: onboarding,
+        resolution,
+      });
+    }
     const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
       id: item.id,
       version: item.version,

@@ -1488,6 +1488,26 @@ export function createCustomerPaymentProfileRepository(): CustomerPaymentProfile
       ).rows[0];
       return row === undefined ? undefined : toProfile(row);
     },
+
+    async loadProfileByReference(tx: Transaction, provider, providerCustomerReference) {
+      const operation = 'loadProfileByReference';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerCustomerReference),
+        operation,
+        'providerCustomerReference',
+        'a provider reference',
+      );
+      const row = (
+        await tx.query<ProfileRow>(
+          `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
+           WHERE provider = $1 AND provider_customer_reference = $2`,
+          [provider, providerCustomerReference],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toProfile(row);
+    },
   });
 }
 

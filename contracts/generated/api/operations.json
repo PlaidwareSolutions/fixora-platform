@@ -9472,8 +9472,10 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
+        "SUPPLY_DECIDER_SCOPE_UNKNOWN",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
         "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_SELF_APPROVAL_REFUSED",
         "SUPPLY_TECHNICIAN_NOT_FOUND",
         "SUPPLY_WRITE_CONFLICT",
         "SUPPLY_WRITE_REJECTED",
@@ -12129,6 +12131,7 @@
       "idempotent": true,
       "versioned": false,
       "stream": false,
+      "singleAttempt": true,
       "errorCodes": [
         "API_ACTOR_NOT_REGISTERED",
         "API_BODY_INVALID_JSON",
@@ -13992,6 +13995,7 @@
       "idempotent": true,
       "versioned": false,
       "stream": false,
+      "singleAttempt": true,
       "errorCodes": [
         "API_ACTOR_NOT_REGISTERED",
         "API_BODY_INVALID_JSON",

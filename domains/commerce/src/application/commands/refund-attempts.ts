@@ -8,8 +8,10 @@ import {
 import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
   type RefundStanding,
+  refundsExceedCapture,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { refundsThatTookNothing } from './earlier-requests.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -150,6 +152,40 @@ export async function replacedRefundsStillFailed(
     refundId: replaces,
   });
   return standing.declineProven && !standing.paidReported;
+}
+
+/**
+ * The claim's check of every refund, under the payment's lock (G-COM-002-23): this one and every other
+ * that was paid, or may be, still fit in the captured amount. When staff asked, an earlier refund may
+ * have been left out because it took nothing. A report about it counts it again, and a report locks
+ * the payment before it is recorded: it is seen here or comes after the claim. A refund marked failed
+ * counts when anything reported it as not declined. `false` means that nothing may be sent.
+ */
+export async function refundsFitTheCharge(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (typeof intent?.refundId !== 'string') return true;
+  const { paymentId } = intent;
+  const payment = await runtime.payments.lockPayment(tx, paymentId);
+  if (payment === undefined) throw new Error('refundsFitTheCharge: the intent names no payment');
+  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+  const counted: Refund[] = [];
+  for (const refund of await runtime.payments.listRefunds(tx, paymentId)) {
+    if (tookNothing.has(refund.id)) continue;
+    if (refund.status === 'FAILED') {
+      const failed = await intentOfRefund(runtime, tx, paymentId, refund.id);
+      if (!(await wasRefundReported(runtime, tx, failed.operationId))) continue;
+    }
+    counted.push(refund);
+  }
+  return !refundsExceedCapture(
+    payment,
+    await runtime.payments.listCaptures(tx, paymentId),
+    counted,
+  );
 }
 
 /**

@@ -416,6 +416,9 @@ importers:
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
+      '@fixora/platform-queues':
+        specifier: workspace:*
+        version: link:../../platform/queues
       '@fixora/platform-realtime':
         specifier: workspace:*
         version: link:../../platform/realtime
@@ -444,9 +447,6 @@ importers:
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract
-      '@fixora/platform-queues':
-        specifier: workspace:*
-        version: link:../../platform/queues
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
