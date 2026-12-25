@@ -32,4 +32,21 @@ describe('what asking about an open request does', () => {
     expect(/nothing is sent again|cannot be sent again/i.test(said.statement)).toBe(!moves);
     expect(said.title.startsWith('Send again')).toBe(status === 'NOT_APPLIED' && moves);
   });
+
+  it.each(['CapturePayment', 'RefundPayment', 'AdjustAuthorization'] as const)(
+    '%s sent again: promises no protection after 24 hours, and says to look at the provider first',
+    (command) => {
+      const { statement } = askInWords(
+        intent({
+          command,
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+        () => 'yesterday',
+      );
+      expect(statement).not.toContain('so it is not carried out twice');
+      expect(statement).toContain('for 24 hours after the first try');
+      expect(statement).toContain('Fixora does not stop a later one');
+      expect(statement).toContain('look at the provider first');
+    },
+  );
 });
