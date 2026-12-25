@@ -468,6 +468,8 @@ Not a founder decision. (a) The payments port's `onboardPayee` creates the accou
 1. The staff list of open items names the company of an onboarding item. Today no list shows an item without a payment, and the list in pull request #761 shows neither the company nor the operation.
 2. Staff can close an onboarding item whose request has already ended, by a late answer. `ResolveReconciliationItem` needs a payment, so today that item stays open, and after a late refusal the company stays refused.
 
+**This blocks live keys.** With a real provider, one lost answer can leave a contractor company unable to start being paid, and no staff command ends that. Nothing is held today: no deployed service composes a payment provider.
+
 ### G-COM-002-8 After the release call, a later provider fact about a payout reaches a person only (lead item; raised by the FIX-COM-002 Part 3 plan, P3-D1, P3-D7)
 
 Not a founder decision. The release's own answer is applied by its after-commit advance; nothing else applies a payout fact: no `RecordPayoutStatus` (a payout webhook joins no payment intent and is kept, G-COM-004-6), no payout half of `ReconcilePayment` (`READ`, `CONFIRM`; an unknown outcome or a fact that needs a person opens a reconciliation item a person can only close with `ResolveReconciliationItem`), no sweep of unresolved payout intents (an ask whose after-commit step never ran stays `RELEASE_PENDING` with no item until a replay of the same key), and `PAYOUT_PAID` stays pending. **Precondition (as G-COM-002-4 was for payments):** all of these exist before any deployable composes a payout provider. Owner: the lead.
