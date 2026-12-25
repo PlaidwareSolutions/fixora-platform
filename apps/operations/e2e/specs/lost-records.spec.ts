@@ -40,7 +40,8 @@ const REFUSED_STATUS = /Failed to load resource/;
 const CUSTOMER_PATH = `/api/v1/manage/payments/${paymentId(1)}/reconciliation-items/${itemId(1)}/customer-record`;
 const COMPANY_PATH = `/api/v1/manage/reconciliation-items/${itemId(1)}/payee-account`;
 
-const unclear = () => stubItem(1, { kind: 'PROVIDER_OUTCOME_UNKNOWN', version: 2 });
+const unclear = () =>
+  stubItem(1, { kind: 'PROVIDER_OUTCOME_UNKNOWN', about: 'CUSTOMER_RECORD', version: 2 });
 
 async function enter(page: Page, ps: PaymentStub, path: string, me: MeAnswer = PAYMENTS_ME) {
   const stubs = await stub(page, me);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ITEM_ID, COMPANY_ID, intent, item, payment, payout } from './fixtures';
+import { ITEM_ID, COMPANY_ID, item } from './fixtures';
 import {
   COMPANY_ITEM,
   type LostSubject,
@@ -114,26 +114,24 @@ describe('what may follow (ADR-0019 B: look first)', () => {
   });
 });
 
-describe('which items are about a lost record (L-7)', () => {
-  const unclear = item({ kind: 'PROVIDER_OUTCOME_UNKNOWN' });
+describe('which items are about a lost record (P-7)', () => {
+  const unclear = (about: 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT') =>
+    item({ kind: 'PROVIDER_OUTCOME_UNKNOWN', about });
 
-  it('a payment nobody was ever asked about: the homeowner’s customer record', () => {
-    const created = payment({ state: 'CREATED', reconciliation_items: [unclear] });
-    expect(isLostCustomerRecord(created, unclear)).toBe(true);
-    expect(isLostCustomerRecord(created, item())).toBe(false);
+  it('the server says that an unclear item is about the homeowner’s customer record', () => {
+    expect(isLostCustomerRecord(unclear('CUSTOMER_RECORD'))).toBe(true);
+    expect(isLostCustomerRecord(unclear('PAYMENT'))).toBe(false);
+    expect(isLostCustomerRecord(unclear('PAYOUT'))).toBe(false);
     // two answers that disagree are not settled by looking again
-    expect(isLostCustomerRecord(created, item({ kind: 'PROVIDER_ANSWER_CONFLICT' }))).toBe(false);
+    expect(
+      isLostCustomerRecord(item({ kind: 'PROVIDER_ANSWER_CONFLICT', about: 'CUSTOMER_RECORD' })),
+    ).toBe(false);
   });
 
-  it('never once the provider was asked for a hold, a charge or a payout', () => {
-    expect(isLostCustomerRecord(payment({ intents: [intent()] }), unclear)).toBe(false);
-    const { id, amount, state, state_changed_at, version } = payout();
-    expect(
-      isLostCustomerRecord(
-        payment({ payouts: [{ id, amount, state, state_changed_at, version }] }),
-        unclear,
-      ),
-    ).toBe(false);
+  it('an API older than this screen leaves the field out, and nothing is guessed', () => {
+    const older: Partial<ReturnType<typeof item>> = unclear('CUSTOMER_RECORD');
+    Reflect.deleteProperty(older, 'about');
+    expect(isLostCustomerRecord(older as ReturnType<typeof item>)).toBe(false);
   });
 
   const listed = (kind: string, company: string | null = COMPANY_ID) => ({

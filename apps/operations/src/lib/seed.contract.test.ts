@@ -697,6 +697,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
     ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],
     ['repeatPayoutRelease', 'post', PAYMENT_ACTION_KEY.release],
+    ['startPayoutAgain', 'post', PAYMENT_ACTION_KEY.start],
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
     ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
     ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
