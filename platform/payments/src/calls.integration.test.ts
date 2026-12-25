@@ -752,11 +752,11 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         occurredAt: PROVIDER_TIME,
         ...extra,
       });
-    const report = (operationId: string | null) =>
+    const report = (operationId: string | null, providerReference = HOLD) =>
       paymentWebhookData({
         subject: 'AUTHORIZATION_RELEASE',
         outcome: 'CONFIRMED',
-        providerReference: HOLD,
+        providerReference,
         amount: USD(30_000n),
         occurredAt: PROVIDER_TIME,
         operationId,
@@ -855,13 +855,15 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       fake.scripts.releaseAuthorization.script(
         scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
       );
+      // a hold no other test names: then exactly one record holds its reference
+      const hold = 'acct_1/pi_rel_only';
       const call = release();
       await run(fake, call);
       // the hold expired by itself: the same reference, no key of Fixora's
-      const lapsed = await receive('evt_rel_lapsed', report(null));
+      const lapsed = await receive('evt_rel_lapsed', report(null, hold));
       expect(lapsed).toMatchObject({ fact: { ask: { kind: 'HELD' } }, settled: 'NONE' });
       expect(await recorded(call.input.operationId)).toMatchObject({ status: 'UNKNOWN' });
-      const own = await receive('evt_rel_own', report(call.input.operationId));
+      const own = await receive('evt_rel_own', report(call.input.operationId, hold));
       expect(own).toMatchObject({
         fact: { ask: { kind: 'RECORDED', joinedBy: 'OPERATION_ID' }, needsConfirmation: true },
         settled: 'SETTLED',
@@ -869,6 +871,11 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await recorded(call.input.operationId)).toMatchObject({
         status: 'SUCCEEDED',
         holdAlreadyEnded: false,
+      });
+      // the record names the hold now, and the reference alone still says nothing about which call
+      expect(await receive('evt_rel_no_key', report(null, hold))).toMatchObject({
+        fact: { ask: { kind: 'HELD' } },
+        settled: 'NONE',
       });
     });
 
