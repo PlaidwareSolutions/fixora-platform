@@ -91,6 +91,7 @@ export function PaymentCommand<T>({
   send,
   onOk,
   onRefused,
+  reports = PAYMENT_REPORTS,
   children,
 }: {
   readonly context: PaymentContext;
@@ -105,9 +106,11 @@ export function PaymentCommand<T>({
   readonly onOk: (data: T) => string;
   /** Told of a refusal before the page acts on it. */
   readonly onRefused?: (refusal: PaymentRefusal) => void;
+  /** Another page's route in the reports. */
+  readonly reports?: ActionReportNames;
   readonly children?: ReactNode;
 }) {
-  const action = useAction<PaymentRefusal>(PAYMENT_REPORTS);
+  const action = useAction<PaymentRefusal>(reports);
   const { session, notices } = useServices();
   return (
     <ActionPanel

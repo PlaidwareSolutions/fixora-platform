@@ -700,6 +700,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
     ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
     ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
+    ['renewPayeeOnboardingAddress', 'post', PAYMENT_ACTION_KEY.onboard],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);

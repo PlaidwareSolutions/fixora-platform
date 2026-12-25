@@ -375,6 +375,7 @@ test('a company: named on its item, sent again, and its setup address is shown o
   await page.getByRole('button', { name: 'Done, I have the address' }).click();
   await expect(address(page)).toHaveCount(0);
   await expect(page.getByTestId('setup-address-away')).toBeFocused();
+  await expect(page.getByTestId('setup-address-away')).toContainText('on the company’s page');
   expect(await page.content()).not.toContain('ONE-TIME');
 
   expect(logs.join('\n')).toContain('repeat_record:ok');
@@ -468,13 +469,20 @@ test('an answer that arrives after a sign-out in another tab shows no address, n
   await expect(address(page)).toHaveCount(0);
 });
 
-test('a confirmed account has no address, and the page says whom to tell', async ({ page }) => {
+test('a confirmed account has no address, and the page leads to where a new one is made', async ({
+  page,
+}) => {
   const ps = await company(page, { look: 'FOUND', madeAt: MADE, repeat: 'RECORDED' });
   await press(page, LOOK);
   await press(page, CONFIRM);
   await expect(done(page)).toContainText('No setup address came with the answer');
-  await expect(done(page)).toContainText('tell the commerce lead');
+  await expect(done(page)).toContainText('Make a new one on the company’s page');
   await expect(address(page)).toHaveCount(0);
+  await expect(page.getByTestId('company-settled').getByRole('link')).toHaveAttribute(
+    'href',
+    `/ops/credentials/companies/${COMPANY_ID}`,
+  );
+  await axe(page);
   expect(ps.violations).toEqual([]);
 });
 
@@ -489,9 +497,11 @@ test('a lost answer is never sent again by itself, and says that the address may
   await press(page, REPEAT);
   await expect(refusal(page)).toContainText('No answer arrived, so it is not known what was done');
   await expect(refusal(page)).toContainText('cannot be shown again');
+  await expect(refusal(page)).toContainText('on the company’s page');
   // the list was read again: the account was stored, so the item is gone
   await expect(page.getByTestId('open-items-empty')).toBeVisible();
   await expect(done(page)).toHaveCount(0);
+  await expect(page.getByTestId('company-settled').getByRole('link')).toBeVisible();
   expect(posts(ps)).toHaveLength(2);
   expect(ps.violations).toEqual([]);
 });

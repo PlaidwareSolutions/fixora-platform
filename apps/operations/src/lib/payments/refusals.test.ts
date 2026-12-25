@@ -13,6 +13,7 @@ import {
   paymentCopy,
   paymentRefusalOf,
   recoveryRefusalOf,
+  setupAddressRefusalOf,
   refusalCopy,
 } from './refusals';
 
@@ -62,10 +63,8 @@ describe('payment refusals (D-8)', () => {
     'COMMERCE_PAYMENT_METHOD_NOT_READY',
     'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
     'COMMERCE_PAYMENT_ENTRY_HELD',
-    'COMMERCE_PAYEE_NOT_FOUND',
     'COMMERCE_PAYEE_ALREADY_ONBOARDED',
     'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
-    'COMMERCE_PAYEE_ONBOARDING_HELD',
     'COMMERCE_LIVE_PAYMENT_EXISTS',
     'COMMERCE_REFUND_NOT_FOUND',
     'COMMERCE_DISPUTE_NOT_FOUND',
@@ -261,6 +260,44 @@ describe('a refusal about a lost record (section 4c)', () => {
     ] as const) {
       expect(of(code, status).id).toBe(id);
     }
+  });
+});
+
+describe('a refusal of a new setup address (G-COM-002-11 a)', () => {
+  const of = (code: string, status = 409) => setupAddressRefusalOf(api(code, {}, status));
+  const words = (refusal: PaymentRefusal): string => {
+    const { title, body } = paymentCopy(refusal.id);
+    return `${title} ${body}`;
+  };
+
+  it.each([
+    ['COMMERCE_PAYEE_SETUP_FINISHED', 409, /finished its setup.*needs no setup address/],
+    ['COMMERCE_PAYEE_NOT_ONBOARDED', 409, /has no account/],
+    ['COMMERCE_PAYEE_ONBOARDING_HELD', 409, /open item.*payments page/],
+    ['COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE', 503, /gave no setup address.*again/],
+    ['COMMERCE_PAYEE_NOT_FOUND', 404, /company was not found/],
+    ['COMMERCE_ACTOR_NOT_PERMITTED', 403, /member of this company/],
+  ])('%s says why, and never speaks of a payout or a lost answer', (code, status, text) => {
+    const refusal = of(code, status);
+    expect(words(refusal)).toMatch(text);
+    expect(words(refusal)).not.toMatch(/payout|this payment/);
+    expect(isLostAnswer(refusal)).toBe(false);
+  });
+
+  it.each([
+    ['no connection', { kind: 'network', correlationId: 'corr-1' } as unknown as ApiFailure],
+    ['a server that failed', api('SERVICE_UNAVAILABLE', {}, 503)],
+    ['a row that was not saved', api('COMMERCE_WRITE_REJECTED', {}, 500)],
+  ])('%s: an address may have been made, and another one can be asked for', (_, failure) => {
+    const refusal = setupAddressRefusalOf(failure);
+    expect(refusal.effect).toBe('retry');
+    expect(words(refusal)).toMatch(/may have been made.*cannot be shown.*ask for another/i);
+    expect(words(refusal)).not.toContain('Nothing was changed');
+  });
+
+  it('the sign-in, the second factor and the rate keep their own words', () => {
+    expect(of('AUTH_RECENT_SIGN_IN_REQUIRED', 401).effect).toBe('step_up');
+    expect(of('RATE_LIMITED', 429).id).toBe('rate_limited');
   });
 });
 
