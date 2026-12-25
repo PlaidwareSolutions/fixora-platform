@@ -214,7 +214,6 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
   test.each([
     ['lost', fail(new Error('the answer was lost'))],
     ['not taken', scriptedFailure(PROVIDER_UNAVAILABLE, 'createOnboardingAddress')],
-    ['refused', scriptedFailure(PROVIDER_REJECTED, 'createOnboardingAddress')],
     ['unreadable', succeed({ url: 'http://provider.example', expiresAt: VALID_UNTIL })],
   ])(
     'an answer that was %s: retryable, sent once, recorded, and another press works',
@@ -238,6 +237,36 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
       expect((await renew(id)).onboarding.url).toBe(NEXT);
     },
   );
+
+  test('an address the provider refuses for good, or that is withheld: recorded, and nobody is told to try again', async () => {
+    const { id } = await onboarded();
+    statusIs('PENDING');
+    fake.scripts.createOnboardingAddress.script(
+      scriptedFailure(PROVIDER_REJECTED, 'createOnboardingAddress'),
+    );
+    expect(await appRejection(renew(id))).toMatchObject({
+      code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+      status: 503,
+      retryable: false,
+    });
+    expect(asked()).toBe(1);
+    const events = await audit();
+    expect(events.map((event) => event.action)).toEqual([
+      'payee.onboarding.address',
+      'payee.onboarding.address-answer',
+    ]);
+    expect(JSON.stringify(events[1])).toContain('"answered":false');
+  });
+
+  test('a status the provider refuses for good: no address is asked for, and nobody is told to try again', async () => {
+    const { id } = await onboarded();
+    fake.scripts.getPayeeStatus.script(scriptedFailure(PROVIDER_REJECTED, 'getPayeeStatus'));
+    expect(await appRejection(renew(id))).toMatchObject({
+      code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+      retryable: false,
+    });
+    await nothingAsked();
+  });
 
   test('a finished setup is refused: nothing is asked for and nothing written', async () => {
     const { id } = await onboarded();

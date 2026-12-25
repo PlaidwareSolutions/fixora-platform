@@ -1,5 +1,6 @@
 import {
   NEVER_CANCELLED,
+  PROVIDER_REJECTED,
   type ProviderCallContext,
   isProviderFailure,
 } from '@fixora/platform-adapters';
@@ -15,6 +16,7 @@ import {
 import {
   COMMERCE_PAYEE_NOT_ONBOARDED,
   COMMERCE_PAYEE_ONBOARDING_HELD,
+  COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED,
   COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
   COMMERCE_PAYEE_SETUP_FINISHED,
 } from '../../domain/errors/commerce-application-errors.js';
@@ -82,12 +84,15 @@ export async function renewPayeeOnboardingAddressCommand(
       correlationId: getContext()?.correlation_id ?? runtime.newId(),
       cancellation: input.cancellation ?? NEVER_CANCELLED,
     });
+    /** The last request was refused for good, or is withheld: sending it again cannot help. */
+    let refused = false;
     /** One request; a provider failure is answered as `undefined` and logged by its code only. */
     const ask = async <T>(request: () => Promise<T>): Promise<T | undefined> => {
       try {
         return await request();
       } catch (error) {
         if (!isProviderFailure(error)) throw error;
+        refused = error.code === PROVIDER_REJECTED.code;
         try {
           runtime.logger.warn('commerce: no onboarding address was answered', {
             operation: NAME,
@@ -99,6 +104,10 @@ export async function renewPayeeOnboardingAddressCommand(
         return undefined;
       }
     };
+    const noAddress = () =>
+      new AppError(
+        refused ? COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED : COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
+      );
     const account = (tx: Transaction) => settledAccount(runtime, tx, payeeOrganizationId, provider);
     const audit = (tx: Transaction, action: string, more: object, why?: string) =>
       runtime.audit(tx, {
@@ -111,7 +120,7 @@ export async function renewPayeeOnboardingAddressCommand(
 
     const payeeReference = await database.transaction(account);
     const status = await ask(() => readPayeeStatus(providers, { payeeReference }, context));
-    if (status === undefined) throw new AppError(COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE);
+    if (status === undefined) throw noAddress();
     if (status.status === 'ACTIVE') throw new AppError(COMMERCE_PAYEE_SETUP_FINISHED);
     // written and committed before the request goes out, and only if the account still stands alone
     await database.transaction(async (tx) => {
@@ -124,7 +133,7 @@ export async function renewPayeeOnboardingAddressCommand(
     await database.transaction((tx) =>
       audit(tx, 'payee.onboarding.address-answer', { answered: address !== undefined }),
     );
-    if (address === undefined) throw new AppError(COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE);
+    if (address === undefined) throw noAddress();
     return Object.freeze({
       payee_organization_id: payeeOrganizationId,
       onboarding: Object.freeze({

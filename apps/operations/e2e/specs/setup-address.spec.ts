@@ -124,6 +124,8 @@ for (const [code, text] of [
   ['COMMERCE_PAYEE_NOT_ONBOARDED', 'has no account'],
   ['COMMERCE_PAYEE_ONBOARDING_HELD', 'open item'],
   ['COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE', 'gave no setup address'],
+  ['COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED', 'Trying again will not help'],
+  ['AUTH_FORBIDDEN', 'you belong to this company'],
 ] as const) {
   test(`${code}: said in words, no address, and the reason is kept`, async ({ page }) => {
     expectConsoleErrors(REFUSED);

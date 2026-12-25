@@ -218,6 +218,19 @@ export const COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE = defineError({
   owner: OWNER,
 });
 
+/**
+ * G-COM-002-11 (a): the provider refused the request for good, or setup is withheld in this environment.
+ * The same request cannot succeed later.
+ */
+export const COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED = defineError({
+  code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: false,
+  message: 'No setup address can be given out for this company now; asking again will not help.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
@@ -237,5 +250,6 @@ export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_PAYEE_ONBOARDING_HELD,
   COMMERCE_PAYEE_NOT_ONBOARDED,
   COMMERCE_PAYEE_SETUP_FINISHED,
+  COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED,
   COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
 ]);

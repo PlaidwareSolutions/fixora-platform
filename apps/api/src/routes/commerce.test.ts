@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { CommerceApplication } from '@fixora/domain-commerce/application';
+import {
+  COMMERCE_RULE_ERRORS,
+  type CommerceApplication,
+} from '@fixora/domain-commerce/application';
+import { AppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import type { ApiRequest } from '../http/router.js';
@@ -864,6 +868,7 @@ describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
   const COMPANY = '00000000-0000-4000-8000-0000000000f1';
   const USER = '00000000-0000-4000-8000-0000000000f2';
   const asked: unknown[] = [];
+  let refusal: AppError | undefined;
   const route = commerceRoutes({
     application: {
       commands: {},
@@ -871,6 +876,7 @@ describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
       payeeOnboarding: {
         renewAddress: (input: unknown) => {
           asked.push(input);
+          if (refusal !== undefined) return Promise.reject(refusal);
           return Promise.resolve({ payee_organization_id: COMPANY });
         },
       },
@@ -916,6 +922,19 @@ describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
       });
     }
     expect(asked).toHaveLength(1);
+  });
+
+  test('a member of the company is answered like anyone the server denies: AUTH_FORBIDDEN', async () => {
+    const notPermitted = COMMERCE_RULE_ERRORS.find(
+      (e) => e.code === 'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    if (notPermitted === undefined) throw new Error('no such error');
+    refusal = new AppError(notPermitted);
+    await expect(route.handle(request({ reason: 'ran out' }))).rejects.toMatchObject({
+      code: 'AUTH_FORBIDDEN',
+      status: 403,
+    });
+    refusal = undefined;
   });
 
   test('the published answer is the company and the address: no reference or key', () => {

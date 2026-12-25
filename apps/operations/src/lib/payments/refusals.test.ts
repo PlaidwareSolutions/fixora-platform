@@ -276,7 +276,9 @@ describe('a refusal of a new setup address (G-COM-002-11 a)', () => {
     ['COMMERCE_PAYEE_ONBOARDING_HELD', 409, /open item.*payments page/],
     ['COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE', 503, /gave no setup address.*again/],
     ['COMMERCE_PAYEE_NOT_FOUND', 404, /company was not found/],
-    ['COMMERCE_ACTOR_NOT_PERMITTED', 403, /member of this company/],
+    ['COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED', 503, /Trying again will not help.*commerce lead/],
+    // what the route answers a member of the company, and anyone the server denies
+    ['AUTH_FORBIDDEN', 403, /server did not allow.*may.*you belong to this company/],
   ])('%s says why, and never speaks of a payout or a lost answer', (code, status, text) => {
     const refusal = of(code, status);
     expect(words(refusal)).toMatch(text);

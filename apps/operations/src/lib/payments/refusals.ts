@@ -188,6 +188,11 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
     'The provider gave no setup address',
     'No address was made that you could hand over. Try again in a moment. If it keeps happening, tell the commerce lead with the reference below.',
   ),
+  COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED: entry(
+    'keep',
+    'No setup address can be made for this company now',
+    'The provider refused, or making setup addresses is switched off here. Trying again will not help. Tell the commerce lead with the reference below.',
+  ),
   COMMERCE_WRITE_CONFLICT: entry(
     'refetch',
     'Someone else changed this at the same moment',
@@ -501,7 +506,7 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
   setup_address_not_yours: entry(
     'keep',
     'You may not do this for this company',
-    'A member of this company cannot ask for its setup address, because whoever has it can enter the company’s bank details. Ask another staff member. Nothing was changed.',
+    'The server did not allow this. The reason may be that you belong to this company: its members cannot ask for its setup address, because whoever has it can enter the company’s bank details. It may also be that your account no longer has this access. Ask a staff member who does not belong to the company. Nothing was changed.',
   ),
   setup_address_lost: entry(
     'retry',
@@ -599,11 +604,13 @@ export function recoveryRefusalOf(failure: ApiFailure, subject: LostSubject): Pa
 
 /**
  * A refusal of a new setup address (G-COM-002-11 a). It creates nothing that lasts, so after an answer
- * that never came, or that the server could not finish, staff simply ask for another one.
+ * that never came, or that the server could not finish, staff simply ask for another one. A member of
+ * the company gets the server's general refusal, which does not say why: the words name it as possible.
  */
 export function setupAddressRefusalOf(failure: ApiFailure): PaymentRefusal {
   const refusal = paymentRefusalOf(failure);
-  if (refusal.id === 'actor_not_permitted') return { ...refusal, id: 'setup_address_not_yours' };
+  if (failure.kind === 'api' && failure.code === 'AUTH_FORBIDDEN')
+    return { ...refusal, id: 'setup_address_not_yours' };
   const unsaved = refusal.id === 'write_rejected' || refusal.id === 'write_conflict';
   const commerce = failure.kind === 'api' && failure.code.startsWith('COMMERCE_');
   if (!unsaved && (commerce || !mayHaveActed(failure))) return refusal;

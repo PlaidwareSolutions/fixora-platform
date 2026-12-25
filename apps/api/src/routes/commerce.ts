@@ -988,6 +988,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYEE_NOT_ONBOARDED'),
         error('COMMERCE_PAYEE_ONBOARDING_HELD'),
         error('COMMERCE_PAYEE_SETUP_FINISHED'),
+        error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
         error('COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE'),
         error('COMMERCE_WRITE_CONFLICT'),
         error('COMMERCE_WRITE_REJECTED'),

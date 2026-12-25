@@ -22,6 +22,7 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       'COMMERCE_PAYEE_ONBOARDING_HELD',
       'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
       // G-COM-002-11 (a): with NOT_ONBOARDED, the refusals of a new setup address
+      'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
       'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
       'COMMERCE_PAYEE_SETUP_FINISHED',
       // G-COM-002-1 (plan D-10): the card entry's two refusals

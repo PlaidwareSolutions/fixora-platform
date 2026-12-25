@@ -438,7 +438,9 @@ export class PaymentStub {
       this.violations.push(`setup-address: body ${JSON.stringify(fields)}`);
     }
     const next = this.setupAddresses.shift() ?? 'COMMERCE_PAYEE_NOT_ONBOARDED';
-    if (next.startsWith('COMMERCE_')) return err(next.endsWith('UNAVAILABLE') ? 503 : 409, next);
+    if (next === 'AUTH_FORBIDDEN') return err(403, next);
+    if (next.startsWith('COMMERCE_'))
+      return err(/_(UNAVAILABLE|REFUSED)$/.test(next) ? 503 : 409, next);
     return ok(
       {
         payee_organization_id: companyId,
