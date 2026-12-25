@@ -593,7 +593,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 - `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
 - `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
 
-**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference: each caught and restored. Not caught on their own: the call's record as a second source, which only matters for an answer saved before amounts were kept, and skipping an answer that it was not made, which names nothing to compare.
+**The call's own answer (C-12), broken by hand:** not asked at all, its amount, its reference, and both rules for an answer saved before amounts were kept: each caught and restored. Not caught: skipping an answer that it was not made, which names nothing to compare.
 
 **Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
 
@@ -624,7 +624,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 - `closed-charge.integration.test.ts` (Commerce): each kind of attempt recorded once; a second try, sent or stopped; what does not count; each change between the read and the confirmation; who may confirm; the card not asked again, also when the second try is pressed during the read; late reports; two confirmations at once; a confirmation and a report at once.
 - `calls.integration.test.ts` (payments): a charge is read only by its hold's reference.
 
-**Broken by hand (23), each caught and restored.** Its own answer: not asked, or its amount not compared. (Asking only the last request is not caught on its own: a second try is allowed only after the first was answered "declined".) Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
+**Broken by hand (25), each caught and restored.** Its own answer: not asked, its amount not compared, and both rules for one saved before amounts were kept. (Asking only the last request is not caught on its own: a second try is allowed only after the first was answered "declined".) Which request is the last one that was sent; an open request, or an answer still expected; what counts as recorded; the hold's reference, amount and kind; reports and alerts about every try; a second try after the hold was shown as charged; the alert closed by hand; the read not named.
 
 **Not proven.** That Stripe shows a captured PaymentIntent the way the hand-written examples do: only its sandbox can show that (G-COM-005-11).
 
@@ -652,6 +652,8 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | X-3 | A later report | It gets its own item instead of staying under the one that says "not taken", so a person sees it |
 
 **Tests:** `refund-retry.integration`, "a refund the provider refused to take" (5).
+
+**Broken by hand, each caught and restored:** more than one attempt; its own item still in the way; any item of that kind set aside; a later report hidden under the first item; the refusal not taken as proof. **Not caught on their own (2):** that the answer is a refusal and not "unavailable", and that the request is closed. Each covers for the other; without both, two tests fail.
 
 # Box 4: a rejected charge, and a stuck request that stays in sight (2026-12-25, its own pull request)
 
