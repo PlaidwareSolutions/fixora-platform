@@ -262,7 +262,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
 - **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
 
-## Amendment 2026-12-25 (proposed by engineering, for the lead under delegated authority; test money): what a person does on Stripe's dashboard (SC-6; FIX-COM-004 box 11)
+## Amendment 2026-12-25 (engineering lead under delegated authority; in force when the pull request that adds it has its independent approval; test money): what a person does on Stripe's dashboard (SC-6; FIX-COM-004 box 11)
 
 **Example.** A contractor was paid $400. Somebody at Fixora takes the $400 back on Stripe's dashboard. Nobody told Fixora's own records. Now a staff member gets an item and looks.
 
@@ -274,8 +274,9 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | `payout.paid`, `.failed`, `.canceled` of a payout reversal | `PAYOUT_PAID`, no amount (no change) | Joins the item that is open |
 | `payment_intent.canceled`, no Fixora key, any other reason or none | `AUTHORIZATION`, `CONFIRMED`, **no amount** | An unclear fact about a hold Fixora knows. One `PROVIDER_OUTCOME_UNKNOWN` item on that payment tells a person. The payment does not move |
 | `payment_intent.canceled` with `cancellation_reason` `automatic` or `expired` | Acknowledged only, `HOLD_ENDED_BY_PROVIDER` | Stripe ended the hold itself. No alarm, no record. **What must follow stays G-COM-006-1** |
-| `payment_intent.canceled` with a Fixora key | Refused | Fixora sends no cancellation today. ADR-0023 maps its own when it is built |
+| `payment_intent.canceled` with a Fixora key | Refused | Fixora sends no cancellation today; see the first point below |
 
+- **When Fixora releases a hold itself (G-COM-004-1, step 2; ADR-0023 RH-10).** That step cancels the PaymentIntent with a Fixora key, and Stripe then sends the same `payment_intent.canceled`. It must not look like a person's act on the dashboard. **The build of that step must, in the same pull request:** (1) map a cancellation that carries the key of the release to the release's own fact; (2) keep the row above for one without a Fixora key; (3) add a test that a release by Fixora opens no item. Until then no Fixora call can cause this event, and one with a Fixora key is refused, never read as a dashboard act.
 - **Why no amount.** A confirmed fact without an amount is unclear by rule (ADR-0019 PC-7), so nothing can apply it, and no call record is settled by it. A payout reversal's amount is below zero, which the port does not carry.
 - **One more subscribed type:** `payment_intent.canceled`.
 - **Limit: the item does not say "taken back" or "cancelled".** The person finds that at Stripe. A subject and an item kind of their own need a migration and a new event kind; that belongs to G-COM-006-1.

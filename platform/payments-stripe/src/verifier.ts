@@ -234,7 +234,8 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         echoOf(['capture'], true),
       );
     case 'payment_intent.canceled': {
-      // Fixora sends no cancellation, so one that carries a Fixora key is refused until ADR-0023 maps it
+      // Fixora sends no cancellation, so one that carries a Fixora key is refused. The build that
+      // releases a hold (ADR-0023) must map its own here, or its release reads as an error
       if (echoed !== null) throw invalid();
       const hold = reference(['pi']);
       // Stripe ended it: the 7 days passed. No rule says what follows (G-COM-006-1); a charge of it is

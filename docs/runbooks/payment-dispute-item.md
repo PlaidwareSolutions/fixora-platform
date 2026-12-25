@@ -88,7 +88,7 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 | `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard |
 | `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
-| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, **or one that somebody took back from the contractor's bank** on the provider's dashboard. The provider shows that as a payout below zero, which names the payout it takes back |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, or a payout that somebody took back (below) |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
 2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, and it does not warn you yet (a warning is decided for test money, not built).
@@ -96,4 +96,13 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 
 If the provider reports something new about the same record later, you get a new item.
 
-**A card hold cancelled on the provider's dashboard** is different: Fixora knows the payment, so the payment gets a `PROVIDER_OUTCOME_UNKNOWN` item. At the provider the payment reads as cancelled. The payment at Fixora still reads `AUTHORIZED`, but the card can no longer be charged with that hold. Tell the commerce lead (G-COM-006-1).
+## Something done on Stripe's dashboard
+
+**The item does not say "taken back" or "cancelled".** You see that only at Stripe. Fixora changes nothing by itself.
+
+| Item | Look at Stripe | What it means | What to do |
+| --- | --- | --- | --- |
+| `UNMATCHED_PAYOUT`, no payment | The contractor's connected account, its payouts, around the time of the item. A payout **below zero** that names an earlier payout is a reversal | Somebody took that payout back from the contractor's bank. Fixora still shows the first payout as it was | Find out who did it and why. Do not send the payout again by yourself. Tell the commerce lead, then close the item with what you found |
+| `PROVIDER_OUTCOME_UNKNOWN` on a payment that reads `AUTHORIZED` | The payment. If it reads **canceled**, somebody cancelled the card hold | The card can no longer be charged with this hold. Fixora still shows `AUTHORIZED` | Do not press charge: Stripe refuses it. Tell the commerce lead (G-COM-006-1), then close the item with what you found |
+
+A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

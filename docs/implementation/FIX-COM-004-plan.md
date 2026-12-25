@@ -546,7 +546,7 @@ Test: `dispute-facts.integration.test.ts`, "a dispute reported and closed betwee
 
 # Box 11: what a person does on Stripe's dashboard (2026-12-25)
 
-**Branch:** `req/FIX-COM-004-dashboard-reversal`, from `origin/main`. **Review tier: HIGH** (the webhook verifier). No migration, no published contract change, no permission. ADR-0021 gets a proposed amendment (2026-12-25), for the lead.
+**Branch:** `req/FIX-COM-004-dashboard-reversal`, from `origin/main`. **Review tier: HIGH** (the webhook verifier). No migration, no published contract change, no permission. ADR-0021 gets an amendment (2026-12-25), accepted by the lead under delegated authority once the independent review approves it with the code.
 
 The box asks that a refund **or reversal** made on the dashboard is never recorded by itself and always reaches a person. The refund was proven by G-COM-004-9. The other two:
 
