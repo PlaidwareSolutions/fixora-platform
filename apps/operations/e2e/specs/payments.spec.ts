@@ -315,6 +315,8 @@ test('a version conflict reads again and sends nothing until it is confirmed aga
   await confirm(page, 'payment-capture');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
   await page.waitForTimeout(400);
+  // the focus is on the notice or the button, never dropped
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
   expect(posts(ps)).toHaveLength(1);
   // what was typed is kept, and the next send carries the version read again
   await confirm(page, 'payment-capture');

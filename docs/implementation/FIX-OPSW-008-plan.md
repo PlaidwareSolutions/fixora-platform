@@ -91,7 +91,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 - **A settled request never shows an old answer.** `provider_answer` is the answer to the call itself, so "not finished" and "not known" are left out once the request was settled (#761, L-1).
 - **Two answers that disagree (FIX-COM-002 Part 14).** The server refuses a retry while such an item is open (`EARLIER_ANSWER_IN_CONFLICT`); the screen shows that refusal, and the item says before it is closed that closing lets the payout be sent again. Whether one person may do both is an open owner question (OD-COM-002-04): the screen assumes no rule.
 - **An item kind this screen does not know** is treated as a possible dispute: the stricter text is shown before it is closed.
-- **The accessibility baseline (FIX-OPSW-015, #754) is on `main`** and covers the three pages: their rows in `e2e/screens.ts`, the shared field, the report catalogue, and the focus into and out of the confirmation. After a version conflict the panel's focus is lost, as on every other screen (G-OPSW-015-6).
+- **The accessibility baseline (FIX-OPSW-015, #754) is on `main`** and covers the three pages: their rows in `e2e/screens.ts`, the shared field, the report catalogue, and the focus into and out of the confirmation. After a version conflict the focus is not lost here: it goes to the notice, or back to the button (G-OPSW-015-6 is the general rule).
 
 ## 5. Acceptance criteria to tests
 
