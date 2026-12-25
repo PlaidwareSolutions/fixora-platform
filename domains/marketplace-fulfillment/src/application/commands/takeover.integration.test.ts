@@ -193,6 +193,50 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect(listed).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'STAFF_TAKEOVER' });
   });
 
+  test('FIX-OPSW-006 (G-OPSW-006-2): a request with an active technician is in no list; the single read gives its state and version, and the takeover accepts that version', async () => {
+    const visit = await scheduled();
+    const listed = async () =>
+      (await app.queries.listOpenDispatchExceptions()).find(
+        (e) => e.service_request_id === visit.requestId,
+      );
+    expect(await listed()).toBeUndefined();
+    const stored = await world.loadRequest(visit.requestId);
+    const read = await app.queries.getDispatchRequest(visit.requestId);
+    // exactly the seven fields: no address, name, contact, requester, property or case
+    expect(read).toEqual({
+      service_request_id: visit.requestId,
+      state: 'SCHEDULED',
+      state_changed_at: stored.stateChangedAt.toISOString(),
+      trade_code: stored.tradeCode,
+      postal_code: stored.postalCode,
+      reason: expect.stringMatching(/^[A-Z][A-Z0-9_]*$/) as unknown,
+      version: stored.version,
+    });
+    // a read writes nothing
+    const before = await fingerprint(visit.requestId);
+    await app.queries.getDispatchRequest(visit.requestId);
+    expect(await fingerprint(visit.requestId)).toBe(before);
+
+    const done = await takeOver(visit.requestId, {
+      expectedVersion: read.version,
+      reasonCode: 'CUSTOMER_REQUEST',
+    });
+    expect(done.outcome).toBe('changed');
+    // now it is listed, and the list and the single read say the same
+    const after = await app.queries.getDispatchRequest(visit.requestId);
+    expect(after).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'STAFF_TAKEOVER' });
+    expect(await listed()).toEqual(after);
+  });
+
+  test('FIX-OPSW-006: the single read refuses an unknown request and an id that is not one', async () => {
+    expect((await appRejection(app.queries.getDispatchRequest(randomUUID()))).code).toBe(
+      'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND',
+    );
+    expect((await appRejection(app.queries.getDispatchRequest('not-an-id'))).code).toBe(
+      'FULFILLMENT_REQUEST_INVALID',
+    );
+  });
+
   test('then assignTechnician assigns another eligible technician; the displaced technician reads and does nothing, the new one schedules', async () => {
     const visit = await scheduled();
     await takeOver(visit.requestId);

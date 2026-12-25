@@ -28,7 +28,8 @@ import { DEFAULT_EVENT_QUEUE, type QueueName, isQueueName, queuePrefix } from '.
  * - **Stalls.** The lock lasts twice the timeout. A job past BullMQ's stall limit (set to the
  *   attempt count) fails on its next pickup without reaching `process`; the `failed` listener hands
  *   exactly those to `onExhausted`, since every other outcome completes or is delayed.
- * - **Retention.** Completed and failed jobs are removed after `jobRetentionMs`.
+ * - **Retention.** Completed and failed jobs are removed after `jobRetentionMs`, but BullMQ does so only
+ *   when another job of the queue finishes; `createFinishedJobCleaner` holds the limit on a quiet queue.
  */
 
 export interface EventJobWorkerSettings {
