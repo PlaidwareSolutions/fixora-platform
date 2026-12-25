@@ -337,6 +337,17 @@ export async function earlierAnswerInConflict(
 }
 
 /**
+ * G-COM-002-13: whether an answer from before answers were kept was saved before its request was
+ * closed. Both times are the database's: a closed request is never written again, so `updated_at` is
+ * its closing. A server clock (`resolved_at`) that runs behind would judge a settled answer again.
+ */
+export const closedAfterAnswer = (
+  request: { readonly resolution: string | null; readonly updatedAt: Date },
+  answer: { readonly carriedOver: boolean; readonly savedAt: Date },
+): boolean =>
+  answer.carriedOver && request.resolution !== null && request.updatedAt >= answer.savedAt;
+
+/**
  * G-COM-002-13: the provider's own answer is saved, but the step that compares it and opens the item was
  * lost or has not run yet. It is judged here, from the record, so a contradiction holds the retry
  * before anyone was told, and an answer that agrees delays nobody. The sweep opens the item.
@@ -356,9 +367,7 @@ async function savedAnswerDisagrees(
   if (intent?.resolution !== 'APPLIED' || payout === undefined || result === undefined)
     return false;
   // answered before the request was closed: what closed it was compared with this answer then
-  if (saved.carriedOver && intent.resolvedAt !== null && intent.resolvedAt >= saved.savedAt) {
-    return false;
-  }
+  if (closedAfterAnswer(intent, saved)) return false;
   return answerDisagrees(runtime, tx, { intent, payout }, result);
 }
 

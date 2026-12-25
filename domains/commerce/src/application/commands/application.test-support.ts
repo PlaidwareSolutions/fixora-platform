@@ -435,6 +435,22 @@ export function failingDatabase(database: Database, how: 'STOP' | 'ITEM') {
   };
 }
 
+/** The same real database, on which every statement that holds `fragment` fails. */
+export const failingReads = (database: Database, fragment: string): Database =>
+  Object.freeze({
+    ...database,
+    transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      database.transaction((tx) =>
+        work({
+          ...tx,
+          query: (sql: string, params?: readonly unknown[]) =>
+            sql.includes(fragment)
+              ? Promise.reject(new Error('the read failed'))
+              : tx.query(sql, params as never),
+        } as Transaction),
+      ),
+  });
+
 /** Well past the sweep's margin on the database clock, whatever day the test's own clock shows. */
 export const sweepLater = (): Date => new Date(Date.now() + 3_600_000);
 
@@ -444,14 +460,14 @@ export async function asCarriedOver(
   operationId: string,
   saved: 'BEFORE_CLOSING' | 'AFTER_CLOSING',
 ): Promise<void> {
-  const { rows } = await tx.query<{ readonly resolved_at: Date | null }>(
-    `SELECT resolved_at FROM commerce.provider_call_intents WHERE operation_id = $1::uuid
+  const { rows } = await tx.query<{ readonly updated_at: Date }>(
+    `SELECT updated_at FROM commerce.provider_call_intents WHERE operation_id = $1::uuid AND resolution IS NOT NULL
      UNION ALL
-     SELECT resolved_at FROM commerce.payout_release_intents WHERE operation_id = $1::uuid`,
+     SELECT updated_at FROM commerce.payout_release_intents WHERE operation_id = $1::uuid AND resolution IS NOT NULL`,
     [operationId],
   );
-  const closed = rows[0]?.resolved_at;
-  if (closed === undefined || closed === null)
+  const closed = rows[0]?.updated_at;
+  if (closed === undefined)
     throw new Error('asCarriedOver: no closed request of this operation');
   await rewriteCallAnswer(
     tx,

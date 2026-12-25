@@ -11,9 +11,13 @@ import {
 
 import type { PayoutReleaseIntent, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
-import { applyOutcome, compareOnResolvedIntent } from './advance.js';
-import { applyPayoutOutcome, compareOnResolvedRelease } from './payout-advance.js';
-import type { PayoutRuntime } from './payout-commands.js';
+import { applyOutcome, compareOnResolvedIntent, openUnlinkedItem } from './advance.js';
+import {
+  applyPayoutOutcome,
+  compareOnResolvedRelease,
+  openItemForRelease,
+} from './payout-advance.js';
+import { type PayoutRuntime, closedAfterAnswer } from './payout-commands.js';
 import { requireDatabase } from './runtime.js';
 import { RECONCILE_PAYMENTS_SETTINGS, type SweepRun, type SweepSummary } from './sweep.js';
 
@@ -33,6 +37,8 @@ import { RECONCILE_PAYMENTS_SETTINGS, type SweepRun, type SweepSummary } from '.
 export const SAVED_ANSWERS_SETTINGS = Object.freeze({
   /** Pages one run reads for payments and for payouts, each of the sweep's batch. */
   pages: 10,
+  /** An answer that still cannot be compared this long after it was saved goes to a person. */
+  givingUpMs: 60 * 60 * 1000,
 });
 
 const PAYMENT_CALLS = ['authorize', 'adjustAuthorization', 'capture', 'refund'] as const;
@@ -61,10 +67,10 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
   let examined = 0;
   let interrupted = false;
   const halves = [
-    [PAYMENT_CALLS, comparePaymentAnswer],
-    [PAYOUT_CALLS, comparePayoutAnswer],
+    [PAYMENT_CALLS, comparePaymentAnswer, handPaymentAnswerToPerson],
+    [PAYOUT_CALLS, comparePayoutAnswer, handPayoutAnswerToPerson],
   ] as const;
-  for (const [operations, compare] of halves) {
+  for (const [operations, compare, handToPerson] of halves) {
     let after: string | null = null;
     for (let page = 0; page < SAVED_ANSWERS_SETTINGS.pages && !interrupted; page += 1) {
       let listed: Awaited<ReturnType<typeof listUncomparedAnswers>>;
@@ -94,6 +100,16 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
           examined += 1;
           count('answer_failed');
           codes.add(isAppError(error) ? error.code : 'INTERNAL');
+          if (now.getTime() - answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs) continue;
+          try {
+            const told = await database.transaction((tx) =>
+              handToPerson(runtime, tx, answer.operationId),
+            );
+            if (told) count('answer_item_not_compared');
+          } catch {
+            // no request to name, or the database is away: the run stays `partial` until it works
+            count('answer_handoff_failed');
+          }
         }
       }
       after = listed.next;
@@ -129,7 +145,7 @@ async function dealtWithBefore(
   intent: ProviderCallIntent | PayoutReleaseIntent,
 ): Promise<boolean> {
   if (!answer.carriedOver) return false;
-  if (intent.resolvedAt !== null && intent.resolvedAt >= answer.savedAt) return true;
+  if (closedAfterAnswer(intent, answer)) return true;
   return runtime.reconciliation.hasItemOfOperation(tx, intent.operationId, CONFLICT_KIND);
 }
 
@@ -141,6 +157,44 @@ async function savedOutcome(tx: Transaction, operationId: string) {
   if (result === undefined) throw new Error('saved answers: an answer without its call record');
   const outcome = { kind: 'RESULT', result, replayed: true, conflict: answer.conflict } as const;
   return { answer, outcome };
+}
+
+/**
+ * An answer that cannot be compared, run after run, is treated as a contradiction: one item for a
+ * person, who compares at the provider, and the mark, so that it is told once. Until that item is
+ * closed nothing new is sent. A request that is still open is left to the sweep of open requests.
+ */
+async function handPaymentAnswerToPerson(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent === undefined) throw new Error('saved answers: a payment call without its request');
+  if (intent.resolution === null) return false;
+  if ((await markAnswerCompared(tx, operationId)) !== 'MARKED') return false;
+  await openUnlinkedItem(runtime, tx, intent, CONFLICT_KIND, { actor: RECONCILE_PAYMENTS_ACTOR });
+  return true;
+}
+
+async function handPayoutAnswerToPerson(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+  if (intent === undefined) throw new Error('saved answers: a payout call without its request');
+  if (intent.resolution === null) return false;
+  if ((await markAnswerCompared(tx, operationId)) !== 'MARKED') return false;
+  const { reconciliation } = runtime;
+  const open = await reconciliation.findOpenItemOfOperation(tx, operationId, CONFLICT_KIND);
+  if (open !== undefined) return false;
+  const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+  if (payout === undefined) throw new Error('saved answers: the request names no payout');
+  await openItemForRelease(runtime, tx, { intent, payout }, CONFLICT_KIND, {
+    actor: RECONCILE_PAYMENTS_ACTOR,
+  });
+  return true;
 }
 
 const itemOr = (opened: boolean): string => (opened ? 'answer_item_conflict' : 'answer_compared');

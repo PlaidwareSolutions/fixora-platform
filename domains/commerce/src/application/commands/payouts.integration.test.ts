@@ -68,6 +68,7 @@ import {
   usd,
   asCarriedOver,
   failingDatabase,
+  failingReads,
   pausedAfterAnswer,
   sweepLater,
 } from './application.test-support.js';
@@ -2289,6 +2290,66 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           for (const call of [applied, closed, untold]) {
             expect(await compared(call.operationId)).toEqual([true]);
           }
+        });
+
+        test('its "it was made" is saved and the process stops, then a failure is reported: one item, and none after a person closed it', async () => {
+          const failing = failingDatabase(db(), 'STOP');
+          const call = await inFlight(failing.database);
+          failing.arm();
+          await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
+          await failedReport(call, true);
+          const [item] = await itemsOf(call.s.payout.id);
+          expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
+          await closeItem(call.s, item?.id ?? '');
+          await sweepAnswers();
+          await sweepAnswers();
+          expect((await itemsOf(call.s.payout.id)).map((row) => row.status)).toEqual(['RESOLVED']);
+        });
+
+        test('a server clock an hour behind: a payout that was made and failed later is no contradiction, and its retry is not refused', async () => {
+          const now = world.now;
+          world.now = new Date(Date.now() - 3_600_000);
+          const call = await inFlight();
+          await call.answer(finalAnswer('SUCCEEDED', call.reference));
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'DECLINED',
+            providerReference: call.reference,
+            amountMinor: null,
+            operationId: call.operationId,
+          });
+          await inTx((tx) => asCarriedOver(tx, call.operationId, 'BEFORE_CLOSING'));
+          expect((await retry(call.s.payout.id)).data.payout.state).toBe('RELEASE_PENDING');
+          await sweepAnswers();
+          expect((await itemsOf(call.s.payout.id)).map((item) => item.kind)).not.toContain(
+            'PROVIDER_ANSWER_CONFLICT',
+          );
+          world.now = now;
+        });
+
+        test('an answer that cannot be compared for an hour goes to a person once; before that it is only counted', async () => {
+          const failing = failingDatabase(db(), 'STOP');
+          const call = await inFlight(failing.database);
+          await failedReport(call);
+          failing.arm();
+          await expect(call.answer(finalAnswer('DECLINED', call.reference))).rejects.toThrow();
+          const broken = composeFor(
+            failingReads(db(), 'FROM commerce.payout_release_intents WHERE payout_id'),
+            world,
+            fake.providers,
+          );
+          const run = (minutes: number) =>
+            broken.jobs.reconcilePayments({ now: new Date(Date.now() + minutes * 60_000) });
+          expect((await run(50)).outcomes).toMatchObject({ answer_failed: 1 });
+          expect(await itemsOf(call.s.payout.id)).toEqual([]);
+          await Promise.all([run(61), run(61)]);
+          const items = await itemsOf(call.s.payout.id);
+          expect(items).toEqual([conflictItem]);
+          await expect(retry(call.s.payout.id)).rejects.toMatchObject(retryRefused);
+          await closeItem(call.s, items[0]?.id ?? '');
+          expect((await run(61)).outcomes.answer_failed).toBeUndefined();
+          expect((await itemsOf(call.s.payout.id)).map((row) => row.status)).toEqual(['RESOLVED']);
+          expect((await retry(call.s.payout.id)).data.payout.state).toBe('RELEASE_PENDING');
         });
 
         test('a row that cannot be compared is counted and stops neither its page nor the next', async () => {

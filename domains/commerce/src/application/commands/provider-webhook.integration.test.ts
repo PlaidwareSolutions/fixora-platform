@@ -62,6 +62,7 @@ import {
   usd,
   asCarriedOver,
   failingDatabase,
+  failingReads,
   pausedAfterAnswer,
   sweepLater,
 } from './application.test-support.js';
@@ -778,6 +779,37 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
         });
       }
     }
+
+    test('an answer that cannot be compared for an hour goes to a person once; before that it is only counted', async () => {
+      const failing = failingDatabase(db(), 'STOP');
+      const job = seedJob(world);
+      const early = await earlyWebhookApplied(
+        job,
+        answerWith(job, 'SUCCEEDED', 'ch_event'),
+        {},
+        failing.database,
+      );
+      failing.arm();
+      await expect(early.release()).rejects.toThrow();
+      const broken = composeFor(
+        failingReads(db(), 'FROM commerce.payment_captures WHERE payment_id'),
+        world,
+        fake.providers,
+        { outbox },
+      );
+      const run = (minutes: number) =>
+        broken.jobs.reconcilePayments({ now: new Date(Date.now() + minutes * 60_000) });
+      expect((await run(50)).outcomes).toMatchObject({ answer_failed: 1 });
+      expect(await itemsOf(early.paymentId)).toEqual([]);
+      await Promise.all([run(61), run(61)]);
+      const items = await itemsOf(early.paymentId);
+      expect(items).toEqual([conflict]);
+      expect(await compared(early.operationId)).toEqual([true]);
+      await close(early.paymentId, items[0]?.id ?? '');
+      expect((await run(61)).outcomes.answer_failed).toBeUndefined();
+      expect((await itemsOf(early.paymentId)).map((item) => item.status)).toEqual(['RESOLVED']);
+      expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+    });
 
     test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
       const replica = composeFor(db(), world, fake.providers, { outbox });
