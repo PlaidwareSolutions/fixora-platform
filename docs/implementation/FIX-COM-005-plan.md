@@ -290,7 +290,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 
 # Completion evidence (2026-12-25)
 
-**FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes, read test by test at `main` `dcf42524a`, and again for what changed up to `bdb0326b4` (2026-12-25); box 2 also for #803, on `main` at `c9eb16aa9`, and what each open box waits for. **5 are ticked, 2 stay open** (4 and 7). Read again at `main` `55d752d16` for #815, #830 and #837. No box is ticked on a change that is not on `main`. File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration` and **WE** `apps/worker/src/commerce-events.integration`.
+**FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes, read test by test at `main` `dcf42524a`, and again for what changed up to `bdb0326b4` (2026-12-25); box 2 also for #803, on `main` at `c9eb16aa9`, and what each open box waits for. **6 are ticked, 1 stays open** (4). Read again at `main` `ddcb79c20` for #768, #814, #815, #830 and #837. No box is ticked on a change that is not on `main`. File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration` and **WE** `apps/worker/src/commerce-events.integration`.
 
 **Run at `bdb0326b4`:** the Commerce database suite (728), the API access matrix, Commerce routes and payout reads (42), the worker's Commerce events and jobs (32) and the Commerce unit tests (728). All passed. At `dcf42524a`, 10 rules were broken by hand once more, for the boxes and routes that are new since the last read: the permission of the two newest routes, a decline that is not proven, the close of a stuck payout's alert, two audited reasons, who may confirm on payments and payouts, and the confirmer in the audit row on both ways to confirm a payout. Every one was caught, and each was restored. Two more, for a charge whose answer is unknown: when the first answer is treated as "still waiting", PF "D-8 capture x UNKNOWN" fails. When a later look at the same unclear charge is, nothing failed at first; the same test now checks that the second look still says "unknown" and names the open alert, for every kind of call.
 
@@ -302,7 +302,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 | 4 | Each exception kind is resolved through commands only | **Open** | See the next table |
 | 5 | No card number, credential or provider secret in a log, event or audit row (a scan test) | **Ticked** | M "D-12" scans the audit rows and events of payments, and the API's log lines, for the test payment method, customer, payment and dispute references, for any run of 13 to 19 digits and for the shapes of a provider key and client secret. WE "FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference" scans every audit row and event in its database, payouts and the item of an unmatched refund included, and every worker log line, after a provider error that carries such values. Also proven: `reason-text.test` (a reason with a card number is refused); `payment-entry.integration` and `payee-onboarding.integration` (no reference in their audit rows); UI "lists the item with neither a payment nor a payout" (nor in the row of its close); WE (every published event is valid against its closed schema). The payment jobs in WE run with the scripted provider: a hold read after a lost answer, a payout created and evaluated |
 | 6 | Staff with the money sign-in capture, refund and release (hand-off FIX-COM-003) | **Ticked** | M, rows `capturePaymentV2`, `retryDeclinedCapture`, `refundPayment`, `releasePayout` and `retryFailedPayout`: one factor, a session that is too old and a sign-in of 20 minutes ago are each refused, and so are the payer, the company's administrator and `ops_agent`; nothing is written. **The second person:** for a disputed payout, D "G-COM-005-4: two people"; for a charge after a doubt, CR "OD-COM-002-05" |
-| 7 | Who may confirm (hand-off FIX-COM-006) | **Open until #768 merges** | Refusals: M "D-11 over HTTP" and the rows `reconcilePayment` and `reconcilePayout`; R and PW (the payer and a member of the payee company may not confirm); P "who may ask, and when" and P "Part 8" (the same for payouts). The payment's audit row holds `confirmed_by_user_id` (M, R, PF, PW), and so does a payout's, on both ways to confirm (P). **Missing on `main`:** the box also names a transition record: `confirmedByUserId` lives there in memory only. The lead ruled on 2026-12-24 that the audit row is the durable record of who confirmed; the ruling is in #768, `docs/implementation/FIX-COM-002-plan.md`, row 24 of its evidence table. Nothing has to be built. #821, #823 and #826 add confirmations or checks of their own: each brings its own refusals |
+| 7 | Who may confirm (hand-off FIX-COM-006) | **Ticked** | Refusals: M "D-11 over HTTP" and the rows `reconcilePayment` and `reconcilePayout`; R and PW (the payer and a member of the payee company may not confirm); P "who may ask, and when" and P "Part 8" (the same for payouts). The payment's audit row holds `confirmed_by_user_id` (M, R, PF, PW), and so does a payout's, on both ways to confirm (P). The box also names a transition record: `confirmedByUserId` lives there in memory only. The lead ruled on 2026-12-24 that the audit row is the durable record of who confirmed; the ruling is on `main` with #768, `docs/implementation/FIX-COM-002-plan.md`, row 24 of its evidence table. Nothing has to be built. #821, #823 and #826 add confirmations or checks of their own: each brings its own refusals |
 
 ## Box 4: the endings of each kind of exception
 
@@ -330,6 +330,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 | A call that was not taken because the provider was unavailable: raise, charge, refund | A staff `READ` sends it again: R and CR "sent again only by a staff READ" |
 | A payout never set up because the card fee could not be read | PCR "rule E": Fixora reads again, staff close the alert |
 | A captured amount that differs from the provider's record (row 4 of the first count) | #830: PCR "G-COM-005-9: a staff member asks to read a capture again whose amount differs". Fixora reads again; equal amounts create the payout |
+| A payout the provider was too busy to take (row 8 of the first count) | #814: P "G-COM-005-9 (owner decision 2026-12-24, question A): a second person sends a release again" |
 | A report that matches no payment | UI "the staff close" |
 
 **Not resolved on `main`: a clear record, and no command**
@@ -342,7 +343,6 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 | 5 | A declined refund | It stays `REQUESTED` and counts (OD-COM-003-03) | #795; and #836 for a second try that was never sent |
 | 6 | A declined refund that the provider shows as paid (G-COM-005-13) | Nothing records it | #821 |
 | 7 | A payout that was refused or withheld | It stays `RELEASE_PENDING`; the alert cannot be closed (PF "D-11 ... a failed payout release", P "G-COM-005-9") | #811 |
-| 8 | A payout the provider was too busy to take | The same | #814 |
 | 9 | A payout whose reports disagree, while the provider shows one clear result | The same | #823 |
 | 10 | A second dispute, or a changed outcome (G-COM-005-5, G-COM-005-8) | The report is refused, and the payout with it, for good | #826 |
 
@@ -402,10 +402,9 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 **Blocks DONE**
 
-1. FIX-COM-002 and FIX-COM-004 are IN PROGRESS; the precondition asks that both are DONE. #768 completes FIX-COM-002 and #782 FIX-COM-004.
-2. Box 2 is ticked. #795, #811 and #814 each add a new way to send money, so this box is read again after each of them merges.
-3. Box 4: the nine rows left. Seven are built or being built; rows 1 and 2 are rules A and B, adopted and not built yet. The alerts that can still be closed are repaired with them.
-4. Box 7: #768 on `main`. No work of its own.
+1. FIX-COM-004 is IN PROGRESS; the precondition asks that it is DONE. #782 completes it. FIX-COM-002 is DONE (#768).
+2. Box 2 is ticked. #814 is on `main` and was read for it: a repeat needs a second person, the same request key and less than 23 hours since the first send, so the provider answers it once. #795 and #811 each add a new way to send money, so this box is read again after each of them merges.
+3. Box 4: the eight rows left. Six are built or being built; rows 1 and 2 are rules A and B, adopted and not built yet. The alerts that can still be closed are repaired with them.
 
 **Blocks live keys, not DONE:** G-COM-005-6, -7 (#824), -9, -10, -11, -12 and -14 to -18; G-COM-002-12, -16, -17 and -20; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
 
