@@ -9,7 +9,7 @@ export function QueueNotice({ refusal }: { readonly refusal: QueueRefusal }) {
   const { retryAccess } = useShell();
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
-      <h3>{copy.title}</h3>
+      <p className="notice-title">{copy.title}</p>
       <p>{copy.body}</p>
       {refusal.effect === 'second_factor' && retryAccess !== undefined ? (
         <button type="button" onClick={retryAccess}>
