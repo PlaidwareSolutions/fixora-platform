@@ -116,6 +116,26 @@ export interface AdjustAuthorizationInput {
   readonly amount: Money;
 }
 
+/**
+ * ADR-0023 RH-1, RH-4: releases an existing hold, whole and once; nothing is charged. It has no
+ * smaller form: `amount` is the hold as Fixora recorded it (raises included), kept as the ask the
+ * provider's answer is compared with, never an instruction to release a part.
+ */
+export interface ReleaseAuthorizationInput {
+  readonly operationId: string;
+  readonly authorizationReference: ProviderReference;
+  readonly amount: Money;
+}
+
+/** The answer to a release: `amount` is the hold that ended, as the provider reports it. */
+export interface ReleaseAuthorizationAnswer extends MoneyCallAnswer {
+  /**
+   * ADR-0023 RH-9: on a `SUCCEEDED` answer, `true` when the provider said the hold had already ended
+   * (it expired or was cancelled) before this call; `false` or absent when this call ended it.
+   */
+  readonly holdAlreadyEnded?: boolean;
+}
+
 export interface CaptureInput {
   readonly operationId: string;
   readonly authorizationReference: ProviderReference;
@@ -141,7 +161,8 @@ export interface RefundInput {
  * may carry what narrows the provider's search, each a fact Fixora recorded, never a client value:
  * the payee's account the call was made on (`accountReference`, direct charges), the time the call
  * was first claimed (`notBefore`: nothing it created is older), and, for a refund, the payment it
- * refunds (`paymentReference`). A provider that needs one refuses the read without it.
+ * refunds, or, for a release, the hold it releases (`paymentReference`). A provider that needs one
+ * refuses the read without it.
  */
 export type StatusQuery =
   | { readonly providerReference: ProviderReference }
@@ -158,6 +179,8 @@ export const PAYMENT_FACT_SUBJECTS = Object.freeze([
   'AUTHORIZATION',
   // review C3: a raised hold is its own subject, so it can never be offered as a first hold
   'AUTHORIZATION_ADJUSTMENT',
+  // ADR-0023: a hold that ended without a charge
+  'AUTHORIZATION_RELEASE',
   'CAPTURE',
   'REFUND',
   'DISPUTE',
@@ -195,6 +218,7 @@ export interface PaymentDisputeDetail {
 export const FIXORA_INITIATED_SUBJECT_OPERATION = Object.freeze({
   AUTHORIZATION: 'authorize',
   AUTHORIZATION_ADJUSTMENT: 'adjustAuthorization',
+  AUTHORIZATION_RELEASE: 'releaseAuthorization',
   CAPTURE: 'capture',
   REFUND: 'refund',
   PAYOUT_RELEASE: 'createPayout',
@@ -207,7 +231,13 @@ export function isFixoraInitiatedSubject(value: unknown): value is FixoraInitiat
 }
 
 export type PaymentStatusQuery = StatusQuery & {
-  readonly subject: 'AUTHORIZATION' | 'AUTHORIZATION_ADJUSTMENT' | 'CAPTURE' | 'REFUND' | 'DISPUTE';
+  readonly subject:
+    | 'AUTHORIZATION'
+    | 'AUTHORIZATION_ADJUSTMENT'
+    | 'AUTHORIZATION_RELEASE'
+    | 'CAPTURE'
+    | 'REFUND'
+    | 'DISPUTE';
 };
 
 /**
@@ -228,6 +258,11 @@ export type StatusAnswer =
        * card processing fee, when its record already shows it; `null` or absent otherwise.
        */
       readonly processingFee?: Money | null;
+      /**
+       * ADR-0023 RH-9: on a read of a release that `SUCCEEDED`, `true` when the provider shows the
+       * hold expired by itself; absent when it does not say who ended it.
+       */
+      readonly holdAlreadyEnded?: boolean;
     };
 
 /** Payment-side port (section 41). */
@@ -247,6 +282,10 @@ export interface PaymentGateway {
     input: AdjustAuthorizationInput,
     context: ProviderCallContext,
   ): Promise<MoneyCallAnswer>;
+  releaseAuthorization(
+    input: ReleaseAuthorizationInput,
+    context: ProviderCallContext,
+  ): Promise<ReleaseAuthorizationAnswer>;
   capture(input: CaptureInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   refund(input: RefundInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   getPaymentStatus(input: PaymentStatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
@@ -305,6 +344,7 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'createPaymentEntry',
   'authorize',
   'adjustAuthorization',
+  'releaseAuthorization',
   'capture',
   'refund',
   'getPaymentStatus',
@@ -327,6 +367,7 @@ export const MUTATING_OPERATIONS = Object.freeze([
   'createPaymentEntry',
   'authorize',
   'adjustAuthorization',
+  'releaseAuthorization',
   'capture',
   'refund',
   'onboardPayee',
@@ -334,15 +375,24 @@ export const MUTATING_OPERATIONS = Object.freeze([
 ] as const);
 export type MutatingOperation = (typeof MUTATING_OPERATIONS)[number];
 
-/** The mutating operations that move money, with the fact subject their answer is about. */
+/**
+ * The mutating operations about an amount of money (a release moves none: it frees a hold), with the
+ * fact subject their answer is about.
+ */
 export const MONEY_OPERATION_SUBJECT: Readonly<
   Record<
-    'authorize' | 'adjustAuthorization' | 'capture' | 'refund' | 'createPayout',
+    | 'authorize'
+    | 'adjustAuthorization'
+    | 'releaseAuthorization'
+    | 'capture'
+    | 'refund'
+    | 'createPayout',
     PaymentFactSubject
   >
 > = Object.freeze({
   authorize: 'AUTHORIZATION',
   adjustAuthorization: 'AUTHORIZATION_ADJUSTMENT',
+  releaseAuthorization: 'AUTHORIZATION_RELEASE',
   capture: 'CAPTURE',
   refund: 'REFUND',
   createPayout: 'PAYOUT_RELEASE',
@@ -363,6 +413,7 @@ export interface MutatingInputs {
   readonly createPaymentEntry: CreatePaymentEntryInput;
   readonly authorize: AuthorizeInput;
   readonly adjustAuthorization: AdjustAuthorizationInput;
+  readonly releaseAuthorization: ReleaseAuthorizationInput;
   readonly capture: CaptureInput;
   readonly refund: RefundInput;
   readonly onboardPayee: OnboardPayeeInput;
@@ -375,6 +426,7 @@ export interface MutatingAnswers {
   readonly createPaymentEntry: PaymentEntry;
   readonly authorize: MoneyCallAnswer;
   readonly adjustAuthorization: MoneyCallAnswer;
+  readonly releaseAuthorization: ReleaseAuthorizationAnswer;
   readonly capture: MoneyCallAnswer;
   readonly refund: MoneyCallAnswer;
   readonly onboardPayee: PayeeOnboardingAnswer;

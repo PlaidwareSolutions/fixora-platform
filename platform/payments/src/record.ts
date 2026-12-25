@@ -35,6 +35,8 @@ export interface CallRow {
   readonly lease_lapsed: boolean;
   /** When the operation id was first claimed (FIX-COM-006 P2-D3: bounds a read by operation id). */
   readonly claimed_at: Date;
+  /** ADR-0023 RH-9, on a succeeded release only: see `PaymentCallResult.holdAlreadyEnded`. */
+  readonly hold_already_ended: boolean | null;
   readonly [column: string]: unknown;
 }
 
@@ -64,6 +66,12 @@ export type PaymentCallResult =
        * address or token (PC-8), so a caller needing them starts a new operation.
        */
       readonly answer: MutatingAnswers[MutatingOperation] | null;
+      /**
+       * ADR-0023 RH-9, on a release only and kept by the record, so a replay returns it. `false`: this
+       * call ended the hold (its answer or its own webhook said so). `true`: the hold had ended before
+       * it, or a read shows it expired by itself. `null`: a read shows it ended and not how.
+       */
+      readonly holdAlreadyEnded?: boolean | null;
     }
   | {
       readonly status: 'DECLINED';
@@ -191,6 +199,9 @@ export async function resultOf(
         providerReference: row.provider_reference ?? '',
         fact: moves ? factOfRow(row, operation, 'CONFIRMED', amounts) : null,
         answer,
+        ...(operation === 'releaseAuthorization'
+          ? { holdAlreadyEnded: row.hold_already_ended }
+          : {}),
       });
     case 'DECLINED':
       if (!moves) throw new Error('resultOf: only a money call can be declined');

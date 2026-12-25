@@ -22,6 +22,8 @@ export {
 } from './ports.js';
 export type {
   AdjustAuthorizationInput,
+  ReleaseAuthorizationAnswer,
+  ReleaseAuthorizationInput,
   AuthorizeInput,
   CaptureInput,
   CreateCustomerReferenceInput,

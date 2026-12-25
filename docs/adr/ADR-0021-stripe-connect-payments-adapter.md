@@ -138,10 +138,17 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 | `payout.created` | `PAYOUT_RELEASE` | `CONFIRMED`, `amount`, with the echoed key |
 
 **Not mapped yet:**
-- `payment_intent.canceled`, a hold released or expired. There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
+- `payment_intent.canceled`, a hold released or expired (**mapped since 2026-12-24, see the note below**). There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
+
+**Note, 2026-12-24 (ADR-0023 RH-9, RH-10; G-COM-004-1 step 2): a hold that ended.** To verify in the sandbox run: each answer named here.
+
+- **Report.** `payment_intent.canceled` is the subject `AUTHORIZATION_RELEASE`, `CONFIRMED`, with the intent's `amount` (the hold it had). With the key operation `releaseAuthorization` it is the report of that release. With no key the hold expired or was cancelled at Stripe: the report joins no call of Fixora's and is kept for a person (G-COM-006-1). It joins by the echoed operation id only, because the release shares the hold's reference.
+- **Call.** `releaseAuthorization` cancels the PaymentIntent on the connected account and sends no amount and no reason.
+- **SC-8.** `payment_intent_unexpected_state` stays unclear, except on a release when Stripe attaches that same intent. `canceled` is then the result asked for (`SUCCEEDED`, the hold had already ended), and `succeeded` is `DECLINED` (it was charged).
+- **SC-7.** A release creates no object of its own, so a read by operation id also needs the hold's reference and reads that intent. Only `canceled` or `succeeded` proves anything. A `cancellation_reason` of `automatic` or `expired` says that the hold expired.
 
 ### SC-7 Reads, payees and payouts
 

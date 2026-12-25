@@ -1,7 +1,7 @@
 # G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 built, not merged)
 
 **Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
-**Step 1:** built in pull request #753, not merged (`docs/implementation/G-COM-004-1-step-1-plan.md`). Steps 2 to 4 are not built.
+**Step 1:** built in pull request #753, not merged (`docs/implementation/G-COM-004-1-step-1-plan.md`). Step 2 is built, not merged (section 3). Steps 3 and 4 are not built.
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 
@@ -43,6 +43,43 @@ Step 3 is deployed after step 1 is live, and every screen that reads the payment
 2. Then the one-time read of section 2 runs: every payment still `AUTHORIZED` on a cancelled work order.
 
 A worker without that consumer marks the event finished, and it never reaches Commerce by itself. Without the read afterwards, a card hold from such a job would stay on the homeowner's card. Step 3 is not complete in an environment until the read has run there and each payment it found is released or with a person.
+
+### Change of 2026-12-24 to step 2: a second migration
+
+Step 2 has two migrations, not one. The coordinator accepted the second before it was built; the author of this plan has no conflict with it for step 3.
+
+- **`0151_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
+- **`0152_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
+
+Both only widen: longer lists and one nullable column. The numbers follow `main` at the time of the build. Pull request #770 also uses 0151 and merges first, so these two become 0152 and 0153 then.
+
+### Step 2 as built
+
+- **The operation.** `releaseAuthorization({ operationId, authorizationReference, amount })`. The amount is the whole hold as Commerce recorded it, raises included. Stripe is sent no amount. The answer carries the amount Stripe reports, for step 3 to compare.
+- **Released or expired.** A succeeded release says how the hold ended, and the call record keeps it:
+
+| `holdAlreadyEnded` | Meaning |
+| --- | --- |
+| `false` | Fixora's call ended the hold: its own answer, or the report with its key, said so |
+| `true` | The hold had ended before the call, or a read shows that it expired |
+| `null` | A read shows that it ended, but not how |
+
+- **A hold that expires without a release** is reported with no key of Fixora's. It never joins a call of Fixora's. The report is kept, and the sweep marks it as waiting for a person (`STILL_HELD`). Nothing moves. The rule for it is still open (G-COM-006-1).
+- **A hold already charged** is answered `DECLINED`.
+- **An unclear answer** is settled only by a read of the hold or by the report with the release's key, and both need a person (PC-5a). The read needs the account and the hold's reference as its scope.
+- **Nothing calls the operation yet.** Step 3 does.
+
+### What must be live first
+
+| Order | What | Why |
+| --- | --- | --- |
+| 1 | Migrations 0151 and 0152 | The new code reads the new column on every payment call |
+| 2 | `fixora-worker` of step 2 | An older worker cannot read the new subject. Its sweep fails on the report and marks it as waiting for a person (`SWEEP_FAILED`) for good: a later worker does not take it up |
+| 3 | `fixora-api` of step 2 | It holds both the Stripe mapping and the code that stores the report, so neither is live without the other |
+| 4 | The Stripe endpoint is subscribed to `payment_intent.canceled` | Only now do reports arrive |
+| 5 | Step 3 | It makes the first release call |
+
+**A report that arrives too early:** the older API answers `WEBHOOK_PAYLOAD_INVALID` and stores nothing. Stripe sends it again for a limited time, so it is stored only if row 3 is done by then. That time is about three days in live mode; for test mode, which is all Fixora uses, it has to be checked in the sandbox run. After it, somebody has to resend the report from Stripe. Row 4 prevents this.
 
 ## 4. What the tests must prove
 

@@ -697,6 +697,184 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     });
   });
 
+  describe('ADR-0023: the release of a hold', () => {
+    const HOLD = 'acct_1/pi_rel';
+    const release = (operationId: string = randomUUID()): PaymentCallRequest => ({
+      operation: 'releaseAuthorization',
+      input: { operationId, authorizationReference: HOLD, amount: USD(30_000n) },
+    });
+    const ended = (extra: Record<string, unknown> = {}) =>
+      succeed({
+        status: 'SUCCEEDED',
+        providerReference: HOLD,
+        amount: USD(30_000n),
+        occurredAt: PROVIDER_TIME,
+        ...extra,
+      });
+    const report = (operationId: string | null) =>
+      paymentWebhookData({
+        subject: 'AUTHORIZATION_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: HOLD,
+        amount: USD(30_000n),
+        occurredAt: PROVIDER_TIME,
+        operationId,
+      });
+    const recorded = (operationId: string) =>
+      db().transaction((tx) => readPaymentCall(tx, operationId));
+
+    test('sent once; whether the hold had already ended is kept, so a replay after a crash says it', async () => {
+      for (const holdAlreadyEnded of [false, true]) {
+        const fake = createScriptedPaymentProvider();
+        fake.scripts.releaseAuthorization.script(ended({ holdAlreadyEnded }));
+        const call = release();
+        const first = await run(fake, call);
+        expect(first).toMatchObject({ status: 'SUCCEEDED', holdAlreadyEnded });
+        expect(first.status === 'SUCCEEDED' ? first.fact : null).toMatchObject({
+          subject: 'AUTHORIZATION_RELEASE',
+          outcome: 'CONFIRMED',
+          amount: USD(30_000n),
+          ask: { kind: 'RECORDED', amount: USD(30_000n) },
+          needsConfirmation: false,
+        });
+        // asked again under the same operation id: answered from the record, nothing sent
+        expect(await run(fake, call)).toMatchObject({ holdAlreadyEnded, answer: null });
+        expect(await recorded(call.input.operationId)).toMatchObject({ holdAlreadyEnded });
+        expect(fake.sentOperationIds('releaseAuthorization')).toEqual([call.input.operationId]);
+      }
+    });
+
+    test('two askers at once send it once; a request the provider never took is sent again', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+        ended(),
+      );
+      const call = release();
+      expect(await run(fake, call)).toMatchObject({ status: 'NOT_APPLIED', retryable: true });
+      const outcomes = await Promise.all([
+        callPaymentProvider(db(), fake.providers, call, CONTEXT),
+        callPaymentProvider(db(), fake.providers, call, CONTEXT),
+      ]);
+      expect(outcomes.some((o) => o.kind === 'RESULT' && !o.replayed)).toBe(true);
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(2);
+      expect(await recorded(call.input.operationId)).toMatchObject({
+        status: 'SUCCEEDED',
+        holdAlreadyEnded: false,
+      });
+    });
+
+    test('an unclear release is settled by a read of its hold, which keeps an expired hold apart', async () => {
+      for (const [said, kept] of [
+        [{ holdAlreadyEnded: true }, true],
+        [{}, null],
+      ] as const) {
+        const fake = createScriptedPaymentProvider();
+        fake.scripts.releaseAuthorization.script(
+          scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+        );
+        const call = release();
+        expect((await run(fake, call)).status).toBe('UNKNOWN');
+        fake.scripts.getPaymentStatus.script(
+          succeed({ found: false }),
+          succeed({
+            found: true,
+            subject: 'AUTHORIZATION_RELEASE',
+            status: 'SUCCEEDED',
+            providerReference: HOLD,
+            amount: USD(30_000n),
+            occurredAt: PROVIDER_TIME,
+            ...said,
+          }),
+        );
+        const scope = { accountReference: 'acct_1', paymentReference: HOLD };
+        const resolve = () =>
+          resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT, scope);
+        // still held: no proof either way
+        expect((await resolve()).kind).toBe('UNRESOLVED');
+        expect(await resolve()).toMatchObject({
+          kind: 'RESOLVED',
+          result: {
+            status: 'SUCCEEDED',
+            holdAlreadyEnded: kept,
+            fact: { needsConfirmation: true },
+          },
+        });
+        expect(fake.sentInputs('getPaymentStatus')[0]).toMatchObject({
+          subject: 'AUTHORIZATION_RELEASE',
+          operationId: call.input.operationId,
+          ...scope,
+        });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      }
+    });
+
+    test('its own webhook settles a lost answer as this call; a report with no key never joins it', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+      );
+      const call = release();
+      await run(fake, call);
+      // the hold expired by itself: the same reference, no key of Fixora's
+      const lapsed = await receive('evt_rel_lapsed', report(null));
+      expect(lapsed).toMatchObject({ fact: { ask: { kind: 'HELD' } }, settled: 'NONE' });
+      expect(await recorded(call.input.operationId)).toMatchObject({ status: 'UNKNOWN' });
+      const own = await receive('evt_rel_own', report(call.input.operationId));
+      expect(own).toMatchObject({
+        fact: { ask: { kind: 'RECORDED', joinedBy: 'OPERATION_ID' }, needsConfirmation: true },
+        settled: 'SETTLED',
+      });
+      expect(await recorded(call.input.operationId)).toMatchObject({
+        status: 'SUCCEEDED',
+        holdAlreadyEnded: false,
+      });
+    });
+
+    test('its webhook before its answer settles the same call; the answer then agrees', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(ended());
+      const call = release();
+      const claimed = await claimInTx(fake, call);
+      if (claimed.kind !== 'DISPATCH') throw new Error('expected DISPATCH');
+      const early = await receive('evt_rel_early', report(call.input.operationId));
+      expect(early).toMatchObject({ fact: { needsConfirmation: false }, settled: 'SETTLED' });
+      const dispatched = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
+      const completed = await db().transaction((tx) => completeWithConflict(tx, dispatched));
+      expect(completed).toMatchObject({
+        applied: false,
+        conflict: false,
+        result: { status: 'SUCCEEDED', holdAlreadyEnded: false },
+      });
+    });
+
+    test('a hold already charged is a decline; the database keeps the mark on a succeeded release only', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        succeed({
+          status: 'DECLINED',
+          providerReference: HOLD,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      fake.scripts.capture.script(answer('ch_rel', 100n));
+      const declined = release();
+      expect((await run(fake, declined)).status).toBe('DECLINED');
+      const charged = capture(USD(100n));
+      const other = await run(fake, charged);
+      expect(other).not.toHaveProperty('holdAlreadyEnded');
+      for (const id of [declined.input.operationId, charged.input.operationId]) {
+        await expect(
+          adm().rows(
+            'UPDATE platform.payment_provider_calls SET hold_already_ended = true WHERE operation_id = $1',
+            [id],
+          ),
+        ).rejects.toBeDefined();
+      }
+    });
+  });
+
   test('second review m3: an answer that disagrees with a settlement received meanwhile is a conflict', async () => {
     const fake = createScriptedPaymentProvider();
     fake.scripts.capture.script(answer('ch_late', 600n));

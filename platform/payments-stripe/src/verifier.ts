@@ -68,6 +68,7 @@ export const STRIPE_MAPPED_EVENT_TYPES = Object.freeze([
   'payment_intent.amount_capturable_updated',
   'payment_intent.payment_failed',
   'payment_intent.succeeded',
+  'payment_intent.canceled',
   'refund.created',
   'refund.updated',
   'refund.failed',
@@ -216,6 +217,18 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         reference(['pi']),
         amountOf('amount_received'),
         echoOf(['capture'], true),
+      );
+    case 'payment_intent.canceled':
+      // ADR-0023 RH-10: the hold ended without a charge. With the release's key it is the report of
+      // that release; with none it expired or was cancelled at Stripe, and the fact stays unjoined
+      // (G-COM-006-1). `amount` is the hold the intent had, raises included.
+      if (object.status !== 'canceled') throw invalid();
+      return fact(
+        'AUTHORIZATION_RELEASE',
+        'CONFIRMED',
+        reference(['pi']),
+        amountOf('amount'),
+        echoOf(['releaseAuthorization'], true),
       );
     case 'refund.created':
     case 'refund.updated':

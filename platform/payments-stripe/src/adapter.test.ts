@@ -428,6 +428,182 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
   });
 });
 
+describe('releaseAuthorization (ADR-0023 RH-1, RH-9, RH-10)', () => {
+  const RELEASE = {
+    operationId: OP,
+    authorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
+    amount: USD(15_000n),
+  };
+  const CANCELED_AT = 1764590400;
+  const canceled = (changes: Record<string, unknown> = {}) =>
+    object('payment_intent_incremented', {
+      status: 'canceled',
+      amount_capturable: 0,
+      canceled_at: CANCELED_AT,
+      cancellation_reason: null,
+      ...changes,
+    });
+  /** Stripe's refusal because of the intent's state, with the intent it attaches. */
+  const refusedWith = (intent?: Record<string, unknown>): Reply => ({
+    status: 400,
+    body: {
+      error: {
+        type: 'invalid_request_error',
+        code: 'payment_intent_unexpected_state',
+        message: 'fixture message, never read',
+        ...(intent === undefined ? {} : { payment_intent: intent }),
+      },
+    },
+  });
+
+  test('cancels the whole hold on the payee account under its own key, naming no amount and no reason', async () => {
+    const p = ports([ok(canceled(), DATE)]);
+    const answer = await p.gateway.releaseAuthorization(RELEASE, CONTEXT);
+    const sent = only(p.sent);
+    expect(sent).toMatchObject({
+      method: 'POST',
+      path: '/v1/payment_intents/pi_Fx0000000001/cancel',
+      account: ACCOUNT,
+      idempotencyKey: `fixora.v1.releaseAuthorization.${OP}`,
+    });
+    expect(sent.form).toEqual({});
+    expect(answer).toEqual({
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+      // the hold that ended, a raise included, as Stripe reports it
+      amount: USD(15_000n),
+      occurredAt: new Date(CANCELED_AT * 1000),
+      holdAlreadyEnded: false,
+    });
+  });
+
+  test('a hold that had already ended is the result asked for, and says so (RH-9)', async () => {
+    for (const cancellation_reason of ['automatic', null]) {
+      const p = ports([refusedWith(canceled({ cancellation_reason }))]);
+      expect(await p.gateway.releaseAuthorization(RELEASE, CONTEXT)).toEqual({
+        status: 'SUCCEEDED',
+        providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+        amount: USD(15_000n),
+        occurredAt: new Date(CANCELED_AT * 1000),
+        holdAlreadyEnded: true,
+      });
+    }
+  });
+
+  test('a hold already charged is DECLINED: it was not released and never can be', async () => {
+    const p = ports([refusedWith(object('payment_intent_captured'))]);
+    const answer = await p.gateway.releaseAuthorization(RELEASE, CONTEXT);
+    expect(answer).toMatchObject({ status: 'DECLINED', amount: null });
+    expect(answer).not.toHaveProperty('holdAlreadyEnded');
+  });
+
+  test('a refusal that shows neither, names no intent or names another one stays unclear', async () => {
+    for (const intent of [
+      undefined,
+      object('payment_intent_requires_capture'),
+      canceled({ id: 'pi_Fx0000000002' }),
+      object('payment_intent_captured', { id: 'pi_Fx0000000002' }),
+    ]) {
+      const p = ports([refusedWith(intent)]);
+      expect(await failureCode(p.gateway.releaseAuthorization(RELEASE, CONTEXT))).toBe(
+        'PROVIDER_OUTCOME_UNKNOWN',
+      );
+    }
+  });
+
+  test('an answer that is not this intent cancelled, with its amount, is PROVIDER_INVALID_RESPONSE', async () => {
+    for (const intent of [
+      object('payment_intent_requires_capture'),
+      object('payment_intent_captured'),
+      canceled({ id: 'pi_Fx0000000002' }),
+      canceled({ amount: 0 }),
+      canceled({ amount: undefined }),
+    ]) {
+      const p = ports([ok(intent, DATE)]);
+      expect(await failureCode(p.gateway.releaseAuthorization(RELEASE, CONTEXT))).toBe(
+        'PROVIDER_INVALID_RESPONSE',
+      );
+    }
+  });
+
+  test('a reference that is no hold, or an operation id that is no uuid, sends nothing', async () => {
+    for (const change of [
+      { authorizationReference: 'pi_Fx0000000001' },
+      { authorizationReference: `${ACCOUNT}/ch_Fx0000000001` },
+      { operationId: 'not-a-uuid' },
+    ]) {
+      const p = ports([]);
+      expect(
+        await failureCode(p.gateway.releaseAuthorization({ ...RELEASE, ...change }, CONTEXT)),
+      ).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
+  });
+
+  test('a read by operation id reads the hold it is told of; an expired hold is told apart', async () => {
+    const query = {
+      subject: 'AUTHORIZATION_RELEASE' as const,
+      operationId: OP,
+      accountReference: ACCOUNT,
+      paymentReference: `${ACCOUNT}/pi_Fx0000000001`,
+    };
+    const read = async (reply: Reply) => {
+      const p = ports([reply]);
+      const answer = await p.gateway.getPaymentStatus(query, CONTEXT);
+      expect(only(p.sent)).toMatchObject({
+        method: 'GET',
+        path: '/v1/payment_intents/pi_Fx0000000001',
+        account: ACCOUNT,
+      });
+      return answer;
+    };
+    const found = {
+      found: true,
+      subject: 'AUTHORIZATION_RELEASE',
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+      amount: USD(15_000n),
+      occurredAt: new Date(CANCELED_AT * 1000),
+    };
+    expect(await read(ok(canceled(), DATE))).toEqual(found);
+    for (const cancellation_reason of ['automatic', 'expired']) {
+      expect(await read(ok(canceled({ cancellation_reason }), DATE))).toEqual({
+        ...found,
+        holdAlreadyEnded: true,
+      });
+    }
+    expect(await read(ok(object('payment_intent_captured'), DATE))).toMatchObject({
+      status: 'DECLINED',
+      amount: null,
+    });
+    // still held, or not there: never proof (PC-5)
+    expect(await read(ok(object('payment_intent_requires_capture'), DATE))).toEqual({
+      found: false,
+    });
+    expect(await read(error('not_found'))).toEqual({ found: false });
+  });
+
+  test('a read without its hold, or with one of another account, is refused before any send', async () => {
+    for (const paymentReference of [undefined, 'acct_Fx0000000002/pi_Fx0000000001']) {
+      const p = ports([]);
+      expect(
+        await failureCode(
+          p.gateway.getPaymentStatus(
+            {
+              subject: 'AUTHORIZATION_RELEASE',
+              operationId: OP,
+              accountReference: ACCOUNT,
+              ...(paymentReference === undefined ? {} : { paymentReference }),
+            },
+            CONTEXT,
+          ),
+        ),
+      ).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
+  });
+});
+
 const CAPTURE = {
   operationId: OP,
   authorizationReference: `${ACCOUNT}/pi_Fx0000000001`,

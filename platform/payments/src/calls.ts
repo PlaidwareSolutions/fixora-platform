@@ -24,6 +24,7 @@ import {
   readMoneyCallAnswer,
   readPayeeOnboardingAnswer,
   readPaymentEntry,
+  readReleaseAuthorizationAnswer,
 } from './answers.js';
 import {
   MONEY_OPERATION_SUBJECT,
@@ -31,6 +32,7 @@ import {
   type MutatingAnswers,
   type MutatingInputs,
   type MutatingOperation,
+  type ReleaseAuthorizationAnswer,
   type StatusReadScope,
   isMoneyOperation,
   isMutatingOperation,
@@ -372,6 +374,8 @@ function invoke(
       return providers.gateway.authorize(call.input, context);
     case 'adjustAuthorization':
       return providers.gateway.adjustAuthorization(call.input, context);
+    case 'releaseAuthorization':
+      return providers.gateway.releaseAuthorization(call.input, context);
     case 'capture':
       return providers.gateway.capture(call.input, context);
     case 'refund':
@@ -394,6 +398,8 @@ function readAnswer(
       return readPaymentEntry(value);
     case 'onboardPayee':
       return readPayeeOnboardingAnswer(value);
+    case 'releaseAuthorization':
+      return readReleaseAuthorizationAnswer(value);
     default:
       return readMoneyCallAnswer(value);
   }
@@ -502,6 +508,14 @@ function settledState(dispatched: DispatchedPaymentCall): {
   }
 }
 
+/** ADR-0023 RH-9: what a release's answer said of the hold; `null` for every other dispatched call. */
+function holdAlreadyEnded(dispatched: DispatchedPaymentCall): boolean | null {
+  if (dispatched.kind !== 'ANSWER' || dispatched.claim.operation !== 'releaseAuthorization') {
+    return null;
+  }
+  return (dispatched.answer as ReleaseAuthorizationAnswer).holdAlreadyEnded ?? null;
+}
+
 /**
  * PC-4 (internal step). Records a dispatched call's answer by compare-and-set on the row's state and
  * attempt and returns what the record now says. A repeated completion (a retry after the completing
@@ -558,6 +572,7 @@ export async function completeWithConflict(
     settled.code,
     settled.reference,
     settled.occurredAt,
+    holdAlreadyEnded(dispatched),
   ]);
   if (updated.rowCount === 1 && settled.answered !== null) {
     await recordAmount(tx, claim.operationId, 'ANSWERED', settled.answered);
@@ -693,7 +708,8 @@ const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
  *
  * FIX-COM-006 P2-D3 (ADR-0021 SC-7): a read by operation id carries `notBefore`, the record's own
  * claim time, and the caller's `scope`: the payee's account the call was made on and, for a refund,
- * the payment it refunds, each a reference the owning domain recorded.
+ * the payment it refunds or, for a release, the hold it releases, each a reference the owning domain
+ * recorded.
  */
 export async function resolvePaymentCall(
   database: Database,
@@ -759,6 +775,7 @@ export async function resolvePaymentCall(
       null,
       null,
       false,
+      answer.holdAlreadyEnded ?? null,
     ]);
     if (settled.rowCount === 1 && answer.amount !== null) {
       await recordAmount(tx, operationId, 'ANSWERED', answer.amount);

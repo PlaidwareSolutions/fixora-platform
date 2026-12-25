@@ -1,6 +1,6 @@
 # ADR-0023: Releasing a card hold when a job is cancelled
 
-**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); nothing here is built yet
+**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); the payment provider operation (RH-4, RH-9, RH-10) is built by G-COM-004-1 step 2, and nothing calls it yet
 **Date:** 2026-12-24
 **Deciders:** Owner (the three questions below); engineering drafted the record
 

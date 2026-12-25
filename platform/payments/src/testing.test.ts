@@ -24,7 +24,7 @@ import {
 
 /**
  * Acceptance criterion "the fake scripts every outcome, including PROVIDER_OUTCOME_UNKNOWN, for every
- * method" (FIX-COM-006 Part 1): each of the eleven port methods is scripted with a success and each
+ * method" (FIX-COM-006 Part 1): each of the twelve port methods is scripted with a success and each
  * of the four provider failure codes, and returns or rejects exactly as scripted.
  */
 const CONTEXT = { correlationId: 'test-correlation', cancellation: NEVER_CANCELLED };
@@ -34,7 +34,7 @@ describe('the scripted fake of both ports', () => {
   test('it carries every method of both ports and the scripted provider label', () => {
     const fake = createScriptedPaymentProvider();
     expect(PAYMENT_PORT_METHODS).toEqual([...PAYMENT_GATEWAY_METHODS, ...PAYOUT_PROVIDER_METHODS]);
-    expect(PAYMENT_PORT_METHODS).toHaveLength(11);
+    expect(PAYMENT_PORT_METHODS).toHaveLength(12);
     for (const method of PAYMENT_GATEWAY_METHODS)
       expect(typeof fake.gateway[method]).toBe('function');
     for (const method of PAYOUT_PROVIDER_METHODS)

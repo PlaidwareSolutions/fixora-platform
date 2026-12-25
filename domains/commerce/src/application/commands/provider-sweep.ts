@@ -300,13 +300,14 @@ async function sweep(
 const JOINED_BY_ECHO_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
   'CAPTURE',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_RELEASE',
 ]);
 
 /**
  * The operation id the webhook carried (P3-D3): for a held fact the one kept with it; for a fact
  * joined at receipt, its ask's operation id when the provider echoed it. A row written before the
  * column was added (none in any environment) is read as echoed only where nothing else could have
- * joined it: a capture or a raise, or a fact with no reference.
+ * joined it: a capture, a raise or a release, or a fact with no reference.
  */
 function echoedOperationIdOf(kept: SweepFact): string | null {
   const ask = kept.fact.ask;

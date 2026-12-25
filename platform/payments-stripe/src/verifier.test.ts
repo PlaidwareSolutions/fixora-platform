@@ -155,7 +155,7 @@ describe('after the signature (SC-5, SC-10)', () => {
 
   test('an unmapped type, another API version, no account or a body that is not JSON is refused', async () => {
     for (const body of [
-      event('payment_intent.canceled', object('payment_intent_requires_capture')),
+      event('charge.captured', object('payment_intent_captured')),
       event('account.updated', object('account')),
       event('payment_intent.succeeded', object('payment_intent_captured'), {
         api_version: '2020-08-27',
@@ -205,6 +205,36 @@ describe('the mapping (SC-6)', () => {
       subject: 'AUTHORIZATION',
       operation_id: null,
     });
+  });
+
+  test('ADR-0023: a hold that ended is a release; only the release key makes it the report of one', async () => {
+    const canceled = object('payment_intent_requires_capture', {
+      status: 'canceled',
+      amount_capturable: 0,
+      canceled_at: 1764590400,
+    });
+    const type = 'payment_intent.canceled';
+    expect(STRIPE_MAPPED_EVENT_TYPES).toContain(type);
+    expect(
+      await payloadOf(event(type, canceled, {}, `fixora.v1.releaseAuthorization.${OP}`)),
+    ).toEqual({
+      subject: 'AUTHORIZATION_RELEASE',
+      outcome: 'CONFIRMED',
+      provider_reference: pi,
+      amount: { amount_minor: 12550, currency: 'USD' },
+      occurred_at: AT,
+      operation_id: OP,
+    });
+    // it expired by itself, or somebody cancelled it at Stripe: no operation of Fixora's
+    expect(
+      await payloadOf(event(type, { ...canceled, cancellation_reason: 'automatic' })),
+    ).toMatchObject({ subject: 'AUTHORIZATION_RELEASE', operation_id: null });
+    for (const body of [
+      event(type, object('payment_intent_requires_capture')),
+      event(type, canceled, {}, `fixora.v1.capture.${OP}`),
+    ]) {
+      expect(await codeOf(verified(body))).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
   });
 
   test("an echoed key of another operation, or Fixora's prefix malformed, is refused, never guessed", async () => {
@@ -376,6 +406,7 @@ describe('the mapping (SC-6)', () => {
         'charge.dispute.funds_withdrawn',
         'charge.dispute.updated',
         'payment_intent.amount_capturable_updated',
+        'payment_intent.canceled',
         'payment_intent.payment_failed',
         'payment_intent.succeeded',
         'payout.canceled',
@@ -422,6 +453,13 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         object('payment_intent_captured'),
         `fixora.v1.capture.${OP}`,
         'CAPTURE',
+        'CONFIRMED',
+      ],
+      [
+        'payment_intent.canceled',
+        object('payment_intent_requires_capture', { status: 'canceled' }),
+        `fixora.v1.releaseAuthorization.${OP}`,
+        'AUTHORIZATION_RELEASE',
         'CONFIRMED',
       ],
       ['refund.updated', object('refund_succeeded'), null, 'REFUND', 'CONFIRMED'],

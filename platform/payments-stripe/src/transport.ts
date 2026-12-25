@@ -169,7 +169,15 @@ export type StripeErrorMeaning =
   | { readonly kind: 'BALANCE_INSUFFICIENT' }
   /** The object a read names does not exist on that account: not proof of anything (PC-5). */
   | { readonly kind: 'NOT_FOUND' }
-  | { readonly kind: 'FAILURE'; readonly code: ProviderFailureCode };
+  | {
+      readonly kind: 'FAILURE';
+      readonly code: ProviderFailureCode;
+      /**
+       * ADR-0023 RH-9: the PaymentIntent Stripe attached to `payment_intent_unexpected_state`, read by
+       * `releaseAuthorization` only; every other call keeps the unclear outcome.
+       */
+      readonly unexpectedIntent?: unknown;
+    };
 
 function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
@@ -185,7 +193,7 @@ function field(value: unknown, key: string): unknown {
  * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
- * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted) |
+ * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted); a release reads the intent Stripe attaches |
  * | `429` | `PROVIDER_UNAVAILABLE` |
  * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`) |
  * | `400` `balance_insufficient` | a declined payout (an answer for `createPayout`) |
@@ -220,7 +228,13 @@ export function meaningOf(error: unknown): StripeErrorMeaning {
   // the object is not in the state the call needs: on a capture or a refund this is also what an
   // earlier send that did act looks like (a key Stripe has pruned), so it proves nothing applied
   if (status === 400 && error.code !== undefined && STATE_CODES.has(error.code)) {
-    return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+    return {
+      kind: 'FAILURE',
+      code: 'PROVIDER_OUTCOME_UNKNOWN',
+      ...(error.code === 'payment_intent_unexpected_state'
+        ? { unexpectedIntent: error.payment_intent }
+        : {}),
+    };
   }
   if (status === 429) return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
   if (status === 402 && error.rawType === 'card_error') {

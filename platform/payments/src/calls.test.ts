@@ -110,6 +110,11 @@ function request(operation: MutatingOperation): PaymentCallRequest {
         operation,
         input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
       };
+    case 'releaseAuthorization':
+      return {
+        operation,
+        input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
+      };
     case 'capture':
       return {
         operation,

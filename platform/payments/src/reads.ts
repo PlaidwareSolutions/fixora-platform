@@ -181,12 +181,13 @@ export async function readPayeeStatus(
 
 /**
  * The subjects whose object shares the provider reference of the call that created another object of
- * the same payment (a raised hold keeps the authorization's reference; a partial capture may keep it
- * too): a reference alone cannot tell which call a fact is about, so these are joined by the echoed
+ * the same payment (a raised or a released hold keeps the authorization's reference; a partial capture
+ * may keep it too): a reference alone cannot tell which call a fact is about, so these are joined by the echoed
  * operation id only (second review Maj2).
  */
 const OPERATION_ID_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_RELEASE',
   'CAPTURE',
 ]);
 
@@ -199,7 +200,7 @@ export interface JoinedAsk {
 /**
  * The ask a fact about `subject` joins to (review A1; second review B1, M3, Maj2): for an object
  * Fixora asked for, the one provider-call record of that object's creating operation, found by the
- * operation id the provider echoed, or else (except for a raise or a capture) by the provider
+ * operation id the provider echoed, or else (except for a raise, a release or a capture) by the provider
  * reference the record holds. A record of another provider or operation, a record holding another
  * reference, none, or more than one is `HELD`. A dispute has no ask. A plain read on the caller's
  * transaction: it locks and writes nothing.
