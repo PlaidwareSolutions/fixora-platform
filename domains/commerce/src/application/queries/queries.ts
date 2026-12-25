@@ -79,7 +79,7 @@ export async function getPaymentStatus(
   if (runtime.parties === undefined) throw portUnavailable();
   let parties;
   try {
-    parties = await runtime.parties.partiesOfRequest(scope.serviceRequestId);
+    parties = await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
   } catch {
     throw portUnavailable();
   }

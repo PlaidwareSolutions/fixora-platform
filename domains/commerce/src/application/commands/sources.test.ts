@@ -117,7 +117,7 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
 
   test('no cross-domain port is handed a transaction', () => {
     const portCalls =
-      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|valuesOf)\s*\(([^)]*)\)/g;
+      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|preview|valuesOf)\s*\(([^)]*)\)/g;
     for (const { name, text } of sources) {
       for (const match of text.matchAll(portCalls)) {
         expect(/\btx\b/.test(match[2] ?? ''), `${name}: ${match[0]}`).toBe(false);
@@ -322,6 +322,14 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
     expect(naming(/\bretryDeclinedCaptureCommand\b/)).toEqual(['commands/payment-commands.ts']);
     expect(find('commands/payment-commands.ts').text).toMatch(
       /retryDeclinedCapture\(payment, \{\s*actor: personOf\(actor\),/,
+    );
+  });
+
+  test('G-COM-005-9: only the person-initiated StartPayoutAgain names startPayoutAgain; no job, sweep, report or advance does', () => {
+    expect(naming(/\bstartPayoutAgain\s*\(/)).toEqual(['commands/payout-commands.ts']);
+    expect(naming(/\bstartPayoutAgainCommand\b/)).toEqual(['commands/payout-commands.ts']);
+    expect(find('commands/payout-commands.ts').text).toMatch(
+      /startPayoutAgain\(payout, \{\s*facts,\s*rule,\s*now: runtime\.clock\(\),\s*actor: personOf\(actor\),\s*\}\)/,
     );
   });
 
