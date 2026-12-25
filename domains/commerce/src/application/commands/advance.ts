@@ -51,6 +51,7 @@ import {
 } from './provider-record.js';
 import {
   countFailedRefundAgain,
+  noDisputeOfRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
 } from './refund-attempts.js';
@@ -1218,12 +1219,12 @@ export function intentStillOpen(
 }
 
 /**
- * A refund sent in place of an earlier one that must not be sent (FIX-COM-005, plan F-8;
- * G-COM-002-23): since the staff member asked, something said that an earlier one was paid.
+ * A refund that must not be sent any more: since the staff member asked, something said that an earlier
+ * one was paid (FIX-COM-005, plan F-8; G-COM-002-23), or that the payment is disputed (G-COM-002-26).
  */
 export class RefundRetryBlocked extends Error {
   constructor() {
-    super('advance: an earlier refund may have been paid, so this one may not be sent');
+    super('advance: the money may already have gone back, so this refund may not be sent');
     this.name = 'RefundRetryBlocked';
   }
 }
@@ -1525,6 +1526,7 @@ async function advanceInContext(
       beforeSend: async (tx) => {
         await stillOpen(tx);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
+        if (!(await noDisputeOfRefund(runtime, tx, operationId))) throw new RefundRetryBlocked();
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked();
         }

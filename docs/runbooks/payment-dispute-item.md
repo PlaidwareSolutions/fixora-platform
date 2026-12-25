@@ -20,6 +20,10 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 **Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
 
+## A refund that waits for the dispute
+
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent, and you get a `PROVIDER_CALL_NOT_SENT` item. Look at the provider first. If the dispute is real, do not refund: the bank may give the same money back. If there is no dispute, close the item about it, close the `PROVIDER_CALL_NOT_SENT` item, and ask for the refund again.
+
 ## A dispute that waits more than 30 days
 
 A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. The page of every payout warns about it at once, before that item exists. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.

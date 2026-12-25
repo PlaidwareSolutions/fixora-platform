@@ -687,12 +687,14 @@ Not a founder decision. Example: staff refund Maria $120 and the provider refuse
 - **It fails closed:** too little can be refunded, never too much. Maria can be paid back only outside Fixora.
 - **Proposed fix, not built (it needs a review of its own):** a report that says declined takes no money. For a refund that was never sent, or whose every attempt was answered with a "no", count it only when a report says anything else than declined. `wasRefundReported` already asks that, also by the references the call named. An attempt with no clear answer ("could not be reached") is not a "no", so that refund keeps counting. The check before the send stays, so a later "paid" report still stops the second refund.
 
-### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys.**
+### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
 
 Not a founder decision. Example: staff refund Maria $120. Before it is sent, her bank reports that she disputes the charge. The refund is sent anyway, and the bank may take the same money back as well.
 
-- **Proven:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, is refused. That is not asked again just before the send. The refund goes out once. Fixora then cannot record it, because no refund leaves a `DISPUTED` payment: it stays `REQUESTED`, and a person gets the item `PROVIDER_FACT_REFUSED`.
-- **Likely remedy (owed before any live provider key is composed), not built:** ask it again in the claim, under the payment's lock, for a payment that is `DISPUTED` or has a reported dispute that is not joined yet. Nothing is then sent and a person gets an item. A dispute that is reported after the send cannot be stopped.
+- **Before:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, was refused. That was not asked again just before the send. The refund went out once. Fixora then could not record it, because no refund leaves a `DISPUTED` payment: it stayed `REQUESTED`, and a person got the item `PROVIDER_FACT_REFUSED`.
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-26-plan.md`).** It is asked again just before the send, under the payment's lock. Nothing is sent, and a person gets the item `PROVIDER_CALL_NOT_SENT`.
+- **Also closed: a dispute Fixora could not record.** A partly refunded payment can never read `DISPUTED`, so its dispute is only an item for a person. A second refund was accepted and sent all the same. Now no refund is accepted or sent while such an item is open. Closing it, after a look at the provider, frees the refund. Recommended option, taken under the part-owner's standing instruction; it refuses more than before, never less.
+- **What remains:** a dispute reported after the send cannot be stopped. What real Stripe does is not tested.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 

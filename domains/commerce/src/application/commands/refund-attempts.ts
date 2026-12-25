@@ -1,7 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { listOwnAnswers, readPaymentCall } from '@fixora/platform-payments';
 
-import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
+import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
   type RefundStanding,
   refundsExceedCapture,
@@ -183,6 +183,40 @@ export async function refundsFitTheCharge(
     await runtime.payments.listCaptures(tx, paymentId),
     counted,
   );
+}
+
+/**
+ * Whether the provider reported a dispute that this payment does not show as `DISPUTED`, and that
+ * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
+ * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
+ */
+export async function isDisputeOnlyReported(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'state'>,
+): Promise<boolean> {
+  return (
+    payment.state !== 'DISPUTED' &&
+    (await runtime.providerEvents.hasReportedDispute(tx, payment.id))
+  );
+}
+
+/**
+ * The claim's check of every refund, under the payment's lock (G-COM-002-26): the payment is not
+ * disputed, and no dispute of it was reported. A report about a recorded charge locks the payment
+ * before it is recorded: it is seen here or comes after the claim. `false` means that nothing may be
+ * sent.
+ */
+export async function noDisputeOfRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (typeof intent?.refundId !== 'string') return true;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('noDisputeOfRefund: the intent names no payment');
+  return payment.state !== 'DISPUTED' && !(await isDisputeOnlyReported(runtime, tx, payment));
 }
 
 /**

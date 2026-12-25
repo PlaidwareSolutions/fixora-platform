@@ -945,3 +945,11 @@ No state, arrow, event, permission or table changes.
 - **A refund that ended and took nothing no longer counts** against what may still be refunded: its request is closed, no provider report is about it, the provider's own record never showed it paid (G-COM-005-13), and it was never sent, or its only attempt was answered as not taken. Staff may then ask for the same amount again. The audit row of the new refund names the ones left out. A declined refund still counts, and is sent again by `RetryDeclinedRefund`. This settles the refund that was not sent in G-COM-005-13.
 - **Asked again in the claim, just before the send, under the payment's lock.** This refund and every other one that was paid or may be paid must fit in the captured amount. If a report about an earlier refund arrived since staff asked, that refund counts again: the new one is closed as not sent (`PROVIDER_CALL_NOT_SENT`) and a person gets the item. When both would fit, the new one waits until a person has closed the item about the report.
 - **A report that such a refund was paid opens its own item** (`PROVIDER_ANSWER_CONFLICT`), also when the refund was not taken or never sent. Before, it was kept silently under the item that says nothing was paid.
+
+# Amendment 2026-12-25: no refund while the charge may be disputed (G-COM-002-26; sections 7 and 16)
+
+No state, arrow, event, permission or table changes.
+
+- **Asked again in the claim of every refund, just before the send, under the payment's lock.** Nothing is sent when the payment is `DISPUTED`, or when the provider reported a dispute of its charge that waits to be joined or for a person to close its item. The request is closed and a person gets `PROVIDER_CALL_NOT_SENT`, or keeps the `PROVIDER_NOT_APPLIED` it already had. This is the one exception to "a refund is always sent" above, which is about the job.
+- **`RefundPayment` and `RetryDeclinedRefund`** refuse with `DISPUTE_REPORTED` under the same rule. Before, a dispute the rules refused (every dispute of a partly refunded payment is one) did not refuse a refund.
+- **A dispute reported after the send** changes nothing here: the refund went out once, and a person gets both items.

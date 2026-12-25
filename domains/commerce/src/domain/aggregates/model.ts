@@ -983,11 +983,6 @@ export interface ProviderEventRepository {
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
   listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
   /**
-   * G-COM-005-2: whether such a report came before the capture and is not applied to the payment yet:
-   * the payment does not read `DISPUTED`, although the provider said it is.
-   */
-  hasUnjoinedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
-  /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
    */

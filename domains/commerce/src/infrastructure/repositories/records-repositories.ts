@@ -1293,23 +1293,6 @@ export function createProviderEventRepository(): ProviderEventRepository {
       );
     },
 
-    async hasUnjoinedDispute(tx: Transaction, paymentId) {
-      const operation = 'hasUnjoinedDispute';
-      assertTransaction(tx, operation);
-      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
-      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
-        `SELECT EXISTS (
-             SELECT 1 FROM ${DISPUTE_OF_CAPTURE}
-               ${DISPUTE_ITEM}
-              WHERE c.payment_id = $1 AND f.disposition = 'KEPT' AND e.payment_id IS NULL
-                AND (s.outcome IS NULL OR s.outcome = 'AWAITING_PERSON')
-                AND ${DISPUTE_NOT_DEALT_WITH}
-           ) AS found`,
-        [paymentId],
-      );
-      return rows[0]?.found === true;
-    },
-
     async recordSweepFailure(tx: Transaction, input) {
       const operation = 'recordSweepFailure';
       assertTransaction(tx, operation);
