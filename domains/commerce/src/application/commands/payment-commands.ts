@@ -34,6 +34,7 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { reasonText } from './reason-text.js';
+import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -246,6 +247,10 @@ export async function authorizePaymentCommand(
     );
     if (profile === undefined) throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    // the card entry is refused before this; a card entered earlier is refused here
+    if (await untakenHoldsNeedReview(runtime, tx, payment)) {
+      throw precondition('EARLIER_HOLDS_NEED_REVIEW');
+    }
     const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {

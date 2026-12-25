@@ -288,7 +288,11 @@ describe('FIX-HOME-004: the property commands append their events through the ou
       ]);
     });
     // every payload is a closed set of identifiers, statuses and keys: no value leaked
-    const text = JSON.stringify(stored.map((row) => row.payload_json));
+    // a random identifier can hold the same five digits by chance, so identifiers are taken out first
+    const text = JSON.stringify(stored.map((row) => row.payload_json)).replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+      '<id>',
+    );
     for (const needle of [
       'SN-FIXTURE',
       'Fixture Lane',

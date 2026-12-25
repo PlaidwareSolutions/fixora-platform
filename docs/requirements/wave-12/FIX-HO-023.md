@@ -33,6 +33,7 @@ Every dependency is DONE. A decision named after `Part 2:` or `live:` gates only
 
 ## Business Rules / Invariants
 
+- **Hard condition (review of FIX-DIAG-013, 2026-12-24):** the read is sent with `runCommand(..., { attempts: 1 })`. Each repeat is a second paid read. The person may press again. A test counts one request when the connection drops and when it times out.
 - Nothing is saved without the homeowner pressing save.
 - A saved value is the homeowner's statement (`USER_PROVIDED`, reported), never technician-confirmed.
 - Typing always works: refused camera, refused consent, no signal, "could not read" and "not available" all lead back to the same fields.

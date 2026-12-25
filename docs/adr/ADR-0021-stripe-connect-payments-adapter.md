@@ -206,6 +206,16 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - The adapter has **no method that submits, updates or closes a dispute**. Neither the port nor the adapter can send evidence. A source scan in Part 2 holds that the adapter calls no dispute-writing endpoint.
 - Who responds to a dispute, and whether any evidence may be sent, stays with counsel (OD-W6-13).
 
+## Amendment, 2026-12-24 (accepted for test money, not built): what Stripe's memory of a key and its lists may be used for
+
+**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); not built.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
+
+- **SC-4, with A or B.** Inside the window of that amendment (it ends an hour before 24 hours have passed since the first claim), a named person may repeat a payout that was not taken (A), or a customer-record or account call whose answer was lost (B), under the same key and with the same parameters. For A the key is a second guard: the failure already means, as far as the adapter can tell, that nothing was done. For B it is the main guard. "Key expiry alone is never the condition" for starting again stays true: after the window nothing is repeated. For the two calls of B, starting again needs Stripe's written confirmation; the 30-day event list is no longer enough for them, and stays as it is for every other call.
+- **SC-7, with B.** Two reads are added, for a person's use only: customers of one connected account, and connected accounts of the platform, both listed by creation time and compared with `metadata.fixora_operation_id`. Stripe's lists have no metadata filter, so Fixora reads every page of the time range; a list it could not read to the end counts as unclear. Finding none is still never proof.
+- **SC-8, one tightening with A.** Only a `429`, a connection that failed before the request was written, and a call Fixora cancelled before sending are `PROVIDER_UNAVAILABLE`. `EHOSTUNREACH` and `ENETUNREACH` count only when the failing step was the connect itself; otherwise they are unclear (pull request #787). A `409`, a `5xx` and a timeout stay unclear, and a payout with an unclear outcome is never repeated.
+
+**A correction to make with B's build.** SC-7 says that a new connected account carries "metadata of Fixora's organization id only". The adapter writes the operation id only, as SC-4 says for every object. B depends on what the adapter does; the sentence in SC-7 is corrected to match in that build.
+
 ## Consequences
 
 - FIX-COM-006 Part 2 builds SC-1 to SC-11 in test mode: the adapter package, the port changes of SC-3 with the fake and the shared port suite, the verifier, the configuration section, the receipt-marker activation, and the webhook operation in `contracts/api/openapi.yaml`.
@@ -241,3 +251,13 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - Configuration tests show a live key refused in Development and Staging.
 - A source scan shows the SDK imported only by the adapter, and no dispute-writing call.
 - A sandbox smoke run against Stripe test mode is gated on credentials that are absent by default. It skips with a stated reason, and it never passes silently.
+
+## Amendment 2026-12-24: only Stripe's own answer counts, and "not sent" is proven (SC-8; G-COM-002-2)
+
+Recorded under the delegated authority of the engineering lead. It makes SC-8 stricter and changes no other rule. It holds for **every** call the adapter makes, not only `authorize`.
+
+- **Stripe's own answer.** The statuses of SC-8 count only when the answer carries Stripe's request id (`req_...`) and one of Stripe's error types (`api_error`, `card_error`, `idempotency_error`, `invalid_request_error`). Without both, something between Fixora and Stripe may have answered after passing the request on, so the result is `PROVIDER_OUTCOME_UNKNOWN`. The request id is only checked; it is not logged or stored.
+- **One exception: a lock timeout.** A `429` with code `lock_timeout` and no request id is `PROVIDER_UNAVAILABLE`. Stripe writes that it does not process such a request, "which means they're not assigned a request ID" (<https://docs.stripe.com/rate-limits>, "Object lock timeouts", read 2026-12-24). So a missing request id alone does not show that something in between answered. Every other answer without one stays unclear.
+- **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
+- **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
+- **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.

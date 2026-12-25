@@ -319,6 +319,13 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** Binding any Production host is `CLOUDFLARE_ENVIRONMENT`; nothing is published.
 
+### G-DATA-002-1 A migration whose commit reply is lost is logged as rolled back (lead item; raised by the review of pull request #786)
+
+- **Question.** When the connection is lost after PostgreSQL received the `COMMIT` of a migration, `db:migrate` logs `database migration failed and was rolled back`, although the migration may have been applied (`platform/database/src/migrations/runner.ts`). Older than that pull request. A rerun is safe: it reads the ledger, and a migration and its ledger row commit together.
+- **Options.** (A) Report that case as an unknown outcome and say to run `db:migrate --plan` or rerun. (B) Leave the message and rely on the rerun.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** The command still exits 1 and the release stops; whoever runs it reads the ledger with `db:migrate --plan` before deciding anything.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.
