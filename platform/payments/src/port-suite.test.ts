@@ -26,7 +26,7 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
   const status = other ? 'SUCCEEDED' : (outcome as MoneyCallStatus);
   const shown = (amount: unknown) => ({
     status,
-    providerReference: 'ref_1',
+    providerReference: references[ACTED[method] ?? 'capture'],
     amount: status === 'SUCCEEDED' ? (other ? PORT_SUITE_OTHER_AMOUNT : amount) : null,
     occurredAt,
   });
@@ -76,12 +76,24 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
   }
 }
 
+/** Which object each money method acts on or reads. */
+const ACTED: Partial<Record<PortMethod, keyof typeof references>> = {
+  authorize: 'authorization',
+  adjustAuthorization: 'authorization',
+  capture: 'capture',
+  refund: 'refund',
+  getPaymentStatus: 'capture',
+  createPayout: 'payout',
+  getPayoutStatus: 'payout',
+};
+
 const references = {
   payee: 'acct_1',
   customer: 'cus_1',
   paymentMethod: 'pm_1',
   authorization: 'pi_1',
   capture: 'ch_1',
+  refund: 're_1',
   payout: 'po_1',
 };
 
@@ -210,6 +222,35 @@ describe('the suite finds what it is for', () => {
         'createPayout',
         'getPayoutStatus',
       ].map((method) => `${method}: OTHER_AMOUNT`),
+    );
+  });
+
+  test('an answer or a read that names another object', async () => {
+    const renamed = (port: object) =>
+      Object.fromEntries(
+        Object.entries(port).map(([name, method]) => [
+          name,
+          name in ACTED
+            ? async (...args: unknown[]) => {
+                const said = await (method as (...a: unknown[]) => Promise<unknown>)(...args);
+                return said !== null && typeof said === 'object' && 'providerReference' in said
+                  ? { ...said, providerReference: 'another_1' }
+                  : said;
+              }
+            : (method as unknown),
+        ]),
+      );
+    const failed = await failing((ports) => ({
+      ...ports,
+      gateway: renamed(ports.gateway) as unknown as PortUnderTest['gateway'],
+      payouts: renamed(ports.payouts) as unknown as PortUnderTest['payouts'],
+    }));
+    expect([...failed].sort()).toEqual(
+      Object.keys(ACTED)
+        .flatMap((method) =>
+          ['SUCCEEDED', 'PENDING', 'DECLINED', 'OTHER_AMOUNT'].map((one) => `${method}: ${one}`),
+        )
+        .sort(),
     );
   });
 
