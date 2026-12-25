@@ -165,6 +165,7 @@ const ok = (data: unknown, status = 200): ApiAnswer => ({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FIELDS: Readonly<Record<string, readonly string[]>> = {
   capture: ['expected_version', 'reason'],
+  'capture-retry': ['expected_version', 'reason'],
   refund: ['amount', 'expected_version', 'reason'],
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
@@ -175,6 +176,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
+  ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
   ['payment-reconcile', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconcile$/],
   [
@@ -200,6 +202,8 @@ export class PaymentStub {
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   ineligible: string[] = [];
+  /** The server refuses to charge again, for this precondition. */
+  captureRetryRefused: string | undefined;
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
@@ -414,6 +418,32 @@ export class PaymentStub {
                 },
               }
             : {}),
+        }),
+      ];
+      return this.waiting({ payment });
+    }
+    if (name === 'capture-retry') {
+      if (payment.state !== 'CAPTURE_PENDING') {
+        return err(409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
+      }
+      const proven = payment.intents
+        .filter((i) => i.command === 'CapturePayment')
+        .every((i) => i.resolution === 'RECONCILIATION' && i.provider_answer.status === 'DECLINED');
+      const precondition = this.captureRetryRefused ?? (proven ? undefined : 'DECLINE_NOT_PROVEN');
+      if (precondition !== undefined) {
+        return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+      }
+      payment.version += 1;
+      payment.reconciliation_items = payment.reconciliation_items.map((i) =>
+        i.status === 'OPEN'
+          ? { ...i, status: 'RESOLVED' as const, resolved_by_user_id: ME_ID, resolved_at: AT }
+          : i,
+      );
+      payment.intents = [
+        ...payment.intents,
+        stubIntent(this.counter, {
+          amount: payment.authorizations.at(-1)?.amount ?? usd(0),
+          asked_at: '2026-12-21T12:00:00.000Z',
         }),
       ];
       return this.waiting({ payment });

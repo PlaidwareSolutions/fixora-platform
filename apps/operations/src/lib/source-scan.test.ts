@@ -209,7 +209,7 @@ describe('source scans', () => {
     const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
       (operation) => `lib/incidents/incident-api.ts:${operation}`,
     );
-    // FIX-OPSW-008: three reads and eight commands of Commerce, one literal call each (the retired
+    // FIX-OPSW-008: three reads and nine commands of Commerce, one literal call each (the retired
     // `capturePayment` is not among them)
     const payments = [
       'capturePaymentV2',
@@ -222,6 +222,7 @@ describe('source scans', () => {
       'refundPayment',
       'releasePayout',
       'resolveReconciliationItem',
+      'retryDeclinedCapture',
       'retryFailedPayout',
     ].map((operation) => `lib/payments/payment-api.ts:${operation}`);
     expect(calls).toEqual(

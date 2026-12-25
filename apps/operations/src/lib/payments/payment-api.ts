@@ -106,6 +106,19 @@ export function capturePayment(
   );
 }
 
+/** Asks to charge the same card again after a charge the provider did not make; no amount is sent. */
+export function retryDeclinedCapture(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:charge-again`, body, (intent) =>
+    deps.api.call('retryDeclinedCapture', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
 /** Asks the provider what happened to one request (`READ`), or confirms its shown answer. */
 export function reconcilePayment(
   deps: PaymentDeps,
