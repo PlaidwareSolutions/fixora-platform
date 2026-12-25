@@ -972,6 +972,39 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // G-COM-002-11 (a): another setup address for a company that has its account. Each request asks
+      // the provider anew, so there is no idempotency record to answer the address again from
+      method: 'POST',
+      path: '/manage/payees/:organizationId/onboarding-address',
+      operationId: 'renewPayeeOnboardingAddress',
+      permission: PAYEE_ONBOARD,
+      audience: 'staff',
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYEE_NOT_FOUND'),
+        error('COMMERCE_PAYEE_NOT_ONBOARDED'),
+        error('COMMERCE_PAYEE_ONBOARDING_HELD'),
+        error('COMMERCE_PAYEE_SETUP_FINISHED'),
+        error('COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['reason']);
+        return created(
+          await payeeOnboarding.renewAddress({
+            actor: actingUser(request),
+            payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
+            reason: body.reason,
+            cancellation: request.signal,
+          }),
+        );
+      },
+    }),
+    route({
       // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call; nothing
       // is sent and no state is set by hand
       method: 'POST',

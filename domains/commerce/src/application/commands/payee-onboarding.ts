@@ -136,6 +136,21 @@ async function requireContractor(
 }
 
 /**
+ * A contractor company, and a staff member who does not belong to it: whoever has the setup address
+ * enters the bank account, so the rule is the one of a payout.
+ */
+export async function requireOutsider(
+  runtime: PayeeOnboardingRuntime,
+  actor: UserActor,
+  payeeOrganizationId: string,
+): Promise<void> {
+  await requireContractor(runtime, payeeOrganizationId);
+  if ((await organizationsOf(runtime, actor.userId)).includes(payeeOrganizationId)) {
+    throw notParticipant();
+  }
+}
+
+/**
  * The open ask of the company at this provider, recorded now if none is open, committed before any
  * call (ADR-0019 PC-4). A company whose reference is recorded is refused before anything is written.
  */
@@ -303,11 +318,7 @@ export async function startPayeeOnboardingCommand(
   return observed(runtime, NAME, undefined, async () => {
     const providers = requireProviders(runtime);
     const database: Database = requireDatabase(runtime);
-    await requireContractor(runtime, payeeOrganizationId);
-    // whoever has the address enters the bank account: never a member of the company, as for a payout
-    if ((await organizationsOf(runtime, actor.userId)).includes(payeeOrganizationId)) {
-      throw notParticipant();
-    }
+    await requireOutsider(runtime, actor, payeeOrganizationId);
     const ask = (): Promise<PayeeOnboardingIntent> =>
       database.transaction((tx) =>
         openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),
