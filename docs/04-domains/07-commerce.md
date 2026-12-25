@@ -702,7 +702,9 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 
 **Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 16. It changes "no command moves it" in the amendments above for the cases below only.
 
-1. **`StartPayoutAgain` (Mutation).** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
+- **Section 7, Command contract.** `StartPayoutAgain` (Mutation): as points 1 to 9 say.
+
+1. **What it does.** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
 2. **A new request** is recorded under a new operation id before any call. The provider therefore cannot recognise a repeat, so the conditions below replace that protection.
 3. **Conditions.** The last request is closed without having moved the payout. Every request of the payout is one of these:
    - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a send never claims a closed request;
