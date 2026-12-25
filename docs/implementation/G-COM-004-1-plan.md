@@ -51,7 +51,7 @@ Step 2 has two migrations, not one. The coordinator accepted the second before i
 - **`0151_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
 - **`0152_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
 
-Both only widen: longer lists and one nullable column. The numbers follow `main` at the time of the build. Pull request #770 also uses 0151 and merges first, so these two become 0152 and 0153 then.
+Both only widen: longer lists and one nullable column. The numbers follow `main` at the time of the build. Pull requests #770 (0151) and G-COM-005-9 (0152 then) merge first, so these two become 0153 and 0154 just before their merge.
 
 ### Step 2 as built
 
