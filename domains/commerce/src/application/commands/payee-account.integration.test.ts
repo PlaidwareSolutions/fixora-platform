@@ -7,6 +7,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type MarketplacePayoutProvider,
+  readPaymentCall,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
@@ -202,12 +203,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       .filter((row) => row.resource_id === company)
       .map((row) => row.action);
   const callOf = async (operationId: string) =>
-    (
-      await rows<{ state: string }>(
-        'SELECT state FROM platform.payment_provider_calls WHERE operation_id = $1',
-        [operationId],
-      )
-    )[0]?.state;
+    (await inTx((tx) => readPaymentCall(tx, operationId)))?.status;
   /** An account that Fixora holds although no provider call is recorded for it. */
   const storeWithoutCall = (company: string, reference: string) =>
     rows(
