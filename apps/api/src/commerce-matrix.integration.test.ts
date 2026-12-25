@@ -727,8 +727,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (29 routes x 16 actor ki
         action: 'READ',
         reason: 'the authorization answer was lost',
       }),
-      // a READ asks the provider's record after the commit; the payee check guards CONFIRM
-      allow: { who: STAFF_POWER, status: 202 },
+      // a READ asks the provider's record after the commit; as a confirmation, never by a member of
+      // the payee company (G-COM-005-13): staffPayeeMember is denied
+      allow: { who: ['staff'], status: 202 },
     },
     {
       // G-COM-005-9: one more read of a capture whose amount differs; this payment has none

@@ -247,6 +247,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       operation: 'adjustAuthorization',
       input: { ...ask, authorizationReference: ref },
     }),
+    releaseAuthorization: (ask) => ({
+      operation: 'releaseAuthorization',
+      input: { ...ask, authorizationReference: ref },
+    }),
     capture: (ask) => ({
       operation: 'capture',
       input: { ...ask, authorizationReference: ref, platformFee: USD(0n) },
@@ -282,7 +286,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
 
       // the provider states another amount: both are kept, and the fact carries the ask
       const differs = randomUUID();
-      script.script(answer('ref_2', 9_900n));
+      // the reference asked with: a release accepts news of its own hold only
+      script.script(answer(ref, 9_900n));
       const result = await run(fake, requestOf({ operationId: differs, amount: USD(12_550n) }));
       expect(await amounts(differs)).toEqual([
         { role: 'ANSWERED', amount_minor: '9900', currency: 'USD' },
@@ -806,6 +811,289 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     expect(back?.status === 'SUCCEEDED' ? back.fact : undefined).toMatchObject({
       origin: { kind: 'PROVIDER_EVENT', source: 'payments.scripted', eventId: 'evt_r' },
       needsConfirmation: true,
+    });
+  });
+
+  describe('ADR-0023: the release of a hold', () => {
+    const HOLD = 'acct_1/pi_rel';
+    const release = (
+      operationId: string = randomUUID(),
+      authorizationReference = HOLD,
+    ): PaymentCallRequest => ({
+      operation: 'releaseAuthorization',
+      input: { operationId, authorizationReference, amount: USD(30_000n) },
+    });
+    const ended = (extra: Record<string, unknown> = {}) =>
+      succeed({
+        status: 'SUCCEEDED',
+        providerReference: HOLD,
+        amount: USD(30_000n),
+        occurredAt: PROVIDER_TIME,
+        ...extra,
+      });
+    const report = (operationId: string | null, providerReference: string | null = HOLD) =>
+      paymentWebhookData({
+        subject: 'AUTHORIZATION_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference,
+        amount: USD(30_000n),
+        occurredAt: PROVIDER_TIME,
+        operationId,
+      });
+    const recorded = (operationId: string) =>
+      db().transaction((tx) => readPaymentCall(tx, operationId));
+
+    test('sent once; whether the hold had already ended is kept, so a replay after a crash says it', async () => {
+      for (const holdAlreadyEnded of [false, true]) {
+        const fake = createScriptedPaymentProvider();
+        fake.scripts.releaseAuthorization.script(ended({ holdAlreadyEnded }));
+        const call = release();
+        const first = await run(fake, call);
+        expect(first).toMatchObject({ status: 'SUCCEEDED', holdAlreadyEnded });
+        expect(first.status === 'SUCCEEDED' ? first.fact : null).toMatchObject({
+          subject: 'AUTHORIZATION_RELEASE',
+          outcome: 'CONFIRMED',
+          amount: USD(30_000n),
+          ask: { kind: 'RECORDED', amount: USD(30_000n) },
+          needsConfirmation: false,
+        });
+        // asked again under the same operation id: answered from the record, nothing sent
+        expect(await run(fake, call)).toMatchObject({ holdAlreadyEnded, answer: null });
+        expect(await recorded(call.input.operationId)).toMatchObject({ holdAlreadyEnded });
+        expect(fake.sentOperationIds('releaseAuthorization')).toEqual([call.input.operationId]);
+      }
+    });
+
+    test('two askers at once send it once; a request the provider never took is sent again', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+        ended(),
+      );
+      const call = release();
+      expect(await run(fake, call)).toMatchObject({ status: 'NOT_APPLIED', retryable: true });
+      const outcomes = await Promise.all([
+        callPaymentProvider(db(), fake.providers, call, CONTEXT),
+        callPaymentProvider(db(), fake.providers, call, CONTEXT),
+      ]);
+      expect(outcomes.some((o) => o.kind === 'RESULT' && !o.replayed)).toBe(true);
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(2);
+      expect(await recorded(call.input.operationId)).toMatchObject({
+        status: 'SUCCEEDED',
+        holdAlreadyEnded: false,
+      });
+    });
+
+    test('an unclear release is settled by a read of its hold, which keeps an expired hold apart', async () => {
+      for (const [said, kept] of [
+        [{ holdAlreadyEnded: true }, true],
+        [{}, null],
+      ] as const) {
+        const fake = createScriptedPaymentProvider();
+        fake.scripts.releaseAuthorization.script(
+          scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+        );
+        const call = release();
+        expect((await run(fake, call)).status).toBe('UNKNOWN');
+        fake.scripts.getPaymentStatus.script(
+          succeed({ found: false }),
+          succeed({
+            found: true,
+            subject: 'AUTHORIZATION_RELEASE',
+            status: 'SUCCEEDED',
+            providerReference: HOLD,
+            amount: USD(30_000n),
+            occurredAt: PROVIDER_TIME,
+            ...said,
+          }),
+        );
+        const scope = { accountReference: 'acct_1', paymentReference: HOLD };
+        const resolve = () =>
+          resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT, scope);
+        // still held: no proof either way
+        expect((await resolve()).kind).toBe('UNRESOLVED');
+        expect(await resolve()).toMatchObject({
+          kind: 'RESOLVED',
+          result: {
+            status: 'SUCCEEDED',
+            holdAlreadyEnded: kept,
+            fact: { needsConfirmation: true },
+          },
+        });
+        expect(fake.sentInputs('getPaymentStatus')[0]).toMatchObject({
+          subject: 'AUTHORIZATION_RELEASE',
+          operationId: call.input.operationId,
+          ...scope,
+        });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      }
+    });
+
+    test('a release whose answer was lost is never sent again, also when a repeat is asked for (G-COM-002-9)', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+        ended(),
+      );
+      const call = release();
+      const again = () =>
+        callPaymentProvider(db(), fake.providers, call, CONTEXT, { repeatUnclear: true });
+      expect((await run(fake, call)).status).toBe('UNKNOWN');
+      expect(await again()).toMatchObject({ kind: 'RECONCILE', result: { status: 'UNKNOWN' } });
+      // the hold ended with another amount than the recorded one: a person looks, and still no send
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'AUTHORIZATION_RELEASE',
+          status: 'SUCCEEDED',
+          providerReference: HOLD,
+          amount: USD(29_999n),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      const { operationId } = call.input;
+      expect(
+        await resolvePaymentCall(db(), fake.providers, operationId, CONTEXT, {
+          accountReference: 'acct_1',
+          paymentReference: HOLD,
+        }),
+      ).toEqual({ kind: 'UNRESOLVED' });
+      expect(await again()).toMatchObject({ kind: 'RECONCILE' });
+
+      // the process stopped after the claim: it may have been sent, so the lapsed claim is not taken up
+      const stopped = release();
+      expect((await claimInTx(fake, stopped)).kind).toBe('DISPATCH');
+      await lapse(stopped.input.operationId);
+      expect(
+        await callPaymentProvider(db(), fake.providers, stopped, CONTEXT, { repeatUnclear: true }),
+      ).toMatchObject({ kind: 'RECONCILE' });
+      expect(fake.sentOperationIds('releaseAuthorization')).toEqual([operationId]);
+    });
+
+    test('its own webhook settles a lost answer as this call; a report with no key never joins it', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+      );
+      // a hold no other test names: then exactly one record holds its reference
+      const hold = 'acct_1/pi_rel_only';
+      const call = release(randomUUID(), hold);
+      await run(fake, call);
+      // the hold expired by itself: the same reference, no key of Fixora's
+      const lapsed = await receive('evt_rel_lapsed', report(null, hold));
+      expect(lapsed).toMatchObject({ fact: { ask: { kind: 'HELD' } }, settled: 'NONE' });
+      expect(await recorded(call.input.operationId)).toMatchObject({ status: 'UNKNOWN' });
+      const own = await receive('evt_rel_own', report(call.input.operationId, hold));
+      expect(own).toMatchObject({
+        fact: { ask: { kind: 'RECORDED', joinedBy: 'OPERATION_ID' }, needsConfirmation: true },
+        settled: 'SETTLED',
+      });
+      expect(await recorded(call.input.operationId)).toMatchObject({
+        status: 'SUCCEEDED',
+        holdAlreadyEnded: false,
+      });
+      // the record names the hold now, and the reference alone still says nothing about which call
+      expect(await receive('evt_rel_no_key', report(null, hold))).toMatchObject({
+        fact: { ask: { kind: 'HELD' } },
+        settled: 'NONE',
+      });
+    });
+
+    test('news of another hold of the same amount settles nothing: a read, a report, the answer itself', async () => {
+      const other = 'acct_1/pi_other_hold';
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+      );
+      const call = release();
+      const { operationId } = call.input;
+      await run(fake, call);
+      const read = (providerReference: string, status: 'SUCCEEDED' | 'DECLINED') => {
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'AUTHORIZATION_RELEASE',
+            status,
+            providerReference,
+            amount: status === 'SUCCEEDED' ? USD(30_000n) : null,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        return resolvePaymentCall(db(), fake.providers, operationId, CONTEXT, {
+          accountReference: 'acct_1',
+          paymentReference: providerReference,
+        });
+      };
+      // neither "that hold ended" nor "that hold was charged" says anything about this one
+      expect(await read(other, 'SUCCEEDED')).toEqual({ kind: 'UNRESOLVED' });
+      expect(await read(other, 'DECLINED')).toEqual({ kind: 'UNRESOLVED' });
+      // this release's own key, naming the other hold or none: kept as held, so it reaches a person
+      for (const [eventId, named] of [
+        ['evt_rel_other', other],
+        ['evt_rel_no_hold', null],
+      ] as const) {
+        expect(await receive(eventId, report(operationId, named))).toMatchObject({
+          fact: { ask: { kind: 'HELD' } },
+          settled: 'NONE',
+        });
+      }
+      expect(await recorded(operationId)).toMatchObject({ status: 'UNKNOWN' });
+      // its own hold still settles it
+      expect(await read(HOLD, 'SUCCEEDED')).toMatchObject({
+        kind: 'RESOLVED',
+        result: { status: 'SUCCEEDED', providerReference: HOLD },
+      });
+
+      for (const status of ['SUCCEEDED', 'DECLINED'] as const) {
+        fake.scripts.releaseAuthorization.script(ended({ status, providerReference: other }));
+        expect(await run(fake, release())).toMatchObject({
+          status: 'UNKNOWN',
+          code: 'PROVIDER_INVALID_RESPONSE',
+        });
+      }
+    });
+
+    test('its webhook before its answer settles the same call; the answer then agrees', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(ended());
+      const call = release();
+      const claimed = await claimInTx(fake, call);
+      if (claimed.kind !== 'DISPATCH') throw new Error('expected DISPATCH');
+      const early = await receive('evt_rel_early', report(call.input.operationId));
+      expect(early).toMatchObject({ fact: { needsConfirmation: false }, settled: 'SETTLED' });
+      const dispatched = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
+      const completed = await db().transaction((tx) => completeWithConflict(tx, dispatched));
+      expect(completed).toMatchObject({
+        applied: false,
+        conflict: false,
+        result: { status: 'SUCCEEDED', holdAlreadyEnded: false },
+      });
+    });
+
+    test('a hold already charged is a decline; the database keeps the mark on a succeeded release only', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        succeed({
+          status: 'DECLINED',
+          providerReference: HOLD,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      fake.scripts.capture.script(answer('ch_rel', 100n));
+      const declined = release();
+      expect((await run(fake, declined)).status).toBe('DECLINED');
+      const charged = capture(USD(100n));
+      const other = await run(fake, charged);
+      expect(other).not.toHaveProperty('holdAlreadyEnded');
+      for (const id of [declined.input.operationId, charged.input.operationId]) {
+        await expect(
+          adm().rows(
+            'UPDATE platform.payment_provider_calls SET hold_already_ended = true WHERE operation_id = $1',
+            [id],
+          ),
+        ).rejects.toBeDefined();
+      }
     });
   });
 
