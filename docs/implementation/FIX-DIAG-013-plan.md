@@ -166,3 +166,10 @@ Run on 2026-12-25 on one machine, on part 1's head. The provider was scripted at
 - 27 rules broken by hand, one at a time, each now failing a named check. Three were missed at first and got a stronger check: the time limit not passed to the call, a limit missing from the Railway rule, and a moved line in the release-gate register (found by the register's own check, not by its tests).
 - `REDIS_URL` on `fixora-api` is still a finding while label reading is off.
 - Not proven: that the provider accepts the request as sent, how long a real read takes, and how well it reads a real label.
+
+Run again on 2026-12-25 before the last review, on part 1's last head, in a local tree with #823's branch joined for migration 0155 (section 9):
+
+- All passed: every unit suite of the repository (`fixora-api` 1,817, Diagnosis & AI 511); on PostgreSQL and Redis `platform/database` 89, retention 11, Diagnosis & AI 239, the AI worker 78 (18 skipped: they need FFmpeg) and the worker 189; and lint, types, architecture, workspace tests, format, contracts, events, secrets, conflicts and the migration check.
+- The whole `fixora-api` suite on PostgreSQL and Redis: 2,004 passed and 1 failed, step 11 of the FIX-VS-007 test, where two events came in the other order. It is a known timing fault, corrected on `main` by #881. That file run again by itself passes, with and without the correction.
+- One finding, fixed: part 2 had added its price list to the exemptions from the money rules, which the rules' own test refuses. The list breaks no rule, so the exemption is gone and the rules are as on `main`.
+- Six rules added after the first review of #873 were broken by hand, and each fails a named test: the longest side, a missing limit for it, its composed value, the largest photo, the unread body of a refused call, and the effort as part of the checksum.
