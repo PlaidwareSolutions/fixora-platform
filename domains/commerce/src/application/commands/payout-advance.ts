@@ -10,8 +10,10 @@ import {
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
   callPaymentProvider,
+  markAnswerCompared,
   readPaymentCall,
   readSilentPayout,
+  readUncomparedAnswer,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -38,6 +40,7 @@ import {
   isWithheld,
   isWriteConflict,
 } from './advance.js';
+import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import {
   type PayoutRuntime,
   earlierAnswerInConflict,
@@ -225,7 +228,25 @@ async function answerOnResolvedRelease(
   outcome: CallOutcome,
   actor: CommerceEventActor,
 ): Promise<void> {
-  if (outcome.kind !== 'RESULT') return;
+  // G-COM-002-13: marked with what is done about it, and never compared twice
+  if (
+    outcome.kind === 'RESULT' &&
+    (await markAnswerCompared(tx, intent.operationId, outcome)) === 'SEEN'
+  ) {
+    return;
+  }
+  await compareOnResolvedRelease(runtime, tx, intent, outcome, actor);
+}
+
+/** The comparison itself; the caller holds the release's lock and has marked the answer. True when an item tells a person. */
+export async function compareOnResolvedRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  actor: CommerceEventActor,
+): Promise<boolean> {
+  if (outcome.kind !== 'RESULT') return false;
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout advance: the intent names no payout');
   const release = { intent, payout };
@@ -233,19 +254,20 @@ async function answerOnResolvedRelease(
     outcome.conflict ||
     (intent.resolution === 'APPLIED' &&
       (await answerDisagrees(runtime, tx, release, outcome.result)));
-  if (!disagrees) return;
+  if (!disagrees) return false;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   // one item, whoever compared first (the caller holds the release's lock)
   const open = await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
-  if (open !== undefined) return;
+  if (open !== undefined) return true;
   await openItemForRelease(runtime, tx, release, kind, {
     actor,
     fact: 'fact' in outcome.result ? outcome.result.fact : null,
   });
+  return true;
 }
 
 /** Whether the call's own answer disagrees with what an applied release recorded. */
-async function answerDisagrees(
+export async function answerDisagrees(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: { readonly intent: PayoutReleaseIntent; readonly payout: Payout },
@@ -324,7 +346,7 @@ async function notTakenNow(
   return Object.freeze({ ...outcome, result: now });
 }
 
-async function applyPayoutOutcome(
+export async function applyPayoutOutcome(
   runtime: PayoutRuntime,
   tx: Transaction,
   operationId: string,
@@ -345,6 +367,8 @@ async function applyPayoutOutcome(
     await answerOnResolvedRelease(runtime, tx, intent, outcome, actor);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
+  // G-COM-002-13: marked in the transaction that applies the answer or hands it to a person
+  if (outcome.kind === 'RESULT') await markAnswerCompared(tx, operationId, outcome);
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout advance: the intent names no payout');
   const item = (kind: ReconciliationKind, resolve: boolean, fact?: PaymentProviderFact | null) =>
@@ -457,6 +481,13 @@ const UNANSWERED: ReadonlySet<EligibilityReason> = new Set([
   'RISK_HOLD_UNKNOWN',
 ]);
 
+/** The request about to be sent, as the check of the earlier ones reads it. */
+const askedFor = (intent: PayoutReleaseIntent) => ({
+  payoutId: intent.payoutId,
+  userId: intent.askedByUserId,
+  except: intent.operationId,
+});
+
 /**
  * PR #579 HIGH review, finding 1 (ADR-0019 PC-5a, PC-9; as the payment advance's chargeability
  * check): immediately before a call is SENT (none recorded yet, or a re-send of one the provider did
@@ -503,12 +534,20 @@ async function withholdIfNotEligible(
       if (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId)) {
         return 'NOT_ELIGIBLE';
       }
-      if (intent.repeat !== null && (await repeatRefusal(runtime, tx, intent, payout)) !== null) {
+      const { repeat } = intent;
+      if (
+        repeat !== null &&
+        (await repeatRefusal(runtime, tx, intent, payout, repeat.askedByUserId)) !== null
+      ) {
         return 'NOT_ELIGIBLE';
       }
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
+      // G-COM-002-19: nor may an earlier request still turn out to have paid
+      if ((await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined) {
+        return 'NOT_ELIGIBLE';
+      }
       // 4. G-COM-004-3: only reads that gave no answer are left
       return eligible ? 'ELIGIBLE' : 'UNKNOWN';
     });
@@ -638,10 +677,17 @@ async function advanceInContext(
           if (
             payout === undefined ||
             !(await isRepeatsOwnAttempt(tx, intent.repeat, operationId)) ||
-            (await repeatRefusal(runtime, tx, intent, payout)) !== null
+            (await repeatRefusal(runtime, tx, intent, payout, intent.repeat.askedByUserId)) !== null
           ) {
             throw new SendWithheld();
           }
+        }
+        // G-COM-002-19: the same for a request that may still turn out to have paid
+        if (
+          intent !== undefined &&
+          (await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined
+        ) {
+          throw new SendWithheld();
         }
       },
     }).catch(answerWithheld);
@@ -760,11 +806,12 @@ async function readUnknownRelease(
     return recorded;
   }
   if (resolved.kind !== 'RESOLVED' && resolved.kind !== 'NOT_OPEN') return recorded;
+  const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
   return Object.freeze({
     kind: 'RESULT',
     result: resolved.result,
     replayed: true,
-    conflict: false,
+    conflict: saved?.conflict === true,
   });
 }
 

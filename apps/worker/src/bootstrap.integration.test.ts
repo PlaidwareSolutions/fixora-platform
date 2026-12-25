@@ -28,6 +28,8 @@ import {
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
+import { createQueueConnection } from '@fixora/platform-queues';
+import { createTestQueueHarness } from '@fixora/platform-queues/testing';
 import { NOOP_TELEMETRY } from '@fixora/platform-observability';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
@@ -40,6 +42,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { RETENTION_BINDINGS, startWorker } from './bootstrap.js';
+import { FINISHED_JOB_CLEANUP_JOB_NAME } from './finished-jobs.js';
 
 /**
  * The worker smoke test (FIX-EVT-003, decision D7): the real bootstrap against the PostgreSQL named by
@@ -460,6 +463,8 @@ describe('fixora-worker bootstrap against real services', () => {
           // FIX-EVT-003B: the redispatch sweep; G-PLAT-EVT-REDELIVER-1 D-4: the operator's redelivery
           'event-redispatch',
           'event-redelivery',
+          // G-PROD-005-1: finished jobs leave every queue within 30 days
+          'finished-job-cleanup',
           // FIX-INT-004 section 6: the two Intelligence jobs (the erasure pass is not scheduled)
           'intelligence-compute-metrics',
           'intelligence-rebuild-analytics-projection',
@@ -489,6 +494,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker', // FIX-ID-004 D13
         'supply-aggregate-operation', // FIX-SUP-004 D-12
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
+        'webhook-receipt-marker', // G-COM-006-2
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
         'commerce-aggregate-operation', // FIX-COM-004 Part 4
@@ -497,7 +503,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'growth-aggregate-operation', // FIX-GROW-004 D-14
       ],
       deferred_classes: [
-        'webhook-receipt-marker',
+        'other-webhook-receipt-marker',
         'diagnosis-raw-media',
         // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class active since FIX-SVC-004)
         'service-work-order',
@@ -552,7 +558,7 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
-        // G-COM-005-9 (migration 0152)
+        // G-COM-005-9 (migration 0153)
         'commerce-payout-release-repeat',
         // G-COM-002-1 (migration 0127)
         'commerce-customer-reference-intent',
@@ -591,6 +597,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-provider-call',
         'payment-provider-call-amount',
         'payment-payout-read', // G-COM-002-10
+        'payment-call-answer', // G-COM-002-13
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
@@ -729,7 +736,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 12, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
+      batches: 13, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; G-COM-006-2: + webhook-receipt-marker; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -738,6 +745,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker',
         'supply-aggregate-operation',
         'fulfillment-aggregate-operation',
+        'webhook-receipt-marker', // G-COM-006-2
         'identity-privacy-export',
         'service-aggregate-operation',
         'commerce-aggregate-operation',
@@ -1231,6 +1239,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'consumer-dedupe-marker',
           'supply-aggregate-operation',
           'fulfillment-aggregate-operation',
+          'webhook-receipt-marker', // G-COM-006-2
           'identity-privacy-export',
           'service-aggregate-operation',
           'commerce-aggregate-operation',
@@ -1259,6 +1268,72 @@ describe('fixora-worker bootstrap against real services', () => {
       messages.indexOf('fixora-worker stopped'),
     );
     expect(messages.at(-1)).toBe('fixora-worker stopped');
+  });
+
+  test('G-PROD-005-1: a started worker removes an old finished job from a queue nobody works on, and keeps a recent one', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    await admin.rows('DELETE FROM platform.scheduled_jobs');
+    const memory = createMemorySink();
+    const logger = createLogger({
+      identity: {
+        service_name: 'fixora-worker',
+        service_version: 'test',
+        environment: 'development',
+      },
+      sink: memory,
+    });
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(required('REDIS_URL')) },
+      logger,
+    });
+    const harness = createTestQueueHarness({
+      connection,
+      environment: 'development',
+      logger,
+      run: `gprod0051-${randomUUID().slice(0, 8)}`,
+    });
+    try {
+      // `notifications` has no worker in this deployable: no job ever finishes on it
+      const queue = harness.createQueue('notifications', {
+        connection: connection.client,
+        prefix: harness.prefix,
+      });
+      const finishedDaysAgo = async (id: string, days: number): Promise<void> => {
+        await queue.add('event.dispatch', { actor_id: 'a-person' }, { jobId: id });
+        await (await harness.takeNext('notifications'))?.complete();
+        const at = Date.now() - days * 86_400_000;
+        await connection.client.hset(`${harness.prefix}:notifications:${id}`, 'finishedOn', at);
+        await connection.client.zadd(`${harness.prefix}:notifications:completed`, at, id);
+      };
+      await finishedDaysAgo('old', 30);
+      await finishedDaysAgo('recent', 28);
+      await queue.close();
+      const controller = new AbortController();
+      await startWorker({
+        source: SOURCE(),
+        signal: controller.signal,
+        sink: {
+          write(record) {
+            memory.write(record);
+            if (
+              record.message === 'scheduled job finished' &&
+              record.job === FINISHED_JOB_CLEANUP_JOB_NAME
+            ) {
+              controller.abort();
+            }
+          },
+        },
+        consumerQueuePrefix: harness.prefix,
+      });
+      const [state] = await admin.rows<RunStateRow>(RUN_STATE_SQL, [FINISHED_JOB_CLEANUP_JOB_NAME]);
+      expect(state).toMatchObject({ last_outcome: 'succeeded', last_summary: { removed: 1 } });
+      const keys = await harness.remainingKeys();
+      expect(keys).not.toContain(`${harness.prefix}:notifications:old`);
+      expect(keys).toContain(`${harness.prefix}:notifications:recent`);
+    } finally {
+      await harness.close();
+      await connection.close();
+    }
   });
 
   test('violation (FIX-DEP-007 D4): with no ledger the gate holds the start, and the stop signal ends it with DATABASE_MIGRATION_PENDING', async () => {

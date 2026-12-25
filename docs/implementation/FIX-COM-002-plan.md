@@ -107,14 +107,14 @@ All Commerce tests are under `domains/commerce/src/application/`; API tests unde
 
 | Criterion | Test |
 | --- | --- |
-| Idempotent: a replay returns the prior result and calls the provider at most once | `commands.integration.test.ts` ("idempotency": the advance twice, one provider call; the same operation id twice); `commerce-routes.integration.test.ts` (the same `Idempotency-Key` twice: one `202`, replayed, one provider call) |
+| Idempotent: a replay returns the prior result and calls the provider at most once | `commands.integration.test.ts` ("idempotency": the advance twice, one provider call; the same operation id twice); `commerce-routes.integration.test.ts` (the same `Idempotency-Key` twice: one `202`, replayed, one provider call; for the authorization, and for capture, refund, payout release and retry, while the provider's answer is out and after it) |
 | A provider timeout leaves the payment pending with an item; a later read settles it | `reconcile.integration.test.ts` (`PROVIDER_OUTCOME_UNKNOWN`: `AUTHORIZATION_PENDING`, one item; `READ` settles the call; `CONFIRM` by staff moves to `AUTHORIZED`; the payer, a job and a payee member refused as confirmer) |
 | A client amount is ignored or refused; the authorized amount equals the approved amount | `commerce-routes.integration.test.ts` (an `amount` field refused `400`); `commands.integration.test.ts` (the ask is the approved price; no price, no confirmed scope, a pending change and an unknown work order refused) |
 | Capture, refund (and release, Part 2) refused with no active policy | `commands.integration.test.ts` ("policy": no version, nothing written, no provider call); `commerce-routes.integration.test.ts` (capture through the real Trust & Risk: no version) |
 | A non-payer, another organization's administrator and a technician are refused with the non-participant answer | `commerce-routes.integration.test.ts` ("matrix": body equal to the Authorizer's deny) |
 | No route accepts or returns card data | `commerce-routes.test.ts` (the contract schemas of every Commerce operation hold no card, security code, bank or token field; bodies closed) |
 | Hand-off FIX-COM-003: actor before rule; root then children in one transaction; save then children; `reconciliation_required` opens an item; `ALREADY_APPLIED` writes nothing; conflicts re-read or open an item; Fixora's clock; one live payment | `commands.integration.test.ts` and `concurrency.integration.test.ts` |
-| Hand-off FIX-SVC-006: the port, `approvedPrice` as returned, the four refusals, never inside a Commerce transaction, the payer's first-price authorization bound to its scope version | `commands.integration.test.ts`; `sources.test.ts` (no facade call inside `database.transaction` or a command's `tx`) |
+| Hand-off FIX-SVC-006: the port, `approvedPrice` as returned, the four refusals, never inside a Commerce transaction, the payer's first-price authorization bound to its scope version | `commands.integration.test.ts`; `sources.test.ts` (no facade call inside `database.transaction` or a command's `tx`); the decision pool: `commerce-routes.integration.test.ts` (a hold and a capture finish with one request connection left) and `apps/api/src/bootstrap.integration.test.ts` (the real start-up) |
 | Hand-off FIX-COM-006: `callPaymentProvider` only, never in a transaction (source scan); intent recorded first, the same id as `askedUnder`; apply later, replay after a crash; `needsConfirmation` only with a staff confirmer; every outcome mapped; who may confirm; the refund's own ask; a refused second fact becomes an item | `sources.test.ts`; `commands.integration.test.ts` ("crash between completion and apply"); `reconcile.integration.test.ts` |
 | Declined authorization | `commands.integration.test.ts` (`AUTH_FAILED`, a new payment may follow) |
 | Concurrent commands on one payment; stale version; duplicate request | `concurrency.integration.test.ts`; `commerce-routes.integration.test.ts` |
@@ -791,7 +791,7 @@ Tier HIGH (money). Closes the evidence gaps of two hand-off lines of the require
 ## P14-4. Limits
 
 - An answer that contradicts a report only **after** the retry was sent cannot stop it: the money request has left. A person is told. The claim reads the conflict last, so the window that remains runs from that read to the send: a conflict committed in between is not seen.
-- The conflict can be lost, and a second payout sent, when the process stops or the database fails around the comparison. The payment side has the same gap. Registered as **G-COM-002-13, which blocks live keys**.
+- The conflict can be lost, and a second payout sent, when the process stops or the database fails around the comparison. The payment side has the same gap. Registered as **G-COM-002-13, which blocks live keys**. Built 2026-12-24 on its branch: `docs/implementation/G-COM-002-13-plan.md`.
 - A payout whose retry was closed before the send stays `RELEASE_PENDING` with a person, as every withheld release does (P10-4).
 - A second failure report about a replaced attempt already opened a `PROVIDER_ANSWER_CONFLICT` item (P10-D5). Such an item now also holds a retry back until a person closes it. This errs on the side of not paying.
 - If the created report and a failure report both arrive before the call's own answer, the record cannot tell the first report from the answer, so a harmless item may open and hold the retry until a person closes it. Rare, and on the side of not paying.
@@ -831,3 +831,75 @@ Two provider calls move no money but keep a request open: creating a payer's cus
 **Broken by hand, each caught and restored (16):** for a customer record and for an onboarding, no item for an unclear answer, for a call past its lease and for a conflict, a plain error for a `MISMATCH`, and the next request not refused by the open item; an item opened at every request; an item for a request already resolved; an item not announced; `ResolveReconciliationItem` closing the item; and the kind or the closing of a money call's `MISMATCH`. Two of the onboarding breaks were not caught at first; tests were added.
 
 **After the independent review (2026-12-24; approved, three minor findings), six more, each caught and restored:** a call still on its way answered as held (both calls); the onboarding request's lock removed, with eight requests at once; an onboarding request ended meanwhile not checked; and a new request sent after a late refusal while the item is open (both calls). The late answers, success and refusal, have a test for each call.
+
+# Part 17: no second hold, raise or refund while the first may still succeed (G-COM-002-14, item 2; 2026-12-24)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field. It uses `readPaymentCallStanding` of the payments package (ADR-0019 PC-9, clarification 2026-12-24).
+
+## P17-1. Check before building
+
+Run on `main` at 1ada59e00 with the scripted provider and a real test database: after a declined report, a second hold, raise or partial refund was sent in 48 of 48 cases (16 each), before and after the first call's own late "succeeded", and also while an open conflict item said the two disagreed. A late "succeeded" opened no item for a refund when the call record was not settled first, and a late "pending" under another reference opened none for any of the three.
+
+## P17-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P17-D1 | **What clears an earlier request** | Never sent; applied success; the call's own answer that it took nothing, at its only attempt; or, for a request that has ended, an item about it that a person closed once the call could no longer answer, with none open. Everything else is in the way | Trusting a declined report (it is what let the second request out); trusting a lookup that finds nothing |
+| P17-D2 | **Only one attempt** | A second attempt's decline says nothing about the first attempt, so it does not clear the request (G-COM-005-9) | Reading the last answer only |
+| P17-D3 | **Where a hold is looked for** | On every payment of the work order: a new card means a new payment | The payment itself, which never has an earlier hold |
+| P17-D4 | **Twice** | At the request, and in the claim just before the send. A request held back there stays open and nothing is sent; the sweep hands it to a person | Closing it at once with an item, as a payout retry does: once the earlier request is cleared, a repeated key may still send this one |
+| P17-D5 | **A late "pending"** | Another reference than the report's opens the conflict item. The same reference opens none, because news can arrive out of order, but the request still counts as undecided | An item for every pending answer |
+| P17-D6 | **A call that never answers** | The sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item past the margin, unless one about the request is open. It looks back seven days, page by page, at every ended request that was reported declined or had an item. A request sent twice and then declined gets its item in the transaction that applies the decline | Ending the wait by time alone |
+| P17-D7 | **A person's check** | Closing an item counts only when the call could no longer answer at that moment: its lease had ended, or its caller had already recorded that it got no answer. If it was closed earlier, the sweep opens a new one | Counting any closed item |
+| P17-D8 | **A success reported and applied** | Does not hold back the next partial refund: it counts against the charge under the same lock | Waiting for the call's own answer |
+| P17-D9 | **A saved success beside a reported decline** (review of #803, HIGH 1) | Not proof. The report ended the request as declined; the call's own "succeeded" is saved first and compared in a second transaction. Between the two, or when the process stops there, the next request is refused | Waiting for the conflict item, which does not exist yet |
+| P17-D10 | **Who closed the item, and when** (same review, MEDIUM 3) | Only a closing after the request ended is a person's check. The transaction that applies the call's own answer closes the item it settles in the name of whoever pressed READ, and that is no check of an earlier attempt. All times are the database's (`updated_at`), never the server's clock | Comparing the server's time with the database's |
+
+The homeowner sees the message the app already shows for this error code. A decline that is the call's own answer still lets them enter another card at once (part-owner's answer of 2026-12-24).
+
+## P17-3. Acceptance mapped to tests
+
+- `second-request.integration.test.ts`: for a hold, a raise and a refund, with the call record settled by the report and not: refused before the late answer and after each kind of late answer; one item; allowed after a person's check; at once after the call's own decline; the sweep's item when no answer comes; a contradicting report between the request and the send (hold and raise). Also: an item closed too early; a second attempt; the refund limit after a reported success, and two refunds at once.
+- `report-races.integration.test.ts`: five races between two open refunds of one payment. The rule now prevents that start, so they are set up as asked before it.
+
+- Payments package `calls.integration.test.ts`, "G-COM-002-14": until when an answer is possible, for a call that gave up, one past its lease and one settled by a read; the answer of an earlier attempt never speaks for the latest one.
+
+**Broken by hand, 26 rules at first, each caught and restored:** an open conflict ignored; an undecided request let through; an applied success not accepted, or accepted only with the call's own answer; "pending" read as nothing taken; the attempts not counted; the call's own decline not enough; an answer still expected ignored; a second open item ignored; an item closed too early counted; no item needed; a hold looked for on its own payment only; the check left out at each of the four requests and before the send; a late "succeeded" and a late "pending" elsewhere that tell nobody; every late "pending" a conflict; the sweep telling nobody, or twice when two run at once; and in the package, the attempt not compared, the end of the lease used for every call, an early report ending the wait, and the time of a read used past the lease. Five were not caught at first; tests were added.
+
+**After the review of #803 (2026-12-24), all 26 again and eight more, each caught and restored:** a saved "succeeded" taken as proof beside a reported decline; the advance's own closing counted as a check; a person's CONFIRM not counted; the server's clock used instead of the database's; a request sent twice that tells nobody, or tells twice; the sweep reading its first page only, or only requests a report declined. One of the 26 (an answer still expected ignored) became impossible to break: with one clock for both times, a closing after the last possible answer already implies it, so that condition was removed. Tests: `second-request.integration.test.ts` and `earlier-requests.test.ts`.
+
+## P17-4. Limits
+
+Those of the register entry G-COM-002-14. The payout retry is item 3 there: Part 18. FIX-COM-002 stays IN PROGRESS.
+
+# Part 18: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; 2026-12-25)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field.
+
+## P18-1. Check before building
+
+With the payout code of `main` at 4b99c112e: a release is asked, a report says the payout failed, staff retry, and the first call then answers that it paid. The second payout was sent in both orders, with the call record settled by the report first and not. The conflict item opened only afterwards.
+
+## P18-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P18-D1 | **What settles an earlier payout** | Never sent; the call's own answer (a refusal only at its only attempt); or, when no answer can come any more, the provider's report that it failed, if it was sent once | Trusting the report while the call may still answer |
+| P18-D2 | **A call that never answers** | Its reported failure counts once its lease has ended. The report is the provider's own statement about that payout. For a hold a person must check as well (P17-D1), because there the homeowner asks again; here staff ask, with a reason | Waiting for ever; trusting a lookup that finds nothing |
+| P18-D3 | **"Pending" or "succeeded", then a failure** | The ordinary way a payout fails: it settles the request | Treating "pending" as undecided, as for a refund |
+| P18-D4 | **Reports that speak against the failure** | Refused, also after the item is closed: paid after the last reported failure, or made although the call itself was declined. In the order the provider dates them, and separately for each payout reference: a request can turn out to have two. The rule of G-COM-005-9 (pull request #811), with the reference added. The payouts the call's own answers name count too, from the kept answers of G-COM-002-13 (review of #837, HIGH) | Letting a person's closing allow it |
+| P18-D5 | **Who closed the conflict** | May not retry (OD-COM-002-04, option B) | One person doing both |
+| P18-D6 | **Where** | At the request, before the send and in its claim, as Part 14. A request held back there is closed with an item | At the request only |
+| P18-D7 | **A known failure reported again** | Already applied when the same report, for the same call and the same reference, was applied. Before, it held back a good retry | Comparing the state only |
+
+## P18-3. Acceptance mapped to tests
+
+- `payouts.integration.test.ts`, "G-COM-002-19" and "OD-COM-002-04": the proof in both orders; a call that never answers; one sent twice; a payout reported as paid after its failure, at the request, before the send and in the claim; one declined by its own call and reported as made; one paid first and failed later, which may be retried; a second payout of the same request reported paid or made, before and after the failure, or named by the call's own answer; one cause opens one item; the person who closed the conflict, at the request and before the send; which failure counts as applied.
+- `report-races.integration.test.ts`: the known failure reported again at the moment of the retry, and after it.
+- The Part 14 tests that pressed retry before the first call had answered now let that call count as lost first. It is the only way left for an answer to arrive after the retry.
+
+**Broken by hand:** each rule, one at a time; the pull request lists the result.
+
+## P18-4. Limits
+
+Those of the register entry G-COM-002-19. Starting a refused or withheld payout again (`StartPayoutAgain`) is another change and calls the same check. FIX-COM-002 stays IN PROGRESS.
