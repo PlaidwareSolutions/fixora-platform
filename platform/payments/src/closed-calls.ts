@@ -117,11 +117,11 @@ function shownResult(
 
 /**
  * Reads the provider's record of a refund, charge or hold Fixora asked for and keeps the answer. A charge
- * and a hold are bound to the hold's reference. A refund is bound to the reference the call's row holds, which names
- * the account; else to the operation id on the account and payment of `scope`, both recorded by the
- * owning domain, from the time the call was made. Sends nothing that
- * moves money. Outside any transaction (PC-4). A failed or unclear read, and every answer that does not
- * count, is kept as `NOTHING`, so it replaces an earlier finding.
+ * and a hold are bound to the hold's reference. A refund is bound to the reference the call's row holds,
+ * which names the account; else to the operation id on the account and payment of `scope`, both recorded by
+ * the owning domain, from the time the call was made. Sends nothing that moves money. Outside any
+ * transaction (PC-4). A failed or unclear read, and every answer that does not count, is kept as `NOTHING`,
+ * so it replaces an earlier finding.
  */
 export async function readClosedCall(
   database: Database,
