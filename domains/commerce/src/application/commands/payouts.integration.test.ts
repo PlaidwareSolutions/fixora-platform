@@ -1944,8 +1944,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect((await payoutNow(call.s.payout.id)).state).toBe('FAILED');
         await expect(retry(call.s.payout.id)).rejects.toMatchObject(undecided);
         expect(await intents(call.s.payout.id)).toHaveLength(1);
-        // its late answer names the payout that failed: now it is settled
         await call.answer(finalAnswer('PENDING', call.reference));
+      });
+
+      test('G-COM-002-19: sent twice, answered "pending", then failed: the answer names the payout that failed, so staff may retry', async () => {
+        const call = await inFlight();
+        await call.answer(finalAnswer('PENDING', call.reference));
+        await inTx((tx) => setTestPaymentCall(tx, call.operationId, 'SENT_TWICE'));
+        await failedReport(call);
         expect((await retry(call.s.payout.id)).outcome).toBe('changed');
       });
 
