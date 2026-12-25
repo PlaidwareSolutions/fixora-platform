@@ -147,7 +147,7 @@ describe('integrationWebhookRoutes', () => {
       settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
       database,
     });
-    const address = await server.listen(0);
+    const address = await server.listen(0, '127.0.0.1');
     open.push(server);
     for (const partner of ['acme', 'scripted-partner', 'fixora-test-receiver', 'any-partner']) {
       const response = await fetch(
@@ -217,7 +217,7 @@ describe('integrationWebhookRoutes', () => {
       settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
       database,
     });
-    const address = await server.listen(0);
+    const address = await server.listen(0, '127.0.0.1');
     open.push(server);
     const event = { eventId: 'evt_1', type: 'catalog.updated', data: null };
     const signed = partner.callback(event);

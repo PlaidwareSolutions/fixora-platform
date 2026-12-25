@@ -288,7 +288,7 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
       telemetry: createTelemetry({ identity: API_IDENTITY, exporter: apiMetrics }),
     });
-    base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+    base = `http://127.0.0.1:${String((await server.listen(0, '127.0.0.1')).port)}`;
   });
 
   afterAll(async () => {
