@@ -66,7 +66,7 @@ Every actor kind meets every route. The row names who is allowed and what an all
 | `authorizePayment` | `payment.authorize` (+ recent sign-in) | payer | 202 |
 | `adjustAuthorization` | `payment.authorize` (+ recent sign-in) | payer | 409 `COMMERCE_PRECONDITION_NOT_MET` (no approved scope change on the fixture) |
 | `capturePayment`, `refundPayment` | `payment.capture`, `payment.refund` (power) | staff, staff payee member | 409 `COMMERCE_POLICY_NOT_CONFIGURED` |
-| `reconcilePayment` | `payment.reconcile` (power) | staff, staff payee member | 202 (a `READ` of an unknown authorization; the payee check guards `CONFIRM`, proved in the D-11 journey) |
+| `reconcilePayment` | `payment.reconcile` (power) | staff | 202 (a `READ` of an unknown authorization; the payee check guards `CONFIRM` and, since G-COM-005-13, `READ` too, proved in the D-11 journey) |
 | `resolveReconciliationItem` | `payment.reconcile` (power) | staff | 404 `COMMERCE_RECONCILIATION_ITEM_NOT_FOUND` (unknown item) |
 | `evaluatePayoutEligibility` | `payout.evaluate` (power) | staff, staff payee member | 200, on a real payout |
 | `releasePayout`, `retryFailedPayout` | `payout.release` (power) | staff; never a member of the payee company | 202, on a real payout |

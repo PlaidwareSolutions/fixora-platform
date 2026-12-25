@@ -16,6 +16,7 @@ import {
   readPayeeOnboardingAnswer,
   readPayeeStatusAnswer,
   readPaymentEntry,
+  readReleaseAuthorizationAnswer,
   readStatusAnswer,
 } from './answers.js';
 import {
@@ -52,6 +53,8 @@ export type PortOutcome =
   | MoneyCallStatus
   | (typeof PAYEE_STATUSES)[number]
   | 'NOT_FOUND'
+  /** A release only: the hold had ended before this call (ADR-0023 RH-9). */
+  | 'ALREADY_ENDED'
   /** A success that states `PORT_SUITE_OTHER_AMOUNT` instead of the amount asked for. */
   | 'OTHER_AMOUNT'
   /** A search for a lost record: exactly one record carries the operation id, or two do. */
@@ -89,6 +92,7 @@ const USD = (minor: bigint): Money => money(minor, 'USD');
 export const PORT_SUITE_AMOUNTS = Object.freeze({
   authorize: USD(12_550n),
   adjustAuthorization: USD(15_000n),
+  releaseAuthorization: USD(15_000n),
   capture: USD(14_000n),
   platformFee: USD(2_100n),
   refund: USD(4_000n),
@@ -167,6 +171,33 @@ function readAnswers(
 }
 
 /**
+ * A release (ADR-0023): it names the hold it was asked to end, and says whether that hold had ended
+ * before. It has no pending answer: a hold is there or it is not.
+ */
+function releaseAnswers(asked: Money): MethodCases['answers'] {
+  const ended =
+    (already: boolean, stated = asked) =>
+    (answer: unknown, references: References) => {
+      const valid = readReleaseAuthorizationAnswer(answer);
+      assert.equal(valid.status, 'SUCCEEDED');
+      assertAmount(valid.amount, stated);
+      assert.equal(valid.providerReference, references.authorization, 'the hold asked for');
+      assert.equal(valid.holdAlreadyEnded, already);
+    };
+  return {
+    SUCCEEDED: ended(false),
+    ALREADY_ENDED: ended(true),
+    // the hold that ended was of another amount: said as it is, never as the hold Fixora recorded
+    OTHER_AMOUNT: ended(false, PORT_SUITE_OTHER_AMOUNT),
+    DECLINED: (answer, references) => {
+      const valid = readReleaseAuthorizationAnswer(answer);
+      assert.equal(valid.status, 'DECLINED');
+      assert.equal(valid.providerReference, references.authorization, 'the hold asked for');
+    },
+  };
+}
+
+/**
  * A search for a record whose answer was lost (G-COM-002-9): the records that carry the operation id
  * and no other, every one of them, so that two are never taken for one. The provider's side lists a
  * record of another call next to them in each outcome.
@@ -240,6 +271,14 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
         CONTEXT,
       ),
     answers: moneyAnswers(AMOUNTS.adjustAuthorization, 'authorization'),
+  },
+  releaseAuthorization: {
+    call: ({ gateway }, { authorization }) =>
+      gateway.releaseAuthorization(
+        { ...id, authorizationReference: authorization, amount: AMOUNTS.releaseAuthorization },
+        CONTEXT,
+      ),
+    answers: releaseAnswers(AMOUNTS.releaseAuthorization),
   },
   capture: {
     call: ({ gateway }, { authorization }) =>
