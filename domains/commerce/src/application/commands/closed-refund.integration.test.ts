@@ -808,6 +808,33 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       }
     });
 
+    test('a colleague confirms while the provider is asked again: nothing is left to confirm', async () => {
+      const of = await declined();
+      const readId = await seenPaid(of);
+      const { gateway, payouts } = fake.providers;
+      const during = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          getPaymentStatus: async (...args: Parameters<typeof gateway.getPaymentStatus>) => {
+            await confirm(of, readId, { actor: OTHER_STAFF });
+            return gateway.getPaymentStatus(...args);
+          },
+        }),
+        payouts,
+      });
+      const asked = followUpOf(await reconcile(of, 'READ'));
+      fake.scripts.getPaymentStatus.script(shows(of));
+      const result = await composeFor(db(), world, during, { outbox }).providerCalls.advance(
+        asked,
+        {
+          resolverUserId: STAFF,
+        },
+      );
+      expect(result).toEqual({ kind: 'ALREADY_APPLIED' });
+      expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+      expect(completions()).toHaveLength(1);
+    });
+
     test('a confirmation and a report that it was not paid: never both without a person seeing it', async () => {
       for (let round = 0; round < ROUNDS; round += 1) {
         const of = await declined();
