@@ -80,7 +80,6 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
 
   beforeEach(() => {
     world = newWorld();
-    // the real clock: whether an item was closed after a call's lease compares with the database's
     world.now = new Date();
     fake = createScriptedPaymentProvider();
     app = composeFor(db(), world, fake.providers);
@@ -285,6 +284,27 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     return recorded.disposition;
   }
 
+  const unknown = (kind: Kind) => () => {
+    throw providerFailure(PROVIDER_OUTCOME_UNKNOWN, { provider: 'scripted', operation: kind });
+  };
+  const reconcile = async (
+    paymentId: string,
+    operationId: string,
+    action: 'READ' | 'CONFIRM' = 'READ',
+  ) => {
+    const expectedVersion = await versionOf(paymentId);
+    return inTx((tx) =>
+      app.commands.reconcilePayment(tx, {
+        actor: person(STAFF),
+        paymentId,
+        operationId,
+        action,
+        reason: 'looked at it',
+        expectedVersion,
+      }),
+    );
+  };
+
   /** Asks again and sends it: how often the provider was called. */
   async function again(call: Call): Promise<number> {
     const before = fake.scripts[call.kind].callCount;
@@ -402,14 +422,31 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     );
   }
 
-  test('a clock ahead of the database does not make a check count while the call may still answer', async () => {
-    const call = await inFlight('refund');
-    await report(call, 'DECLINED', true);
-    world.now = new Date(Date.now() + 60 * 60_000);
-    await closeItems(call.paymentId);
-    await refusedAgain(call, UNDECIDED);
-    await call.answer(answered('DECLINED', call.reference, null));
-  });
+  // a server clock a few seconds off the database's: a check counts by the database's time only
+  test.each([
+    ['5 seconds ahead', 5_000],
+    ['2 seconds behind', -2_000],
+  ])(
+    'a check counts from the moment the call gave up, with a server clock %s',
+    async (_name, skew) => {
+      const clock = () => {
+        world.now = new Date(Date.now() + skew);
+      };
+      clock();
+      const call = await inFlight('refund');
+      await report(call, 'DECLINED', false);
+      clock();
+      await closeItems(call.paymentId);
+      await call.answer(unknown('refund'));
+      // closed while the call was still out: whatever the server clock says, it does not count
+      await refusedAgain(call, UNDECIDED);
+      await anHourLater(call.operationId);
+      await sweep();
+      expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+      await closeItems(call.paymentId);
+      expect(await again(call)).toBe(1);
+    },
+  );
 
   test('one of two items closed is not enough', async () => {
     const call = await inFlight('refund');
@@ -447,12 +484,12 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   });
 
   test('an item closed while the call could still answer does not count', async () => {
-    // a minute ago, so that lapsing the lease below still leaves its end after the item was closed
-    world.now = new Date(Date.now() - 60_000);
     const call = await inFlight('refund');
     await report(call, 'DECLINED', true);
     await closeItems(call.paymentId);
     await refusedAgain(call, UNDECIDED);
+    // the helper ends the lease one second ago: the closing must stay before that
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
     // nor once the lease has passed: the sweep asks a person to look again, and that check counts
     await call.answer(() => {
       throw providerFailure(PROVIDER_OUTCOME_UNKNOWN, {
@@ -467,6 +504,219 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     await closeItems(call.paymentId);
     expect(await again(call)).toBe(1);
   });
+
+  /** The first request; its own "succeeded" is saved, and Commerce has not compared it yet. */
+  async function savedNotCompared(kind: Kind, stops: boolean) {
+    const { job, paymentId, amount } = await ready(kind);
+    const followUp = followUpOf(await ask(kind, job, paymentId));
+    const point = () => {
+      let pass: () => void = () => undefined;
+      const passed = new Promise<void>((resolve) => {
+        pass = resolve;
+      });
+      return { pass, passed };
+    };
+    const [sent, reported, saved, compare] = [point(), point(), point(), point()];
+    const reference = `x_${randomUUID().slice(0, 8)}`;
+    const base = db();
+    let answers = false;
+    let transactions = 0;
+    const slow = {
+      ...base,
+      transaction: (async (work: (tx: Transaction) => Promise<unknown>) => {
+        // after the answer: the first transaction saves it, the second one compares it
+        if (answers && (transactions += 1) === 2) {
+          saved.pass();
+          await compare.passed;
+          if (stops) throw new Error('the process stopped');
+        }
+        return base.transaction(work);
+      }) as never,
+    };
+    const advancing = composeFor(
+      slow,
+      world,
+      registerPaymentProviders({
+        gateway: {
+          ...fake.gateway,
+          [kind]: async () => {
+            sent.pass();
+            await reported.passed;
+            answers = true;
+            return answered('SUCCEEDED', reference, amount);
+          },
+        },
+        payouts: fake.payouts,
+      }),
+    )
+      .providerCalls.advance(followUp)
+      .catch(() => 'stopped' as const);
+    await sent.passed;
+    const call = { kind, job, paymentId, amount, reference, operationId: followUp.operationId };
+    await report(call, 'DECLINED', false);
+    reported.pass();
+    await saved.passed;
+    return {
+      call: { ...call, answer: () => advancing } as unknown as Call,
+      finish: () => {
+        compare.pass();
+        return advancing;
+      },
+    };
+  }
+
+  for (const kind of KINDS) {
+    const ofReport = kind === 'refund' ? ['PROVIDER_DECLINED'] : [];
+
+    test(`${kind}: its own "succeeded" is saved but not compared yet: the next one is refused`, async () => {
+      const { call, finish } = await savedNotCompared(kind, false);
+      expect(await openKinds(call.paymentId)).toEqual(ofReport);
+      await refusedAgain(call, UNDECIDED);
+      await finish();
+      expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT', ...ofReport]);
+      await refusedAgain(call, CONFLICT);
+    });
+
+    test(`${kind}: the process stops between saving "succeeded" and comparing it: still refused, and a person is told`, async () => {
+      const { call, finish } = await savedNotCompared(kind, true);
+      expect(await finish()).toBe('stopped');
+      await refusedAgain(call, UNDECIDED);
+      await anHourLater(call.operationId);
+      await sweep();
+      expect(await openKinds(call.paymentId)).toEqual(
+        kind === 'refund' ? ofReport : ['PROVIDER_OUTCOME_UNKNOWN'],
+      );
+      await refusedAgain(call, UNDECIDED);
+      await closeItems(call.paymentId);
+      expect(await again(call)).toBe(1);
+    });
+  }
+
+  test.each([
+    ['5 seconds ahead', 5_000],
+    ['2 seconds behind', -2_000],
+  ])(
+    'a raise sent twice and then declined, with a server clock %s: the item its own answer closed is no check, and a person is told at once',
+    async (_name, skew) => {
+      const { job, paymentId } = await ready('adjustAuthorization');
+      world.now = new Date(Date.now() + skew);
+      const asked = followUpOf(await ask('adjustAuthorization', job, paymentId));
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'adjustAuthorization'),
+      );
+      await app.providerCalls.advance(asked);
+      expect(await openKinds(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      const pressed = followUpOf(await reconcile(paymentId, asked.operationId));
+      fake.scripts.adjustAuthorization.script(succeed(answered('DECLINED', null, null) as never));
+      await app.providerCalls.advance(pressed, { resolverUserId: STAFF });
+      expect(
+        (await itemsOf(paymentId)).map((item) => `${item.kind} ${item.status}`).sort(),
+      ).toEqual(['PROVIDER_NOT_APPLIED RESOLVED', 'PROVIDER_OUTCOME_UNKNOWN OPEN']);
+      await expect(ask('adjustAuthorization', job, paymentId)).rejects.toMatchObject(UNDECIDED);
+      await closeItems(paymentId);
+      expect((await ask('adjustAuthorization', job, paymentId)).outcome).toBe('changed');
+    },
+  );
+
+  test('a run looks at every request of the window: handled ones do not crowd out a new one', async () => {
+    for (let n = 0; n < 3; n += 1) {
+      const handled = await inFlight('authorize');
+      await report(handled, 'DECLINED', false);
+      await handled.answer(answered('DECLINED', handled.reference, null));
+    }
+    const call = await inFlight('authorize');
+    await report(call, 'DECLINED', false);
+    await call.answer(unknown('authorize'));
+    await anHourLater(call.operationId);
+    await app.jobs.reconcilePayments({ now: world.now, batch: 1 });
+    expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+  });
+
+  test.each([
+    ['authorize', 'DECLINED'],
+    ['adjustAuthorization', 'DECLINED'],
+    ['refund', 'SUCCEEDED'],
+  ] as const)(
+    '%s: a lost answer a person confirmed as %s is out of the way at once',
+    async (kind, status) => {
+      const call = await inFlight(kind);
+      await call.answer(unknown(kind));
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: SUBJECT[kind],
+          ...answered(status, call.reference, status === 'SUCCEEDED' ? call.amount : null),
+        } as never),
+      );
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(call.paymentId, call.operationId)),
+      );
+      // a hold still open leaves its payment pending, which already refuses another one
+      if (kind !== 'authorize') await refusedAgain(call, UNDECIDED);
+      await reconcile(call.paymentId, call.operationId, 'CONFIRM');
+      expect(await openKinds(call.paymentId)).toEqual([]);
+      expect(await again(call)).toBe(1);
+    },
+  );
+
+  test('a closing that overlapped the end of the request is no check: the sweep tells a person again', async () => {
+    const { job, paymentId } = await ready('adjustAuthorization');
+    const asked = followUpOf(await ask('adjustAuthorization', job, paymentId));
+    const unavailable = scriptedFailure(PROVIDER_UNAVAILABLE, 'adjustAuthorization');
+    fake.scripts.adjustAuthorization.script(unavailable);
+    await app.providerCalls.advance(asked);
+    await reconcile(paymentId, asked.operationId);
+    fake.scripts.adjustAuthorization.script(succeed(answered('DECLINED', null, null) as never));
+    const [item] = await itemsOf(paymentId);
+    let begun: () => void = () => undefined;
+    const hasBegun = new Promise<void>((resolve) => {
+      begun = resolve;
+    });
+    let applied: () => void = () => undefined;
+    const isApplied = new Promise<void>((resolve) => {
+      applied = resolve;
+    });
+    // the closing's transaction begins first; the answer is applied before it closes the item
+    const closing = inTx(async (tx) => {
+      await tx.query('SELECT 1');
+      begun();
+      await isApplied;
+      await app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId,
+        reconciliationItemId: item?.id ?? '',
+        reason: 'checked at the provider',
+        expectedVersion: item?.version ?? 0,
+      });
+    });
+    await hasBegun;
+    await app.providerCalls.advance(asked);
+    applied();
+    await closing;
+    expect(await openKinds(paymentId)).toEqual([]);
+    await expect(ask('adjustAuthorization', job, paymentId)).rejects.toMatchObject(UNDECIDED);
+    await anHourLater(asked.operationId);
+    await sweep();
+    expect(await openKinds(paymentId)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+  });
+
+  // G-COM-002-16: the missing way out, kept here so that nobody reads "a person closes it" into it
+  test.each(['refund', 'adjustAuthorization'] as const)(
+    '%s: a lost answer the provider knows nothing about stays in the way, and no command clears it',
+    async (kind) => {
+      const call = await inFlight(kind);
+      await call.answer(unknown(kind));
+      await anHourLater(call.operationId);
+      fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(call.paymentId, call.operationId)),
+      );
+      await expect(closeItems(call.paymentId)).rejects.toMatchObject({
+        details: { reason: 'INTENT_OPEN' },
+      });
+      await refusedAgain(call, UNDECIDED);
+    },
+  );
 
   test.each([
     ['refused by the provider', PROVIDER_REJECTED],

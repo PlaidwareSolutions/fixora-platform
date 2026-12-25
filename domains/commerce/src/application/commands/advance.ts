@@ -12,6 +12,7 @@ import {
   callPaymentProvider,
   isPaymentCallInLease,
   readPaymentCall,
+  readPaymentCallStanding,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -684,7 +685,30 @@ async function applyOutcome(
       actor,
     });
   }
-  return applyResult(runtime, tx, intent, outcome.result, undefined, run);
+  const applied = await applyResult(runtime, tx, intent, outcome.result, undefined, run);
+  await showSentTwice(runtime, tx, operationId, actor);
+  return applied;
+}
+
+/**
+ * G-COM-002-14 (review of #803, MEDIUM 3): a hold, raise or refund whose second attempt was declined
+ * holds back the next one, because that answer says nothing about the first attempt. A person is told
+ * at once, unless an item about it is open already.
+ */
+async function showSentTwice(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent === undefined || intent.providerOperation === 'capture') return;
+  if (intent.resolution === null) return;
+  const call = await readPaymentCallStanding(tx, operationId);
+  if (call?.ownAnswer !== 'DECLINED' || call.attempts === 1) return;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+  if (items.some((item) => item.status === 'OPEN')) return;
+  await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', { actor });
 }
 
 function unknownFact(result: PaymentCallResult): PaymentProviderFact | null {
