@@ -8,6 +8,7 @@ import {
   refundPolicy,
 } from '@fixora/domain-commerce/application';
 import { COMMERCE_PUBLISHED_EVENTS, RETIRED_COMMERCE_EVENTS } from '@fixora/domain-commerce/events';
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import type { EventEnvelope } from '@fixora/event-types';
 import { type Money, money } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
@@ -38,6 +39,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { COMMERCE_POLICY_DEFINITIONS } from './commerce-policy-definitions.js';
 import { RECONCILE_PROVIDER_FACTS_JOB, createCommerceWorker } from './commerce-worker.js';
 
 /**
@@ -654,12 +656,86 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       new Error(['refused', ...KEY_SHAPES, CARD_SHAPE].join(' ')),
     );
 
+    // the same jobs with a provider: an unknown hold is read and a captured payment gets its payout,
+    // each first met by the leaking error, then by an answer that names the provider's references
+    let now = Date.now();
+    const jobsWith = (s: Stage) =>
+      createCommerceWorker({
+        database: db(),
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        outbox,
+        providers: s.fake.providers,
+        clock: () => new Date(now),
+        payoutEvaluation: {
+          decisionDatabase: db(),
+          declared: createDeclaredPolicies([...COMMERCE_POLICY_DEFINITIONS]),
+          serviceVersion: 'test',
+        },
+      });
+    /** One run of the payments job, two hours after the last one (a read waits one); the counts it logged. */
+    const runPaymentsJob = async (s: Stage) => {
+      now += 2 * 60 * 60_000;
+      const from = sink.records.length;
+      await jobsWith(s).paymentsRunner.process(job);
+      const logged = (message: string) =>
+        sink.records.slice(from).find((record) => record.message === message);
+      return {
+        sweep: logged('commerce reconcile-provider-facts run'),
+        payouts: logged('commerce create-capture-payouts run'),
+      };
+    };
+    const capturing = stage();
+    const paymentId = await capturing.captured();
+    const reads = (s: Stage) => s.fake.scripts.getPaymentStatus.callCount;
+    const found = (s: Stage, subject: 'AUTHORIZATION' | 'CAPTURE') =>
+      succeed({
+        found: true,
+        subject,
+        status: 'SUCCEEDED',
+        providerReference: `pi_${s.tag}`,
+        amount: PRICE,
+        occurredAt: new Date(),
+        ...(subject === 'CAPTURE' ? { processingFee: CARD_FEE } : {}),
+      });
+    paying.fake.scripts.getPaymentStatus.script(leaking(), found(paying, 'AUTHORIZATION'));
+    await runPaymentsJob(paying);
+    expect(reads(paying)).toBe(1);
+    expect((await runPaymentsJob(paying)).sweep).toMatchObject({
+      provider_composed: true,
+      read_resolved: 1,
+    });
+    expect(reads(paying)).toBe(2);
+    capturing.fake.scripts.getPaymentStatus.script(leaking(), found(capturing, 'CAPTURE'));
+    expect((await runPaymentsJob(capturing)).payouts).toMatchObject({ captures: 1 });
+    expect((await runPaymentsJob(capturing)).payouts).toMatchObject({ captures: 1, created: 1 });
+    expect(reads(capturing)).toBe(2);
+    // the job that hands stranded calls to a person, then evaluates the payout just created
+    const reconcile = jobsWith(capturing).reconcilePaymentsJob;
+    const evaluated = await reconcile.run({
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: reconcile.runBoundMs,
+      boundReached: () => false,
+    });
+    const examined = (evaluated.summary as { evaluation_examined?: number } | null)
+      ?.evaluation_examined;
+    expect(examined).toBeGreaterThan(0);
+    await drain();
+
     const all = async (sql: string) => (await inTx((tx) => tx.query(sql))).rows;
     const audit = await all(
       'SELECT action, resource_id, before_summary, after_summary, reason FROM platform.audit_events',
     );
     const events = await all('SELECT event_type, payload_json FROM platform.outbox_events');
     const payouts = (await all('SELECT id::text AS id FROM commerce.payouts')).map((r) => r.id);
+    // the payout the worker's own job created is among them
+    const [made] = await all(
+      `SELECT id::text AS id FROM commerce.payouts WHERE payment_id = '${paymentId}'`,
+    );
+    expect(audit).toContainEqual(
+      expect.objectContaining({ action: 'payout.create', resource_id: made?.id }),
+    );
     // each place really holds rows about payouts, and the worker really logged its runs
     expect(audit.filter((r) => payouts.includes(r.resource_id)).length).toBeGreaterThan(2);
     expect(

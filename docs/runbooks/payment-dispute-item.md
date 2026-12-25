@@ -20,6 +20,12 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 **Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
 
+## A dispute that waits more than 30 days
+
+A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
+
+If the charge is recorded within 30 days of the report, Fixora applies the dispute by itself. After that it cannot, because the proof of the report's delivery is deleted. The one exception: Stripe sends the same event again after those 30 days and before the charge is recorded. Fixora then applies the dispute it recorded the first time. Otherwise the payment gets a `DISPUTE_NOT_RECORDED` item instead, and the steps above apply.
+
 ## Two people
 
 Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
@@ -45,6 +51,10 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
 
+**Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
+
+The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
+
 ## A payout that was never set up (`PAYOUT_NOT_CREATED`)
 
 Disputed or not, this item says that Fixora charged the homeowner but could not set up the contractor's payout. Look at the difference it shows.
@@ -59,10 +69,6 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A staff member must close the item.** Fixora never does.
 - **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
-
-**Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
-
-The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
 ## What never to write in a reason
 
