@@ -102,4 +102,46 @@ Decided by a part-owner of Fixora. The engineering lead passed on the question a
 - **The wider case was not answered.** The question said that Fixora "doesn't know if it went out". The two causes it named, "too busy" and "can't be reached", are covered. A request whose answer was lost (a timeout) was not put to the owner as a case of its own, so it stays with a person.
 - Test money only. It lifts nothing that blocks live keys. Nothing is built from it yet.
 
-**Not decided.** Questions B, C, D and E are open.
+**Not decided by this answer.** Questions B, C, D and E. The two additions below settle them for test money.
+
+## Addition 2026-12-24, evening: a contractor's account whose answer was lost, and a payout Stripe refused (two further question cards)
+
+Decided by a part-owner of Fixora. The engineering lead passed on the questions and the answers. **Test money only. Both are looked at again before real money.**
+
+**Question B, a contractor's account**
+
+| | |
+| --- | --- |
+| Question | "A contractor is setting up their bank account so Fixora can pay them. Fixora asks Stripe to create the account, but the connection drops, so we don't know if Stripe created it. May staff press a button that looks for the account at Stripe or, within 24 hours, sends the same request again?" |
+| Answer | "Yes, staff may do it (Recommended)" |
+| What the part-owner was told | There is a small risk of two accounts. No money moves |
+
+**Question C, a payout Stripe refused**
+
+| | |
+| --- | --- |
+| Question | "Stripe refuses a contractor's payout because something is wrong with their setup, so no money was sent. May staff then pay [the contractor] as a new payout?" The example said that the contractor fixes the details the next day |
+| Answer | "Yes, once it's fixed (Recommended)" |
+| What the part-owner was told | Only when Stripe clearly refused and nothing was sent. Every normal check runs again |
+
+**What the answers cover.** B names a contractor's account only, not a homeowner's customer record (see the next addition). C covers a clear refusal only: an unclear answer is not a refusal, and it stays with a person.
+
+**Consequences (engineering reading).** Part B of the amendment of 2026-12-24 to ADR-0019 is accepted for test money. It holds details that the card did not name: the window ends one hour early, and after it nothing is repeated until Stripe confirms in writing. The conditions for C are in the register, G-COM-005-9. Nothing is built by this, and nothing that blocks live keys is lifted.
+
+## Addition 2026-12-24, evening: recommended options taken under a part-owner's standing instruction
+
+**These are not separate answers of a part-owner.** On the card for question D the part-owner picked no option. They told the engineering lead to take the recommended option for the remaining questions and from then on, unless something really has to be asked. The lead then took the options below. A part-owner may change any of them. **Test money only. Each is looked at again before real money.**
+
+| Question | Option taken | Shown to the part-owner? |
+| --- | --- | --- |
+| **D.** Fixora withheld a payout because a dispute arrived, nothing was ever sent, and the contractor then wins | Staff may start it again with every check, the two-person dispute rule included | Yes, on a card; no option was picked |
+| **E.** A payout was never set up because Fixora could not read Stripe's fee | Fixora keeps checking by itself and sets it up once Stripe's numbers match. A person still releases it. A different amount stays with a person | No |
+| **A homeowner's customer record** whose answer was lost | The same rule as B: staff look for it or, within 24 hours, repeat the request | No. The card for B named only a contractor's account |
+| **OD-COM-002-04.** May the person who closed a payout conflict retry that payout? | Option B: no, another staff member must | No |
+| **The unmatched dispute** (G-COM-005-7): may a contractor be paid while a dispute that Fixora cannot match is open? | Option B: staff see a warning before they release any payout while such an item is open. It does not block | No |
+
+**The last one had no recommendation in the register.** The lead recommended B: with A a disputed job could be paid unnoticed, and with C one unknown report would stop every contractor.
+
+**Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. The last two are recorded only here for now; their register entries change on the branches that hold them (pull requests #762 and #772).
+
+**Consequences (engineering reading).** Nothing is built by this, and nothing that blocks live keys is lifted.

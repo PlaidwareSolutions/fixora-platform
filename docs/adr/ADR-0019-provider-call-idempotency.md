@@ -158,9 +158,9 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 - **PC-11 The payments queue.** Background work that calls the provider (a retry after `PROVIDER_UNAVAILABLE`, a reconciliation read, the `ReconcilePayments` sweep) runs on the separate `payments` queue, so a slow provider never delays other work. This work arrives with FIX-COM-002 and FIX-COM-004.
 - **PC-12 Scope.** This record governs calls to the payment and payout provider only. A later decision record may adopt the same protocol for other outside services (messages, AI, maps). Until then this record says nothing about them.
 
-## Amendment, 2026-12-24 (part A accepted for test money, not built; part B proposed, NOT in force): repeating a call the provider did not act on, or whose outcome is unclear
+## Amendment, 2026-12-24 (parts A and B accepted for test money, neither built): repeating a call the provider did not act on, or whose outcome is unclear
 
-**State.** The owner decides A and B separately; either can be accepted alone. **A: accepted 2026-12-24 by a part-owner for test money, option 1 (a second person); not built. B: proposed, not in force.** Until each is accepted and built, PC-3 and PC-5 stand as written. Test money only. The matching text for Stripe is in ADR-0021 (SC-4, SC-7).
+**State.** **A: accepted 2026-12-24 by a part-owner for test money, option 1 (a second person); not built. B: accepted 2026-12-24 for test money, option 1; not built.** For a contractor company's account a part-owner answered B on a question card. For a homeowner's customer record, which that card did not name, the engineering lead took the same option under the part-owner's standing instruction. Until each part is built, PC-3 and PC-5 stand as written. Test money only: both parts are looked at again before real money, and nothing that blocks live keys is lifted. The matching text for Stripe is in ADR-0021 (SC-4, SC-7).
 
 **The shared idea.** A call goes out under a Fixora operation id, and Stripe remembers that id for at least 24 hours. Within that time, Stripe documents that the same request under the same id does not make a second object or payout. After it, the same request may be treated as new. So a person may repeat a call only under the same id, only with the same content, and only inside a window that ends before those 24 hours do.
 
@@ -241,7 +241,7 @@ After the window, or after an unclear repeat, no repeat is possible and the payo
 
 **A limit of the adapter, to fix in the build.** It decides "not sent" from the error code alone. Two of those codes (`EHOSTUNREACH`, `ENETUNREACH`) can in rare cases come from a connection already in use. The build must require that the failing step was the name lookup or the connect, or treat these two as unclear. SC-8's word "provably" is too strong for them until then.
 
-**What stays unanswered.** Accepting A does not decide these. Each stays blocked with a person, and has its own question (C, D and E) in `docs/execution/wave-6/founder-decisions-needed.md`, G-COM-005-9:
+**What A does not cover.** Each of these has its own rule (C, D and E, settled for test money on 2026-12-24) in `docs/execution/wave-6/founder-decisions-needed.md`, G-COM-005-9. None is built, so each stays blocked with a person until then:
 
 - **The provider refused the request** (`400`, `401`, `403`, `404`). The cause must be fixed first, and the corrected request may differ, so the same id may not fit.
 - **A payout Fixora withheld at the last check**, for example because a dispute report arrived. No request was made; the question is whether the payout may go at all, not whether it is safe to repeat.
@@ -251,9 +251,11 @@ After the window, or after an unclear repeat, no repeat is possible and the payo
 
 **Today.** Fixora asks Stripe to create a homeowner's customer record on the contractor's account, or a contractor company's account, and the answer is lost. PC-5 says no read can settle it. A person gets an item, and the homeowner cannot enter a card for that company, or the company cannot be onboarded, until someone starts again by script.
 
+**What was decided** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, the two last additions): yes, for a contractor company's account on a question card, and for a homeowner's customer record under the standing instruction. The card said that no money moves and that there is a small risk of two accounts.
+
 **What B changes.** Today an unclear call is never sent again, and PC-3 lets only a call that was not taken be claimed again. B makes one exception to both, for two calls that move no money.
 
-**Proposed rule.** Only for `createCustomerReference` and `onboardPayee`, and only while the item is `PROVIDER_OUTCOME_UNKNOWN`. A conflict or a mismatch is not covered. The person who acts is named, gives a reason, has two factors and a recent sign-in, and is never the payer of that payment or a member of the company concerned.
+**Rule.** Only for `createCustomerReference` and `onboardPayee`, and only while the item is `PROVIDER_OUTCOME_UNKNOWN`. A conflict or a mismatch is not covered. The person who acts is named, gives a reason, has two factors and a recent sign-in, and is never the payer of that payment or a member of the company concerned.
 
 1. **Look first.** Fixora lists the objects created since the first claim and looks for its own operation id on them (`metadata.fixora_operation_id`). If **exactly one** carries it, on the right account, a person confirms it and Fixora records that reference. Nobody types a reference. More than one, or one on another account, changes nothing. **Looking is allowed at any time, also after the window.**
 2. **Repeat.** If none is found, a person may repeat the same call under the same id, inside the window. Stripe then returns the object the first request made, or makes the one object now (S1, S6). The original request is still open here, so its answer is applied and the item closed in the ordinary way. If the repeat is unclear too, a person may look or repeat again inside the same window.
@@ -283,12 +285,12 @@ None of this has been run against Stripe. Before the build is switched on in any
 4. A new customer and a new account appear in their lists at once, with their metadata.
 5. The same key with another amount or other settings is refused.
 
-The 24 hours are not tested; the proposal relies on Stripe's documentation for them (S2, S6).
+The 24 hours are not tested; the rule relies on Stripe's documentation for them (S2, S6).
 
 ### Boxes that wait for A or B
 
 - **FIX-COM-002: none.** No acceptance box names a repeat. The box on `MISMATCH`, `IN_PROGRESS` and `RECONCILE` asks for a stable code and an item, which pull request #769 builds without this proposal. The stranded payout of A is still a known defect that the completing pull request must state.
-- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is answered and built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts need answers too (questions C, D and E of G-COM-005-9), so A and B alone do not complete that box.
+- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts need their own builds too (C, D and E of G-COM-005-9), so A and B alone do not complete that box.
 
 ### Questions for the owner
 
@@ -300,7 +302,7 @@ The 24 hours are not tested; the proposal relies on Stripe's documentation for t
 
 **The risk of 1 and 2:** if Fixora is wrong that nothing was sent, **and** Stripe does not recognise the code, the contractor is paid twice. We have not tested this with Stripe yet; we would before switching it on. After 24 hours, or if the second try is unclear too, only option 3 is left.
 
-**B. A contractor's or homeowner's setup got lost.** Fixora asks Stripe to set up a new contractor, and the connection drops before Stripe answers. We don't know if the account was made. What may staff do?
+**B. A contractor's or homeowner's setup got lost. Settled 2026-12-24: option 1.** The card used other words and named only a contractor's account; both are in the decision record. The text below is the proposal as it was written. Fixora asks Stripe to set up a new contractor, and the connection drops before Stripe answers. We don't know if the account was made. What may staff do?
 
 1. **Let Fixora look for it, or ask again with the same code within 24 hours (recommended).** A staff member confirms what Fixora found. The same goes for a homeowner's record at Stripe. No money moves.
 2. **Only wait for Stripe to confirm in writing.** Until then that contractor cannot be set up, or that homeowner cannot enter a card for that contractor.

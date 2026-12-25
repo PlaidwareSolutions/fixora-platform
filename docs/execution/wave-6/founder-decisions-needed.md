@@ -800,12 +800,23 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 ### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
-2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, and no command creates the payout later. For a disputed payment that holds even after the contractor wins. **The dispute is not the cause (corrected 2026-12-24, read in the code).** Disputed or not, the item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). From then on the payment is never read again, whether its item is open or closed. Whether Fixora may check again, and who starts it, is question E of pull request #764 (open).
+2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, and no command creates the payout later. For a disputed payment that holds even after the contractor wins. **The dispute is not the cause (corrected 2026-12-24, read in the code).** Disputed or not, the item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). From then on the payment is never read again, whether its item is open or closed. Whether Fixora may check again, and who starts it, is question E below (settled for test money, not built).
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**Open questions for the owner (raised 2026-12-24). Nothing is built and nothing below is decided.** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs an answer to all three, and to questions A (answered below) and B of the amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
+**Settled 2026-12-24 for test money. Nothing is built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
+
+| Question | Rule | How it was settled |
+| --- | --- | --- |
+| A | Within 24 hours a second person may repeat the payout | A part-owner answered a question card |
+| B, a contractor company's account | Option 1: look for it, or repeat within 24 hours | A part-owner answered a question card |
+| C | Option 1: once it is fixed, pay as a new payout | A part-owner answered a question card |
+| B, a homeowner's customer record | The same as for the account | **Not a separate answer.** The lead took the recommended option under a part-owner's standing instruction; not on a card |
+| D | Option 1: staff may start it again, every check included | **Not a separate answer.** On a card, but the part-owner picked no option and told the lead to take the recommended ones |
+| E | Option 1, for a fee that could not be read: Fixora keeps checking by itself; a person releases. **Narrower than the text below:** a different amount stays with a person | **Not a separate answer.** The lead took the recommended option under the same instruction; the part-owner was not shown this question |
+
+**The questions as they were raised (2026-12-24).** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs all three built, and also A and B of the amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
 
 **C. Stripe refused the payout.** Staff press Pay to send a contractor $400, and Stripe says no because something in the setup is wrong. When that is fixed, may staff pay again as a new payout?
 
@@ -823,7 +834,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **The risk of yes:** if the homeowner opens another dispute later, the money is already with the contractor. That is so for every payout.
 
-**E. The payout was never set up** (item 2 above; widened 2026-12-24, open, not answered). The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match. So it never set up the contractor's payout, and it does not look again. This can happen with or without a dispute. What should happen?
+**E. The payout was never set up** (item 2 above; widened 2026-12-24). The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match. So it never set up the contractor's payout, and it does not look again. This can happen with or without a dispute. What should happen?
 
 1. **Fixora keeps checking by itself (recommended).** It reads Stripe's record again from time to time and sets the payout up only if the numbers match. Nobody types an amount.
 2. **Only when a staff member asks.** The same check, started by a person.
@@ -833,7 +844,26 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **The risk of 1 and 2:** small; no money moves in this step. **Not included:** when Stripe's fee is as large as the contractor's share or larger. On 2026-12-02 the owner decided that staff handle those case by case.
 
-**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Not built yet. After 24 hours the first rule holds. B, C, D and E stay open.
+**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Not built yet. After 24 hours the first rule holds.
+
+**The pull requests that build B, C, D and E** (read in the code and in the open pull requests on 2026-12-24; each builder checks it again). A is a build of its own and is not in this list.
+
+| Order | Pull request | Migration | Waits for |
+| --- | --- | --- | --- |
+| 1 | **E.** The sweep that sets up payouts reads again when the fee could not be read | No | None of the seven |
+| 2 | **D.** One staff command that starts a stuck payout again under a new request, only when no request for it was ever sent | No | #762 (conflict check inside the claim), #778 (what "stuck" means; its item) |
+| 3 | **C.** The same command also accepts a payout whose last request Stripe clearly refused | No | Pull request 2, and so #762 and #778; also the build of A |
+| 4 | **B, payments package and adapter.** The two list reads, and a repeat of an unclear call for these two operations only, inside the window | No | #762, #769 and #785: all three change `calls.ts` in the payments package |
+| 5 | **B, a homeowner's customer record.** Staff look, confirm or repeat | No | Pull request 4, #769 (the item), #761 (the staff list) |
+| 6 | **B, a contractor company's account.** The same; the staff list names the company, and an item whose request has already ended can be closed | No | Pull request 4, #769, #761, #772 (announces items that name no payment) |
+
+- **Two lines can run side by side:** 1 to 3 (payouts) and 4 to 6 (records). #778 itself waits for #761, #762 and #769; #772 waits for #761; #785 waits for #762. **None of the six needs #770.** It shows how to add an operation that does not change the state, which 2 and 3 also need.
+- **Migration numbers.** `main` ends at 0150, #770 holds 0151, A is planned as 0152, and card hold step 2 as 0153 and 0154. None of the six takes a number while it uses the existing permissions (`payout.release`, `payment.reconcile`, `payee.onboard`). A new permission needs a migration.
+- **1 (E).** The database lets only a named person close an item, so Fixora sets the payout up and a staff member closes the item. A capture that stays unreadable must not take the place of newer ones in each run; a stored "next check" time would need a migration. An item that a person already closed does not stop the checks. If a later read shows another amount, the item must show it and the checks stop.
+- **2 (D).** It covers a dispute that arrived. A payout withheld for another reason, and item 3 above, are not covered. The command closes the old item under the person who acts.
+- **3 (C).** After A is built, a repeat can be refused too, so the command must read the repeat's result as well. A fix that needs another account at Stripe is not covered: a company's recorded account is never replaced.
+- **6 (B, account).** The Stripe adapter still withholds this call, so it can be tested with the scripted provider only. Looking finds the account but gives no new setup address (G-COM-002-11, part a), and the contractor needs one to finish.
+- **Before B, C or A is switched on anywhere:** the sandbox list of the ADR-0019 amendment.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
