@@ -1026,6 +1026,12 @@ export interface CustomerPaymentProfileRepository {
     provider: string,
     payeeOrganizationId: string,
   ): Promise<CustomerPaymentProfileReference | undefined>;
+  /** Whoever the provider's customer record is stored for (G-COM-002-9). */
+  loadProfileByReference(
+    tx: Transaction,
+    provider: string,
+    providerCustomerReference: string,
+  ): Promise<CustomerPaymentProfileReference | undefined>;
 }
 
 /** G-COM-002-1 (plan D-3): the resolution of a customer-reference ask, written once. */

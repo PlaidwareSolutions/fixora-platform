@@ -133,8 +133,10 @@ describe('what the script may call', () => {
     // as the email lookup (the `/ops/search` screen is its path)
     // FIX-COM-002 Part 11: the payee onboarding start is a non-idempotent POST with a reason whose
     // answer carries the provider's hosted onboarding address (never stored); a Management call
+    // G-COM-002-9: settling a customer record calls the provider itself and takes no idempotency key
     const CLOSED = new Set([
       'startPayeeOnboarding',
+      'recoverCustomerRecord',
       'previewPolicy',
       'findUsersByEmail',
       'revealUserContactDetails',

@@ -162,6 +162,7 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
 refundPayment
 registerModelVersion

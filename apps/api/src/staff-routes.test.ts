@@ -135,6 +135,8 @@ const POWER_ACTIONS = [
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
   'recordCustomerSignoff',
+  // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B; as reconcilePayment)
+  'recoverCustomerRecord',
   // FIX-ECO-002 D-3
   'recoverIntegration',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)

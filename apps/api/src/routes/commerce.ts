@@ -140,6 +140,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     captureChecks,
     paymentEntry,
     payeeOnboarding,
+    customerRecords,
   } = application;
 
   function route(input: {
@@ -180,7 +181,10 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: input.operationId,
       auth: 'authenticated',
       ...(input.method === 'POST' && input.transactional === false
-        ? { body: 'json' as const }
+        ? {
+            body: 'json' as const,
+            ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+          }
         : input.method === 'POST'
           ? {
               body: 'json' as const,
@@ -714,6 +718,50 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           reason: body.reason,
         });
         return ok(result.data);
+      },
+    }),
+    route({
+      // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person looks for, confirms or asks
+      // again for a customer record whose answer was lost. The command calls the provider itself,
+      // outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms
+      method: 'POST',
+      path: '/manage/payments/:paymentId/reconciliation-items/:reconciliationItemId/customer-record',
+      operationId: 'recoverCustomerRecord',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'action',
+          'reason',
+          'provider_created_at',
+        ]);
+        return ok(
+          await customerRecords.recover({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+            expectedVersion: request.expectedVersion,
+            action: body.action,
+            reason: body.reason,
+            providerCreatedAt: body.provider_created_at,
+            cancellation: request.signal,
+          }),
+        );
       },
     }),
     route({
