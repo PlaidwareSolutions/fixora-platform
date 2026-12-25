@@ -6,9 +6,9 @@
 
 ## 1. The short version
 
-**Fixora is not ready for real people, paid or unpaid.** 231 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
+**Fixora is not ready for real people, paid or unpaid.** 232 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 275 lines below, **18 are met, 242 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 275 lines below, **19 are met, 241 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -116,7 +116,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-14 | The AI provider in Production | Engineering; owner | blocking | RG-12, RG-34 |
 | H-15 | The sign-in provider in Production | Owner | blocking | RG-09; terms and prices to be re-read before first use |
 | H-16 | Staff access to real data | Owner; engineering | blocking | Rule R-1 stands (ADR-0015). RG-10 |
-| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS; FIX-OPSW-008 is READY |
+| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-006 (in the repository), FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005 and FIX-OPSW-007 are IN PROGRESS; FIX-OPSW-008 is READY |
 | H-18 | Real money waits for Production | Owner | blocking | OD-W6-09. RG-21, RG-22 |
 | H-19 | Counsel and the accountant on money | Counsel; CPA | blocking | Section 8, items 15 to 20 |
 | H-20 | Email and message wording | Counsel | blocking | Section 8, items 10 to 14 |
@@ -305,7 +305,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines read on the date above.
 
-2 met, 16 blocking, 0 not checked.
+3 met, 15 blocking, 0 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -322,7 +322,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-VS-008 | Completion -> Digital Twin learning | Engineering | blocking | IN PROGRESS |
 | FIX-VS-010 | Transactional engagement/notifications | Engineering | blocking | IN PROGRESS |
 | FIX-SEC-005 | Staff sign-in | Engineering; owner | blocking | IN PROGRESS; live proof waits for the owner |
-| FIX-OPSW-006 | Staff dispatch screen | Engineering | blocking | IN PROGRESS |
+| FIX-OPSW-006 | Staff dispatch screen | Engineering | met | DONE in the repository, 2026-12-25; no real staff data before the live proof of FIX-SEC-005, which has its own line |
 | FIX-OPSW-007 | Staff credentials screen | Engineering | blocking | IN PROGRESS |
 | FIX-OPSW-011 | Staff service-exceptions screen | Engineering | met | DONE |
 | FIX-SVC-007 | Service part of that screen | Engineering | met | DONE |
