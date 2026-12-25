@@ -25,6 +25,7 @@ import {
   axe,
   expectConsoleErrors,
   signInWithEmailCode,
+  signOut,
   stub,
   test,
 } from '../fixtures';
@@ -103,15 +104,6 @@ async function proposePrompt(page: Page, reason = 'Clearer wording for leaks'): 
   await confirm(page, id, 'The change was proposed');
   // the read that follows a success has answered: the proposal is shown
   await expect(page.getByTestId('pending-set')).toBeVisible();
-}
-
-/**
- * No read is in flight. A test signs a person out by clearing the cookies; a read still running
- * then would reach the stub with no credential, which is the test's doing, not the screen's.
- */
-async function signOut(page: Page): Promise<void> {
-  await expect(page.getByRole('button', { name: 'Read the versions again' })).toBeEnabled();
-  await page.context().clearCookies();
 }
 
 test.describe('the AI versions screen (FIX-MGMT-007)', () => {
