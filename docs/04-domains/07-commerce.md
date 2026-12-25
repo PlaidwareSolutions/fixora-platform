@@ -703,6 +703,15 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
 - **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
+# Amendment 2026-12-24: a person reads a stuck payout at the provider (G-COM-005-9; section 7)
+
+Approved by the engineering lead, for test money only. Record: `docs/implementation/G-COM-005-9-read-stuck-plan.md`. It changes "No command moves it" in the amendment above for the cases below only. No state, arrow, event or permission changes.
+
+- **`ReconcilePayout`** also serves a stuck payout when the provider named a payout for its last request. `READ` asks the provider about every payout named by the call or by a report. The finding is `PAID` when exactly one is paid with the asked amount and every other one failed, `FAILED` when every one failed, and otherwise `NOTHING`.
+- **`CONFIRM`** applies the finding the person names: `RELEASED` then `PAID`, or `FAILED`. It closes every open item of the request. It is refused (`REPORT_SINCE_READ`) when a report or a payout was added since the read. When the request's own answer was kept and never compared (Part 14 below), it is marked as compared only when it agrees with the finding.
+- **`RetryFailedPayout`** after such a `FAILED` refuses the person who confirmed it (`SECOND_PERSON_NEEDED`). It also refuses (`EARLIER_ANSWER_IN_CONFLICT`) once a later report does not say "failed", also after a person closed that report's item. The same holds once a slower read shows a payout pending or paid, or a late answer of the request names another payout. A report without a request id counts when it names a payout already held for the request.
+- **Still without a command:** another amount was paid, two payouts are paid, or a reported payout cannot be found.
+
 # Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
 
 **Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
@@ -778,7 +787,7 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 
 # Amendment 2026-12-25: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; sections 7 and 17)
 
-Test money only. A payout report that carries no request id is about a request when it names a provider payout that the request's own answer, its call record or another report named. It counts in the check before a retry, and it never moves a payout. The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, instead of an `UNMATCHED_PAYOUT` item. Closing that item does not free the retry.
+Test money only. A payout report that carries no request id is about a request when it names a provider payout that the request's own answer, its call record or another report named. It counts in the check before a retry, a start again and a repeat, and it never moves a payout. The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, instead of an `UNMATCHED_PAYOUT` item. Closing that item does not free the retry.
 
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
@@ -807,6 +816,25 @@ Approved by the engineering lead: a recommended option taken under the part-owne
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: starting a refused or withheld payout again (G-COM-005-9, rules C and D; section 7)
+
+**Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 20. It changes "no command moves it" in the amendments above for the cases below only.
+
+- **Section 7, Command contract.** `StartPayoutAgain` (Mutation): as points 1 to 9 say.
+
+1. **What it does.** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
+2. **A new request** is recorded under a new operation id before any call. The provider therefore cannot recognise a repeat, so the conditions below replace that protection.
+3. **Conditions.** The last request is closed without having moved the payout. Every request of the payout is one of these:
+   - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a request's own send never claims it once it is closed;
+   - **refused or declined** at its only attempt;
+   - **a payout that the provider made and that ended as failed**, once that call has answered for itself.
+4. **The two kinds may mix** in one payout, for example withheld first and then refused.
+5. **Refused** (`COMMERCE_PRECONDITION_NOT_MET`): `EARLIER_ANSWER_IN_CONFLICT` while two answers about a request wait for a person; `EARLIER_REQUEST_UNDECIDED` when a request is open, unclear, was sent more than once, or when a provider report speaks against what it proved, even after a person closed the alert about that report: any report about a request that was never sent or was refused; a report about a declined one that says anything but declined; a report that a failed payout was paid, unless a later report about that same payout says that it failed; a report of another payout under the same request, unless that one failed last; `SECOND_PERSON_NEEDED` for whoever closed such a conflict about this payout (OD-COM-002-04) or an item about a dispute of the payment.
+6. **Every release check runs again**, at the press and just before the send. What points 3 and 5 say about the earlier requests is read once more in the claim itself. When it no longer holds, nothing is sent and a person gets an item.
+7. **The old item is closed** under the person who starts the payout again. A later report about the replaced request then opens an item of its own.
+8. **`RetryFailedPayout`** asks the same of the earlier requests when one of them ended this way. The rules of the amendment "a payout is retried only once the earlier one is settled" (G-COM-002-19) apply to `StartPayoutAgain` as well. Point 3 is stricter: a request that the provider was too busy to take, or could not be reached for, is not settled here. That one is sent again with `RepeatPayoutRelease`, inside its window; that command asks these rules of the requests before it as well.
+9. **Who.** As for a release: staff with two factors within 15 minutes, a reason, never a member of the payee company and never the payer. No job starts a payout again.
 
 # Amendment 2026-12-24: a payout evaluation that keeps failing reaches a person (FIX-COM-004; section 14)
 
@@ -887,3 +915,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **`ResolveReconciliationItem`** refuses the last open item about a request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `REQUEST_STUCK`) while its payment has not moved, for: a hold or charge that the provider made for another amount than asked; a charge the provider rejected; a charge that was sent more than once and whose last answer is a decline or a rejection. When a charge of any attempt was reported and is not recorded, the last open item about all attempts to charge the payment is refused too. So the item stays among the open items. **Refunds are not held back:** while an item about a refund is open, nothing more of that payment can be refunded (G-COM-002-14), so its item must stay closable.
 - **A doubt is still closed first.** An item about a rejected charge that was opened for an unclear answer can be closed. Another staff member then tries the charge again (OD-COM-002-05).
 - **Not solved, only kept in sight.** A hold of another amount: the homeowner cannot pay again until the next step is built, in which Fixora reads at the provider that the wrong hold is gone and a staff member confirms it. A charge or refund of another amount, and a charge sent more than once, have no ending of their own (G-COM-005-12, G-COM-005-16). A refund of another amount stays `REQUESTED` and counts in full; once staff have looked at it and closed its item, the rest can be refunded.
+
+# Amendment 2026-12-25: who is paid after the work is completed (section 11; G-COM-002-21)
+
+This supersedes the words "the contractor company of the live assignment" in the amendment of 2026-11-27, section 11. The payee is the contractor company of the technician of the work order's **own** assignment, while it is live or once the completion of the work ended it. An assignment ended by a takeover, a cancellation, or an unrecorded or unknown reason names no payee, and `CreatePayment` is refused with `COMMERCE_PARTIES_UNAVAILABLE`. No other assignment of the request is read.
