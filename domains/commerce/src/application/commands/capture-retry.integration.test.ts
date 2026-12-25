@@ -740,6 +740,25 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
     });
 
+    test.each([
+      ['declined', 'PROVIDER_DECLINED:OPEN'],
+      ['rejected', 'PROVIDER_NOT_APPLIED:OPEN'],
+    ] as const)(
+      'reported charged again while the conflict is open and it still says "%s": a person sees that report too, and nobody can charge again',
+      async (how, own) => {
+        const p = how === 'declined' ? await declined() : await rejected();
+        await report(p, { operationId: p.first.operationId });
+        const again = await report(p, { operationId: p.first.operationId });
+        expect(again.outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+        expect(await kindsOf(p.paymentId)).toEqual([
+          'PROVIDER_ANSWER_CONFLICT:OPEN',
+          'PROVIDER_ANSWER_CONFLICT:OPEN',
+          own,
+        ]);
+        expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
+      },
+    );
+
     test('a charge reported between the press and the send: nothing is sent', async () => {
       const p = await rejected();
       const second = await retried(p.paymentId);

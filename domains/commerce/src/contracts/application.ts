@@ -39,6 +39,10 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type RetryDeclinedRefundInput,
+  retryDeclinedRefundCommand,
+} from '../application/commands/refund-retry.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -155,6 +159,7 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -309,7 +314,14 @@ export {
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
+  // G-COM-002-21: the one rule for how the end of a work order's assignment counts
+  assignmentStandingOf,
+  isPayable,
 };
+export type {
+  AssignmentEndFacts,
+  AssignmentStanding,
+} from '../application/commands/assignment-standing.js';
 export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
@@ -450,6 +462,8 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
+    readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
@@ -718,6 +732,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
