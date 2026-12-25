@@ -20,6 +20,7 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS } from './labels';
@@ -42,16 +43,13 @@ function OpenById() {
         event.preventDefault();
       }}
     >
-      <label htmlFor="open-claim-id">Claim identifier</label>
-      <input
+      <CheckedField
         id="open-claim-id"
+        label="Claim identifier"
         value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={value !== '' && !valid}
-        onChange={(event) => {
-          setValue(event.target.value);
-        }}
+        invalid={value !== '' && !valid}
+        error={NOT_AN_IDENTIFIER}
+        onChange={setValue}
       />
       {valid ? (
         <Link href={`/ops/claims/${trimmed}`} data-testid="open-by-id">
@@ -110,27 +108,21 @@ function OpenClaimForm({
           return 'The claim is open.';
         }}
       >
-        <label htmlFor="claim-work-order">Work order identifier</label>
-        <input
+        <CheckedField
           id="claim-work-order"
+          label="Work order identifier"
           value={workOrder}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={workOrder !== '' && !isUuid(wo)}
-          onChange={(event) => {
-            setWorkOrder(event.target.value);
-          }}
+          invalid={workOrder !== '' && !isUuid(wo)}
+          error={NOT_AN_IDENTIFIER}
+          onChange={setWorkOrder}
         />
-        <label htmlFor="claim-incident">Incident identifier (optional, of that work order)</label>
-        <input
+        <CheckedField
           id="claim-incident"
+          label="Incident identifier (optional, of that work order)"
           value={incident}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={inc !== '' && !isUuid(inc)}
-          onChange={(event) => {
-            setIncident(event.target.value);
-          }}
+          invalid={inc !== '' && !isUuid(inc)}
+          error={NOT_AN_IDENTIFIER}
+          onChange={setIncident}
         />
       </ClaimCommand>
     </section>
