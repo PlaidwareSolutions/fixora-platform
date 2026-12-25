@@ -5,6 +5,7 @@ import {
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
@@ -455,13 +456,12 @@ describe('G-COM-002-23: a refund is always sent', () => {
   test('the audit row of a new refund names the earlier ones that were left out, and only those', async () => {
     /** What the audit row of this refund says was left out; `undefined` when it says nothing. */
     const leftOut = async (asked: Awaited<ReturnType<typeof refund>>) => {
-      const found = await rows<{ after: Record<string, unknown> }>(
-        `SELECT after_summary AS after FROM platform.audit_events
-          WHERE action = 'payment.refund' AND after_summary ->> 'refund_id' = $1`,
-        [String(asked.data.refund_id)],
-      );
+      const found = (await readAuditEvents(handle.db(), { actorId: STAFF }))
+        .filter((row) => row.action === 'payment.refund')
+        .map((row) => row.after_summary as Record<string, unknown>)
+        .filter((after) => after.refund_id === asked.data.refund_id);
       expect(found).toHaveLength(1);
-      return found[0]?.after.refunds_that_took_nothing;
+      return found[0]?.refunds_that_took_nothing;
     };
     const { id } = await captured();
     const neverSent = await refund(id, 3_000);
