@@ -17,6 +17,7 @@ import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/comm
 import { precondition } from '../../domain/state-machines/common.js';
 import { closeItem } from './advance.js';
 import {
+  ReferenceAlreadyStored,
   type ReferenceStanding,
   hasOpenConflict,
   openHeldItem,
@@ -59,15 +60,19 @@ export const CUSTOMER_RECORD_RESULTS = Object.freeze([
   'NONE',
   /** More than one was found: nothing here settles that. */
   'SEVERAL',
-  /** One was found, but Fixora holds it for someone else, or another one for this homeowner. */
+  /**
+   * One was found, but Fixora holds it for someone else, or another one for this homeowner. After
+   * `REPEAT`: Fixora holds one for this homeowner, so nothing was sent.
+   */
   'TAKEN',
   /** The provider's list could not be read to its end. */
   'UNREADABLE',
   /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
   'ANSWERED',
   /**
-   * The request was not taken, so nothing was made. It may be repeated within the window; or the item
-   * may be closed (`ResolveReconciliationItem`), and the homeowner's next try asks anew.
+   * The request was not taken, so nothing was made. It may be repeated within the window; after it,
+   * or at once when the provider refused, the item may be closed (`ResolveReconciliationItem`), and
+   * the homeowner's next try asks anew.
    */
   'NOT_TAKEN',
   /** A request is on its way. */
@@ -357,16 +362,29 @@ export async function recoverCustomerRecordCommand(
       });
 
     if (action === 'REPEAT') {
-      const outcome = await callPaymentProvider(database, providers, call, context, {
-        repeatUnclear: true,
-        // the last moment before the send, under the ask's lock
-        beforeSend: async (tx) => {
-          await requireOpen(runtime, tx, itemId, operationId);
-          if (!(await isPaymentCallInRepeatWindow(tx, operationId))) {
-            throw precondition('REPEAT_WINDOW_OVER');
-          }
-        },
-      });
+      let outcome;
+      try {
+        outcome = await callPaymentProvider(database, providers, call, context, {
+          repeatUnclear: true,
+          // the last moment before the send, under the ask's lock
+          beforeSend: async (tx) => {
+            await requireOpen(runtime, tx, itemId, operationId);
+            if (!(await isPaymentCallInRepeatWindow(tx, operationId))) {
+              throw precondition('REPEAT_WINDOW_OVER');
+            }
+            const own = await runtime.profiles.loadProfileReference(
+              tx,
+              intent.payerUserId,
+              intent.provider,
+              intent.payeeOrganizationId,
+            );
+            if (own !== undefined) throw new ReferenceAlreadyStored();
+          },
+        });
+      } catch (error) {
+        if (error instanceof ReferenceAlreadyStored) return answered('TAKEN');
+        throw error;
+      }
       switch (outcome.kind) {
         case 'MISMATCH':
           throw notApplicable('NOT_RECOVERABLE');

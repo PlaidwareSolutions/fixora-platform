@@ -1,6 +1,6 @@
 import { zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCall } from '@fixora/platform-payments';
+import { isPaymentCallInRepeatWindow, readPaymentCall } from '@fixora/platform-payments';
 
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
@@ -85,10 +85,12 @@ export async function openHeldItem(
 /**
  * Whether an ask with an open item about its lost answer may end by closing that item: the call record
  * says since then that the provider took none of its attempts (a repeat of an unclear one never says
- * that), so nothing was made and the next request may ask anew. Under the ask's lock, which a send
- * takes too, just before it goes out.
+ * that), so nothing was made and the next request may ask anew. While the provider still remembers the
+ * id, sending the same request again is the safer way, so a request that may be sent again does not
+ * end yet; one that the provider refused is never sent again, and ends at once. Under the ask's lock,
+ * which a send takes too, just before it goes out.
  */
-export async function wasNeverTaken(
+export async function mayEndUntaken(
   runtime: CommerceRuntime,
   tx: Transaction,
   itemId: string,
@@ -96,7 +98,17 @@ export async function wasNeverTaken(
 ): Promise<boolean> {
   const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
   if (item?.kind !== 'PROVIDER_OUTCOME_UNKNOWN') return false;
-  return (await readPaymentCall(tx, operationId))?.status === 'NOT_APPLIED';
+  const call = await readPaymentCall(tx, operationId);
+  if (call?.status !== 'NOT_APPLIED') return false;
+  return !call.retryable || !(await isPaymentCallInRepeatWindow(tx, operationId));
+}
+
+/**
+ * Thrown just before a repeat goes out: a reference is stored for this party already, without a
+ * provider call. The repeat could only make another one, so nothing is sent.
+ */
+export class ReferenceAlreadyStored extends Error {
+  override readonly name = 'ReferenceAlreadyStored';
 }
 
 /**

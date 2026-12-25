@@ -271,6 +271,8 @@ After the window, or after an unclear or refused repeat, no repeat is possible a
 3. **After the window** nothing is repeated. If looking still finds nothing, it stays blocked until Stripe confirms in writing that the first request did nothing and can no longer act. Then a person starts again under a new id. For these two calls this is stricter than PC-5 and SC-4, which also accept Stripe's 30-day event list; that list keeps its meaning for every other call.
 4. **A recorded reference is never replaced** by this rule, and one that is recorded for another call is never confirmed (added in review, 2026-12-24): the mark on Stripe's record can be edited by whoever holds the account.
 5. **A repeat that is "not taken" or refused leaves the call unclear** (added with the build, 2026-12-24). It says nothing about the first request. Recorded as "not taken", the ordinary path of PC-3 could send it again after the window.
+6. **A first request that turns out "not taken"** (note of 2026-12-25; engineering's choice after review, test money only). The answer can say so after a person got the item. Nothing was made, so a new request under a new id is allowed, but only once the window is over. Inside it the item cannot be closed, and the way on is to repeat under the same id: if the answer "not taken" were ever wrong, Stripe would still return the first object. A request that Stripe refused is never sent again, so its item may be closed at once.
+7. **A repeat sends nothing** when Commerce already holds a record or an account for that homeowner or company (same note). It could only make a second one.
 
 **What can go wrong, and what stops a second object**
 
