@@ -21,6 +21,7 @@ import {
 } from '@fixora/platform-observability';
 import {
   EVENT_REDELIVERY_CONSUMER_UNKNOWN,
+  isJobFailureOpenWith,
   recordJobFailure,
   resolveJobFailure,
 } from '@fixora/platform-outbox';
@@ -187,7 +188,8 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     readonly code: string;
     readonly attempt: number;
     readonly correlationId: string;
-  }): Promise<void> =>
+    readonly keepCode?: string;
+  }): Promise<string> =>
     database.transaction((tx) =>
       recordJobFailure(tx, {
         jobType: input.jobType,
@@ -198,6 +200,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
         attemptCount: input.attempt,
         failedAt: clock(),
         correlationId: input.correlationId,
+        ...(input.keepCode === undefined ? {} : { keepCode: input.keepCode }),
       }),
     );
 
@@ -212,6 +215,8 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
    * commit late, before or after this record. Its own resolve covers the later commit; this re-check
    * covers the earlier one, so a consumer that did apply never keeps an open row. A failure after the
    * apply (`EVENT_CONSUMER_FOLLOW_UP_FAILED`) keeps it: the marker says nothing about that work.
+   * That holds for every later failure too, whatever its code (a time limit, the database): the record
+   * keeps the follow-up code, and only a delivery that ends well closes it.
    */
   const recordExhausted = async (
     consumer: string,
@@ -219,8 +224,8 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     code: string,
     attempt: number,
   ): Promise<void> => {
-    await recordConsumer(consumer, event, code, attempt);
-    if (code === EVENT_CONSUMER_FOLLOW_UP_FAILED.code) return;
+    const recorded = await recordConsumer(consumer, event, code, attempt);
+    if (recorded === EVENT_CONSUMER_FOLLOW_UP_FAILED.code) return;
     const applied = await database.transaction((tx) => isEventProcessed(tx, { consumer, event }));
     if (applied) await resolveFailure(consumer, event);
   };
@@ -230,7 +235,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     event: EventEnvelope,
     code: string,
     attempt: number,
-  ): Promise<void> =>
+  ): Promise<string> =>
     record({
       jobType: consumerOperation(consumer),
       jobId: event.event_id,
@@ -239,6 +244,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
       code,
       attempt,
       correlationId: event.correlation_id,
+      keepCode: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
     });
 
   /**
@@ -399,8 +405,16 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
       }
       if (!consumer.versions.includes(event.event_version)) {
         // review m-2: an event the consumer already applied stays applied, and its record resolves
-        const applied = await database.transaction((tx) =>
-          isEventProcessed(tx, { consumer: consumer.name, event }),
+        // (not while work after the apply is still to be done: this worker cannot do it)
+        const applied = await database.transaction(
+          async (tx) =>
+            (await isEventProcessed(tx, { consumer: consumer.name, event })) &&
+            !(await isJobFailureOpenWith(
+              tx,
+              consumerOperation(consumer.name),
+              event.event_id,
+              EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+            )),
         );
         if (applied) {
           await resolveFailure(consumer.name, event);
@@ -450,6 +464,16 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
           failures.add(1, { consumer: consumer.name });
           line('warn', consumer.name, event, 'failed', codeOf(error));
           await recordExhausted(consumer.name, event, codeOf(error), job.attempt);
+        } else if (codeOf(known?.get(consumer.name)) === EVENT_CONSUMER_FOLLOW_UP_FAILED.code) {
+          // an earlier attempt applied the event and left work undone, and this one ran out of time
+          failures.add(1, { consumer: consumer.name });
+          line('warn', consumer.name, event, 'failed', EVENT_CONSUMER_FOLLOW_UP_FAILED.code);
+          await recordConsumer(
+            consumer.name,
+            event,
+            EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+            job.attempt,
+          );
         }
       }
     },

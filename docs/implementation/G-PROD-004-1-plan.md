@@ -19,7 +19,7 @@ Building one export made about ten file-store calls inside one transaction that 
 - **D-7. A bundle that is already READY.** If a writer stopped after its file and the bundle was then built, the repeated delivery still records the section: the file is in the bundle, so the audit row is true. The file goes when the export expires.
 
 - **D-8. The last step locks the person, then the request** (follow-up of the review). An erasure stamps the person first and closes their requests after. Between the two the last step saw no erasure and could still mark READY and publish it. It now takes both locks in the erasure's order: an open erasure is waited for and wins, and the two cannot deadlock.
-- **D-9. A failed removal stays visible** (follow-up of the review). When the last attempt failed only at removing a file, the marker was already committed and the failure record was closed at once. Such a failure now has its own code, `EVENT_CONSUMER_FOLLOW_UP_FAILED`, and its record stays open until a delivery ends well. An operator's redelivery repeats the removal and closes it.
+- **D-9. A failed removal stays visible** (follow-up of the review). When the last attempt failed only at removing a file, the marker was already committed and the failure record was closed at once. Such a failure now has its own code, `EVENT_CONSUMER_FOLLOW_UP_FAILED`, and its record stays open until a delivery ends well. An operator's redelivery repeats the removal and closes it. A later failure of any kind (the time limit, the database, a version this worker does not read) neither replaces that code nor closes the record: `recordJobFailure` takes a `keepCode`, applied in the one upsert statement, so two deliveries at the same time cannot get past it.
 
 ## What changes in behaviour
 
@@ -27,7 +27,7 @@ Building one export made about ten file-store calls inside one transaction that 
 - A process that dies between writing and recording can leave a file with no row. The next delivery or run meets it; if the export closed meanwhile, the delivery or the cleanup pass removes it.
 - A write the store completes after the client gave up can still land after a removal. The cleanup pass's repeat visits cover it, as before.
 
-- If the last attempt ends by the job's own time limit after the event was recorded, there is still no failure record: a late finish cannot be told from a stop. The storage limit is shorter than the job limit, so this needs several slow calls in a row; the cleanup pass removes the file.
+- If the last attempt ends by the job's own time limit after the event was recorded, there is a failure record only when an earlier attempt already failed after the apply: otherwise a late finish cannot be told from a stop. The storage limit and the job limit are separate settings and nothing compares them, so a storage limit at or above the job limit makes this easier to reach. The cleanup pass removes the file in every case.
 
 ## Proof
 

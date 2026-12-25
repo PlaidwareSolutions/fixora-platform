@@ -13,6 +13,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { AppError } from '@fixora/platform-errors';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { EVENT_CONSUMER_FOLLOW_UP_FAILED, defineEventConsumer } from '@fixora/platform-idempotency';
 import {
@@ -22,7 +23,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
-import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
+import { EVENT_CONSUMER_TIMEOUT, EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { type PrivacyExportStorage, createPrivacyExportStorage } from '@fixora/platform-storage';
 import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -101,7 +102,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     },
   };
   const sectionDeps = () => ({ ...section, exportState: identityWorker().exportSectionState });
-  const router = (exportStorage: PrivacyExportStorage = storage) => {
+  const router = (exportStorage: PrivacyExportStorage = storage, statementTimeoutMs = 5_000) => {
     const deps = { ...sectionDeps(), storage: exportStorage };
     return createConsumerRouter({
       database: counted,
@@ -120,7 +121,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       ],
       logger,
       telemetry: NOOP_TELEMETRY,
-      statementTimeoutMs: 5_000,
+      statementTimeoutMs,
     });
   };
   const jobOf = async (exportId?: string): Promise<EventJob[]> => {
@@ -567,6 +568,104 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       }
       expect(await records()).toEqual(all('resolved'));
       expect(await filesOf(id)).toEqual([]);
+    });
+
+    test('the record of a failed removal survives later failures of any kind, and closes only when a delivery ends well', async () => {
+      const { id, user } = await requested();
+      const [first] = await jobOf(id);
+      if (first === undefined) throw new Error('no job');
+      const last = { ...first, final: true };
+      const consumer = 'home-intelligence.privacy-export';
+      const erasing: PrivacyExportStorage['write'] = async (exportId, name, object, context) => {
+        await storage.write(exportId, name, object, context);
+        await erase(user);
+      };
+      const failing = router({
+        ...storage,
+        write: erasing,
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      const error: unknown = await failing.process(last).catch((e: unknown) => e);
+      await failing.onExhausted(last, error);
+      const record = async () => {
+        const [row] = await ta().rows<{ status: string; last_error_code: string }>(
+          'SELECT status, last_error_code FROM platform.job_failures WHERE job_id = $1 AND job_type = $2',
+          [last.id, `event-consumer:${consumer}`],
+        );
+        return row;
+      };
+      const kept = { status: 'open', last_error_code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code };
+      expect(await record()).toEqual(kept);
+      const event = last.data as Parameters<ReturnType<typeof router>['redeliver']>[0];
+
+      // a removal slower than the job limit, twice: the second failure meets the code the first kept
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const slow = router(
+        {
+          ...storage,
+          async remove() {
+            await released;
+            throw new Error('fixture: not removed');
+          },
+        },
+        500,
+      );
+      for (let turn = 0; turn < 2; turn += 1) {
+        expect(await slow.redeliver(event, consumer)).toEqual({
+          status: 'FAILED',
+          code: EVENT_CONSUMER_TIMEOUT.code,
+        });
+        expect(await record()).toEqual(kept);
+      }
+      release();
+
+      // the same on a queue's last attempt, by the time limit and by an ordinary error
+      await slow.onExhausted(last, new AppError(EVENT_CONSUMER_TIMEOUT));
+      expect(await record()).toEqual(kept);
+      const broken = router({
+        ...storage,
+        exists: () => Promise.reject(new Error('fixture: store away')),
+        read: () => Promise.reject(new Error('fixture: store away')),
+        write: () => Promise.reject(new Error('fixture: store away')),
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      const again: unknown = await broken.process(last).catch((e: unknown) => e);
+      await broken.onExhausted(last, again);
+      expect(await record()).toEqual(kept);
+      expect(await filesOf(id)).toEqual(['home-intelligence.json']);
+
+      expect(await router().redeliver(event, consumer)).toEqual({ status: 'ALREADY_APPLIED' });
+      expect((await record())?.status).toBe('resolved');
+      expect(await filesOf(id)).toEqual([]);
+    });
+
+    test('a failed removal followed by a last attempt that runs out of time leaves an open record', async () => {
+      const { id, user } = await requested();
+      const [first] = await jobOf(id);
+      if (first === undefined) throw new Error('no job');
+      const failing = router({
+        ...storage,
+        async write(exportId, name, object, context) {
+          await storage.write(exportId, name, object, context);
+          await erase(user);
+        },
+        remove: () => Promise.reject(new Error('fixture: not removed')),
+      });
+      await failing.process(first).catch(() => undefined);
+      await failing.onExhausted({ ...first, final: true }, new AppError(EVENT_CONSUMER_TIMEOUT));
+      const rows = await ta().rows<{ status: string; last_error_code: string }>(
+        'SELECT status, last_error_code FROM platform.job_failures WHERE job_id = $1',
+        [first.id],
+      );
+      expect(rows).toEqual(
+        WRITERS.map(() => ({
+          status: 'open',
+          last_error_code: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
+        })),
+      );
     });
   });
 });
