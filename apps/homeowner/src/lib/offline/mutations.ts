@@ -24,6 +24,7 @@ export const CRITICAL_MUTATIONS: Readonly<Partial<Record<OperationId, string>>> 
   // FIX-HO-013 D-12: payment is never treated as committed offline (section 11)
   createPayment: 'payment: the payment the authorization is for',
   authorizePayment: 'payment authorization',
+  adjustAuthorization: 'payment authorization: the hold raised to a new total',
   // FIX-HO-013 Part 2 (P2-2): the card provider's entry is asked for only while connected
   preparePaymentEntry: "payment: the card provider's entry",
   acceptTerms: 'policy decision: the terms',

@@ -555,6 +555,12 @@ export interface ReconciliationItem {
   readonly updatedAt: Date;
 }
 
+/**
+ * What an item is about: a request for the homeowner's customer record at the provider, a payout of the
+ * payment, or the payment itself (a hold, a charge, a refund, a dispute).
+ */
+export type ReconciliationItemSubject = 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT';
+
 export interface NewReconciliationItem {
   readonly id?: string;
   readonly kind: string;
@@ -583,11 +589,21 @@ export interface ReconciliationRepository {
     tx: Transaction,
     paymentId: string,
   ): Promise<readonly ReconciliationItem[]>;
-  /** FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). */
+  /** FIX-OPSW-008 P-7: what each item of the payment is about, by the item's id. */
+  listItemSubjectsForPayment(
+    tx: Transaction,
+    paymentId: string,
+  ): Promise<ReadonlyMap<string, ReconciliationItemSubject>>;
+  /**
+   * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
+   * company's onboarding request also names that company (G-COM-002-11 (b)).
+   */
   listOpenReconciliationItems(
     tx: Transaction,
     limit: number,
-  ): Promise<readonly ReconciliationItem[]>;
+  ): Promise<
+    readonly { readonly item: ReconciliationItem; readonly payeeOrganizationId: string | null }[]
+  >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
    * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
@@ -616,6 +632,8 @@ export interface ReconciliationRepository {
    * dispute of this one (G-COM-004-9).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
+  closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /**
    * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
    * that names the payout, or names or is linked by any of its release requests.
@@ -916,6 +934,19 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly operationId: string },
   ): Promise<readonly (string | null)[]>;
   /**
+   * G-COM-005-9: the provider payout each report about this release call named (`null` when it named
+   * none), one entry for each report: joined to the call, still held, or without any request id but
+   * about one of `providerReferences` or a payout another report of this call named.
+   */
+  payoutReportsOfCall(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReferences: readonly string[];
+    },
+  ): Promise<readonly { readonly providerReference: string | null; readonly declined: boolean }[]>;
+  /**
    * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
    * this release call. The same report again then says nothing new.
    */
@@ -1010,6 +1041,12 @@ export interface CustomerPaymentProfileRepository {
     payerUserId: string,
     provider: string,
     payeeOrganizationId: string,
+  ): Promise<CustomerPaymentProfileReference | undefined>;
+  /** Whoever the provider's customer record is stored for (G-COM-002-9). */
+  loadProfileByReference(
+    tx: Transaction,
+    provider: string,
+    providerCustomerReference: string,
   ): Promise<CustomerPaymentProfileReference | undefined>;
 }
 
@@ -1394,6 +1431,12 @@ export interface PayeeReferenceRepository {
     provider: string,
   ): Promise<PayeeProviderReference | undefined>;
   loadPayeeReferenceById(tx: Transaction, id: string): Promise<PayeeProviderReference | undefined>;
+  /** Whichever company the provider's account is stored for (G-COM-002-11). */
+  loadPayeeByReference(
+    tx: Transaction,
+    provider: string,
+    providerPayeeReference: string,
+  ): Promise<PayeeProviderReference | undefined>;
 }
 
 /**

@@ -201,7 +201,11 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       expect(fake.sentOperationIds(operation)).toEqual([operationId, operationId]);
       expect(fake.sentInputs(operation)[1]).toEqual(fake.sentInputs(operation)[0]);
       // settled: asking again sends nothing
-      expect(await ask(fake, call, true)).toMatchObject({ kind: 'RESULT', replayed: true });
+      expect(await ask(fake, call, true)).toMatchObject({
+        kind: 'RESULT',
+        replayed: true,
+        conflict: false,
+      });
       expect(fake.scripts[operation].callCount).toBe(2);
     });
 
@@ -389,7 +393,27 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         await confirmCreatedRecord(db(), providers, call, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({
         kind: 'NOT_CONFIRMED',
-        search: { kind: 'NOT_OPEN', result: { providerReference: rec(9) } },
+        // the provider lists one record and answered another: it made two
+        search: { kind: 'NOT_OPEN', conflict: true, result: { providerReference: rec(9) } },
+      });
+    });
+
+    test('the answer that lands while the provider is being read names the record it lists: no conflict', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = await lost(fake);
+      fake.scripts[operation].script(made(rec(1)));
+      const answered = async () => {
+        await ask(fake, call, true);
+        return [{ reference: rec(1), occurredAt: PROVIDER_TIME }];
+      };
+      const providers = registerPaymentProviders({
+        gateway: { ...fake.gateway, findCustomerReferences: answered },
+        payouts: { ...fake.payouts, findPayees: answered },
+      });
+      expect(
+        await confirmCreatedRecord(db(), providers, call, PROVIDER_TIME, CONTEXT),
+      ).toMatchObject({
+        search: { kind: 'NOT_OPEN', conflict: false, result: { providerReference: rec(1) } },
       });
     });
 
@@ -418,6 +442,32 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       ).toEqual({ kind: 'NOT_CONFIRMED', search: { kind: 'TAKEN' } });
       expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
       expect(await recorded(holder)).toMatchObject({ providerReference: rec(1) });
+    });
+
+    test('a record the caller holds itself is taken, also when it is stored after the search; it cannot write there', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = await lost(fake);
+      fake.scripts[find].script(found(rec(1)), found(rec(1)), found(rec(1)));
+      const isHeld = () => Promise.resolve(true);
+      expect(await findCreatedRecord(db(), fake.providers, call, CONTEXT, { isHeld })).toEqual({
+        kind: 'TAKEN',
+      });
+      const asked: string[] = [];
+      const afterTheSearch = (_: unknown, reference: string) =>
+        Promise.resolve(asked.push(reference) > 1);
+      expect(
+        await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT, {
+          isHeld: afterTheSearch,
+        }),
+      ).toEqual({ kind: 'NOT_CONFIRMED', search: { kind: 'TAKEN' } });
+      expect(asked).toEqual([rec(1), rec(1)]);
+      await expect(
+        findCreatedRecord(db(), fake.providers, call, CONTEXT, {
+          isHeld: async (tx) =>
+            (await tx.query('DELETE FROM platform.payment_provider_calls')).rows.length > 0,
+        }),
+      ).rejects.toThrow();
+      expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
     });
 
     test('two calls confirmed with one record at the same moment: one gets it', async () => {
@@ -455,10 +505,15 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         await confirmCreatedRecord(db(), fake.providers, other, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({ kind: 'RECORDED' });
       fake.scripts[operation].script(made(rec(1)));
-      expect(await ask(fake, request())).toMatchObject({
-        kind: 'RESULT',
+      const own = request();
+      const result = { status: 'SUCCEEDED', providerReference: rec(1) };
+      expect(await ask(fake, own)).toMatchObject({ kind: 'RESULT', conflict: true, result });
+      // a caller that stopped before it told anyone hears it again
+      expect(await ask(fake, own)).toMatchObject({ replayed: true, conflict: true, result });
+      expect(await findCreatedRecord(db(), fake.providers, own, CONTEXT)).toMatchObject({
+        kind: 'NOT_OPEN',
         conflict: true,
-        result: { status: 'SUCCEEDED', providerReference: rec(1) },
+        result,
       });
     });
 

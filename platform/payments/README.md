@@ -5,18 +5,18 @@ The payments capability of the Fixora platform, created by **FIX-COM-006 Part 1*
 chosen (OD-W6-17), so this package imports no SDK, reads no configuration, holds no key and makes no
 network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, with PC-5a option B: a person confirms)**, the provider-call protocol of OD-W6-24.
 
-| Item         | Value                                                                                                                                                                                                                                                                                                                                                  |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                                                                                                                       |
-| Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                                                                                                                           |
-| Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                                                                                                                                  |
-| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10), `platform.payment_call_answers` (migration `*_platform-payment-call-answers.sql`, G-COM-002-13); retention deferred to OD-W6-14 |
-| Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`)                                                                                                        |
+| Item         | Value                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/payments` (Initial Deployment Specification section 4)                                                                                                                                                                                                                                                                                                                                        |
+| Entry points | `@fixora/platform-payments` and `@fixora/platform-payments/testing` (the scripted fake and the test fact builder, test-only)                                                                                                                                                                                                                                                                            |
+| Preset       | `@fixora/tsconfig/node.json`: it holds SQL statements run in the caller's transaction                                                                                                                                                                                                                                                                                                                   |
+| Tables       | `platform.payment_provider_calls`, `platform.payment_provider_call_amounts` (migration `*_payment-provider-calls.sql` of `@fixora/platform-database`), `platform.payment_payout_reads` (migration 0150, G-COM-002-10; the basis of a stuck payout's read, G-COM-005-9), `platform.payment_call_answers` (migration `*_platform-payment-call-answers.sql`, G-COM-002-13); retention deferred to OD-W6-14 |
+| Dependencies | `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`)                                                                                                                                                         |
 
 ## The ports
 
 `PaymentGateway` (`createCustomerReference`, `createPaymentEntry`, `authorize`, `adjustAuthorization`,
-`capture`, `refund`, `getPaymentStatus`) and `MarketplacePayoutProvider` (`onboardPayee`,
+`releaseAuthorization`, `capture`, `refund`, `getPaymentStatus`) and `MarketplacePayoutProvider` (`onboardPayee`,
 `getPayeeStatus`, `createPayout`, `getPayoutStatus`): the section 41 names plus `createPaymentEntry`,
 the provider's own card entry (a provider-hosted page or provider-hosted fields; no Fixora page reads
 card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`; amounts are `Money`
@@ -30,6 +30,12 @@ Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` 
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
 entry states the account it belongs to (`accountReference`, or `null` for the platform's own), which
 the provider's browser library must be opened with. Both are references, never secrets.
+
+`releaseAuthorization` (ADR-0023) frees a whole hold and charges nothing. Its `amount` is the recorded
+hold, the ask the provider's answer is compared with; no part can be released. Only news of the
+hold the release named settles it; news of another hold never does. A succeeded result says
+in `holdAlreadyEnded` whether this call ended the hold (`false`), it had ended before or expired
+(`true`), or the provider did not say (`null`). The call record keeps it, so a replay returns it.
 
 ## The provider-call record (ADR-0019)
 
@@ -101,7 +107,7 @@ and the database exist; none in Part 1) turns it into a fact. A malformed payloa
 `WEBHOOK_PAYLOAD_INVALID`; a confirmed payload without an amount becomes an `UNKNOWN` fact.
 `heldOperationIdOf(fact)` reads the operation id a held webhook fact carried (or `null`), so the
 owning domain can keep it with its record of the webhook (ADR-0019 PC-7; FIX-COM-004 Part 2): a held
-capture or raise can re-join by it only. It is a read and mints nothing.
+capture, raise or release can re-join by it only. It is a read and mints nothing.
 
 `restoreRecordedWebhookFact(tx, record)` (FIX-COM-004 Part 3; ADR-0019 PC-7 as amended 2026-12-01)
 rebuilds a fact from the owning domain's record of a verified webhook for its sweep, under four

@@ -315,6 +315,12 @@ export interface RouteInput {
    * deadline does not outlast it is not built: the answer would be lost after it was paid for.
    */
   readonly outsideCallTimeoutMs?: number;
+  /**
+   * Bounds how many requests of an `exclusive` route run at once in this process (FIX-DIAG-013): called
+   * before the body is read, it throws to refuse and otherwise answers how to leave. The pipeline
+   * leaves when the work has settled, so an answer the deadline gave earlier frees nothing early.
+   */
+  readonly admission?: RouteAdmission;
   /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
   readonly concurrency?: RouteConcurrency;
   /**
@@ -360,6 +366,9 @@ export interface RouteInput {
 
 export type RouteGate = (request: ApiRequest) => Promise<void>;
 
+/** Enters, or throws; the answer leaves. See `RouteInput.admission`. */
+export type RouteAdmission = () => () => void;
+
 export type RouteAfterReplay = (request: ApiRequest, data: JsonValue) => Promise<void> | void;
 
 export interface RouteDefinition {
@@ -375,6 +384,8 @@ export interface RouteDefinition {
   readonly beforeBody?: RouteGate;
   /** FIX-DIAG-013: present only on a route that declared the limit of its paid outside call. */
   readonly outsideCallTimeoutMs?: number;
+  /** How a request enters and leaves the route's bound on requests at once. */
+  readonly admission?: RouteAdmission;
   readonly concurrency: RouteConcurrency;
   /** Retries of the whole unit of work after a serialization failure; 0 unless the route opts in. */
   readonly serializationRetries: number;
@@ -535,7 +546,13 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       'defineRoute: concurrency "expected-version" needs a POST, PUT, PATCH or DELETE route with a json body carrying expected_version',
     );
   }
-  const { bodyLimitBytes, beforeBody, outsideCallTimeoutMs } = input;
+  const { bodyLimitBytes, beforeBody, outsideCallTimeoutMs, admission } = input;
+  if (
+    admission !== undefined &&
+    (typeof admission !== 'function' || idempotencyKind !== 'exclusive')
+  ) {
+    throw new TypeError('defineRoute: admission is a function, only on an "exclusive" route');
+  }
   if (
     outsideCallTimeoutMs !== undefined &&
     (!Number.isSafeInteger(outsideCallTimeoutMs) ||
@@ -625,6 +642,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     ...(bodyLimitBytes === undefined ? {} : { bodyLimitBytes }),
     ...(beforeBody === undefined ? {} : { beforeBody }),
     ...(outsideCallTimeoutMs === undefined ? {} : { outsideCallTimeoutMs }),
+    ...(admission === undefined ? {} : { admission }),
     ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
   };
   return Object.freeze(route);
@@ -1003,6 +1021,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
       (Number.isSafeInteger(value.bodyLimitBytes) &&
         Number(value.bodyLimitBytes) > 0 &&
         value.beforeBody !== undefined)) &&
+    (value.admission === undefined ||
+      (typeof value.admission === 'function' && value.idempotency === 'exclusive')) &&
     (value.outsideCallTimeoutMs === undefined ||
       (Number.isSafeInteger(value.outsideCallTimeoutMs) &&
         Number(value.outsideCallTimeoutMs) > 0 &&

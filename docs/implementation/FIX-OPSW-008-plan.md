@@ -100,6 +100,59 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 - **An item kind this screen does not know** is treated as a possible dispute: the stricter text is shown before it is closed.
 - **The accessibility baseline (FIX-OPSW-015, #754) is on `main`** and covers the three pages: their rows in `e2e/screens.ts`, the shared field, the report catalogue, and the focus into and out of the confirmation. After a version conflict the focus is not lost here: it goes to the notice, or back to the button (G-OPSW-015-6 is the general rule).
 
+## 4c. A lost customer record or company account (2026-12-25)
+
+**Tier HIGH. Test money only. Merges after #884, #885 and #834.** The screen for `recoverCustomerRecord` (G-COM-002-9) and `recoverPayeeAccount` (G-COM-002-11 b). The rules are the server's (`G-COM-002-9-plan.md`, sections 5 and 6; ADR-0019, amendment 2026-12-24, part B).
+
+**Example.** Fixora asks Stripe to set up a contractor's account and the answer is lost. Ana opens the item, looks, and one account is found. She confirms it, and the item closes. When none is found, the page says that this proves nothing, and offers to send the same request again.
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| L-1 | A homeowner's record is handled on the payment's page (`payment.reconcile`), a company's account on the list (`payee.onboard`), where its item names the company | A company's item has no payment |
+| L-2 | "Look" is always there. "Confirm" follows only a look that found one, "Send the same request again" only an answer that found none, was lost or was not taken. After an answer that is here already: L-9 | ADR-0019 B: look first, and repeat only if none is found. It guides; the server decides |
+| L-3 | Each of the 13 results has its own words and says what to do next. "None found" says first that it proves nothing | Unknown is never success (D-6) |
+| L-4 | One press is one request. Neither operation takes an `Idempotency-Key`, so nothing is kept (D-15) and nothing is sent again by itself. After a lost answer the page reads again and offers only "Look" | A hidden second send could lose the setup address without anyone knowing. The server recognises the request itself |
+| L-5 | The last answer (its name and the time) is kept in memory with what was typed, until sign-out | The time must survive a new sign-in, and is never stored |
+| L-6 | The setup address is shown once: in the memory of the page, as text to copy and never as a link. It goes when it is put away, when the page is left, or when the session ends | ADR-0019 PC-8; as the invitation link (FIX-OPSW-007) |
+| L-7 | On a payment, an unclear item is about the customer record when nothing was ever asked about that payment. | Replaced by P-7 (section 4d): the read now says what an item is about. Before: "The read does not say what an item is about (G-OPSW-008-8). A charge or a payout has always been asked for" |
+| L-8 | "Close the item" stays, and says that it works only once the request has ended | Only the server knows whether it has |
+| L-9 | After `ANSWERED` and `NOT_TAKEN` staff can confirm the provider's answer; no time is sent. After `NOT_TAKEN`, "send again" comes first. Closing before that is no longer possible is refused, and the page says so | The server's final rules (B-29, B-31, B-32 of the G-COM-002-9 plan). This closes G-OPSW-008-9 |
+
+**Tests.** `lost-records.test.ts`, `setup-address.test.ts`, `payment-api.test.ts`, `refusals.test.ts`, `payments.test.tsx`; `lost-records.spec.ts` in the browser.
+
+**Not covered.** After "confirm" the company has no setup address, and no button makes a new one (G-COM-002-11 a). After 23 hours, when nothing is found, only the commerce lead can go on. Two different answers stay with the commerce lead.
+
+## 4d. A payout that got stuck: start it again, or read it at the provider (2026-12-25)
+
+**Tier HIGH. Test money only. Merges after #891** (and so after #884, #885 and #834). Closes G-OPSW-008-7 and G-OPSW-008-8. The rules stay the server's: `StartPayoutAgain` (G-COM-005-9 C and D, #811) and `ReconcilePayout` for a stuck payout (G-COM-005-9 way 1, #823).
+
+**Example.** Stripe refuses a $400 payout because the account number is wrong. Until now the page sent staff to the commerce lead. Now, once the number is fixed, Ana writes what was fixed and starts a new request. In another case Stripe took the payout and then reported $390: Ana asks Stripe what happened, the page shows "paid", and she confirms it.
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| P-1 | `getPayoutAsStaff` gets one new field, `stuck_step`: `START_NEW`, `ASK_PROVIDER` (a read is possible), `CONFIRM_FOUND` (the latest read found it paid or failed and still stands, so it can be confirmed; asking again stays possible) or null. `way_out` is unchanged. No route, permission or migration | The contract gate refuses a new value in a published list, because an older client may not know it. An older page does not read the field and says, as today, that nothing on it moves the payout |
+| P-2 | The read and the command ask the same functions: `newRequestRefusal` for a new request, `stuckBasis` and `readStands` for a read. The view asks without a person; it leaves out the release checks and who may press | The page cannot promise what the server refuses (the lead's condition for `way_out`) |
+| P-3 | "Start a new payout request" is kept in the tab like a release (D-15, A-7). While it may be unanswered only "Ask again" is offered | A new key would be a second payout request |
+| P-4 | The new request, and every question or confirmation about a payout, is sent once for each press. A lost answer is said, and nothing is sent again by itself. A second press is the same request under the same key | The rule of section 4c, L-4, with the key these routes take |
+| P-5 | The confirmation says that this is a new request that the provider does not recognise as a repeat, and that sent money cannot be taken back. It begins with the unmatched-dispute warning | A-5, A-6 |
+| P-6 | Confirming "failed" says beforehand that the same person cannot send the payout again; nobody is stopped by the page | D-9 |
+| P-7 | Each item of `getPaymentAsStaff` says what it is about: `about` is `CUSTOMER_RECORD`, `PAYOUT` or `PAYMENT`. It replaces the guess of L-7. An API without the field offers no lost-record buttons, as for a company | The smallest answer to "is this the customer record?". No identifier, no person, no provider reference |
+
+**Order of deployment:** the API first, then the page. The other way round nothing breaks: the new buttons and the lost-record buttons are absent until the API answers.
+
+**Tests.** Commerce, on PostgreSQL: `payouts.integration.test.ts` compares `stuck_step` with what each command answers, in every existing case of both commands; `customer-record.integration.test.ts` and `staff-reads.integration.test.ts` for `about`. Page: `offer.test.ts`, `release-keys.test.ts`, `payment-api.test.ts`, `payments.test.tsx`, `lost-records.test.ts`, and `stuck-payouts.spec.ts` in the browser.
+
+**Not covered.** The endings that no command moves (G-COM-005-9, section 7 of the way 1 plan) and way 2 (Stripe's written reply) stay with the commerce lead, and the page says so.
+
+## 4e. What remains before this requirement can be DONE (2026-12-25)
+
+Section 4d merges first, after its base (#884, #885 and #891). Then two things remain:
+
+1. **FIX-COM-005 is DONE.** FIX-COM-002 and FIX-COM-004 already are.
+2. **A new setup address for a company** (G-COM-002-11 a): being built as its own change. After "confirm", or a lost answer, a company otherwise has no address and no button makes one.
+
+The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
+
 ## 5. Acceptance criteria to tests
 
 | Criterion                                                                    | Tests                                                                                                                                                                                                                                                                               |

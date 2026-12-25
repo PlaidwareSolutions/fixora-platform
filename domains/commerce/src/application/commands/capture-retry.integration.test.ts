@@ -567,6 +567,30 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await refused(p.paymentId)).toEqual(precondition('HOLD_NOT_CURRENT'));
     });
 
+    test('G-COM-002-22: when the job was taken back from the company, at the press and just before the send', async () => {
+      const takeBack = (job: Job): void => {
+        const parties = world.parties.get(job.serviceRequestId);
+        if (parties === undefined) throw new Error('no parties');
+        world.parties.set(job.serviceRequestId, { ...parties, assignmentStanding: 'TAKEN_BACK' });
+      };
+      const pressed = await declined();
+      takeBack(pressed.job);
+      expect(await refused(pressed.paymentId)).toEqual({
+        code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+        details: { reason: 'ASSIGNMENT_TAKEN_BACK' },
+      });
+
+      const asked = await declined();
+      const second = await retried(asked.paymentId);
+      takeBack(asked.job);
+      const calls = fake.scripts.capture.callCount;
+      expect(await app.providerCalls.advance(second)).toMatchObject({
+        reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+        resolved: true,
+      });
+      expect(fake.scripts.capture.callCount).toBe(calls);
+    });
+
     test('once the hold is seven days old, and not a moment before', async () => {
       const p = await declined();
       const madeAt = world.now.getTime();

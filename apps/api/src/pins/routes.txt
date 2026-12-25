@@ -317,7 +317,9 @@ recordRejectionPathChoice
 recordTechnicianFinding
 recordWarranty
 recordWorkTask
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion
@@ -383,6 +385,7 @@ startCredentialVerification
 startHumanReview
 startMatching
 startPayeeOnboarding
+startPayoutAgain
 startWork
 streamOpsCaseEvents
 streamOpsQueueEvents

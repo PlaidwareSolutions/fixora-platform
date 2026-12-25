@@ -696,12 +696,16 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
     ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
     ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],
+    ['repeatPayoutRelease', 'post', PAYMENT_ACTION_KEY.release],
+    ['startPayoutAgain', 'post', PAYMENT_ACTION_KEY.start],
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
+    ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
+    ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);
     expect(at).toBeGreaterThan(-1);
     const own = contract.slice(at, contract.indexOf('operationId:', at + 60 + operation.length));
-    expect(/\b(?:payment|payout)\.(?:staff-read|[a-z]+)\b/.exec(own)?.[0]).toBe(key);
+    expect(/\b(?:payment|payout|payee)\.(?:staff-read|[a-z]+)\b/.exec(own)?.[0]).toBe(key);
   });
 });

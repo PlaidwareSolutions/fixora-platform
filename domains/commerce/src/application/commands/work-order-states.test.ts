@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 
 import { workOrderStates } from '../../domain/state-machines/spec-states.test-support.js';
 import type { ApprovedScopeView } from '../ports/ports.js';
+import { WORK_ORDER_STATES_WORK_COMPLETED } from './assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -19,6 +20,7 @@ import {
 const viewIn = (workOrderState: string): ApprovedScopeView => ({
   workOrderId: '11111111-1111-4111-8111-111111111111',
   serviceRequestId: '22222222-2222-4222-8222-222222222222',
+  assignmentId: '44444444-4444-4444-8444-444444444444',
   workOrderState,
   current: { scopeVersionId: '33333333-3333-4333-8333-333333333333', total: money(12_550n, 'USD') },
   changePending: false,
@@ -38,6 +40,17 @@ function reasonOf(state: string): string | undefined {
 describe('FIX-COM-004 review MAJOR-1: the work-order state of the approved price', () => {
   test('Commerce knows exactly the work-order states of Service Execution section 5', () => {
     expect([...WORK_ORDER_STATES_KNOWN].sort()).toEqual([...workOrderStates()].sort());
+  });
+
+  test('G-COM-002-22: the states after the completion are states Commerce knows, and none of them is before it', () => {
+    expect([...WORK_ORDER_STATES_WORK_COMPLETED]).toEqual([
+      'COMPLETED',
+      'CUSTOMER_REVIEW',
+      'CLOSED',
+    ]);
+    for (const state of WORK_ORDER_STATES_WORK_COMPLETED) {
+      expect(WORK_ORDER_STATES_KNOWN.has(state)).toBe(true);
+    }
   });
 
   test('CANCELLED and CLOSED refuse a charge (OD-COM-004-01, owner 2026-11-28)', () => {
@@ -69,6 +82,7 @@ describe('FIX-COM-004 review MAJOR-1: the work-order state of the approved price
     const rest = {
       workOrderId: full.workOrderId,
       serviceRequestId: full.serviceRequestId,
+      assignmentId: full.assignmentId,
       current: full.current,
       changePending: full.changePending,
     };

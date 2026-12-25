@@ -47,6 +47,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'getTechnicianSkills',
   'listTradesWithSkills',
   'reviseTechnicianSkills',
+  'getTechnicianAvailability',
+  'overrideTechnicianAvailability',
   // FIX-OPSW-006: the dispatch exception list and workbench (Marketplace Fulfillment and Service
   // Execution staff routes)
   'listOpenDispatchExceptions',
@@ -130,7 +132,13 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'evaluatePayoutEligibility',
   'releasePayout',
   'retryFailedPayout',
+  'repeatPayoutRelease',
+  'startPayoutAgain',
   'reconcilePayout',
+  // the lost customer record and the lost company account; the second answer carries a one-time
+  // address and is never cached or logged
+  'recoverCustomerRecord',
+  'recoverPayeeAccount',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

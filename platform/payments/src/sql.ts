@@ -12,7 +12,7 @@ export const PAYMENT_PAYOUT_READS_TABLE = 'platform.payment_payout_reads';
 export const PAYMENT_CALL_ANSWERS_TABLE = 'platform.payment_call_answers';
 
 const COLUMNS =
-  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, created_at AS claimed_at, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
+  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, created_at AS claimed_at, hold_already_ended, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
 
 /** The row of an operation id, locked for the rest of the claiming transaction. */
 export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1 FOR UPDATE`;
@@ -80,10 +80,10 @@ export const INSERT_AMOUNT_SQL =
 /**
  * The completion (PC-4): compare-and-set on the state and the attempt, so a stale or repeated
  * completion changes nothing. `$3` state, `$4` failure code, `$5` provider reference, `$6` the
- * provider's own time.
+ * provider's own time, `$7` whether a released hold had already ended (`null` for any other answer).
  */
 export const COMPLETE_CALL_SQL =
-  "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
+  "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, hold_already_ended = $7::boolean, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
 
 /**
  * G-COM-002-14 (ADR-0019 PC-9, clarification 2026-12-24): the call's own answer agrees with the
@@ -99,10 +99,11 @@ export const CONFIRM_OWN_ANSWER_SQL =
  * with `$8` true (a webhook naming the row's operation id, final check), also an `IN_FLIGHT` row
  * within its lease. `$2` state, `$3` provider reference (a decline without one never erases a recorded
  * one; third review minor 7), `$4` the provider's own time, `$5` how (`READ`, `EVENT` or
- * `EARLY_EVENT`), `$6` and `$7` the webhook's source and event id when an event.
+ * `EARLY_EVENT`), `$6` and `$7` the webhook's source and event id when an event, `$9` whether a
+ * released hold had already ended (`null` when not said, and for any other call).
  */
 export const SETTLE_OPEN_CALL_SQL =
-  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";
+  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, hold_already_ended = $9::boolean, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";
 
 /**
  * FIX-COM-004 Part 3 (ADR-0019 PC-7 amendment of 2026-12-01, condition 1): the platform webhook
@@ -123,8 +124,15 @@ export const READ_WEBHOOK_RECEIPT_SQL =
 export const READ_STARTED_SQL = 'SELECT clock_timestamp()::text AS started_at';
 export const INSERT_PAYOUT_READ_SQL =
   "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
+/** A read of a stuck payout (G-COM-005-9): `$5` the references asked about, `$6` the reports known, `$7` those of them that did not say failed, `$8` the payout found, `$9` whether one was shown pending or paid. */
+export const INSERT_STUCK_PAYOUT_READ_SQL =
+  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz, $5::text[], $6::integer, $7::integer, $8, $9::boolean FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout'";
 export const LATEST_PAYOUT_READ_SQL =
-  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+
+/** The latest read that found every payout of a stuck request failed, and whether one that started later showed a payout that had not (G-COM-005-9). */
+export const LATEST_PAYOUT_FAILURE_READ_SQL =
+  "SELECT r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
 /** Whether the first claim of an operation id is younger than the given seconds (database clock). */
 export const IN_REPEAT_WINDOW_SQL =
