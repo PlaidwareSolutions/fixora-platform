@@ -42,6 +42,7 @@ A declined refund (answered "declined", not refused) still counts and is sent ag
 
 ## 5. Limits
 
+- **A refund that could not be reached and is closed counts for good,** and no command frees it. Since the review of #905 a dispute that was only reported no longer closes it (`G-COM-002-26-plan.md`, section 2). Two cases are left: G-COM-002-29, which blocks live keys. Two tests show them as they are.
 - **When the item of the first refund was closed before the "declined" report came,** the report opens a new item (`PROVIDER_ANSWER_CONFLICT`). The next refund waits until a person closes it.
 - **A "paid" report without any name Fixora knows** still connects to nothing: G-COM-005-13, point 5 (checklist Z-63). It blocks live keys.
 - What real Stripe sends for a refused refund is not known.

@@ -693,9 +693,19 @@ Not a founder decision. Example: staff refund Maria $120 and the provider refuse
 Not a founder decision. Example: staff refund Maria $120. Before it is sent, her bank reports that she disputes the charge. The refund is sent anyway, and the bank may take the same money back as well.
 
 - **Before:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, was refused. That was not asked again just before the send. The refund went out once. Fixora then could not record it, because no refund leaves a `DISPUTED` payment: it stayed `REQUESTED`, and a person got the item `PROVIDER_FACT_REFUSED`.
-- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-26-plan.md`).** It is asked again just before the send, under the payment's lock. Nothing is sent, and a person gets the item `PROVIDER_CALL_NOT_SENT`.
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-26-plan.md`).** It is asked again just before the send, under the payment's lock. Nothing is sent, and a person gets the item `PROVIDER_CALL_NOT_SENT`. A refund that was tried before, on a payment whose dispute was only reported, stays open, so a mistaken report cannot leave it stuck.
 - **Also closed: a dispute Fixora could not record.** A partly refunded payment can never read `DISPUTED`, so its dispute is only an item for a person. A second refund was accepted and sent all the same. Now no refund is accepted or sent while such an item is open. Closing it, after a look at the provider, frees the refund. Recommended option, taken under the part-owner's standing instruction; it refuses more than before, never less.
 - **What remains:** a dispute reported after the send cannot be stopped. What real Stripe does is not tested.
+
+### G-COM-002-29 A refund that was tried and not paid can stay stuck, with nothing open (raised by the review of #905; proven by test). **Blocks live keys.**
+
+Not a founder decision. It fails closed: too little can be refunded in Fixora, never too much. Two cases:
+
+- **Tried twice.** Example: the first try of Maria's $120 refund could not reach the provider, and the provider refused the second. The request is closed, staff close its item, and the $120 can never be refunded. `RefundPayment` answers `REFUND_EXCEEDS_REFUNDABLE`, `WithdrawUnsentRefund` `REFUND_SENT` and `RetryDeclinedRefund` `DECLINE_NOT_PROVEN`. A `READ` helps only if the provider shows the refund as paid. This was so before #905.
+- **Tried once, and then an earlier refund was reported paid.** The second refund may never be sent, so its request is closed. Its amount goes on counting beside the paid one, so less of the rest can be refunded than is left. Before #905 it did not count.
+- **Not solved by keeping the request open:** it could never be sent, its item could never be closed, and an open item also holds back the contractor's payout.
+- **Proposed, not built (it needs a review of its own):** a staff command that gives up such a refund, after a read at the provider that shows nothing was paid, by a second person. How sure such a read is depends on the sandbox run (checklist Z-63).
+- **Until then:** do not close the item of such a refund. Give the money back at the provider.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 

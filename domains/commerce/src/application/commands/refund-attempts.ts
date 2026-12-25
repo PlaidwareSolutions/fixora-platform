@@ -222,6 +222,23 @@ export async function noDisputeOfRefund(
 }
 
 /**
+ * Whether a refund stopped by a dispute stays open instead of being closed (G-COM-002-26): it was tried
+ * before, and the payment does not read `DISPUTED`, so the report may be a mistake. Once closed, a tried
+ * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `READ` sends
+ * the same request again after the dispute's item is closed. The caller holds the intent's lock.
+ */
+export async function triedRefundWaits(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId'>,
+): Promise<boolean> {
+  if ((await readPaymentCall(tx, intent.operationId)) === undefined) return false;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('triedRefundWaits: the intent names no payment');
+  return payment.state !== 'DISPUTED';
+}
+
+/**
  * Something says that a refund marked failed was paid: it counts again against what can still be
  * refunded. Every other refund is left as it is. The caller opens the item for a person and holds the
  * intent's lock; the payment is locked here.
