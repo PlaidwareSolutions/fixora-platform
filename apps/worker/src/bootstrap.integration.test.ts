@@ -489,6 +489,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker', // FIX-ID-004 D13
         'supply-aggregate-operation', // FIX-SUP-004 D-12
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
+        'webhook-receipt-marker', // G-COM-006-2
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
         'commerce-aggregate-operation', // FIX-COM-004 Part 4
@@ -497,7 +498,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'growth-aggregate-operation', // FIX-GROW-004 D-14
       ],
       deferred_classes: [
-        'webhook-receipt-marker',
+        'other-webhook-receipt-marker',
         'diagnosis-raw-media',
         // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class active since FIX-SVC-004)
         'service-work-order',
@@ -727,7 +728,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 12, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
+      batches: 13, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; G-COM-006-2: + webhook-receipt-marker; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -736,6 +737,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker',
         'supply-aggregate-operation',
         'fulfillment-aggregate-operation',
+        'webhook-receipt-marker', // G-COM-006-2
         'identity-privacy-export',
         'service-aggregate-operation',
         'commerce-aggregate-operation',
@@ -1229,6 +1231,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'consumer-dedupe-marker',
           'supply-aggregate-operation',
           'fulfillment-aggregate-operation',
+          'webhook-receipt-marker', // G-COM-006-2
           'identity-privacy-export',
           'service-aggregate-operation',
           'commerce-aggregate-operation',
