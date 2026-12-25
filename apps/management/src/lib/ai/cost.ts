@@ -39,7 +39,8 @@ const boundsOf = (month: string, start: string, end: string): boolean =>
   start < end;
 
 export interface CostRow {
-  readonly key: 'cost' | 'ceiling' | 'calls' | 'unpriced' | 'input' | 'output';
+  readonly key:
+    'cost' | 'label' | 'ceiling' | 'calls' | 'unpriced' | 'unanswered' | 'input' | 'output';
   readonly label: string;
   readonly text: string;
 }
@@ -73,9 +74,13 @@ export const COST_UNREAD_TEXT =
 export function costWords(answer: AiCostResponse): CostWords | undefined {
   const cost = usd(answer.cost_micro_usd);
   const ceiling = usd(answer.monthly_ceiling_micro_usd);
+  const label = usd(answer.label_reading_cost_micro_usd);
   if (
     cost === undefined ||
     ceiling === undefined ||
+    label === undefined ||
+    answer.label_reading_cost_micro_usd > answer.cost_micro_usd ||
+    !isCount(answer.unanswered_calls) ||
     (answer.currency as string) !== 'USD' ||
     typeof answer.month !== 'string' ||
     !MONTH.test(answer.month) ||
@@ -100,9 +105,15 @@ export function costWords(answer: AiCostResponse): CostWords | undefined {
         label: 'Recorded cost',
         text: unpriced > 0 ? `At least ${cost}` : cost,
       },
+      { key: 'label', label: 'Of that, reading equipment labels', text: label },
       { key: 'ceiling', label: 'Monthly ceiling', text: ceiling },
       { key: 'calls', label: 'Provider answers recorded', text: String(answer.calls) },
       { key: 'unpriced', label: 'Of those, with no price', text: String(unpriced) },
+      {
+        key: 'unanswered',
+        label: 'Label photos sent with no recorded answer, counted at the most each can cost',
+        text: String(answer.unanswered_calls),
+      },
       { key: 'input', label: 'Units the provider read', text: String(answer.input_units) },
       { key: 'output', label: 'Units the provider wrote', text: String(answer.output_units) },
     ],

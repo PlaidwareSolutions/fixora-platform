@@ -35,6 +35,7 @@ import {
   requireFactAmount,
   requireRecordedAsk,
   requirePerson,
+  requireState,
   sameAsRecorded,
 } from './common.js';
 import { mintChange } from './changes.js';
@@ -267,7 +268,8 @@ function flag(
   if (value === adverseWhen) reasons.add(adverse);
 }
 
-function requireEligible(
+/** The rule at `now`, or `COMMERCE_PAYOUT_NOT_ELIGIBLE` with the reasons. */
+export function requireEligiblePayout(
   payout: Payout,
   facts: PayoutEligibilityFacts,
   rule: unknown,
@@ -323,7 +325,7 @@ export function markPayoutEligible(
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({ ...move(payout, operation), eligibility });
 }
 
@@ -350,7 +352,7 @@ export function requestPayoutRelease(
   assertThat(isRecord(input), operation, 'input', 'an object');
   requirePerson(input.actor, operation);
   moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({ ...move(payout, operation), eligibility });
 }
 
@@ -369,7 +371,7 @@ export function retryPayoutRelease(
   assertThat(isRecord(input), operation, 'input', 'an object');
   requirePerson(input.actor, operation);
   const to = moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const eligibility = requireEligible(payout, input.facts, input.rule, input.now);
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
   return Object.freeze({
     change: mintChange({
       id: payout.id,
@@ -380,6 +382,37 @@ export function retryPayoutRelease(
     }),
     outcome: 'APPLIED' as const,
     transitions: Object.freeze([record(PAYOUT_MACHINE, operation, payout, payout.state, to)]),
+    eligibility,
+  });
+}
+
+/**
+ * `StartPayoutAgain` (G-COM-005-9, rules C and D; test money): a person only, never a job, asks again
+ * for a payout that is still `RELEASE_PENDING` because its last request was refused or never sent. The
+ * payout keeps its state; the change moves its version, so two people at once make one request. What
+ * the earlier requests must have proven is read by the command. A recorded provider reference means the
+ * provider made a payout, so it refuses.
+ */
+export function startPayoutAgain(
+  payout: Payout,
+  input: EligibilityInput & { readonly actor: unknown },
+): PayoutResult & { readonly eligibility: EligibilityResult } {
+  const operation = 'startPayoutAgain';
+  assertPayout(payout, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requirePerson(input.actor, operation);
+  requireState(payout.state, ['RELEASE_PENDING'], operation);
+  if (payout.providerPayoutReference !== null) throw precondition('EARLIER_REQUEST_UNDECIDED');
+  const eligibility = requireEligiblePayout(payout, input.facts, input.rule, input.now);
+  return Object.freeze({
+    change: mintChange({
+      id: payout.id,
+      version: payout.version,
+      from: payout.state,
+      state: payout.state,
+    }),
+    outcome: 'APPLIED' as const,
+    transitions: Object.freeze([]),
     eligibility,
   });
 }

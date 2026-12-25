@@ -1,8 +1,13 @@
 import type {
+  CreateContractorRequest,
+  CreateEligibilityBlockRequest,
   ExpectedVersionRequest,
+  InviteToOrganizationRequest,
   OverrideEligibilityBlockRequest,
   ReasonedVersionRequest,
   RecordBackgroundCheckRequest,
+  ReviseSkillsRequest,
+  SetAvailabilityRequest,
 } from '@fixora/api-client';
 
 /**
@@ -70,6 +75,53 @@ export const overrideBody = (
   clearReasonCode: ClearReasonCode,
   reason: string,
 ): OverrideEligibilityBlockRequest => ({ clear_reason_code: clearReasonCode, reason });
+
+/** The most characters of a company's legal name, as Supply counts them (UTF-16 units). */
+export const MAX_COMPANY_NAME_LENGTH = 200;
+
+/** The legal name as Supply checks it: 1 to 200 characters once trimmed, no control character. */
+export const companyNameValid = (text: string): boolean => {
+  const name = text.trim();
+  return name !== '' && name.length <= MAX_COMPANY_NAME_LENGTH && !CONTROL.test(name);
+};
+
+/** The trimmed name: the server trims too, so the same name typed again is the same request. */
+export const companyBody = (name: string): CreateContractorRequest => ({ legal_name: name.trim() });
+
+/**
+ * The one partner role a company's first administrator is invited with. Opaque (ADR-0012 R10): sent as
+ * the server's catalog names it, never compared against.
+ */
+export const invitationBody = (): InviteToOrganizationRequest => ({
+  role_keys: ['contractor_admin'],
+});
+
+export const blockBody = (
+  subjectType: CreateEligibilityBlockRequest['subject_type'],
+  subjectId: string,
+  reason: string,
+): CreateEligibilityBlockRequest => ({
+  subject_type: subjectType,
+  subject_id: subjectId,
+  reason,
+});
+
+/** The complete set of skills the technician holds afterwards, never only the added ones. */
+export const skillsBody = (
+  expectedVersion: number,
+  skillIds: readonly string[],
+  reasonCode: string,
+): ReviseSkillsRequest => ({
+  expected_version: expectedVersion,
+  skill_ids: skillIds,
+  reason_code: reasonCode,
+});
+
+/** The complete list of times the technician holds afterwards. */
+export const availabilityBody = (
+  expectedVersion: number,
+  windows: SetAvailabilityRequest['windows'],
+): SetAvailabilityRequest => ({ expected_version: expectedVersion, windows });
 
 /** A technician id in the address: a uuid, or nothing is read. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

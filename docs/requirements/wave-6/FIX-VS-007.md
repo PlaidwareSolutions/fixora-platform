@@ -1,6 +1,6 @@
 # FIX-VS-007 - Payment + payout foundation end-to-end
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 16 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Two parts: CI against the scripted fake, then browsers and Staging in the chosen provider's test mode. Carries the payment-adjustment half of the Phase G gate (W5-C6); the paid-pilot half of the Phase H gate is Wave 11 evidence unless W6-C5 decides otherwise.
 **Priority:** P0
@@ -73,7 +73,7 @@ Set by the plan following the FIX-VS-005 and FIX-VS-006 records.
 
 ## Acceptance Criteria
 
-- [ ] CI run passes for the six roadmap scenarios, the adjustment on scope change, the timeout reconciliation and the three webhook cases.
+- [x] CI run passes for the six roadmap scenarios, the adjustment on scope change, the timeout reconciliation and the three webhook cases.
 - [ ] Staging run passes in the browser in provider test mode for the transaction, scope change and refund.
 - [ ] Forced-failure run reaches the fallback and is resolved through commands only.
 - [ ] A scan of logs, events and audit rows of both runs finds no card data or secret.
@@ -82,6 +82,8 @@ Set by the plan following the FIX-VS-005 and FIX-VS-006 records.
 ## Tests
 
 Set by the plan: the slice tests are the acceptance criteria.
+
+**Note 2026-12-25 (Part 1).** Plan: `docs/implementation/FIX-VS-007-plan.md`. Part 1 is the server-side suite `apps/api/src/vs-007-payment-payout.integration.test.ts`; it proves box 1. Boxes 3 and 4 name both runs, so CI alone does not tick them. Part 2 also needs G-HO-013-1 (the homeowner's screen that raises the hold).
 
 ## Out of Scope
 

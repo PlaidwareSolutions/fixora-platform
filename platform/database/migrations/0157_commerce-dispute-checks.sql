@@ -1,4 +1,4 @@
--- 0152_commerce-dispute-checks.sql (FIX-COM-005; G-COM-005-5, G-COM-005-8)
+-- 0157_commerce-dispute-checks.sql (FIX-COM-005; G-COM-005-5, G-COM-005-8)
 -- owner: commerce
 --
 -- What the payment provider's own record showed when a staff member asked for every dispute of a

@@ -38,11 +38,58 @@ export const CREDENTIAL_REVIEWER_ME: MeAnswer = {
   },
 };
 
+/** A reviewer who also holds the keys of the onboarding legs around the review (Part 2). */
+export const ONBOARDING_ME: MeAnswer = {
+  status: 200,
+  body: {
+    data: {
+      registered: true,
+      user_id: ME_ID,
+      account_status: 'ACTIVE',
+      version: 1,
+      households: [],
+      permissions: [
+        'diagnostic.review.read',
+        'credential.review.read',
+        'credential.verify',
+        'risk.eligibility-block.read',
+        'risk.manual-override.read',
+        'risk.manual-override.create',
+        'contractor.create',
+        'contractor.read',
+        'organization-invitation.create',
+        'organization-invitation.revoke',
+        'risk.eligibility-block.create',
+        'technician.skills.revise',
+        'technician.availability.override',
+        'trade.manage',
+        'ops-case.create',
+        'ops-case.read',
+      ],
+    },
+    meta: {},
+  },
+};
+
 const uuid = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 export const technicianId = (n: number): string => uuid(500 + n);
 export const contractorId = (n: number): string => uuid(600 + n);
 export const credentialId = (n: number): string => uuid(700 + n);
 export const blockId = (n: number): string => uuid(800 + n);
+export const newCompanyId = (n: number): string => uuid(650 + n);
+export const invitationId = (n: number): string => uuid(1100 + n);
+export interface StubWindow {
+  starts_at: string;
+  ends_at: string;
+}
+/** Three to eleven in the evening, UTC, on a day of December 2026. */
+export const stubWindow = (day: number): StubWindow => ({
+  starts_at: `2026-12-${String(day)}T15:00:00.000Z`,
+  ends_at: `2026-12-${String(day)}T23:00:00.000Z`,
+});
+export const skillId = (n: number): string => uuid(1200 + n);
+export const caseId = (n: number): string => uuid(1300 + n);
+const newBlockId = (n: number): string => uuid(850 + n);
 const evidenceId = (n: number): string => uuid(900 + n);
 
 type TechStatus =
@@ -103,6 +150,27 @@ export interface StubBlock {
   created_at: string;
 }
 
+export interface StubCompany {
+  id: string;
+  legal_name: string;
+  version: number;
+}
+
+export interface StubInvitation {
+  id: string;
+  organization_id: string;
+  status: 'PENDING' | 'REVOKED' | 'ACCEPTED';
+  /** The secret the first answer carried; nothing returns it again. */
+  token: string;
+}
+
+export interface StubTrade {
+  id: string;
+  trade_code: string;
+  retired_at: string | null;
+  skills: { id: string; skill_code: string; retired_at: string | null }[];
+}
+
 export interface Recorded {
   readonly method: string;
   readonly path: string;
@@ -138,6 +206,13 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   suspend: REASONED,
   'background-checks': ['provider_key', 'provider_reference'],
   override: ['clear_reason_code', 'reason'],
+  'create-company': ['legal_name'],
+  invite: ['role_keys'],
+  'cancel-invitation': [],
+  'place-block': ['subject_type', 'subject_id', 'reason'],
+  skills: ['expected_version', 'skill_ids', 'reason_code'],
+  availability: ['expected_version', 'windows'],
+  'open-case': ['case_kind', 'subject_type', 'subject_id'],
 };
 const STEP_FROM: Record<string, [TechStatus, TechStatus]> = {
   identity: ['IDENTITY_PENDING', 'DOCUMENTS_PENDING'],
@@ -205,11 +280,34 @@ export function staffBlock(n: number, overrides: Partial<StubBlock> = {}): StubB
   };
 }
 
+export const stubTrade = (): StubTrade => ({
+  id: uuid(1290),
+  trade_code: 'FIXTURE_TRADE',
+  retired_at: null,
+  skills: [
+    { id: skillId(1), skill_code: 'FIXTURE_SKILL_ONE', retired_at: null },
+    { id: skillId(2), skill_code: 'FIXTURE_SKILL_TWO', retired_at: null },
+    { id: skillId(3), skill_code: 'FIXTURE_SKILL_OLD', retired_at: '2026-11-01T00:00:00.000Z' },
+  ],
+});
+
 export class CredentialStub {
   technicians: StubTechnician[] = [];
   credentials: StubCredential[] = [];
   blocks: StubBlock[] = [];
   overrides: Record<string, unknown>[] = [];
+  companies: StubCompany[] = [
+    { id: contractorId(1), legal_name: 'FIXTURE COMPANY ONE', version: 1 },
+  ];
+  invitations: StubInvitation[] = [];
+  trades: StubTrade[] = [];
+  /** The skill ids each technician holds. */
+  skills = new Map<string, string[]>();
+  /** The times each technician can work. */
+  availability = new Map<string, StubWindow[]>();
+  cases: { id: string; subject_type: string; subject_id: string }[] = [];
+  /** The next answer to a path that matches is applied and then lost on its way back. */
+  loseAnswerTo: RegExp | undefined;
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   /** Audit rows the server would have written for the audited reads. */
@@ -218,6 +316,8 @@ export class CredentialStub {
     blocks: 0,
     history: 0,
   };
+  /** The signed-in person holds `contractor.read`; an operations agent does not (G-OPSW-007-7). */
+  companyReadAllowed = true;
   /** The signed-in person belongs to the technician's company (Supply invariant 4). */
   sameCompany = false;
   /** The session's sign-in is within the 15 minutes of a power action. */
@@ -258,7 +358,12 @@ export class CredentialStub {
       this.failNext = times > 1 ? { ...this.failNext, times: times - 1 } : undefined;
       return answer;
     }
-    return method === 'GET' ? this.read(request) : this.write(request, key);
+    const answer = method === 'GET' ? this.read(request) : this.write(request, key);
+    if (this.loseAnswerTo?.test(path) === true) {
+      this.loseAnswerTo = undefined;
+      return err(504, 'API_REQUEST_TIMEOUT');
+    }
+    return answer;
   };
 
   // reads -------------------------------------------------------------------------------------------
@@ -338,7 +443,29 @@ export class CredentialStub {
         next_after: more ? (page.at(-1)?.id ?? null) : null,
       });
     }
-    let m = /^\/api\/v1\/technicians\/([0-9a-f-]{36})(\/credentials|\/eligibility)?$/.exec(path);
+    if (path === '/api/v1/manage/trades') return ok({ trades: this.trades });
+    let m = /^\/api\/v1\/contractors\/([0-9a-f-]{36})(\/technicians)?$/.exec(path);
+    if (m !== null) {
+      const id = m[1] ?? '';
+      if (m[2] === undefined && !this.companyReadAllowed) return err(403, 'AUTH_FORBIDDEN');
+      const company = this.companies.find((c) => c.id === id);
+      if (company === undefined) return err(404, 'SUPPLY_CONTRACTOR_NOT_FOUND');
+      if (m[2] === undefined) return ok({ ...company });
+      const all = this.technicians
+        .filter((t) => t.contractor_id === id)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      const start = query.after === undefined ? 0 : all.findIndex((t) => t.id === query.after) + 1;
+      const page = all.slice(start, start + this.pageSize);
+      return ok({
+        contractor_id: id,
+        technicians: page.map((t) => this.techView(t)),
+        next_after: start + this.pageSize < all.length ? (page.at(-1)?.id ?? null) : null,
+      });
+    }
+    m =
+      /^\/api\/v1\/technicians\/([0-9a-f-]{36})(\/credentials|\/eligibility|\/skills|\/availability)?$/.exec(
+        path,
+      );
     if (m !== null) {
       const t = this.find(m[1] ?? '');
       if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
@@ -348,6 +475,20 @@ export class CredentialStub {
           credentials: this.credentials
             .filter((c) => c.technician_id === t.id)
             .map((c) => this.view(c)),
+        });
+      }
+      if (m[2] === '/skills') {
+        return ok({
+          technician_id: t.id,
+          version: t.version,
+          skill_ids: this.skills.get(t.id) ?? [],
+        });
+      }
+      if (m[2] === '/availability') {
+        return ok({
+          technician_id: t.id,
+          version: t.version,
+          windows: this.availability.get(t.id) ?? [],
         });
       }
       if (m[2] === '/eligibility') {
@@ -465,7 +606,198 @@ export class CredentialStub {
       const id = m[1] ?? '';
       return this.command('override', request, key, () => this.override(id, request.body));
     }
+    if (path === `${base}/contractors`) {
+      return this.command('create-company', request, key, () => this.createCompany(request.body));
+    }
+    if (path === `${base}/eligibility-blocks`) {
+      if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      return this.command('place-block', request, key, () => this.placeBlock(request.body));
+    }
+    m = new RegExp(`^${base}/technicians/([0-9a-f-]{36})/availability$`).exec(path);
+    if (m !== null) {
+      const id = m[1] ?? '';
+      return this.command('availability', request, key, () =>
+        this.overrideAvailability(id, request.body),
+      );
+    }
+    m = new RegExp(`^${base}/technicians/([0-9a-f-]{36})/skills$`).exec(path);
+    if (m !== null) {
+      if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      const id = m[1] ?? '';
+      return this.command('skills', request, key, () => this.reviseSkills(id, request.body));
+    }
+    m =
+      /^\/api\/v1\/organizations\/([0-9a-f-]{36})\/invitations(?:\/([0-9a-f-]{36})\/revoke)?$/.exec(
+        path,
+      );
+    if (m !== null) {
+      const organization = m[1] ?? '';
+      const invitation = m[2];
+      if (invitation === undefined) {
+        return this.command('invite', request, key, () => this.invite(organization, request.body));
+      }
+      if (request.body !== undefined) this.violations.push(`${path}: a body was sent`);
+      return this.command('cancel-invitation', { ...request, body: {} }, key, () =>
+        this.cancelInvitation(organization, invitation),
+      );
+    }
+    if (path === `${base}/ops/cases`) {
+      return this.command('open-case', request, key, () => this.openCase(request.body));
+    }
     return undefined;
+  }
+
+  // the onboarding legs around the review (Part 2) ----------------------------------------------------
+
+  private createCompany(rawBody: unknown): ApiAnswer {
+    const name = (rawBody as Record<string, unknown>).legal_name;
+    if (typeof name !== 'string' || name.trim() === '' || name.length > 200) {
+      return err(400, 'SUPPLY_REQUEST_INVALID', { fields: ['legal_name'] });
+    }
+    const created = {
+      id: newCompanyId(this.companies.length),
+      legal_name: name.trim(),
+      version: 1,
+    };
+    this.companies.push(created);
+    return ok({ ...created }, 201);
+  }
+
+  private invitationView(i: StubInvitation) {
+    return {
+      organization_invitation_id: i.id,
+      organization_id: i.organization_id,
+      role_keys: ['contractor_admin'],
+      status: i.status,
+      expires_at: '2027-01-08T10:00:00.000Z',
+    };
+  }
+
+  private invite(organizationId: string, rawBody: unknown): ApiAnswer {
+    const roles = (rawBody as Record<string, unknown>).role_keys;
+    if (JSON.stringify(roles) !== '["contractor_admin"]') {
+      this.violations.push(`invited with the roles ${JSON.stringify(roles)}`);
+      return err(400, 'IDENTITY_REQUEST_INVALID');
+    }
+    const n = this.invitations.length + 1;
+    const invitation: StubInvitation = {
+      id: invitationId(n),
+      organization_id: organizationId,
+      status: 'PENDING',
+      token: `FIXTURE-SECRET-${String(n)}`.padEnd(43, 'x'),
+    };
+    this.invitations.push(invitation);
+    return ok(
+      {
+        ...this.invitationView(invitation),
+        acceptance_link: `/organization-invitations/accept#token=${invitation.token}`,
+      },
+      201,
+    );
+  }
+
+  private cancelInvitation(organizationId: string, id: string): ApiAnswer {
+    const invitation = this.invitations.find(
+      (i) => i.id === id && i.organization_id === organizationId,
+    );
+    if (invitation === undefined) return err(404, 'IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND');
+    if (invitation.status !== 'PENDING') return err(409, 'IDENTITY_TRANSITION_NOT_ALLOWED');
+    invitation.status = 'REVOKED';
+    return ok(this.invitationView(invitation));
+  }
+
+  private placeBlock(rawBody: unknown): ApiAnswer {
+    const body = rawBody as Record<string, unknown>;
+    if (typeof body.reason !== 'string' || body.reason.trim() === '') {
+      return err(400, 'RISK_TRANSITION_REASON_REQUIRED', { reason: 'missing' });
+    }
+    const type = body.subject_type;
+    const id = String(body.subject_id);
+    if (type !== 'technician' && type !== 'contractor') return err(400, 'RISK_REQUEST_INVALID');
+    const known = type === 'technician' ? this.find(id) : this.companies.find((c) => c.id === id);
+    if (known === undefined) return err(422, 'ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN');
+    const active = this.blocks.some(
+      (b) =>
+        b.status === 'ACTIVE' &&
+        b.reason_code === 'MANUAL_STAFF_BLOCK' &&
+        b.subject.type === type &&
+        b.subject.id === id,
+    );
+    if (active) return err(409, 'ELIGIBILITY_BLOCK_ALREADY_ACTIVE');
+    const placed = staffBlock(0, {
+      eligibility_block_id: newBlockId(this.blocks.length),
+      subject: { type, id },
+    });
+    this.blocks.push(placed);
+    return ok({ ...placed }, 201);
+  }
+
+  private reviseSkills(id: string, rawBody: unknown): ApiAnswer {
+    const body = rawBody as Record<string, unknown>;
+    const t = this.find(id);
+    if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
+    const conflict = this.versioned(body, t.version);
+    if (conflict !== undefined) return conflict;
+    const bad = this.reasonCode(body);
+    if (bad !== undefined) return bad;
+    if (!['REVIEW', 'APPROVED', 'ACTIVE', 'SUSPENDED'].includes(t.status)) {
+      return err(409, 'SUPPLY_INVALID_STATE_TRANSITION', { from: t.status });
+    }
+    if (this.sameCompany) return err(403, 'SUPPLY_SELF_APPROVAL_REFUSED');
+    const wanted = body.skill_ids as string[];
+    const listed = this.trades.flatMap((trade) => trade.skills);
+    if (wanted.some((s) => !listed.some((skill) => skill.id === s))) {
+      return err(422, 'SUPPLY_REFERENCE_UNKNOWN', { fields: ['skill_ids'] });
+    }
+    const held = this.skills.get(id) ?? [];
+    if (listed.some((s) => s.retired_at !== null && wanted.includes(s.id) && !held.includes(s.id)))
+      return err(422, 'SUPPLY_REFERENCE_RETIRED', { fields: ['skill_ids'] });
+    this.skills.set(id, [...wanted]);
+    t.version += 1;
+    return ok(this.techView(t));
+  }
+
+  /** The complete list, with the shape checks of Supply's `replaceAvailability`. */
+  private overrideAvailability(id: string, rawBody: unknown): ApiAnswer {
+    const body = rawBody as Record<string, unknown>;
+    const t = this.find(id);
+    if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
+    const windows = body.windows as StubWindow[];
+    const wrong = windows.some(
+      (w) =>
+        Object.keys(w).sort().join() !== 'ends_at,starts_at' ||
+        !(Date.parse(w.ends_at) > Date.parse(w.starts_at)),
+    );
+    if (wrong || windows.length > 200) {
+      return err(400, 'SUPPLY_REQUEST_INVALID', { fields: ['windows'] });
+    }
+    const conflict = this.versioned(body, t.version);
+    if (conflict !== undefined) return conflict;
+    if (this.sameCompany) return err(403, 'SUPPLY_SELF_APPROVAL_REFUSED');
+    this.availability.set(id, [...windows]);
+    t.version += 1;
+    return ok(this.techView(t));
+  }
+
+  private openCase(rawBody: unknown): ApiAnswer {
+    const body = rawBody as Record<string, unknown>;
+    if (body.case_kind !== 'CREDENTIAL') return err(422, 'OPERATIONS_CASE_KIND_UNKNOWN');
+    const subject = {
+      subject_type: String(body.subject_type),
+      subject_id: String(body.subject_id),
+    };
+    if (subject.subject_type !== 'TECHNICIAN' && subject.subject_type !== 'CONTRACTOR') {
+      return err(422, 'OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED');
+    }
+    const working = this.cases.find(
+      (c) => c.subject_type === subject.subject_type && c.subject_id === subject.subject_id,
+    );
+    if (working !== undefined) {
+      return err(409, 'OPERATIONS_CASE_DUPLICATE', { case_id: working.id });
+    }
+    const opened = { id: caseId(this.cases.length + 1), ...subject };
+    this.cases.push(opened);
+    return ok({ case: { ...opened, case_kind: 'CREDENTIAL', state: 'OPEN', version: 1 } }, 201);
   }
 
   private command(
@@ -493,7 +825,17 @@ export class CredentialStub {
     const earlier = this.stored.get(key);
     if (earlier !== undefined) {
       if (earlier.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
-      return { ...earlier.answer, headers: { 'idempotency-replayed': 'true' } };
+      // the one-time link is stored nowhere: a replay answers without it (FIX-ID-007)
+      const { body: stored, ...rest } = earlier.answer;
+      const { data, ...envelope } = stored as { data: Record<string, unknown> };
+      const kept = Object.fromEntries(
+        Object.entries(data).filter(([name]) => name !== 'acceptance_link'),
+      );
+      return {
+        ...rest,
+        body: { ...envelope, data: kept },
+        headers: { 'idempotency-replayed': 'true' },
+      };
     }
     const answer = run();
     if (answer.status < 300) this.stored.set(key, { fingerprint, answer });

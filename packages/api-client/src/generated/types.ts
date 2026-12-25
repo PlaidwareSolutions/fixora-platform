@@ -1952,7 +1952,9 @@ export type AiCostResponse = {
   readonly unpriced_calls: number;
   readonly input_units: number;
   readonly output_units: number;
+  readonly unanswered_calls: number;
   readonly cost_micro_usd: number;
+  readonly label_reading_cost_micro_usd: number;
   readonly monthly_ceiling_micro_usd: number;
 };
 
@@ -1966,6 +1968,7 @@ export type AiVersionListResponse = {
 /** A rollout (kind rollout: the three version ids and the evidence reference) or a rollback (kind rollback: the earlier superseded rollout to return to), against the active rollout the proposer read (null when none is active). */
 export type ProposeAiRolloutRequest = {
   readonly kind: "rollout" | "rollback";
+  readonly purpose?: "diagnosis" | "label_reading";
   readonly model_version_id?: string;
   readonly prompt_version_id?: string;
   readonly rule_version_id?: string;
@@ -1985,6 +1988,7 @@ export type AiRolloutDecisionRequest = {
 export type AiRolloutResponse = {
   readonly ai_rollout_id: string;
   readonly environment: "development" | "staging" | "production";
+  readonly purpose: "DIAGNOSIS" | "LABEL_READING";
   readonly kind: "ROLLOUT" | "ROLLBACK";
   readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
   readonly model_version_id: string;
@@ -2004,9 +2008,11 @@ export type AiRolloutResponse = {
 /** The active rollout of this environment (null when none) and a page of its rollout history, newest first. */
 export type AiRolloutListResponse = {
   readonly environment: "development" | "staging" | "production";
+  readonly purpose: "DIAGNOSIS" | "LABEL_READING";
   readonly active: {
     readonly ai_rollout_id: string;
     readonly environment: "development" | "staging" | "production";
+    readonly purpose: "DIAGNOSIS" | "LABEL_READING";
     readonly kind: "ROLLOUT" | "ROLLBACK";
     readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
     readonly model_version_id: string;
@@ -2558,15 +2564,18 @@ export type MatchCandidatesResponse = {
 
 /** Requests that automation could not place, oldest first. */
 export type DispatchExceptionsResponse = {
-  readonly exceptions: ReadonlyArray<{
-    readonly service_request_id: string;
-    readonly state: string;
-    readonly state_changed_at: string;
-    readonly trade_code: string;
-    readonly postal_code: string | null;
-    readonly reason: string | null;
-    readonly version: number;
-  }>;
+  readonly exceptions: readonly DispatchRequestResponse[];
+};
+
+/** One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest. */
+export type DispatchRequestResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly reason: string | null;
+  readonly version: number;
 };
 
 /** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
@@ -2938,6 +2947,12 @@ export type RefundPaymentRequest = {
   readonly reason: string;
 };
 
+/** A declined refund sent again (FIX-COM-005): the version read and a reason recorded in the audit. No amount: it is the declined refund's, read by the server. */
+export type RetryDeclinedRefundRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
@@ -2946,7 +2961,7 @@ export type ReconcilePaymentRequest = {
   readonly reason: string;
 };
 
-/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
+/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on, or of a stuck one, requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
 export type ReconcilePayoutRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
@@ -2959,6 +2974,21 @@ export type ReconcilePayoutRequest = {
 export type CheckPaymentDisputesRequest = {
   readonly expected_version: number;
   readonly reason: string;
+};
+
+/** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
+export type CheckCaptureAgainRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference. */
+export type CheckCaptureAgainResponse = {
+  readonly payment: PaymentResponse;
+  readonly request: {
+    readonly payment_capture_id: string;
+    readonly status: "WAITING";
+  };
 };
 
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
@@ -3017,6 +3047,7 @@ export type RefundResponse = {
   readonly status: "REQUESTED" | "COMPLETED";
   readonly requested_at: string;
   readonly completed_at: string | null;
+  readonly failed_at?: string;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3091,9 +3122,10 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id). */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id). */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
+  readonly asked_by_user_id: string;
   readonly asked_at: string;
   readonly resolution: "APPLIED" | "RECONCILIATION" | null;
   readonly resolved_at: string | null;
@@ -3106,7 +3138,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3120,6 +3152,8 @@ export type StaffPayoutResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
+  readonly way_out: "SEND_SAME_AGAIN" | null;
+  readonly unmatched_dispute_open: boolean;
 };
 
 /** The newest payment of a work order the caller's request created, or null. */
@@ -3130,6 +3164,7 @@ export type PaymentStatusResponse = {
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
     readonly version: number;
     readonly state_changed_at: string;
+    readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
   } | null;
 };
 
@@ -5029,7 +5064,7 @@ export interface OperationTypes {
   };
   readonly listAiRollouts: {
     readonly params: undefined;
-    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly query: { readonly purpose?: "diagnosis" | "label_reading"; readonly limit?: number; readonly after?: string; };
     readonly body: undefined;
     readonly data: AiRolloutListResponse;
   };
@@ -5867,6 +5902,12 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly checkCaptureAgain: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaptureAgainRequest;
+    readonly data: CheckCaptureAgainResponse;
+  };
   readonly retryDeclinedCapture: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -5903,6 +5944,12 @@ export interface OperationTypes {
     readonly body: RefundPaymentRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly retryDeclinedRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: RetryDeclinedRefundRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly getPayoutAsStaff: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
@@ -5927,7 +5974,19 @@ export interface OperationTypes {
     readonly body: ReleasePayoutRequest;
     readonly data: PayoutCommandResponse;
   };
+  readonly repeatPayoutRelease: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
   readonly retryFailedPayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly startPayoutAgain: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: ReleasePayoutRequest;
@@ -6112,6 +6171,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
+  };
+  readonly getDispatchRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DispatchRequestResponse;
   };
   readonly assignTechnician: {
     readonly params: { readonly requestId: string; };

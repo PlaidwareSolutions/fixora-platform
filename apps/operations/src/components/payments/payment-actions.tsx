@@ -2,6 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
   DISPUTE_CLOSE_EFFECT,
@@ -9,7 +10,12 @@ import {
   itemKind,
 } from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
-import type { CallAction, PaymentIntent, PaymentItem } from '../../lib/payments/offer';
+import {
+  type CallAction,
+  type PaymentIntent,
+  type PaymentItem,
+  isAboutPayout,
+} from '../../lib/payments/offer';
 import {
   type Asker,
   askRefundAgain,
@@ -49,14 +55,7 @@ interface FormProps {
 
 export function CaptureForm({ context, payment }: FormProps) {
   const reason = useReason(`${paymentScope(payment.id)}:capture`);
-  const latest = payment.authorizations.reduce<
-    StaffPaymentResponse['authorizations'][number] | undefined
-  >(
-    (last, hold) =>
-      last === undefined || hold.sequence_number > last.sequence_number ? hold : last,
-    undefined,
-  );
-  const amount = readAmount(latest?.amount);
+  const amount = readAmount(latestHold(payment)?.amount);
   if (amount === undefined) {
     return (
       <p data-testid="capture-unreadable">
@@ -257,8 +256,9 @@ export function CloseItemForm({
   const id = `close-${item.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const text = itemKind(item.kind);
-  const before = beforeClosing(item);
+  const aboutPayout = isAboutPayout(payment, item);
+  const text = itemKind(item.kind, aboutPayout);
+  const before = beforeClosing(item, aboutPayout);
   return (
     <PaymentCommand
       context={context}

@@ -17,6 +17,7 @@ import {
   type PayoutState,
   callOffer,
   canClose,
+  isAboutPayout,
   paymentOffer,
   payoutOffer,
   releaseOffer,
@@ -265,8 +266,26 @@ describe('a request in words', () => {
   });
 });
 
+it('FIX-COM-004: a step that failed about a payout never says that nothing was sent', () => {
+  const about = itemKind('SWEEP_ADVANCE_FAILED', true);
+  expect(about.label).toBe('Fixora could not finish something about a payout');
+  expect(about.before).toMatch(/names this item, the money may already have left/);
+  expect(about.before).toContain('If none names it, Fixora could not check');
+  expect(about.before).toContain('Never pay the company outside Fixora');
+  expect(beforeClosing(item({ kind: 'SWEEP_ADVANCE_FAILED' }), true)).toBe(about.before);
+  expect(itemKind('SWEEP_ADVANCE_FAILED').before).not.toBe(about.before);
+  // no other kind changes its words
+  expect(itemKind('PROVIDER_DECLINED', true)).toBe(itemKind('PROVIDER_DECLINED'));
+  // an item no request of the payment names is about one of its payouts
+  const failed = item({ kind: 'SWEEP_ADVANCE_FAILED' });
+  const other = intent({ reconciliation_item_id: null });
+  expect(isAboutPayout(payment({ intents: [other] }), failed)).toBe(true);
+  const own = intent({ reconciliation_item_id: failed.id });
+  expect(isAboutPayout(payment({ intents: [own] }), failed)).toBe(false);
+});
+
 it('closing an item about two answers says that the payout can then be sent again', () => {
   expect(itemKind('PROVIDER_ANSWER_CONFLICT').before).toMatch(
-    /may already have been sent.*lets staff send that payout again/,
+    /may already have been sent.*lets staff send it again/,
   );
 });

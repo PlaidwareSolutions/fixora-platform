@@ -405,7 +405,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.provider_event_fact_sweep_failures',
         'INTERNAL',
       ],
-      // G-COM-005-5 (migration 0152)
+      // G-COM-005-5 (migration 0157)
       [
         'commerce-dispute-check',
         'deferred',
@@ -425,6 +425,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-commerce',
         'commerce.payout_release_intents',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-release-repeat',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_repeats',
         'CONFIDENTIAL',
       ],
       [
@@ -621,6 +628,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_payout_reads',
         'CONFIDENTIAL',
       ],
+      // G-COM-002-13: the provider's own answers, with the call record
+      [
+        'payment-call-answer',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_call_answers',
+        'CONFIDENTIAL',
+      ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
       [
         'event-redelivery-request',
@@ -718,6 +733,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-diagnosis-ai',
         'diagnosis.ai_provider_calls',
+        'INTERNAL',
+      ],
+      // FIX-DIAG-013 D-21: the label reads about to be sent, deferred (G-DIAG-RET-1)
+      [
+        'diagnosis-label-read-call',
+        'deferred',
+        '@fixora/domain-diagnosis-ai',
+        'diagnosis.label_read_calls',
         'INTERNAL',
       ],
       // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
@@ -1403,6 +1426,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-dispute-check',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
@@ -1443,6 +1467,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
       ['payment-payout-read', expect.stringContaining('OD-W6-14')],
+      ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named
@@ -1468,6 +1493,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['diagnosis-ai-rollout', expect.stringContaining('G-DIAG-RET-1')],
       // FIX-DIAG-012: the AI provider cost record waits for the same pass
       ['diagnosis-ai-provider-call', expect.stringContaining('G-DIAG-RET-1')],
+      // FIX-DIAG-013: so do the label reads about to be sent
+      ['diagnosis-label-read-call', expect.stringContaining('G-DIAG-RET-1')],
       // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07 (the key is active since FIX-ECO-002)
       ...[
         'ecosystem-partner',
@@ -1592,7 +1619,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                     ? /OD-W5-11/
                     : entry.id.startsWith('commerce-') ||
                         entry.id.startsWith('payment-provider-call') ||
-                        entry.id === 'payment-payout-read'
+                        entry.id === 'payment-payout-read' ||
+                        entry.id === 'payment-call-answer'
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
@@ -1606,7 +1634,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                               : entry.id === 'identity-role-change-request'
                                 ? /G-ID-RET-1[\s\S]*never purged automatically/
                                 : entry.id === 'diagnosis-ai-rollout' ||
-                                    entry.id === 'diagnosis-ai-provider-call'
+                                    entry.id === 'diagnosis-ai-provider-call' ||
+                                    entry.id === 'diagnosis-label-read-call'
                                   ? /G-DIAG-RET-1[\s\S]*never purged automatically/
                                   : entry.id === 'risk-incident'
                                     ? /OD-RISK-007-01[\s\S]*never purged automatically/

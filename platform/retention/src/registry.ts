@@ -732,7 +732,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Each failed attempt of the provider sweep to apply one kept dispute: ids, a stable code and instants only (append only).',
   ),
-  // G-COM-005-5 (migration 0152): what a staff check of a payment's disputes found
+  // G-COM-005-5 (migration 0157): what a staff check of a payment's disputes found
   commerceRecord(
     'commerce-dispute-check',
     'commerce.dispute_checks',
@@ -752,6 +752,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce.payout_release_intents',
     'CONFIDENTIAL',
     'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
+  ),
+  // G-COM-005-9 (migration 0153): a second person's request to send a release again
+  commerceRecord(
+    'commerce-payout-release-repeat',
+    'commerce.payout_release_repeats',
+    'CONFIDENTIAL',
+    "A second staff member's request to send a payout release again that the provider did not take: who released, who asked, when, and the result (no row deleted).",
   ),
   // G-COM-002-1 (plan D-3; migration 0127): the asks of a payer's customer reference at the provider
   commerceRecord(
@@ -1008,6 +1015,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'platform.payment_payout_reads',
         'What the payment provider showed when a staff member asked about a payout it never reported on (ADR-0019 PC-5, amendment 2026-12-24; G-COM-002-10).',
       ],
+      [
+        'payment-call-answer',
+        'platform.payment_call_answers',
+        'The payment provider own answer to each attempt of a money call, whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarification 2026-12-24; G-COM-002-13).',
+      ],
     ] as const
   ).map(([id, table, description]) =>
     Object.freeze({
@@ -1163,6 +1175,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     status: 'deferred',
     reason:
       'No period is named for the record of what the AI provider cost; the Diagnosis & AI per-table retention pass (G-DIAG-RET-1) has not yet established whether an existing decision (the financial record keeping of vendor spend) covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses UPDATE, DELETE and TRUNCATE. Account erasure removes nothing here: a row holds no person, no case and no content, so nothing in it can be joined to a household. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+    blockedBy: 'G-DIAG-RET-1 (the Diagnosis & AI per-table retention pass; FD-14 follow-up F-4)',
+  }),
+  // FIX-DIAG-013 (plan D-21): the label reads about to be sent, deferred (G-DIAG-RET-1)
+  Object.freeze({
+    id: 'diagnosis-label-read-call',
+    owner: '@fixora/domain-diagnosis-ai',
+    table: 'diagnosis.label_read_calls',
+    classification: 'INTERNAL',
+    description:
+      'One row per equipment label read, written before the photo is sent (FIX-DIAG-013): the version ids and the most the call can cost in whole micro-US-dollars; no photo, no value read, no person, no property, no free text.',
+    status: 'deferred',
+    reason:
+      'No period is named for the record of what the AI provider cost; the Diagnosis & AI per-table retention pass (G-DIAG-RET-1) decides it together with the provider cost record. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses UPDATE, DELETE and TRUNCATE. Account erasure removes nothing here: a row names no person, no property and no content. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
     blockedBy: 'G-DIAG-RET-1 (the Diagnosis & AI per-table retention pass; FD-14 follow-up F-4)',
   }),
   // FIX-ECO-001 (plan D-17): every table of the ecosystem schema, deferred (OD-W10-07 B)

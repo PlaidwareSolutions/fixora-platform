@@ -941,6 +941,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [
         REQUEST_INVALID,
         NOT_FOUND.technician,
+        ...DECIDER,
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         VERSION_CONFLICT,
         ...WRITE,
@@ -1078,6 +1079,8 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [
         REQUEST_INVALID,
         NOT_FOUND.credential,
+        NOT_FOUND.technician,
+        ...DECIDER,
         error('SUPPLY_STORAGE_UNAVAILABLE'),
         error('SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW'),
       ],
@@ -1229,7 +1232,14 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       permission: CREDENTIAL_VERIFY,
       staff: true,
       versioned: true,
-      errors: [REQUEST_INVALID, NOT_FOUND.credential, ...TRANSITION, ...WRITE],
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        NOT_FOUND.technician,
+        ...DECIDER,
+        ...TRANSITION,
+        ...WRITE,
+      ],
       handle: async (request) =>
         respond(
           await commands.startCredentialVerification(

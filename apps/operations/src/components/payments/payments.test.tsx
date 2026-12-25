@@ -22,7 +22,7 @@ import { type HeldRelease, createReleaseKeys } from '../../lib/payments/release-
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { ASKED, type PaymentContext, confirmed } from './payment-forms';
-import { ItemTable } from './payment-list';
+import { CloseUnmatchedForm, ItemTable } from './payment-list';
 import { PaymentNotice } from './payment-notice';
 import { PaymentBody } from './payment-workbench';
 import { PayoutBody } from './payout-workbench';
@@ -90,6 +90,13 @@ function payoutPage(data: StaffPayoutResponse, options: Options = {}): string {
   );
 }
 
+const HELD: HeldRelease = {
+  kind: 'release',
+  key: '55555555-5555-4555-8555-555555555555',
+  version: 3,
+  reason: 'Checked the work',
+};
+
 const actions = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
 
@@ -128,6 +135,66 @@ describe('what a payment’s page offers (D-4)', () => {
     expect(markup).toContain(
       'The provider confirmed the request to charge the card $300.00, with the amount $300.00.',
     );
+  });
+
+  it('a declined charge can be tried again: the amount of the newest hold, and what the request does', () => {
+    const declined = payment({
+      state: 'CAPTURE_PENDING',
+      intents: [
+        intent({
+          resolution: 'RECONCILIATION',
+          provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+        }),
+      ],
+    });
+    const markup = paymentPage(declined);
+    expect(actions(markup)).toEqual(['payment-charge-again']);
+    expect(markup).toContain('Charge $300.00 again</h3>');
+    expect(markup).toContain('The provider declined the charge of');
+    expect(markup).not.toContain('data-testid="no-action"');
+    const reader = paymentPage(declined, { permissions: ['payment.staff-read', 'payment.refund'] });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+    const hold = declined.authorizations[0];
+    if (hold === undefined) throw new Error('fixture');
+    const unreadable = paymentPage({
+      ...declined,
+      authorizations: [{ ...hold, amount: { amount_minor: 1.5, currency: 'USD' } }],
+    });
+    expect(actions(unreadable)).toEqual([]);
+    expect(unreadable).toContain('data-testid="charge-again-unreadable"');
+  });
+
+  it('a payout missing because the amounts differ: the charge can be read again, and the item closed', () => {
+    const differs = payment({
+      state: 'CAPTURED',
+      capture: { id: ITEM_ID, amount: usd(30000), captured_at: '2026-12-20T11:00:00.000Z' },
+      reconciliation_items: [item({ kind: 'PAYOUT_NOT_CREATED', difference: usd(-500) })],
+    });
+    const markup = paymentPage(differs);
+    expect(actions(markup)).toEqual(['payment-check-charge', `close-${ITEM_ID}`, 'payment-refund']);
+    expect(markup).toContain('this helps only once it shows $300.00');
+    const refunder = paymentPage(differs, {
+      permissions: ['payment.staff-read', 'payment.refund'],
+    });
+    expect(actions(refunder)).toEqual(['payment-refund']);
+    expect(refunder).toContain('data-testid="not-your-action"');
+  });
+
+  it('counts the read of a charge among the actions an account may lack', () => {
+    const closed = payment({
+      state: 'REFUNDED',
+      capture: { id: ITEM_ID, amount: usd(30000), captured_at: '2026-12-20T11:00:00.000Z' },
+      reconciliation_items: [
+        item({ kind: 'PAYOUT_NOT_CREATED', difference: usd(-500), status: 'RESOLVED' }),
+      ],
+    });
+    expect(actions(paymentPage(closed))).toEqual(['payment-check-charge']);
+    expect(paymentPage(closed)).not.toContain('data-testid="not-your-action"');
+    const reader = paymentPage(closed, { permissions: ['payment.staff-read'] });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+    expect(reader).not.toContain('data-testid="no-action"');
   });
 
   it('an item is closed only when no request behind it is open', () => {
@@ -196,12 +263,6 @@ describe('what a payout’s page offers (D-4, D-15)', () => {
     expect(actions(payoutPage(payout({ state })))).toEqual([...offered]);
   });
 
-  const HELD: HeldRelease = {
-    kind: 'release',
-    key: '55555555-5555-4555-8555-555555555555',
-    version: 3,
-    reason: 'Checked the work',
-  };
   const pending = payout({
     state: 'RELEASE_PENDING',
     version: 4,
@@ -279,6 +340,98 @@ describe('unknown is never success (D-6)', () => {
   });
 });
 
+describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
+  const SOMEBODY = '99999999-9999-4999-8999-999999999999';
+  const stuck = (askedBy: string, overrides: Partial<StaffPayoutResponse> = {}) =>
+    payout({
+      state: 'RELEASE_PENDING',
+      way_out: 'SEND_SAME_AGAIN',
+      release_requests: [
+        release({
+          asked_by_user_id: askedBy,
+          resolution: 'RECONCILIATION',
+          resolved_at: '2026-12-20T13:01:00.000Z',
+          reconciliation_item_id: ITEM_ID,
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+      ],
+      ...overrides,
+    });
+
+  it('another person than the one who asked is offered to send the same again', () => {
+    const markup = payoutPage(stuck(SOMEBODY));
+    expect(actions(markup)).toEqual(['payout-send-same']);
+    expect(markup.replace(/\s+/g, ' ')).toContain(
+      'or confirmed that a stuck earlier try of this payout failed',
+    );
+    expect(markup).toContain('It needs a second person');
+    expect(markup).not.toContain('data-testid="handed-over"');
+  });
+
+  it('the person who asked first keeps the button and is told that somebody else must press it (D-9)', () => {
+    const me = '77777777-7777-4777-8777-777777777777';
+    const markup = payoutPage(stuck(me), { userId: me });
+    expect(actions(markup)).toEqual(['payout-send-same']);
+    expect(markup).toContain('somebody else must do this');
+    expect(markup).not.toContain(me.slice(0, 8));
+  });
+
+  it('without a way out, or without the key, there is no button', () => {
+    const none = payoutPage(stuck(SOMEBODY, { way_out: null }));
+    expect(actions(none)).toEqual([]);
+    expect(none).toContain('data-testid="handed-over"');
+    const reader = payoutPage(stuck(SOMEBODY), {
+      permissions: ALL.filter((key) => key !== ACTION_KEY.release),
+    });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+  });
+
+  it('an unmatched dispute is warned about on the page', () => {
+    expect(payoutPage(stuck(SOMEBODY))).not.toContain('unmatched-dispute');
+    expect(payoutPage(stuck(SOMEBODY, { unmatched_dispute_open: true }))).toContain(
+      'data-testid="unmatched-dispute"',
+    );
+  });
+});
+
+describe('a dispute that matches no payment (G-COM-005-7)', () => {
+  const warned = (state: StaffPayoutResponse['state'], options?: Options): string =>
+    payoutPage(payout({ state, unmatched_dispute_open: true }), options);
+
+  it.each(['NOT_ELIGIBLE', 'HOLD', 'FAILED'] as const)(
+    '%s: the page warns before the payout is sent, and takes no action away',
+    (state) => {
+      const markup = warned(state);
+      expect(markup).toContain('data-testid="unmatched-dispute"');
+      expect(actions(markup)).toEqual(actions(payoutPage(payout({ state }))));
+    },
+  );
+
+  it.each(['ELIGIBLE', 'RELEASE_PENDING', 'RELEASED', 'PAID'] as const)(
+    '%s: the page offers no way to send it, so the page does not warn',
+    (state) => {
+      expect(warned(state)).not.toContain('unmatched-dispute');
+    },
+  );
+
+  it('asking again to send it is warned about too', () => {
+    const pending = payout({
+      state: 'RELEASE_PENDING',
+      version: 4,
+      release_requests: [release()],
+      unmatched_dispute_open: true,
+    });
+    const markup = payoutPage(pending, { held: HELD });
+    expect(actions(markup)).toEqual(['payout-ask-again']);
+    expect(markup).toContain('unmatched-dispute');
+  });
+
+  it('no such dispute, no warning', () => {
+    expect(payoutPage(payout({ state: 'HOLD' }))).not.toContain('unmatched-dispute');
+  });
+});
+
 describe('two people for a disputed payout: shown, never worked out (D-9)', () => {
   const closedByMe = payment({
     state: 'DISPUTED',
@@ -338,6 +491,29 @@ describe('the lists and the notice', () => {
     expect(markup.match(/Tied to no payment/g)).toHaveLength(1);
     expect(markup).toContain('Another kind of item (NEW)');
     expect(markup).toContain('data-testid="open-items-truncated"');
+  });
+
+  const unmatched = { ...row, kind: 'UNMATCHED_REFUND', payment_id: null, payout_id: null };
+  const table = (item: typeof row, mayClose: boolean) =>
+    show(() => <ItemTable data={{ items: [item], truncated: false }} mayClose={mayClose} />);
+
+  it('an unmatched report says where it is closed, or that this account cannot', () => {
+    expect(table(unmatched, true)).toContain('Close it below');
+    expect(table(unmatched, false)).toContain('Your account can see it, but not close it');
+    for (const may of [true, false]) {
+      expect(table(unmatched, may)).not.toContain('commerce lead');
+      // an item of another kind has no command here, whoever looks
+      expect(table({ ...unmatched, kind: 'DISPUTE_OPENED' }, may)).toContain('commerce lead');
+    }
+  });
+
+  it('closing one asks for a reason and says what to check first; a dispute warns about the payout', () => {
+    const form = (kind: string) =>
+      show((context) => <CloseUnmatchedForm context={context} item={{ ...unmatched, kind }} />);
+    expect(actions(form('UNMATCHED_REFUND'))).toEqual([`close-${ITEM_ID}`]);
+    expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
+    expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
+    expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
   });
 
   it('a refused payout lists each condition in words', () => {

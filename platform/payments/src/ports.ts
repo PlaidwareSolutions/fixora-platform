@@ -250,6 +250,23 @@ export type DisputeListAnswer =
   | { readonly complete: false }
   | { readonly complete: true; readonly disputes: readonly DisputeListItem[] };
 
+/**
+ * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
+ * kind created since `notBefore` that carry this operation id. The provider's lists have no filter for
+ * it, so the adapter reads the whole time range and fails when it could not read to the end. An empty
+ * answer is never proof that nothing was created.
+ */
+export interface CreatedRecordQuery {
+  readonly operationId: string;
+  readonly notBefore: Date;
+}
+
+/** One object that carries the operation id, with the provider's own time of its creation. */
+export interface CreatedRecord {
+  readonly reference: ProviderReference;
+  readonly occurredAt: Date;
+}
+
 /** Payment-side port (section 41). */
 export interface PaymentGateway {
   /** The static label of the provider, a lower-case path segment (`webhookPath`'s grammar). */
@@ -275,6 +292,11 @@ export interface PaymentGateway {
     input: { readonly disputedReference: ProviderReference },
     context: ProviderCallContext,
   ): Promise<DisputeListAnswer>;
+  /** The customers on this payee's account that carry the operation id. */
+  findCustomerReferences(
+    input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<readonly CreatedRecord[]>;
 }
 
 /** The payee is the contractor company (FD-11); onboarding is the provider's hosted flow (OD-W6-21). */
@@ -322,6 +344,11 @@ export interface MarketplacePayoutProvider {
    * 2026-12-24: a person's confirmed read of it settles the payout).
    */
   getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+  /** The payee accounts of the platform that carry the operation id. */
+  findPayees(
+    input: CreatedRecordQuery,
+    context: ProviderCallContext,
+  ): Promise<readonly CreatedRecord[]>;
 }
 
 /** Every port method, in a fixed order: the gateway's, then the payout provider's. */
@@ -334,12 +361,14 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'refund',
   'getPaymentStatus',
   'listDisputes',
+  'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([
   'onboardPayee',
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
+  'findPayees',
 ] as const);
 export type PaymentGatewayMethod = (typeof PAYMENT_GATEWAY_METHODS)[number];
 export type PayoutProviderMethod = (typeof PAYOUT_PROVIDER_METHODS)[number];
@@ -374,6 +403,16 @@ export const MONEY_OPERATION_SUBJECT: Readonly<
   createPayout: 'PAYOUT_RELEASE',
 });
 export type MoneyOperation = keyof typeof MONEY_OPERATION_SUBJECT;
+
+/**
+ * The calls that create a record and move no money, whose lost answer a person may look up or repeat
+ * (ADR-0019, amendment 2026-12-24, part B). `createPaymentEntry` is not one: a homeowner opens another.
+ */
+export type RecordOperation = 'createCustomerReference' | 'onboardPayee';
+
+export function isRecordOperation(value: unknown): value is RecordOperation {
+  return value === 'createCustomerReference' || value === 'onboardPayee';
+}
 
 export function isMoneyOperation(value: unknown): value is MoneyOperation {
   return typeof value === 'string' && Object.hasOwn(MONEY_OPERATION_SUBJECT, value);

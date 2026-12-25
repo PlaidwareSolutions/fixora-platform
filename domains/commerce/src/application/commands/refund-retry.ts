@@ -1,0 +1,142 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import { precondition } from '../../domain/state-machines/common.js';
+import { retryDeclinedRefund } from '../../domain/state-machines/payment-operations.js';
+import { REFUND_POLICY_NAME } from '../../policies/refund.js';
+import { closeItem } from './advance.js';
+import {
+  type PaymentCommandData,
+  type PaymentCommandInput,
+  decidePolicy,
+  recordIntent,
+  respond,
+} from './payment-commands.js';
+import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { reasonText } from './reason-text.js';
+import { intentOfRefund, readRefundStanding } from './refund-attempts.js';
+import {
+  type CommandResult,
+  type CommerceRuntime,
+  auditPayment,
+  handOver,
+  loadPayment,
+  notParticipant,
+  observed,
+  organizationsOf,
+  personActor,
+  personOf,
+  readId,
+  requireExpectedVersion,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+export interface RetryDeclinedRefundInput extends PaymentCommandInput {
+  readonly refundId: unknown;
+  readonly reason: unknown;
+}
+
+/**
+ * `RetryDeclinedRefund` (FIX-COM-005; OD-COM-003-03, test money only): a staff member sends a refund
+ * again after the provider declined it, for the same amount and with a reason. In one transaction the
+ * declined refund becomes `FAILED`, so it no longer counts, and a new refund with its own operation id
+ * replaces it. Nothing does this on its own.
+ *
+ * The earlier intent is locked, then the payment: the order of a report and of a claim. Two staff
+ * members at once give one new refund: the second one's version is stale.
+ */
+export async function retryDeclinedRefundCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: RetryDeclinedRefundInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'RetryDeclinedRefund';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  const refundId = readId(input.refundId, 'refund_id');
+  return observed(runtime, name, paymentId, async () => {
+    const reason = reasonText(input.reason);
+    requireProviders(runtime);
+    const read = await loadPayment(runtime, tx, paymentId);
+    requireExpectedVersion(read.version, input.expectedVersion);
+    // never the payer, and never a member of the company the payment pays
+    if (actor.userId === read.payerUserId) throw notParticipant();
+    const organizations = await organizationsOf(runtime, actor.userId);
+    if (organizations.includes(read.payeeOrganizationId)) throw notParticipant();
+    const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, read, actor);
+    const known = await runtime.payments.listRefunds(tx, paymentId);
+    if (!known.some((r) => r.id === refundId)) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+    const { operationId } = await intentOfRefund(runtime, tx, paymentId, refundId);
+    const declined = await runtime.intents.lockIntent(tx, operationId);
+    const payment = await runtime.payments.lockPayment(tx, paymentId);
+    if (declined === undefined || payment === undefined) {
+      throw new Error(`${name}: the payment or its request vanished`);
+    }
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    // G-COM-005-2, as RefundPayment: a dispute was reported and is not joined to the payment yet
+    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+      throw precondition('DISPUTE_REPORTED');
+    }
+    const refunds = await runtime.payments.listRefunds(tx, paymentId);
+    // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
+    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+    const asked = retryDeclinedRefund(payment, {
+      actor: personOf(actor),
+      captures: await runtime.payments.listCaptures(tx, paymentId),
+      refunds: refunds.filter((r) => r.id === refundId || !tookNothing.has(r.id)),
+      refundId,
+      standing: await readRefundStanding(runtime, tx, {
+        paymentId,
+        refunds,
+        refundId,
+        userId: actor.userId,
+      }),
+      requestedAt: runtime.clock(),
+    });
+    // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
+    // The guard comes before the item is closed below: a closed item counts as a person's check, so a
+    // refund sent twice would pass it. The rule above, "sent exactly once", already refuses that case
+    await requireNoEarlierRequest(runtime, tx, 'refund', payment);
+    const item =
+      declined.reconciliationItemId === null
+        ? undefined
+        : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
+    const closed = item?.status === 'OPEN' ? item.id : null;
+    if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
+    const saved = await runtime.payments.savePayment(tx, asked.change);
+    const failed = await runtime.payments.failRefund(tx, paymentId, saved.version, asked.failure);
+    const { refund } = await runtime.payments.requestRefund(tx, paymentId, failed.rootVersion, {
+      ...asked.refund,
+      id: runtime.newId(),
+    });
+    const intent = await recordIntent(runtime, tx, {
+      paymentId,
+      command: 'RefundPayment',
+      amount: refund.amount,
+      refundId: refund.id,
+      askedByUserId: actor.userId,
+    });
+    await handOver(runtime, tx, name, [], personActor(actor), [
+      { kind: 'REFUND_REQUESTED', paymentId, refundId: refund.id },
+    ]);
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.refund.retry',
+      before: payment,
+      after: await loadPayment(runtime, tx, paymentId),
+      reason,
+      extra: {
+        operation_id: intent.operationId,
+        refund_id: refund.id,
+        retried_operation_id: declined.operationId,
+        failed_refund_id: refundId,
+        closed_reconciliation_item_id: closed,
+        refund_policy_name: REFUND_POLICY_NAME,
+        refund_policy_version: decided.policyVersion,
+      },
+    });
+    return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });
+  });
+}

@@ -8,6 +8,8 @@ import type {
   CreateCustomerReferenceInput,
   CreatePaymentEntryInput,
   CreatePayoutInput,
+  CreatedRecord,
+  CreatedRecordQuery,
   CustomerReferenceAnswer,
   DisputeListAnswer,
   DisputeListItem,
@@ -70,6 +72,10 @@ import {
  * (`paymentReference`, a `pi_` or `ch_` composite of the same account). Each is optional in the
  * port, so the read is **refused before anything is sent** (`PROVIDER_REJECTED`) while the account,
  * or the claim time a list needs, is absent.
+ *
+ * **Searches for a lost record** (SC-7, amendment 2026-12-24, part B): `findCustomerReferences` and
+ * `findPayees` read every page of the time range and answer the objects that carry the operation id.
+ * They write nothing, so `findPayees` also answers while onboarding is withheld.
  *
  * **Withheld (fail closed):**
  * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
@@ -195,6 +201,12 @@ export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 
 /** How many pages of 100 disputes of one charge are read before the list counts as unread. */
 const MAX_DISPUTE_PAGES = 10;
+
+/**
+ * The most pages of 100 one search for a lost customer or account reads. An engineering bound; past it
+ * the search is unclear and a person looks at the provider's own dashboard.
+ */
+export const RECORD_LIST_PAGES = 50;
 
 /** How far before the call's claim a listed object may have been created (clock skew). */
 const LIST_SKEW_SECONDS = 300;
@@ -403,6 +415,46 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       throw failure('PROVIDER_REJECTED', operation);
     return value;
   };
+
+  /**
+   * Every object of a list since the claim that carries the operation id (ADR-0021 SC-7, amendment
+   * 2026-12-24, part B). Stripe filters by creation time only, so every page is read; a list that does
+   * not end within `RECORD_LIST_PAGES` pages is unclear, never "none".
+   */
+  async function everyRecord(
+    operation: string,
+    context: ProviderCallContext,
+    input: CreatedRecordQuery,
+    page: (query: {
+      readonly limit: number;
+      readonly created: { readonly gte: number };
+      readonly starting_after?: string;
+    }) => Promise<unknown>,
+  ): Promise<readonly Obj[]> {
+    const operationId = queriedOperation(input.operationId, operation);
+    const created = createdSince(input.notBefore, operation);
+    const found = new Map<string, Obj>();
+    let after: string | undefined;
+    for (let read = 0; read < RECORD_LIST_PAGES; read += 1) {
+      const listed = await send(operation, context, () =>
+        page({ limit: 100, created, ...(after === undefined ? {} : { starting_after: after }) }),
+      );
+      const data: unknown = listed.data;
+      if (!Array.isArray(data) || typeof listed.has_more !== 'boolean') {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
+      let last: string | undefined;
+      for (const item of data) {
+        last = stringField(asObject(item, operation), 'id', operation);
+        // an object may show on two pages when others are created meanwhile
+        if (hasOperation(item, operationId)) found.set(last, item);
+      }
+      if (!listed.has_more) return [...found.values()];
+      if (last === undefined) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      after = last;
+    }
+    throw failure('PROVIDER_OUTCOME_UNKNOWN', operation);
+  }
 
   const gateway: PaymentGateway = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
@@ -745,6 +797,26 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       }
       return Object.freeze({ complete: true, disputes: Object.freeze(first.disputes) });
     },
+
+    async findCustomerReferences(
+      input: CreatedRecordQuery & { readonly payeeReference: string },
+      context: ProviderCallContext,
+    ): Promise<readonly CreatedRecord[]> {
+      const operation = 'findCustomerReferences';
+      const account = input.payeeReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const customers = await everyRecord(operation, context, input, (query) =>
+        stripe.customers.list(query, { stripeAccount: account }),
+      );
+      return Object.freeze(
+        customers.map((customer) =>
+          Object.freeze({
+            reference: referenceOf(account, customer, CUSTOMER, operation),
+            occurredAt: createdAt(customer, operation),
+          }),
+        ),
+      );
+    },
   });
 
   /** Every page of the charge's disputes, in Stripe's order; `null` when there are too many. */
@@ -1030,6 +1102,23 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
       }
       return payoutRead(only, account);
+    },
+
+    async findPayees(
+      input: CreatedRecordQuery,
+      context: ProviderCallContext,
+    ): Promise<readonly CreatedRecord[]> {
+      const operation = 'findPayees';
+      const accounts = await everyRecord(operation, context, input, (query) =>
+        stripe.accounts.list(query),
+      );
+      return Object.freeze(
+        accounts.map((account) => {
+          const reference = stringField(account, 'id', operation);
+          if (!isAccountId(reference)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+          return Object.freeze({ reference, occurredAt: createdAt(account, operation) });
+        }),
+      );
     },
   });
 

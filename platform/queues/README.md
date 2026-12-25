@@ -175,10 +175,16 @@ bootstrap then closes the connection, which sends a graceful QUIT only when the 
 and for a bounded time, and always ends with a hard disconnect, so a shutdown never waits on a
 queue that cannot be reached (the store's connection closes the same way); after a hard disconnect of a
 reconnecting client the Node.js process may take up to about two seconds to exit while the client
-winds down. BullMQ's own queue errors are reported through the structured logger as
+winds down. `endOnStop(signal)` (G-PROD-004-6) makes the same true for the consumers: BullMQ waits for its
+own copies of the connection, and for ever when Redis is away. From the abort on Redis is asked
+every quarter of a second. After eight checks in a row without an answer (about 2 seconds) the connection and
+the copies are ended with one warning in the log, so everything that waits on them fails and the process
+closes. Until then a lost connection is tried again, and while Redis answers nothing changes: jobs in flight
+finish and are acknowledged. A process that runs a consumer calls it right after creating the
+connection. BullMQ's own queue errors are reported through the structured logger as
 `QUEUE_PUBLISH_FAILED` (never printed raw), and `isAvailable()` tells the dispatcher to skip a tick
 while the connection is reconnecting, so an outage never burns a row's attempts. `createEventJobWorker(...)` (FIX-ID-004 D8) is the production consumer runner's BullMQ half and the only
-place a BullMQ `Worker` is created: it takes `event.dispatch` jobs from `core-jobs`, passes each to `process(job)` with a 1-based `attempt` and a `final` flag, delays a failed attempt by `eventJobBackoffMs` (exponential from `backoffBaseMs`, capped at `backoffMaxMs`), bounds each attempt by `jobTimeoutMs` (a hung handler fails with `EVENT_CONSUMER_TIMEOUT` and counts as an attempt), calls `onExhausted` once after the last attempt and completes the job, keeps finished jobs for `jobRetentionMs`, and stops on an aborted signal. Routing, `consumeOnce` and failure records live in the worker app (`apps/worker/src/consumers.ts`). No scheduler exists here.
+place a BullMQ `Worker` is created: it takes `event.dispatch` jobs from `core-jobs`, passes each to `process(job)` with a 1-based `attempt` and a `final` flag, delays a failed attempt by `eventJobBackoffMs` (exponential from `backoffBaseMs`, capped at `backoffMaxMs`), bounds each attempt by `jobTimeoutMs` (a hung handler fails with `EVENT_CONSUMER_TIMEOUT` and counts as an attempt), calls `onExhausted` once after the last attempt and completes the job, keeps finished jobs for `jobRetentionMs` (BullMQ applies this only when another job of the queue finishes; see the cleaner below), and stops on an aborted signal. Routing, `consumeOnce` and failure records live in the worker app (`apps/worker/src/consumers.ts`). No scheduler exists here.
 
 `createQueueDepthReader({ connection, environment, logger })` (FIX-OBS-003) reads the depth of the
 approved queues: `read()` returns BullMQ's `waiting`, `prioritized`, `waiting-children`, `active`, `delayed` and `failed` counts for each
@@ -187,6 +193,13 @@ queue in `QUEUE_NAMES` under the environment prefix, opening each queue once and
 BullMQ queue whose first connect failed keeps that failure); the connection stays the caller's. A failed or malformed reading is
 `REDIS_COMMAND_FAILED` with the cause attached; queue errors are logged the same way. Read-only; no
 threshold lives here.
+
+`createFinishedJobCleaner({ connection, environment, logger })` (G-PROD-005-1) removes old finished
+jobs: `clean(maxAgeMs, signal)` asks each queue in `QUEUE_NAMES` to drop the completed and failed jobs that ended
+more than `maxAgeMs` ago, in batches of 1,000, and answers how many went. It works on a queue without
+traffic or worker, where BullMQ's own retention never runs. Waiting, delayed and active jobs are never
+touched. A failure is `REDIS_COMMAND_FAILED`; the age and the timing are the caller's
+(`finished-job-cleanup` in `apps/worker`).
 
 ## Bounds
 

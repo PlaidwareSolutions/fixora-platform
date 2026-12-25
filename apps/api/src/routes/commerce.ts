@@ -137,6 +137,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     queries,
     providerCalls,
     payoutCalls,
+    captureChecks,
     disputeChecks,
     paymentEntry,
     payeeOnboarding,
@@ -154,7 +155,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
     /** Review M1: a provider command re-runs its idempotent advance on a replayed key. */
-    readonly replay?: 'advance' | 'read' | 'payout' | 'payout-read';
+    readonly replay?: 'advance' | 'read' | 'payout' | 'payout-read' | 'capture-check';
     /**
      * G-COM-002-1 (plan D-2): a POST whose command calls the provider itself, outside any
      * transaction, so the pipeline opens none and keeps no idempotency record (the command is safe
@@ -202,7 +203,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
                 ? advancePayoutOnReplay(data)
                 : input.replay === 'payout-read'
                   ? readPayoutOnReplay(request, data)
-                  : advanceOnReplay(request, data, input.replay === 'read'),
+                  : input.replay === 'capture-check'
+                    ? checkCaptureOnReplay(request, data)
+                    : advanceOnReplay(request, data, input.replay === 'read'),
           }),
       handle: async (request) => {
         try {
@@ -307,6 +310,15 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     await payoutCalls.advance(Object.freeze({ operationId, read: true }), {
       resolverUserId: actingUser(request).userId,
     });
+  }
+
+  /** G-COM-005-9: a replayed check reads again, under the same person; a settled one reads nothing. */
+  async function checkCaptureOnReplay(request: ApiRequest, data: JsonValue): Promise<void> {
+    const stored = data as { readonly request?: { readonly payment_capture_id?: unknown } } | null;
+    const paymentCaptureId = stored?.request?.payment_capture_id;
+    if (typeof paymentCaptureId !== 'string' || !UUID.test(paymentCaptureId)) return;
+    const paymentId = pathId(request, 'paymentId', 'payment_id');
+    await captureChecks.run({ paymentId, paymentCaptureId }, actingUser(request).userId);
   }
 
   async function advancePayoutOnReplay(data: JsonValue): Promise<void> {
@@ -585,6 +597,33 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 (OD-COM-003-03): a staff member sends again a refund the provider declined;
+      // nothing sends one again on its own
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/retry',
+      operationId: 'retryDeclinedRefund',
+      replay: 'advance',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.retryDeclinedRefund(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
       method: 'POST',
       path: '/manage/payments/:paymentId/reconcile',
       operationId: 'reconcilePayment',
@@ -615,6 +654,39 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         });
         afterCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9: one more read of a capture whose amount differs; nothing is sent and nobody
+      // types an amount
+      method: 'POST',
+      path: '/manage/payments/:paymentId/capture/check-again',
+      operationId: 'checkCaptureAgain',
+      replay: 'capture-check',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+      ],
+      handle: async (request) => {
+        const { afterCommit: after } = request;
+        if (after === undefined) throw new Error('a capture check was reached without afterCommit');
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const { userId } = actingUser(request);
+        const result = await commands.checkCaptureAgain(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        after(async () => {
+          await captureChecks.run(result.followUp, userId);
+        });
+        return accepted(result.data);
       },
     }),
     route({
@@ -763,6 +835,56 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) => {
         const body = readBody(request.body, ['expected_version', 'reason']);
         const result = await commands.retryFailedPayout(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again for
+      // a payout the provider did not take, under the same operation id and inside its window
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/repeat',
+      operationId: 'repeatPayoutRelease',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.repeatPayoutRelease(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9 (rules C and D of 2026-12-24): a staff member asks again for a payout the provider
+      // refused or Fixora withheld; nothing starts again on its own
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/start-again',
+      operationId: 'startPayoutAgain',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.startPayoutAgain(transactionOf(request), {
           ...onPayout(request),
           reason: body.reason,
         });

@@ -1287,8 +1287,10 @@ export async function startIdentityApi(
               : { providers: options.commerce.providers }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
-              requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),
-              technicianOfRequest: (id) => serviceFulfillment.lookups.technicianOfRequest(id),
+              // on the decision pool, as the bootstrap's `fulfillmentForService` (P1): a hold and a
+              // charge read it while their request transaction is open (G-COM-002-22)
+              requestFacts: (id) => decisionFulfillment.lookups.requestFacts(id),
+              assignmentContext: (id) => decisionFulfillment.lookups.assignmentContext(id),
               supply: createMarketplaceSupplyFacade({ database: decision }),
             }),
             memberships: createOrganizationMembershipAdapter(identityFacade),

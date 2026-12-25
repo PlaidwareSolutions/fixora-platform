@@ -29,8 +29,9 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // FIX-COM-004 Part 3: the provider sweep's bound read and its re-settlement of a recorded event
 // (the payments package's own transaction) are held to the same rule
 // G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
+// G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -40,6 +41,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payment-entry.ts',
   // G-COM-002-6: the payout creation sweep reads a recorded capture's fee, in no transaction
   'commands/payout-creation.ts',
+  // G-COM-005-9: a staff member's one more read of such a capture, in no transaction
+  'commands/capture-check.ts',
   // FIX-COM-002 Part 11 (plan P11-D4): a staff member's onboarding start, one non-money call
   'commands/payee-onboarding.ts',
 ]);
@@ -114,7 +117,7 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
 
   test('no cross-domain port is handed a transaction', () => {
     const portCalls =
-      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|valuesOf)\s*\(([^)]*)\)/g;
+      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|preview|valuesOf)\s*\(([^)]*)\)/g;
     for (const { name, text } of sources) {
       for (const match of text.matchAll(portCalls)) {
         expect(/\btx\b/.test(match[2] ?? ''), `${name}: ${match[0]}`).toBe(false);
@@ -185,21 +188,22 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     ).toEqual(['createCustomerReference', 'createPaymentEntry']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
+    // G-COM-002-23: only a refund is sent without it, because it gives money back
     expect(advance.text).toMatch(
-      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+      /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plan R-9): the claim checks the intent, then the earlier attempts, before a send;
-    // G-COM-002-14: and that no earlier hold, raise or refund is in the way
+    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then the
+    // refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
       advance.text.indexOf('export interface AdvanceOptions'),
     );
     expect(check).toMatch(/readPaymentCall\(tx, operationId\)/);
-    expect(check).toMatch(/approvedScopeOf\(runtime, workOrderId\)/);
-    expect(check).toMatch(/WORK_ORDER_STATES_REFUSING_CHARGE\.has/);
+    // G-COM-002-22: the work order's state and the job's assignment, in the one place that knows both
+    expect(check).toMatch(/await mayStillAskFor\(runtime, workOrderId\)/);
     // PR #579 HIGH review, finding 1: the payout send re-reads the rule and the facts right before it
     const payout = sources.find((s) => s.name === 'commands/payout-advance.ts');
     if (payout === undefined) throw new Error('scan missed payout-advance.ts');
@@ -307,16 +311,35 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
     expect(callers).toEqual(['commands/payout-commands.ts']);
   });
 
+  // the commands of FIX-COM-005 that move money again are pressed by a person; nothing else names them
+  const naming = (pattern: RegExp) =>
+    sources
+      .filter(({ text }) => pattern.test(text))
+      .map(({ name }) => name)
+      .sort();
+
   test('FIX-COM-005: only the person-initiated RetryDeclinedCapture names retryDeclinedCapture; no job, sweep, report or advance does', () => {
-    const naming = (pattern: RegExp) =>
-      sources
-        .filter(({ text }) => pattern.test(text))
-        .map(({ name }) => name)
-        .sort();
     expect(naming(/\bretryDeclinedCapture\s*\(/)).toEqual(['commands/payment-commands.ts']);
     expect(naming(/\bretryDeclinedCaptureCommand\b/)).toEqual(['commands/payment-commands.ts']);
     expect(find('commands/payment-commands.ts').text).toMatch(
       /retryDeclinedCapture\(payment, \{\s*actor: personOf\(actor\),/,
+    );
+  });
+
+  test('G-COM-005-9: only the person-initiated StartPayoutAgain names startPayoutAgain; no job, sweep, report or advance does', () => {
+    expect(naming(/\bstartPayoutAgain\s*\(/)).toEqual(['commands/payout-commands.ts']);
+    expect(naming(/\bstartPayoutAgainCommand\b/)).toEqual(['commands/payout-commands.ts']);
+    expect(find('commands/payout-commands.ts').text).toMatch(
+      /startPayoutAgain\(payout, \{\s*facts,\s*rule,\s*now: runtime\.clock\(\),\s*actor: personOf\(actor\),\s*\}\)/,
+    );
+  });
+
+  test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
+    for (const pattern of [/\bretryDeclinedRefund\s*\(/, /\bfailRefund\s*\(/]) {
+      expect(naming(pattern), String(pattern)).toEqual(['commands/refund-retry.ts']);
+    }
+    expect(find('commands/refund-retry.ts').text).toMatch(
+      /retryDeclinedRefund\(payment, \{\s*actor: personOf\(actor\),/,
     );
   });
 

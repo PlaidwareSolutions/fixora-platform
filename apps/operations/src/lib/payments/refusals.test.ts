@@ -95,6 +95,12 @@ describe('payment refusals (D-8)', () => {
       ),
     ),
   ];
+  const unmatched = [
+    ...source('application/commands/unmatched-items.ts').matchAll(/refused\('([A-Z_]+)'\)/g),
+  ].map((m) => m[1] ?? '');
+  it('the refusals of closing an unmatched report are read from the command', () => {
+    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED']);
+  });
   it.each([
     ...listOf(COMMON, 'PRECONDITIONS').map(
       (v) => ['COMMERCE_PRECONDITION_NOT_MET', 'precondition', v] as const,
@@ -102,14 +108,20 @@ describe('payment refusals (D-8)', () => {
     ...listOf(COMMON, 'AMOUNT_RULES').map(
       (v) => ['COMMERCE_AMOUNT_NOT_ALLOWED', 'rule', v] as const,
     ),
-    ...applicable.map((v) => ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', v] as const),
+    ...[...new Set([...applicable, ...unmatched])].map(
+      (v) => ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', v] as const,
+    ),
     ...[
       'WORK_ORDER_UNKNOWN',
+      'ASSIGNMENT_TAKEN_BACK',
+      'ASSIGNMENT_END_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
       'PRICE_NOT_RECORDED',
       'CHANGE_PENDING',
       'CURRENCY_MISMATCH',
     ].map((v) => ['COMMERCE_APPROVED_PRICE_UNAVAILABLE', 'reason', v] as const),
+    // `CheckCaptureAgain` names its one reason itself (G-COM-005-9)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     // `CheckPaymentDisputes` names its one reason itself (G-COM-005-5)
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOT_DISPUTED'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
@@ -122,7 +134,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(9);
+    expect(applicable).toHaveLength(12);
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {
@@ -143,8 +155,14 @@ describe('payment refusals (D-8)', () => {
     expect(refusal.effect).toBe('keep');
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
-    expect(paymentCopy(refusal.id).body).toMatch(/payout, or charge the card again/);
-    expect(paymentCopy(refusal.id).body).toContain('who did neither');
+    expect(paymentCopy(refusal.id).body).toMatch(
+      /payout, charge the card again, or send the refund again/,
+    );
+    expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
+    expect(paymentCopy(refusal.id).body).toContain('did none of these');
+    expect(paymentCopy(refusal.id).body).toContain(
+      'you confirmed that a stuck earlier try of this payout failed',
+    );
   });
 
   it('every eligibility reason has its text, and one it does not know is named', () => {

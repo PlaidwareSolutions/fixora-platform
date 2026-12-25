@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 const UPDATE_PINS =
   'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
 
-import { createRouter, defineRoute } from './http/router.js';
+import { type ApiRequest, createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 import { STAFF_SESSION_RULES } from './http/staff-access.js';
 import { apiRoutes } from './routes/index.js';
@@ -70,6 +70,8 @@ const POWER_ACTIONS = [
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
+  // G-COM-005-9: as reconcilePayment
+  'checkCaptureAgain',
   // G-COM-005-5: what it finds can let a payout go (as reconcilePayment)
   'checkPaymentDisputes',
   // FIX-RISK-009 review MINOR-6, decided by the owner in founder round 25 (2026-11-28,
@@ -149,6 +151,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 3 (P3-D10, as evaluatePayoutEligibility)
   'releasePayout',
   'releaseRetentionHold',
+  // G-COM-005-9 (owner decision 2026-12-24; as releasePayout)
+  'repeatPayoutRelease',
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
   // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
   'requestEventRedelivery',
@@ -167,6 +171,8 @@ const POWER_ACTIONS = [
   'retireWebhookEndpoint',
   // FIX-COM-005 (owner's answer of 2026-12-24): a declined charge tried again, as capturePayment
   'retryDeclinedCapture',
+  // FIX-COM-005 (OD-COM-003-03): a declined refund sent again, as refundPayment
+  'retryDeclinedRefund',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
   'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
@@ -195,6 +201,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): starting a contractor company's provider
   // onboarding creates its account at the provider, a staff money action as releasePayout
   'startPayeeOnboarding',
+  // G-COM-005-9 (rules C and D of 2026-12-24; as releasePayout)
+  'startPayoutAgain',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',
@@ -277,6 +285,28 @@ describe('the staff-route declaration (AC-01)', () => {
       expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(
         HOMEOWNER_RECENT_ROUTES.includes(route.operationId),
       );
+    }
+  });
+
+  test('exactly these routes ask for a recent sign-in for some of their requests', () => {
+    // G-OPSW-007-6, G-OPSW-007-8: inviting or making a company's administrator, whoever does it
+    expect(
+      ROUTES.filter((route) => route.access?.recentAuthenticationWhen !== undefined).map(
+        (route) => route.operationId,
+      ),
+    ).toEqual(['inviteToOrganization', 'changeOrganizationMemberRoles']);
+    const rules = ROUTES.flatMap((route) => route.access?.recentAuthenticationWhen ?? []);
+    const asks = (body: unknown) => {
+      const answers = rules.map((rule) => rule({ body } as unknown as ApiRequest));
+      expect(new Set(answers).size).toBe(1);
+      return answers[0];
+    };
+    expect(asks({ role_keys: ['contractor_admin'] })).toBe(true);
+    expect(asks({ role_keys: ['technician', 'contractor_admin'] })).toBe(true);
+    expect(asks({ role_keys: ['technician'] })).toBe(false);
+    // the command refuses these, so nobody becomes one
+    for (const body of [null, [], {}, 'contractor_admin', { role_keys: 'contractor_admin' }]) {
+      expect(asks(body), JSON.stringify(body)).toBe(false);
     }
   });
 

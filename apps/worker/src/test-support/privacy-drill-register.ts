@@ -13,7 +13,7 @@ import type { NeedleKind } from './privacy-drill-search.js';
 export type Leftover =
   /** A decision allows keeping it. */
   | { readonly kind: NeedleKind; readonly kept: string }
-  /** A decision keeps it for a short time; the retention run removes it. */
+  /** A decision keeps it for a short time; the retention run, or the clean-up of finished jobs, removes it. */
   | { readonly kind: NeedleKind; readonly expires: string }
   /** Nobody has decided: this blocks real customers. */
   | { readonly kind: NeedleKind; readonly open: string };
@@ -122,7 +122,7 @@ const OPERATIONS = 'OD-W8-12 (G-OPS-001-1)';
 const SUPPLY = 'OD-SUP-RET-01 (G-SUP-DEL-1)';
 const SUPPLY_DOCUMENTS = 'OD-W3-09 (G-SUP-DEL-1)';
 const COMMERCE = 'OD-W6-14 (G-COM-DEL-1)';
-const QUEUE_JOBS = 'G-PROD-005-1';
+const QUEUE_JOBS = 'G-PROD-005-1 (owner decision 2026-12-24, 30 days)';
 
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
@@ -142,6 +142,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.payout_adjustments': linked(PAYMENT, COMMERCE),
   'commerce.payout_claim_holds': linked(PAYMENT, COMMERCE),
   'commerce.payout_release_intents': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
+  'commerce.payout_release_repeats': linked(PAYMENT, COMMERCE, {
+    released_by_user_id: STAFF,
+    asked_by_user_id: STAFF,
+  }),
   'commerce.payouts': linked(PAYMENT, COMMERCE),
   'commerce.platform_fees': linked(PAYMENT, COMMERCE),
   'commerce.processing_fees': linked(PAYMENT, COMMERCE),
@@ -179,6 +183,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
   'diagnosis.intake_answers': erased(),
+  'diagnosis.label_read_calls': none(TECHNICAL),
   'diagnosis.media_assets': erased({
     set: {
       object_key:
@@ -435,6 +440,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     },
   }),
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
+  'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_calls': linked(PAYMENT, COMMERCE),
@@ -558,6 +564,6 @@ export const SUPPORTING_TABLES = [
 export const PLACES: Readonly<Record<string, readonly Leftover[]>> = Object.freeze({
   'files:credentials': [words({ open: SUPPLY_DOCUMENTS })],
   'files:work-orders': [words({ open: SERVICE })],
-  // a finished queue job keeps its event, with the account id, for as long as a worker setting says
-  'redis:queue': [id({ open: QUEUE_JOBS })],
+  // a finished queue job keeps its event, with the account id, until the worker's hourly clean-up
+  'redis:queue': [id({ expires: QUEUE_JOBS })],
 });

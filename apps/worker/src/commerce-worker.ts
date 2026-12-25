@@ -179,6 +179,18 @@ export function createCommerceWorker(deps: {
                 operationId: request.operationId,
                 actor: request.actor,
               }),
+            preview: (request: {
+              readonly policyName: string;
+              readonly subject: { readonly type: string; readonly id: string };
+              readonly scope: unknown;
+              readonly context: unknown;
+            }) =>
+              trustRisk.previewPolicy({
+                policyName: request.policyName,
+                subject: request.subject,
+                scope: request.scope,
+                context: request.context,
+              }),
             valuesOf: async (decision: {
               readonly policyName: string;
               readonly policyVersion: string;
@@ -248,7 +260,17 @@ export function createCommerceWorker(deps: {
         // bound; the eligible ones are held for a person's release and nothing is released. A run
         // told to stop reads and evaluates nothing there, and its summary says so
         const evaluated = await commerce.jobs.evaluatePayouts({ shouldStop });
-        const failed = (summary.outcomes.failed ?? 0) + (evaluated.outcomes.evaluation_failed ?? 0);
+        // every step of the run that failed, and every item for a person that could not be written
+        const failed = [
+          summary.outcomes.failed,
+          summary.outcomes.handoff_failed,
+          // G-COM-002-13: an answer nobody could compare is not a succeeded run
+          summary.outcomes.answer_failed,
+          summary.outcomes.payout_failed,
+          summary.outcomes.payout_handoff_failed,
+          evaluated.outcomes.evaluation_failed,
+          evaluated.outcomes.evaluation_handoff_failed,
+        ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
         const interrupted = summary.interrupted || evaluated.interrupted;
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',

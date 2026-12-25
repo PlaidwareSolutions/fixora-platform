@@ -4,6 +4,8 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { chargeNotMade } from '../../lib/payments/charge-again';
+import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
   PAYMENT_STATE,
@@ -13,13 +15,21 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { amountText, isNoAmount } from '../../lib/payments/money';
-import { ACTION_KEY, callOffer, canClose, paymentOffer } from '../../lib/payments/offer';
+import {
+  ACTION_KEY,
+  callOffer,
+  canClose,
+  isAboutPayout,
+  paymentOffer,
+} from '../../lib/payments/offer';
 import { type Asker, isUuid } from '../../lib/payments/payment-api';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
+import { ChargeAgainForm } from './charge-again';
+import { CheckChargeForm } from './charge-check';
 import {
   CallForm,
   CaptureForm,
@@ -48,7 +58,8 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul>
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {itemKind(item.kind).label}, opened {when(item.detected_at)}
+          {itemKind(item.kind, isAboutPayout(payment, item)).label} (item {shortRef(item.id)}),
+          opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
             <strong>Open.</strong>
@@ -205,6 +216,8 @@ export function PaymentBody({
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
   const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
+  const notMade = chargeNotMade(payment);
+  const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
   const calls = payment.intents.flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
@@ -212,9 +225,16 @@ export function PaymentBody({
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
   const disputed = payment.state === 'DISPUTED';
   const offered =
-    (moneyAction === undefined ? 0 : 1) + (disputed ? 1 : 0) + calls.length + items.length;
+    (moneyAction === undefined ? 0 : 1) +
+    (notMade === undefined ? 0 : 1) +
+    (unsettled === null ? 0 : 1) +
+    (disputed ? 1 : 0) +
+    calls.length +
+    items.length;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
+    (notMade !== undefined && holds('capture') ? 1 : 0) +
+    (unsettled !== null && holds('ask') ? 1 : 0) +
     (disputed && holds('ask') ? 1 : 0) +
     (holds('ask') ? calls.length + items.length : 0);
   return (
@@ -255,6 +275,14 @@ export function PaymentBody({
             payment={payment}
           />
         ) : null}
+        {unsettled !== null && holds('ask') ? (
+          <CheckChargeForm
+            key={`check-charge:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            charged={unsettled}
+          />
+        ) : null}
         {holds('close')
           ? items.map((item) => (
               <CloseItemForm
@@ -267,6 +295,14 @@ export function PaymentBody({
           : null}
         {moneyAction === 'capture' && holds('capture') ? (
           <CaptureForm key={payment.version} context={context} payment={payment} />
+        ) : null}
+        {notMade !== undefined && holds('capture') ? (
+          <ChargeAgainForm
+            key={`charge-again:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            earlier={notMade}
+          />
         ) : null}
         {held !== undefined && asker !== undefined && holds('refund') ? (
           <RefundAgainForm

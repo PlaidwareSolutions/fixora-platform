@@ -26,6 +26,7 @@ import {
   payoutScope,
   reconcilePayout,
   releasePayout,
+  sendSameAgain,
 } from '../../lib/payments/payment-api';
 import { eligibilityReason } from '../../lib/payments/refusals';
 import {
@@ -74,6 +75,30 @@ function evaluated(data: PayoutCommandResponse): string {
   return `Not ready to be sent. ${eligibility.reasons.map(eligibilityReason).join(' ')}`;
 }
 
+/** G-COM-005-7: a warning, never a lock. It comes first in each confirmation that sends the payout. */
+const DISPUTE_FIRST =
+  'A dispute that matches no payment was reported. It could be about this payout. Look at it first. ';
+
+const warnedStatement = (payout: StaffPayoutResponse, statement: string): string =>
+  `${payout.unmatched_dispute_open ? DISPUTE_FIRST : ''}${statement}`;
+
+function UnmatchedDispute() {
+  return (
+    <div className="notice" role="status" data-testid="unmatched-dispute">
+      <p>
+        A dispute that matches no payment was reported. It could be about this payout: Fixora cannot
+        tell. Look at it before you send this payout. If you cannot find out which job it is about,
+        ask the commerce lead first. You can still send the payout.
+      </p>
+      <p>
+        <Link href="/ops/payments">Look at the open items</Link>. The list starts with the oldest
+        and may not show every item, and the item of a dispute can take a day to appear. If you do
+        not find it there, look for the dispute at the payment provider.
+      </p>
+    </div>
+  );
+}
+
 function EvaluateForm({ context, payout }: FormProps) {
   return (
     <PaymentCommand
@@ -115,7 +140,10 @@ function ReleaseForm({
       id={id}
       reportAs={kind}
       title={kind === 'release' ? `Send ${shown} to the company` : `Try again to send ${shown}`}
-      statement={`This asks the provider to send ${shown} to company ${company}. The server checks every condition again first and refuses if one does not hold. Money that was sent cannot be taken back from here. ${NEEDS_SIGN_IN}`}
+      statement={warnedStatement(
+        payout,
+        `This asks the provider to send ${shown} to company ${company}. The server checks every condition again first and refuses if one does not hold. Money that was sent cannot be taken back from here. ${NEEDS_SIGN_IN}`,
+      )}
       valid={reason.valid}
       send={() =>
         releasePayout(context.deps, asker, payout.id, kind, payout.version, reason.toSend)
@@ -125,6 +153,45 @@ function ReleaseForm({
         return sent(data);
       }}
     >
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+/** What the provider was too busy to take, sent again by a second person (G-COM-005-9). */
+function SendSameForm({
+  context,
+  payout,
+  request,
+}: FormProps & { readonly request: ReleaseRequest }) {
+  const id = 'payout-send-same';
+  const reason = useReason(`${payoutScope(payout.id)}:${id}`);
+  const shown = amountText(payout.amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="send_same_again"
+      title={`Send the same ${shown} again`}
+      statement={warnedStatement(
+        payout,
+        `This sends the same request again: ${shown} to company ${shortRef(payout.payee_organization_id)}. If the provider took the first one after all, it recognises the request and does not pay twice. The server checks every condition again first and refuses if one does not hold. Money that was sent cannot be taken back from here. ${NEEDS_SIGN_IN}`,
+      )}
+      valid={reason.valid && readAmount(payout.amount) !== undefined}
+      send={() =>
+        sendSameAgain(context.deps, payout.id, payout.version, request.resolved_at, reason.toSend)
+      }
+      onOk={(data) => {
+        reason.set('');
+        return sent(data);
+      }}
+    >
+      <p>
+        It needs a second person: the server refuses it from whoever asked for this payout first,
+        closed an item about its dispute or about two answers that disagree, or confirmed that a
+        stuck earlier try of this payout failed. It is possible within 23 hours of the first
+        request.
+      </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -144,7 +211,10 @@ function AskAgainForm({
       id="payout-ask-again"
       reportAs="ask_release_again"
       title={`Ask again to send ${shown}`}
-      statement={`This sends your same request again: ${shown} to company ${shortRef(payout.payee_organization_id)}. The server knows it is the same request, so the payout is never sent twice. ${NEEDS_SIGN_IN}`}
+      statement={warnedStatement(
+        payout,
+        `This sends your same request again: ${shown} to company ${shortRef(payout.payee_organization_id)}. The server knows it is the same request, so the payout is never sent twice. ${NEEDS_SIGN_IN}`,
+      )}
       valid={readAmount(payout.amount) !== undefined}
       send={() => askReleaseAgain(context.deps, asker, payout.id, held)}
       onOk={sent}
@@ -284,6 +354,9 @@ function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
                 {request.provider_read === null
                   ? ''
                   : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}
+                {request.reconciliation_item_id === null
+                  ? ''
+                  : ` Handed to a person: item ${shortRef(request.reconciliation_item_id)}.`}
               </li>
             ))}
           </ol>
@@ -343,9 +416,13 @@ export function PayoutBody({
   // an earlier request that may be unanswered comes first: no new one is made beside it (D-15)
   const again = held !== undefined && (action === 'release' || action === 'retry' || waiting);
   const handedOver = payout.state === 'RELEASE_PENDING' && request?.resolution === 'RECONCILIATION';
+  // the server's hint; who may press is its answer: the page only says so beforehand (D-9)
+  const sameAgain = payout.way_out === 'SEND_SAME_AGAIN' && request !== undefined;
+  const askedFirst = sameAgain && request.asked_by_user_id === userId;
   const allowed = [
     ...(action === undefined ? [] : [action]),
     ...(again && action === undefined ? (['release'] as const) : []),
+    ...(sameAgain ? (['release'] as const) : []),
     ...(ask ? (['ask'] as const) : []),
     ...(confirm === undefined ? [] : (['confirm'] as const)),
   ];
@@ -356,6 +433,9 @@ export function PayoutBody({
       <PaymentPart read={payment} />
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
+        {payout.unmatched_dispute_open && (action !== undefined || again || sameAgain) ? (
+          <UnmatchedDispute />
+        ) : null}
         {notice}
         {allowed.some((a) => !holds(a)) ? (
           <p className="hint" data-testid="not-your-action">
@@ -369,7 +449,16 @@ export function PayoutBody({
             that is not possible, tell the commerce lead: nothing on this page moves this payout.
           </p>
         ) : null}
-        {handedOver ? (
+        {sameAgain ? (
+          <p data-testid="not-taken">
+            The provider was too busy or could not be reached, so this payout was not sent as far as
+            Fixora knows.{' '}
+            {askedFirst
+              ? 'It can be sent again, but somebody else must do this, because you asked for it first: the server refuses it from you. Give another staff member the address of this page.'
+              : ''}
+          </p>
+        ) : null}
+        {handedOver && !sameAgain ? (
           <p data-testid="handed-over">
             The request to send this payout was held back or not applied, and it was handed to a
             person. Nothing on this page moves this payout. Tell the commerce lead.
@@ -390,6 +479,14 @@ export function PayoutBody({
             payout={payout}
             asker={asker}
             held={held}
+          />
+        ) : null}
+        {sameAgain && holds('release') ? (
+          <SendSameForm
+            key={`same:${versioned}:${request.resolved_at ?? ''}`}
+            context={context}
+            payout={payout}
+            request={request}
           />
         ) : null}
         {confirm !== undefined && request !== undefined && holds('confirm') ? (

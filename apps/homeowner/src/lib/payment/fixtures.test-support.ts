@@ -19,13 +19,22 @@ export const PRICE = {
   ],
 };
 
-export function statusBody(payment: { state: string; id?: string } | null, workOrderId = WO) {
+export function statusBody(
+  payment: { state: string; id?: string; raise?: unknown } | null,
+  workOrderId = WO,
+) {
   return {
     work_order_id: workOrderId,
     payment:
       payment === null
         ? null
-        : { id: payment.id ?? PAY, state: payment.state, version: 2, state_changed_at: AT },
+        : {
+            id: payment.id ?? PAY,
+            state: payment.state,
+            version: 2,
+            state_changed_at: AT,
+            hold_raise: payment.raise ?? null,
+          },
   };
 }
 

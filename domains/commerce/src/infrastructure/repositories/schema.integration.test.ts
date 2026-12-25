@@ -111,11 +111,13 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_read_attempts',
         // G-COM-005-2 (migration 0149): the provider sweep's failed attempts on a kept dispute
         'provider_event_fact_sweep_failures',
-        // G-COM-005-5 (migration 0152): what a staff check of a payment's disputes found
+        // G-COM-005-5 (migration 0157): what a staff check of a payment's disputes found
         'dispute_checks',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
+        // G-COM-005-9 (migration 0153): a second person's requests to send a release again
+        'payout_release_repeats',
         // G-COM-002-1 (migration 0134): the asks of a payer's customer reference
         'customer_reference_intents',
         // FIX-COM-002 Part 11 (migration 0146): the asks of a payee's provider account
@@ -184,6 +186,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_fact_sweep_failures.attempt',
         // FIX-COM-002 Part 3 (migration 0117): the release rule version a release used
         'payout_release_intents.rule_policy_version',
+        // G-COM-005-9 (migration 0153): a repeat's number, never an amount
+        'payout_release_repeats.sequence_number',
+        // the call's attempts when a repeat was asked, never an amount
+        'payout_release_repeats.after_attempt',
         'reconciliation_items.version',
       ].sort(),
     );
@@ -375,7 +381,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-002 Part 3: the payee references and the release intents (0117), both CONFIDENTIAL
     // G-COM-002-1: the customer-reference asks (0134), CONFIDENTIAL
     // G-COM-005-2: the sweep's failed attempts on a kept dispute (0149), INTERNAL
-    expect(comments).toHaveLength(28);
+    // G-COM-005-9: the repeats of a payout release (0153), CONFIDENTIAL
+    // G-COM-005-5: the staff checks of a payment's disputes (0157), CONFIDENTIAL
+    expect(comments).toHaveLength(29);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -423,6 +431,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // G-COM-005-2 (migration 0149)
         'provider_event_facts.disputed_reference',
         'payout_release_intents.asked_by_user_id',
+        // G-COM-005-9 (migration 0153)
+        'payout_release_repeats.released_by_user_id',
+        'payout_release_repeats.asked_by_user_id',
         // FIX-COM-002 Part 11 (0146)
         'payee_onboarding_intents.payee_organization_id',
         'payee_onboarding_intents.asked_by_user_id',
@@ -510,6 +521,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_reference',
         'requested_at',
         'completed_at',
+        'failed_at',
+        'replaces_refund_id',
         'created_at',
         'updated_at',
       ],
@@ -740,6 +753,21 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_payee_reference',
         'recorded_at',
         'created_at',
+      ],
+      // G-COM-005-9 (migration 0153)
+      payout_release_repeats: [
+        'id',
+        'operation_id',
+        'sequence_number',
+        'released_by_user_id',
+        'asked_by_user_id',
+        'asked_at',
+        'after_attempt',
+        'resolution',
+        'resolved_at',
+        'reconciliation_item_id',
+        'created_at',
+        'updated_at',
       ],
       payout_release_intents: [
         'operation_id',

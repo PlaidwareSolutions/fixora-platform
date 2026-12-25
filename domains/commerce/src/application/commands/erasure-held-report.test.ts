@@ -52,11 +52,13 @@ const COMMERCE_TABLES = [
   ['commerce.provider_call_read_attempts', 'commerce-provider-call-read-attempt'],
   // G-COM-005-2 (migration 0149)
   ['commerce.provider_event_fact_sweep_failures', 'commerce-provider-event-fact-sweep-failure'],
-  // G-COM-005-5 (migration 0152)
+  // G-COM-005-5 (migration 0157)
   ['commerce.dispute_checks', 'commerce-dispute-check'],
   // FIX-COM-002 Part 3 (P3-D15; migration 0117)
   ['commerce.payee_provider_references', 'commerce-payee-provider-reference'],
   ['commerce.payout_release_intents', 'commerce-payout-release-intent'],
+  // G-COM-005-9 (migration 0153)
+  ['commerce.payout_release_repeats', 'commerce-payout-release-repeat'],
   // G-COM-002-1 (migration 0134)
   ['commerce.customer_reference_intents', 'commerce-customer-reference-intent'],
   // FIX-COM-002 Part 11 (migration 0146)

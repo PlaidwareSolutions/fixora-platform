@@ -123,7 +123,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
   PROVIDER_ANSWER_CONFLICT: kind(
     'Two answers of the provider disagree',
-    'Look at the provider at what really happened first. If it is about a payout, the money may already have been sent, and closing this item lets staff send that payout again.',
+    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent, and closing this item lets staff send it again.',
   ),
   PROVIDER_FACT_REFUSED: kind(
     'A provider report did not fit the payment',
@@ -139,12 +139,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
-    'A charge was held back because of the work order',
-    'Closing it does not send the charge.',
+    'A request was held back because of the work order',
+    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
-    'The provider shows another amount, or the card fee is larger than the company’s share. Fixora does not try again, and closing it does not create the payout. Tell the commerce lead first.',
+    'The provider showed another amount, or the card fee is larger than the company’s share. Fixora does not try again by itself, and closing it does not create the payout. While the amounts differ it cannot be closed: once the provider shows the right amount, use “Read the charge again at the provider” on the payment. Otherwise tell the commerce lead first.',
     false,
     // the page cannot tell a fee not read yet from a fee exactly as large as the share (G-COM-005-9)
     'Never pay the company outside Fixora because of this item: it could be paid twice. Leave it open until this page shows a payout. Fixora usually could not read the card fee yet, and then it keeps trying by itself. If the fee is exactly as large as the company’s share, it has stopped, and this page cannot tell the two apart. If no payout appears after some days, look at the fee at the provider and tell the commerce lead.',
@@ -170,21 +170,38 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
-    'Close it only when you have found out at the provider which charge the dispute is about.',
+    'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',
     true,
   ),
 });
 
+/**
+ * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has two causes, and in one of them the money
+ * may have left. The payment's page cannot tell which: only the payout lists the items of its requests.
+ */
+const PAYOUT_STEP_FAILED = kind(
+  'Fixora could not finish something about a payout',
+  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
+);
+
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
-export const itemKind = (code: string): ItemKindText =>
+export const itemKind = (code: string, aboutPayout = false): ItemKindText =>
+  (aboutPayout && code === 'SWEEP_ADVANCE_FAILED' ? PAYOUT_STEP_FAILED : undefined) ??
   (Object.hasOwn(ITEM_KIND, code) ? ITEM_KIND[code] : undefined) ??
   kind(`Another kind of item (${code})`, LOOKED, true);
 
 /** What to do or check before this item is closed. */
-export const beforeClosing = (item: { readonly kind: string; readonly difference: unknown }) => {
-  const text = itemKind(item.kind);
+export const beforeClosing = (
+  item: { readonly kind: string; readonly difference: unknown },
+  aboutPayout = false,
+) => {
+  const text = itemKind(item.kind, aboutPayout);
   return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
 };
+
+/** The same for a dispute that matches no payment: there is no payment here to look at (G-COM-004-9). */
+export const UNMATCHED_DISPUTE_CLOSE_EFFECT =
+  'If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
 
 export const DISPUTE_CLOSE_EFFECT =
   'Closing an item about a dispute can let the payout be sent, even when the dispute is real. The server then does not let you send that payout yourself: another staff member must.';

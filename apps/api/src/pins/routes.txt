@@ -34,6 +34,7 @@ cancelServiceRequest
 capturePayment
 capturePaymentV2
 changeOrganizationMemberRoles
+checkCaptureAgain
 checkCaseSafety
 checkPaymentDisputes
 checkServiceability
@@ -132,6 +133,7 @@ getCurrentUserContext
 getCustomerApprovalStatus
 getDiagnosticCase
 getDiagnosticEvidence
+getDispatchRequest
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
@@ -332,6 +334,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload
@@ -353,6 +356,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -380,6 +384,7 @@ startCredentialVerification
 startHumanReview
 startMatching
 startPayeeOnboarding
+startPayoutAgain
 startWork
 streamOpsCaseEvents
 streamOpsQueueEvents

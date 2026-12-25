@@ -131,3 +131,6 @@ export type {
   TestQueueHarnessOptions,
   TestQueueJob,
 } from './test-queue-harness.js';
+
+export { createTestRedisProxy } from './test-redis-proxy.js';
+export type { TestRedisProxy, TestRedisState } from './test-redis-proxy.js';

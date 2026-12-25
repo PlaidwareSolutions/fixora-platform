@@ -76,7 +76,7 @@ expired version apply.
 The dispatcher and the scheduler run side by side and the bootstrap waits for both: a failure of one
 is logged, marks the private liveness probe stopped and does not stop the other. On `SIGTERM` the
 dispatcher ends its tick, a retention run in progress finishes its current batch, records
-`interrupted` and releases its lease, and only then are the handles closed. The windows (FD-14
+`interrupted` and releases its lease, and only then are the handles closed. The stop never waits for a Redis that is away (G-PROD-004-6): see `endOnStop` in `platform/queues/README.md`. The windows (FD-14
 statement 8) live only in the registry; no variable can disable a class or change a window.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL`, the six
@@ -153,6 +153,18 @@ whose half is owed gets the event again. A row is settled once nothing is owed. 
 `failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, queue, correlation
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
+
+### Scheduled work: finished jobs leave Redis (G-PROD-005-1)
+
+A finished job holds its whole event, the account id included, and may keep it for at most 30 days (owner
+decision of 2026-12-24). BullMQ applies `EVENT_CONSUMER_JOB_RETENTION_MS` only when another job of the
+queue finishes, so the scheduler job `finished-job-cleanup` (at start, then hourly; run bound 60 s;
+engineering constants, no variable) removes from all four queues, the AI worker's included, the completed
+and failed jobs that ended more than 29 days ago. The day between is room for a failed run. A job that has
+not ended has no limit. Redis down: the run reports `failed` and the next one tries again. Failure records
+(`platform.job_failures`) are not touched. The redispatch sweep goes by the consumer markers and the open
+failure records, not by the finished job, so removing one makes it send nothing again that was applied or
+has an open failure record.
 
 ### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
 

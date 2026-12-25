@@ -112,6 +112,13 @@ export interface RouteAccess {
    * that builds each route.
    */
   readonly recentAuthentication?: boolean;
+  /**
+   * The same rule for a route where only some requests need it: when this answers `true` for the
+   * request, a stale session is refused `AUTH_RECENT_SIGN_IN_REQUIRED` once the body is read and before
+   * the resource, the organization, the permission or a stored answer is looked at. It reads the
+   * request only. Pinned by operation in `apps/api/src/staff-routes.test.ts`.
+   */
+  readonly recentAuthenticationWhen?: (request: ApiRequest) => boolean;
   /** ADR-0014 decision 3: `'multi'` needs two distinct factor kinds (staff consoles). */
   readonly requiredFactors?: 'multi';
   /**
@@ -139,6 +146,8 @@ export interface RouteAccessDefinition {
     ((request: ApiRequest) => string | undefined | Promise<string | undefined>) | undefined;
   /** ADR-0014 decision 2, resolved to a boolean. */
   readonly recentAuthentication: boolean;
+  /** The requests that need it, on a route where not every one does. */
+  readonly recentAuthenticationWhen: ((request: ApiRequest) => boolean) | undefined;
   /** ADR-0014 decision 3. */
   readonly requiredFactors: 'multi' | undefined;
   /** ADR-0014 amendment of 2026-11-07. */
@@ -306,6 +315,12 @@ export interface RouteInput {
    * deadline does not outlast it is not built: the answer would be lost after it was paid for.
    */
   readonly outsideCallTimeoutMs?: number;
+  /**
+   * Bounds how many requests of an `exclusive` route run at once in this process (FIX-DIAG-013): called
+   * before the body is read, it throws to refuse and otherwise answers how to leave. The pipeline
+   * leaves when the work has settled, so an answer the deadline gave earlier frees nothing early.
+   */
+  readonly admission?: RouteAdmission;
   /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
   readonly concurrency?: RouteConcurrency;
   /**
@@ -351,6 +366,9 @@ export interface RouteInput {
 
 export type RouteGate = (request: ApiRequest) => Promise<void>;
 
+/** Enters, or throws; the answer leaves. See `RouteInput.admission`. */
+export type RouteAdmission = () => () => void;
+
 export type RouteAfterReplay = (request: ApiRequest, data: JsonValue) => Promise<void> | void;
 
 export interface RouteDefinition {
@@ -366,6 +384,8 @@ export interface RouteDefinition {
   readonly beforeBody?: RouteGate;
   /** FIX-DIAG-013: present only on a route that declared the limit of its paid outside call. */
   readonly outsideCallTimeoutMs?: number;
+  /** How a request enters and leaves the route's bound on requests at once. */
+  readonly admission?: RouteAdmission;
   readonly concurrency: RouteConcurrency;
   /** Retries of the whole unit of work after a serialization failure; 0 unless the route opts in. */
   readonly serializationRetries: number;
@@ -526,7 +546,13 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       'defineRoute: concurrency "expected-version" needs a POST, PUT, PATCH or DELETE route with a json body carrying expected_version',
     );
   }
-  const { bodyLimitBytes, beforeBody, outsideCallTimeoutMs } = input;
+  const { bodyLimitBytes, beforeBody, outsideCallTimeoutMs, admission } = input;
+  if (
+    admission !== undefined &&
+    (typeof admission !== 'function' || idempotencyKind !== 'exclusive')
+  ) {
+    throw new TypeError('defineRoute: admission is a function, only on an "exclusive" route');
+  }
   if (
     outsideCallTimeoutMs !== undefined &&
     (!Number.isSafeInteger(outsideCallTimeoutMs) ||
@@ -616,6 +642,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     ...(bodyLimitBytes === undefined ? {} : { bodyLimitBytes }),
     ...(beforeBody === undefined ? {} : { beforeBody }),
     ...(outsideCallTimeoutMs === undefined ? {} : { outsideCallTimeoutMs }),
+    ...(admission === undefined ? {} : { admission }),
     ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
   };
   return Object.freeze(route);
@@ -660,6 +687,14 @@ function defineAccess(
   ) {
     throw new TypeError('defineRoute: access.recentAuthentication must be a boolean when given');
   }
+  if (
+    access.recentAuthenticationWhen !== undefined &&
+    (typeof access.recentAuthenticationWhen !== 'function' || access.recentAuthentication === true)
+  ) {
+    throw new TypeError(
+      'defineRoute: access.recentAuthenticationWhen must be a function, on a route that does not declare recentAuthentication',
+    );
+  }
   if (access.requiredFactors !== undefined && access.requiredFactors !== 'multi') {
     throw new TypeError("defineRoute: access.requiredFactors must be 'multi' when given");
   }
@@ -674,6 +709,8 @@ function defineAccess(
     allowUnregistered: access.allowUnregistered === true,
     organization: access.organization as RouteAccessDefinition['organization'],
     recentAuthentication: access.recentAuthentication === true,
+    recentAuthenticationWhen:
+      access.recentAuthenticationWhen as RouteAccessDefinition['recentAuthenticationWhen'],
     requiredFactors: access.requiredFactors,
     sessionAge: access.sessionAge,
   });
@@ -984,6 +1021,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
       (Number.isSafeInteger(value.bodyLimitBytes) &&
         Number(value.bodyLimitBytes) > 0 &&
         value.beforeBody !== undefined)) &&
+    (value.admission === undefined ||
+      (typeof value.admission === 'function' && value.idempotency === 'exclusive')) &&
     (value.outsideCallTimeoutMs === undefined ||
       (Number.isSafeInteger(value.outsideCallTimeoutMs) &&
         Number(value.outsideCallTimeoutMs) > 0 &&
@@ -1000,6 +1039,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         (value.access.organization === undefined ||
           typeof value.access.organization === 'function') &&
         typeof value.access.recentAuthentication === 'boolean' &&
+        (value.access.recentAuthenticationWhen === undefined ||
+          typeof value.access.recentAuthenticationWhen === 'function') &&
         (value.access.requiredFactors === undefined || value.access.requiredFactors === 'multi') &&
         (value.access.sessionAge === undefined || isSessionAgeRule(value.access.sessionAge)))) &&
     Array.isArray(value.errors) &&

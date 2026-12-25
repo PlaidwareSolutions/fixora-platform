@@ -1,29 +1,40 @@
 'use client';
 
 import type {
+  ContractorResponse,
   EligibilityBlockResponse,
   OverrideHistoryEntry,
   SupplyCredentialResponse,
   TechnicianActivationReviewResponse,
+  TechnicianAvailabilityResponse,
   TechnicianEligibilityResponse,
   TechnicianResponse,
+  TradeResponse,
 } from '@fixora/api-client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { holdsAny } from '../access';
 import { useServices } from '../app-context';
 import { useReviewDeps } from '../review/use-review-data';
+import { useShell } from '../shell-context';
 import {
   type CredentialDeps,
   type CredentialResult,
   type QueueStatus,
+  readAvailability,
   readBlocks,
+  readCompany,
+  readCompanyTechnicians,
   readContractorCredentials,
   readEligibility,
   readOverrideHistory,
   readQueue,
   readTechnician,
   readTechnicianCredentials,
+  readTechnicianSkills,
+  readTrades,
 } from './credential-api';
+import { COMPANY_READ_PERMISSION } from './permissions';
 import type { CredentialRefusal } from './refusals';
 
 /**
@@ -286,6 +297,173 @@ export function useWorkbench(technicianId: string | undefined): ReadState<Workbe
           })
         : readWorkbench(d, technicianId),
     [technicianId],
+  );
+  return useRead(deps, read, '/ops/credentials');
+}
+
+// the company (Part 2) -------------------------------------------------------------------------------
+
+export interface CompanyData {
+  /** The identifier the page was opened with; every section is read by it. */
+  readonly contractorId: string;
+  /** `not_permitted`: this account may not read the company, so its name is not known (G-OPSW-007-7). */
+  readonly company: ContractorResponse | 'not_permitted';
+  readonly credentials: readonly SupplyCredentialResponse[];
+  readonly blocks: readonly EligibilityBlockResponse[];
+  readonly history: readonly OverrideHistoryEntry[];
+}
+
+/**
+ * Every read of one company's page but its technicians, all or nothing (P2-5), with one exception: an
+ * account that may review credentials but not read the company sees the rest (G-OPSW-007-7). Without
+ * the key the company is not asked for: a request known to be refused would count among the server's
+ * denials. The server still decides: its refusal for exactly the missing permission is taken the same
+ * way, for a key withdrawn meanwhile.
+ */
+export async function readCompanyPage(
+  deps: CredentialDeps,
+  contractorId: string,
+  /** Whether the server's list for this session holds `contractor.read`. */
+  mayReadCompany: boolean,
+): Promise<CredentialResult<CompanyData>> {
+  const company = mayReadCompany ? await readCompany(deps, contractorId) : undefined;
+  if (company?.ok === false && company.refusal.permissionMissing !== true) return company;
+  const [credentials, blocks, history] = await Promise.all([
+    readContractorCredentials(deps, contractorId),
+    readBlocks(deps, 'contractor', contractorId),
+    readOverrideHistory(deps, 'contractor', contractorId),
+  ]);
+  if (!credentials.ok) return credentials;
+  if (!blocks.ok) return blocks;
+  if (!history.ok) return history;
+  return {
+    ok: true,
+    replayed: false,
+    data: {
+      contractorId,
+      company: company?.ok === true ? company.data : 'not_permitted',
+      credentials: credentials.data.credentials,
+      blocks: blocks.data.blocks,
+      history: history.data.overrides,
+    },
+  };
+}
+
+export function useCompany(contractorId: string | undefined): ReadState<CompanyData> {
+  const deps = useCredentialDeps();
+  const { permissions = [] } = useShell();
+  const mayReadCompany = holdsAny(permissions, COMPANY_READ_PERMISSION);
+  const read = useCallback(
+    (d: CredentialDeps) =>
+      contractorId === undefined
+        ? Promise.resolve<CredentialResult<CompanyData>>({
+            ok: false,
+            refusal: { id: 'contractor_not_found', effect: 'keep', reference: '' },
+          })
+        : readCompanyPage(d, contractorId, mayReadCompany),
+    [contractorId, mayReadCompany],
+  );
+  return useRead(deps, read, '/ops/credentials');
+}
+
+export interface CompanyTechnicians {
+  readonly technicians: readonly TechnicianResponse[];
+  readonly more: boolean;
+}
+
+/** The first `pages` pages of a company's technicians, read together so no two ages are mixed. */
+export async function readTechnicianPages(
+  deps: CredentialDeps,
+  contractorId: string,
+  pages: number,
+): Promise<CredentialResult<CompanyTechnicians>> {
+  const technicians: TechnicianResponse[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < pages; page += 1) {
+    const answer = await readCompanyTechnicians(deps, contractorId, after);
+    if (!answer.ok) return answer;
+    technicians.push(...answer.data.technicians);
+    if (answer.data.next_after === null) {
+      return { ok: true, replayed: false, data: { technicians, more: false } };
+    }
+    after = answer.data.next_after;
+  }
+  return { ok: true, replayed: false, data: { technicians, more: true } };
+}
+
+/** Read again whenever `company`, the page's own read, is a new one: Refresh reads both. */
+export function useCompanyTechnicians(
+  contractorId: string,
+  company: CompanyData,
+): ReadState<CompanyTechnicians> & {
+  readonly showMore: () => void;
+} {
+  const deps = useCredentialDeps();
+  const [pages, setPages] = useState(1);
+  const read = useCallback(
+    (d: CredentialDeps) => readTechnicianPages(d, contractorId, pages),
+    // the page's read is a reason to read again, not an input of the read
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contractorId, pages, company],
+  );
+  const showMore = useCallback(() => {
+    setPages((value) => value + 1);
+  }, []);
+  return { ...useRead(deps, read, '/ops/credentials'), showMore };
+}
+
+// the skills (Part 2) --------------------------------------------------------------------------------
+
+export interface SkillsData {
+  /** The version the set was read at: the one a revision must name. */
+  readonly version: number;
+  readonly held: readonly string[];
+  readonly trades: readonly TradeResponse[];
+}
+
+/** Read again whenever the technician's own read shows another version. */
+export function useSkills(technicianId: string, technicianVersion: number): ReadState<SkillsData> {
+  const deps = useCredentialDeps();
+  const read = useCallback(
+    async (d: CredentialDeps): Promise<CredentialResult<SkillsData>> => {
+      const [skills, trades] = await Promise.all([
+        readTechnicianSkills(d, technicianId),
+        readTrades(d),
+      ]);
+      if (!skills.ok) return skills;
+      if (!trades.ok) return trades;
+      return {
+        ok: true,
+        replayed: false,
+        data: {
+          version: skills.data.version,
+          held: skills.data.skill_ids,
+          trades: trades.data.trades,
+        },
+      };
+    },
+    // the version is a reason to read again, not an input of the read
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [technicianId, technicianVersion],
+  );
+  return useRead(deps, read, '/ops/credentials');
+}
+
+// when the technician can work (AC-1) ----------------------------------------------------------------
+
+export type AvailabilityData = TechnicianAvailabilityResponse;
+
+/** Read again whenever the technician's own read shows another version. */
+export function useAvailability(
+  technicianId: string,
+  technicianVersion: number,
+): ReadState<AvailabilityData> {
+  const deps = useCredentialDeps();
+  const read = useCallback(
+    (d: CredentialDeps) => readAvailability(d, technicianId),
+    // the version is a reason to read again, not an input of the read
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [technicianId, technicianVersion],
   );
   return useRead(deps, read, '/ops/credentials');
 }

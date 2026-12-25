@@ -216,6 +216,7 @@ describe('createOutboxDispatcher', () => {
       3,
       now().toISOString(),
       CORRELATION,
+      null, // no protected code
     ]);
     expect(JSON.stringify(statements)).not.toContain('10.0.0.1');
     expect(

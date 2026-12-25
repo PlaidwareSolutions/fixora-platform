@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { axe, expectConsoleErrors, signInWithEmailCode, signOut, stub, test } from '../fixtures';
 import { POLICY_ADMIN_ME, POLICY_LIFECYCLE_ME, PoliciesStub, V1_ID, VETO } from '../policies-stub';
 
 /**
@@ -30,7 +30,7 @@ async function ready(page: Page): Promise<void> {
 /** Signs out and in again as another staff member (the stub's actor). */
 async function switchPerson(page: Page, ps: PoliciesStub, actor: string): Promise<void> {
   ps.actor = actor;
-  await page.context().clearCookies();
+  await signOut(page);
   await page.goto(at(VETO));
   await signInWithEmailCode(page);
   await ready(page);

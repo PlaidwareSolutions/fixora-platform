@@ -174,12 +174,42 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
       ),
     },
     {
+      // G-OPSW-007-5: it decides nothing, but it names who took the review up
+      operationId: 'startCredentialVerification',
+      refusals: [SELF, SELF, SELF, UNKNOWN_SCOPE],
+      prepare: async (c, w) => {
+        const technician = await w.invite(c);
+        const credential = await w.credential(c, technician.id);
+        await w.evidence(c, credential.id);
+        return {
+          path: `/manage/credentials/${credential.id}/start-verification`,
+          body: { expected_version: credential.version },
+          technicianId: technician.id,
+          credentialId: credential.id,
+        };
+      },
+    },
+    {
       operationId: 'confirmOnboardingStep',
       refusals: [SELF, SELF, SELF, UNKNOWN_SCOPE],
       prepare: atStatus(
         'IDENTITY_PENDING',
         (id) => `/manage/technicians/${id}/steps/identity/confirm`,
         (version) => ({ expected_version: version }),
+      ),
+    },
+    {
+      // FIX-OPSW-007: matching ranks by soonest availability, so the staff fallback is no way to
+      // draw jobs to one's own company or to empty a colleague's list
+      operationId: 'overrideTechnicianAvailability',
+      refusals: [SELF, SELF, SELF, UNKNOWN_SCOPE],
+      prepare: atStatus(
+        'APPROVED',
+        (id) => `/manage/technicians/${id}/availability`,
+        (version) => ({
+          expected_version: version,
+          windows: [{ starts_at: '2030-01-07T15:00:00Z', ends_at: '2030-01-07T19:00:00Z' }],
+        }),
       ),
     },
   ];
@@ -238,27 +268,49 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
     },
   );
 
-  test('the routes that decide nothing cannot be used to get round it: the verdict after them still refuses the same person', async () => {
-    // start-verification only moves a credential toward a verdict
+  test('getCredentialEvidence: a person of the company reads no document; a reader of no company or of another one does', async () => {
     const technician = await world.invite(company);
     const credential = await world.credential(company, technician.id);
     await world.evidence(company, credential.id);
-    const started = await world.post(
-      p1,
-      'startCredentialVerification',
-      `/manage/credentials/${credential.id}/start-verification`,
-      { expected_version: credential.version },
+    const path = `/manage/credentials/${credential.id}/evidence`;
+    const read = (who: Person) => world.get(who, 'getCredentialEvidence', path);
+    const audited = async () =>
+      (
+        await world.sql<{ n: string }>(
+          "SELECT count(*)::text AS n FROM platform.audit_events WHERE action = 'credential-evidence.read' AND resource_id = $1",
+          [credential.id],
+        )
+      )[0]?.n;
+    const refuse = async (who: Person, code: string, name: string) => {
+      const answer = await read(who);
+      expect([answer.status, answer.code], name).toEqual([403, code]);
+      expect(JSON.stringify(answer.body), name).not.toContain('read_url');
+    };
+    await refuse(p1, SELF, 'the administrator of the company');
+    await refuse(p2, SELF, 'a technician of the company');
+    const [row] = await world.sql<{ user_id: string | null }>(
+      'SELECT user_id FROM supply.technicians WHERE id = $1',
+      [technician.id],
     );
-    expect(started.status).toBe(200);
-    expect(started.data.status).toBe('VERIFYING');
-    const verdict = await world.post(
-      p1,
-      'verifyCredential',
-      `/manage/credentials/${credential.id}/verify`,
-      { expected_version: started.data.version },
-    );
-    expect([verdict.status, verdict.code]).toEqual([403, SELF]);
+    await world.sql('UPDATE supply.technicians SET user_id = $1 WHERE id = $2', [
+      p3.userId,
+      technician.id,
+    ]);
+    await refuse(p3, SELF, 'the technician the document is about');
+    await world.sql('UPDATE supply.technicians SET user_id = $1 WHERE id = $2', [
+      row?.user_id ?? null,
+      technician.id,
+    ]);
+    world.api.supply.control.scope = 'reject';
+    await refuse(p5, UNKNOWN_SCOPE, 'nobody knows whom the reader acts for');
+    world.api.supply.control.scope = 'real';
+    expect(await audited()).toBe('0');
+    for (const who of [p5, p6]) expect((await read(who)).status).toBe(200);
+    expect(await audited()).toBe('2');
+  });
 
+  test('the routes that decide nothing cannot be used to get round it: the verdict after them still refuses the same person', async () => {
+    const technician = await world.invite(company);
     // a background check is read from the provider, never taken from the caller, and moves no state
     world.api.supply.control.backgroundChecks['fixture-provider/ref-1'] = {
       outcomeCode: 'FIXTURE_CLEAR',

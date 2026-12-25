@@ -47,7 +47,8 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
 - Every backend: `APP_ENV=development` and `SERVICE_NAME` (its own name);
   `DATABASE_URL=${{postgres.DATABASE_URL}}` (the
   private URL, never `DATABASE_PUBLIC_URL`) and, where the bootstrap composes Redis,
-  `REDIS_URL=${{redis.REDIS_URL}}`. `fixora-api` composes no Redis section, so it has no `REDIS_URL`.
+  `REDIS_URL=${{redis.REDIS_URL}}`. `fixora-api` has no `REDIS_URL` while label
+  reading is off (below): it needs Redis for nothing else.
 - **`NODE_ENV` is never a variable.** Railway exposes service variables to the build, and
   `NODE_ENV=production` would make pnpm skip the devDependencies the build needs; the start and
   pre-deploy commands set it.
@@ -92,6 +93,7 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 | `contractor-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
 | `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`)       |
 | `fixora-ai-worker` | `R2_ACCESS_KEY`, `R2_SECRET_KEY`                   | `DIAGNOSIS_PROCESSING` (`on`; FIX-DIAG-009) |
+| `fixora-api`       | `LABEL_READING_PROVIDER_API_KEY`                   | `LABEL_READING_PROVIDER` (`anthropic`)      |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
@@ -157,6 +159,20 @@ process refuses `on` in production.
 - The activation steps and the residual risk of the token are in `docs/runbooks/diagnosis-slice.md`
   (Activation record) and `docs/implementation/FIX-DIAG-009-plan.md` sections 3a and 7.
 
+### Label reading in the API (FIX-DIAG-013 step 3, ADR-0016 amendment of 2026-12-25)
+
+`LABEL_READING_PROVIDER` is **`none` in all three manifests** (the code default too): no photo of a
+label is received and the forms are typed. Setting it to `none` again is the off switch, and it does
+not touch diagnosis. Its key is its own, never the AI worker's; the name is in `sealedVariables` on
+Development and Staging, and no key has been created. Production refuses a provider (D-5, OD-W2-09).
+
+Switching it on is the owners' step, in this order: a key used for nothing else, **with a spend limit
+of its own at the provider**, because this service faces the internet; the sealed variable; then in
+the manifest the month's limit (`LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD`, OD-W12-08), the rate
+limit (`LABEL_READING_RATE_LIMIT`, `LABEL_READING_RATE_WINDOW_MS`), `REDIS_URL` (the private reference)
+and the provider. The rules refuse a manifest, and the API refuses to start, with only some of them.
+Even then no label is read before an approved rollout of label reading is active.
+
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 
 `fixora-ai-worker` selects its AI provider with `DIAGNOSIS_AI_PROVIDER`, **`none` in both manifests**
@@ -202,7 +218,7 @@ section's validator, which the manifest test reads from the source.
 | `EVENT_CONSUMER_BACKOFF_BASE_MS`       | `1000`                | Retry delay after the first failed attempt, doubling per attempt; 100 to 3600000.                                                                                                                                                                                                                       |
 | `EVENT_CONSUMER_BACKOFF_MAX_MS`        | `60000`               | Upper bound of the retry delay; not below the base (`RAILWAY_VARIABLE_INVALID` otherwise). With the dispatcher's settings the redelivery horizon stays far below the 30-day consumer marker window (D13; the worker refuses to start otherwise).                                                        |
 | `EVENT_CONSUMER_JOB_TIMEOUT_MS`        | `30000`               | Upper bound on one attempt, also the consumer transaction's statement and lock timeout; the BullMQ lock lasts twice this.                                                                                                                                                                               |
-| `EVENT_CONSUMER_JOB_RETENTION_MS`      | `86400000`            | BullMQ keeps completed and failed consumer jobs one day; `platform.job_failures` is the lasting record.                                                                                                                                                                                                 |
+| `EVENT_CONSUMER_JOB_RETENTION_MS`      | `86400000`            | BullMQ keeps finished consumer jobs one day; on a quiet queue the worker removes them after 29 days (G-PROD-005-1). `platform.job_failures` is the lasting record.                                                                                                                                      |
 | `ACCOUNT_DELETION_INTERVAL_MS`         | `86400000`            | FIX-ID-004 (D10): `AccountDeletionWorkflow` runs a day after the previous run ended; it publishes nothing while OD-0011-2 is open. 60000 to 604800000.                                                                                                                                                  |
 | `ACCOUNT_DELETION_RUN_BOUND_MS`        | `60000`               | A run stops between users after one minute; shorter than the interval (`RAILWAY_VARIABLE_INVALID` otherwise).                                                                                                                                                                                           |
 | `WORKER_HEALTH_PORT`, `PORT`           | `8080`                | The worker's private health listener and Railway's check port, the same (D9).                                                                                                                                                                                                                           |
@@ -778,16 +794,16 @@ owner's (spend, with FIX-DEP-003).
 Production exists only when the owner creates it (OD-W11-03). Until then this file describes it and
 nothing applies it:
 
-| Field                                     | Value and rule                                                                                                                                                                                                                                                                                                             |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace`, `project`, `environment` IDs | `null`; the workspace name too (where Production lives is OD-W11-03). `apply`, `plan`, `verify` and the smoke refuse, exit 2, no call (D1). No project ID, environment ID or project name in two manifests (`RAILWAY_ISOLATION`)                                                                                           |
-| every service's `region`                  | `null` until OD-W11-03; once set, only `us-east4-eqdc4a` passes until a decision amends `REGION` (`RAILWAY_REGION`)                                                                                                                                                                                                        |
-| `budget`                                  | `null` until OD-W11-03; once set, a monitored budget of Production alone: no `shared`, and no test environment's `shared` may name `production` (`RAILWAY_BUDGET`, D-3). `spend.mjs` refuses it while null                                                                                                                 |
-| `recovery`                                | exactly `{ providerBackups: null, pitr: null, drill }` until OD-W11-05; no other value passes until that answer amends `RAILWAY_RECOVERY` (D-4)                                                                                                                                                                            |
-| adapters                                  | `AUTH_PROVIDER` `unselected`, `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `FULFILLMENT_MATCHING_ENABLED` `false`; no `R2_*` key and no `PUBLIC_STORAGE_ORIGIN`. Anything else is `RAILWAY_PRODUCTION` (D-5); switching one on is FIX-PROD-008's  |
-| sealed variables                          | `fixora-api` seals exactly `DATABASE_MIGRATION_URL`, the three public web clients only `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`, every other service nothing (`PRODUCTION_SEALED_ALLOWED`): an adapter or storage key moved into `sealedVariables` is `RAILWAY_PRODUCTION`, since `verify` reads a sealed name by presence only |
-| `fixora-api` migration login              | `DATABASE_MIGRATION_URL`, the migration login `db:migrate` requires in Production (FIX-DEP-008 D-2); its absence is `RAILWAY_PRODUCTION`                                                                                                                                                                                   |
-| host-derived web keys                     | `PUBLIC_API_BASE_URL` and `PUBLIC_TECHNICIAN_APP_ORIGIN` are absent while the role has no Production host, and exactly its `https://` origin once it has one (D-6)                                                                                                                                                         |
+| Field                                     | Value and rule                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace`, `project`, `environment` IDs | `null`; the workspace name too (where Production lives is OD-W11-03). `apply`, `plan`, `verify` and the smoke refuse, exit 2, no call (D1). No project ID, environment ID or project name in two manifests (`RAILWAY_ISOLATION`)                                                                                                                           |
+| every service's `region`                  | `null` until OD-W11-03; once set, only `us-east4-eqdc4a` passes until a decision amends `REGION` (`RAILWAY_REGION`)                                                                                                                                                                                                                                        |
+| `budget`                                  | `null` until OD-W11-03; once set, a monitored budget of Production alone: no `shared`, and no test environment's `shared` may name `production` (`RAILWAY_BUDGET`, D-3). `spend.mjs` refuses it while null                                                                                                                                                 |
+| `recovery`                                | exactly `{ providerBackups: null, pitr: null, drill }` until OD-W11-05; no other value passes until that answer amends `RAILWAY_RECOVERY` (D-4)                                                                                                                                                                                                            |
+| adapters                                  | `AUTH_PROVIDER` `unselected`, `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `LABEL_READING_PROVIDER` `none`, `FULFILLMENT_MATCHING_ENABLED` `false`; no `R2_*` key and no `PUBLIC_STORAGE_ORIGIN`. Anything else is `RAILWAY_PRODUCTION` (D-5); switching one on is FIX-PROD-008's |
+| sealed variables                          | `fixora-api` seals exactly `DATABASE_MIGRATION_URL`, the three public web clients only `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`, every other service nothing (`PRODUCTION_SEALED_ALLOWED`): an adapter or storage key moved into `sealedVariables` is `RAILWAY_PRODUCTION`, since `verify` reads a sealed name by presence only                                 |
+| `fixora-api` migration login              | `DATABASE_MIGRATION_URL`, the migration login `db:migrate` requires in Production (FIX-DEP-008 D-2); its absence is `RAILWAY_PRODUCTION`                                                                                                                                                                                                                   |
+| host-derived web keys                     | `PUBLIC_API_BASE_URL` and `PUBLIC_TECHNICIAN_APP_ORIGIN` are absent while the role has no Production host, and exactly its `https://` origin once it has one (D-6)                                                                                                                                                                                         |
 
 `apply.mjs` checks, in order: the IDs (D1), then `productionUnset` (region, budget,
 `recovery.providerBackups`, `recovery.pitr`), then every rule, and only then links. Because

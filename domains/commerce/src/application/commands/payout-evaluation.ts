@@ -1,3 +1,4 @@
+import { money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -9,8 +10,13 @@ import {
   placePayoutHold,
 } from '../../domain/state-machines/payout-operations.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
-import { isWriteConflict } from './advance.js';
-import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
+import { type ReconciliationKind, isWriteConflict } from './advance.js';
+import {
+  type PayoutRuntime,
+  eligibilityFactsOf,
+  releaseRuleOf,
+  standingReleaseRuleOf,
+} from './payout-commands.js';
 import { handOver, requireDatabase } from './runtime.js';
 
 /**
@@ -25,14 +31,26 @@ import { handOver, requireDatabase } from './runtime.js';
  * - **It never releases.** A payout in `HOLD` waits for a person's `ReleasePayout` (OD-W6-07 A); this
  *   module does not import the release.
  *
- * The release rule is asked of Trust & Risk only for a payout whose other inputs already hold, so a
- * payout that waits on its work or on a claim costs no policy decision. Batches walk the payouts by
+ * The release rule is read from Trust & Risk only for a payout whose other inputs already hold, and
+ * first without a decision record: only a payout that rule would hold is asked about for the record.
+ * So a payout that waits, on its work, a claim, the review period or the sign-off, leaves none.
+ * Batches walk the payouts by
  * id from where the last run of this process stopped, so payouts that stay not eligible never keep
  * later ones from being looked at. No amount, reference or id is logged; the summary holds counts.
+ *
+ * **An evaluation that keeps failing reaches a person** (FIX-COM-004, box "Ops escalation";
+ * `docs/implementation/FIX-COM-004-evaluation-alert-plan.md`). A look fails when it throws, or when
+ * the only thing missing is an answer of Trust & Risk. After `alertAfterFailures` counted failures in
+ * a row, one open `SWEEP_ADVANCE_FAILED` item names the payout. The payout is still tried on every
+ * walk; a later good look neither closes the item nor hides it, and the item moves no money.
  */
 export const EVALUATE_PAYOUTS_SETTINGS = Object.freeze({
   /** Payouts per run (engineering constant). */
   batch: 100,
+  /** Counted failures in a row before a person gets it (as `disputeAttempts` of the provider sweep). */
+  alertAfterFailures: 5,
+  /** Between two counted failures of one payout, so a short outage cannot use them up (as there). */
+  failureSpacingMs: 30 * 60 * 1000,
 });
 
 export interface PayoutEvaluationRun {
@@ -52,6 +70,9 @@ export interface PayoutEvaluationSummary {
 const OPERATION = 'EvaluatePayoutEligibility';
 const ACTOR = RECONCILE_PAYMENTS_ACTOR;
 const RULE_ONLY = 'RELEASE_RULE_UNCONFIGURED';
+const ALERT_KIND: ReconciliationKind = 'SWEEP_ADVANCE_FAILED';
+/** The reasons that mean "no answer came", not "the answer is no". */
+const UNANSWERED: ReadonlySet<string> = new Set(['CLAIM_STATUS_UNKNOWN', 'RISK_HOLD_UNKNOWN']);
 /** Who asks Trust & Risk for the rule: the job's system actor. */
 const POLICY_ACTOR = Object.freeze({ type: 'system' as const, id: ACTOR.id });
 
@@ -75,6 +96,14 @@ async function evaluateOne(
     (reason) => reason !== RULE_ONLY,
   );
   if (others.length > 0) return { kind: 'NOT_ELIGIBLE', reasons: others };
+  // then the rule without a decision record: a payout it would not hold yet leaves none, however
+  // often it is looked at, and a new rule version counts on the next run (G-COM-004-11)
+  const standing = await standingReleaseRuleOf(runtime, payout);
+  if (standing !== undefined) {
+    const expected = evaluatePayoutEligibility(payout, facts, standing, now);
+    if (!expected.eligible) return { kind: 'NOT_ELIGIBLE', reasons: expected.reasons };
+  }
+  // the recorded decision, asked only for a payout that is about to be held
   const rule = await releaseRuleOf(runtime, payout, POLICY_ACTOR);
   const evaluated = evaluatePayoutEligibility(payout, facts, rule, now);
   if (!evaluated.eligible) return { kind: 'NOT_ELIGIBLE', reasons: evaluated.reasons };
@@ -101,14 +130,71 @@ async function evaluateOne(
 }
 
 /**
+ * One open item per payout, under the payment's lock (two replicas may both have counted enough). A
+ * payout evaluated meanwhile needs none. Once a person closed the item, the next failure opens one
+ * again: the payout still waits and nothing else shows it.
+ */
+async function handToPerson(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  candidate: Payout,
+  now: Date,
+): Promise<string> {
+  await runtime.payments.lockPayment(tx, candidate.paymentId);
+  const payout = await runtime.payoutRecords.loadPayout(tx, candidate.id);
+  if (payout?.state !== 'NOT_ELIGIBLE') return 'evaluation_already_evaluated';
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
+    tx,
+    payout.paymentId,
+  );
+  const shown = items.some(
+    (item) => item.kind === ALERT_KIND && item.payoutId === payout.id && item.status === 'OPEN',
+  );
+  if (shown) return 'evaluation_already_with_person';
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind: ALERT_KIND,
+    paymentId: payout.paymentId,
+    payoutId: payout.id,
+    // nothing is compared: the evaluation gave no answer
+    difference: money(0n, payout.amount.currency),
+    detectedAt: now,
+  });
+  await handOver(runtime, tx, OPERATION, [], ACTOR, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+  return 'evaluation_item_opened';
+}
+
+/** The failures in a row of one payout, as this process counted them. */
+interface Failures {
+  readonly count: number;
+  readonly countedAt: number;
+}
+
+/**
  * The job of one process. It keeps where its last batch stopped (an id, in memory only): a restart
  * or another replica starts from the first payout again, which costs a repeated evaluation and
- * changes nothing (each move is saved onto the version it was computed from).
+ * changes nothing (each move is saved onto the version it was computed from). The failures in a row
+ * are kept the same way: a restart counts again from none, so an alert can come later, never twice.
  */
 export function createEvaluatePayoutsSweep(
   runtime: PayoutRuntime,
 ): (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary> {
   let afterId: string | undefined;
+  const failures = new Map<string, Failures>();
+
+  /** Counts one failed look, unless the last counted one is too recent; true when it is enough. */
+  function keepsFailing(payoutId: string, now: Date): boolean {
+    const { alertAfterFailures, failureSpacingMs } = EVALUATE_PAYOUTS_SETTINGS;
+    const at = now.getTime();
+    let known = failures.get(payoutId);
+    if (known === undefined || at - known.countedAt >= failureSpacingMs) {
+      known = { count: (known?.count ?? 0) + 1, countedAt: at };
+      failures.set(payoutId, known);
+    }
+    return known.count >= alertAfterFailures;
+  }
 
   async function sweep(run: PayoutEvaluationRun): Promise<PayoutEvaluationSummary> {
     const outcomes: Record<string, number> = {};
@@ -129,6 +215,16 @@ export function createEvaluatePayoutsSweep(
       }),
     );
     const codes = new Set<string>();
+    const failedLook = async (candidate: Payout): Promise<void> => {
+      if (!keepsFailing(candidate.id, now)) return;
+      try {
+        count(await database.transaction((tx) => handToPerson(runtime, tx, candidate, now)));
+      } catch (error) {
+        // the count stays, so the next look tries to open it again
+        codes.add(isAppError(error) ? error.code : 'INTERNAL');
+        count('evaluation_handoff_failed');
+      }
+    };
     let examined = 0;
     let interrupted = false;
     for (const candidate of candidates) {
@@ -148,7 +244,13 @@ export function createEvaluatePayoutsSweep(
           count('evaluation_not_eligible');
           for (const reason of evaluated.reasons)
             count(`evaluation_reason_${reason.toLowerCase()}`);
+          if (evaluated.reasons.every((reason) => UNANSWERED.has(reason))) {
+            count('evaluation_unanswered');
+            await failedLook(candidate);
+            continue;
+          }
         }
+        failures.delete(candidate.id);
       } catch (error) {
         // a payout another writer moved meanwhile is looked at again on a later run
         if (isWriteConflict(error)) {
@@ -157,6 +259,7 @@ export function createEvaluatePayoutsSweep(
         }
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
         count('evaluation_failed');
+        await failedLook(candidate);
       }
     }
     // the end was reached: the next run starts from the first payout again
