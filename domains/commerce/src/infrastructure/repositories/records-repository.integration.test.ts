@@ -225,7 +225,7 @@ describe('FIX-COM-001: the record repositories', () => {
       }
     });
 
-    test('G-COM-002-20 (migration 0157): a payout report keeps the request its own data names, and only a payout may', async () => {
+    test('G-COM-002-20 (migration 0159): a payout report keeps the request its own data names, and only a payout may', async () => {
       const kept = async (namedRequest: string | null, subject = 'PAYOUT_PAID') => {
         const event = await eventOf(`evt_${newId()}`);
         return inTx((tx) =>
