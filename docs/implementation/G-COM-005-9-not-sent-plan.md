@@ -19,7 +19,7 @@ The owner's rule is the record of 2026-12-24 (`docs/01-business/founder-decision
 
 ## 3. Which payouts
 
-The payout is `RELEASE_PENDING`, and its last request
+The payout is `RELEASE_PENDING`, there is no report about it, Stripe named no payout number for **any** of its requests, and its last request
 
 - lost its answer; or
 - was not taken (too busy, or not reached), and the time to send it again under its own id is over; or
@@ -32,11 +32,21 @@ A request that Stripe refused at its only attempt, or that Fixora never sent, do
 | Step | Who | What happens |
 | --- | --- | --- |
 | **1. Look** (`ReconcilePayout`, `READ`) | A staff person | From 24 hours after the request was first sent. After the commit, Fixora asks Stripe for every payout of that company's account since the request, and looks for the request's id. The result is kept: **none there**, **found**, or **not known** |
-| **2. Record** (new command `ConfirmPayoutNotSent`) | A staff person | Names the kept look, Stripe's case number and the date of its reply, and states that the request can no longer act. It ends the old request under its lock. The payout stays `RELEASE_PENDING`, and its open item stays, so it stays in sight |
+| **2. Record** (new command `ConfirmPayoutNotSent`) | A staff person | Names the kept look, Stripe's case number and the date and time of its reply, and states that the request can no longer act. It ends the old request under its lock. The payout stays `RELEASE_PENDING`, and its open item stays, so it stays in sight |
 | **3. Start again** (`StartPayoutAgain`, exists) | **Another** staff person | A new request under a new id, with every release check run again. The old item closes under this person |
 | **4. The last look** | Fixora | Just before the new request is sent, Fixora looks at Stripe once more for the old one. Found or not known: nothing is sent, and a person gets the item |
 
-All three commands ask for a reason, two steps and a sign-in within 15 minutes, as every payout command does. The person who released may do step 2 or step 3, but not both.
+All three commands ask for a reason, two steps and a sign-in within 15 minutes, as every payout command does. The person who released may do step 2 or step 3, but not both. **This is the lead's choice, not the owner's answer.** For the repeat within 24 hours the owner's card says that somebody other than the person who released must press. Here somebody else holds Stripe's written reply, so two people are involved either way.
+
+### How a person names the request to Stripe
+
+After a lost answer Fixora has no request number of Stripe's. A person needs three things to ask about the right request:
+
+- the company's Stripe account number;
+- the key that Fixora sent with the request (`idempotencyKey('createPayout', <request id>)`);
+- the time of **each** attempt.
+
+**No screen or answer shows these together today, and the time of a lost attempt is not kept as such.** Part 2 stores the time of each send and shows all three beside step 1, for staff who may release payouts. Without them step 2 cannot be done properly, so they come first in part 2.
 
 ### Lifetimes
 
@@ -48,7 +58,7 @@ All three commands ask for a reason, two steps and a sign-in within 15 minutes, 
 
 ### What the record holds
 
-Request id, payout id, the look it names, Stripe's case number, the date of the reply, who recorded it and when. **The case number is a reference only.** No text of the letter and no names. The person's reason goes to the audit as for every payout command, and passes the existing refusal of card numbers; the case number passes it as well. One record for a request; it is never changed or deleted. No command withdraws a wrong one: the second person must compare the case number before starting again.
+Request id, payout id, the look it names, Stripe's case number, the date and time of the reply, who recorded it and when. **The case number is a reference only.** No text of the letter and no names. The person's reason goes to the audit as for every payout command, and passes the existing refusal of card numbers; the case number passes it as well. One record for a request; it is never changed or deleted. No command withdraws a wrong one: the second person must compare the case number before starting again, and if it is wrong the payout stays stuck (ending 4 in section 6).
 
 **Retention.** One new table, `commerce.payout_not_sent_confirmations`, in a class of its own that is deferred like every Commerce record. How long it is kept is **an open question, OD-W6-14** (counsel with a CPA); nothing is chosen here. To make that question short:
 
@@ -67,7 +77,7 @@ Asked at the press of step 2 and step 3, and for step 3 again before the send an
 | No look, an older look, or a look that found something or could not read everything | `LOOK_AGAIN` (new) |
 | Any report about the payout, or any payout number that Stripe named for **any** request of the payout | `PROVIDER_REPORTED` |
 | Two answers about it disagree and a person has not dealt with it | `EARLIER_ANSWER_IN_CONFLICT` |
-| The date of the reply is in the future, or before the request | The request is invalid |
+| Stripe's reply is not later than the **last** time the request was sent, or lies in the future. Example: Stripe writes at 14:00, the request is repeated at 18:00 and that answer is lost. The 14:00 reply says nothing about 18:00 | `NOT_SENT_TOO_EARLY`; a time in the future makes the request invalid |
 | Not stated that the request can no longer act | The request is invalid |
 | Step 3 by the person who did step 2 | `SECOND_PERSON_NEEDED`, refused by the database too |
 | Whoever closed a dispute of the payment, or a conflict about this payout | `SECOND_PERSON_NEEDED`, as today |
@@ -80,13 +90,14 @@ Asked at the press of step 2 and step 3, and for step 3 again before the send an
 
 **A later report about the old request** opens an item. If the new request was not sent yet, it is stopped. If it was, both payouts may exist, and a person must act: ending 2 below.
 
-## 6. Three endings that stay open
+## 6. Four endings that stay open
 
-They keep box 4 open and **block live keys**. Way 2 closes none of them:
+They keep box 4 open and **block live keys**. The first three were registered before; the fourth comes with way 2, which closes none of them:
 
 1. Stripe paid another amount than Fixora asked for.
 2. Two payouts of one payment are both paid. Way 2 could cause this if Stripe's written reply is wrong. Fixora would see it only through a later report.
 3. A payout that a report names cannot be found at Stripe.
+4. A wrong confirmation. If the second person sees that the case number is wrong, they do not start again, and no command corrects or withdraws the record. The payout stays "being sent" with its open item. No money moves, but the contractor is not paid through Fixora until this ending gets a rule.
 
 ## 7. Two gaps in the code that way 2 needs closed
 
@@ -95,12 +106,12 @@ They keep box 4 open and **block live keys**. Way 2 closes none of them:
 
 A refund looked up by its request id had the same gap and is closed the same way.
 
-The limit of 50 is an engineering number, the same as in pull request #827, which reads other lists the same way.
+The limit of 50 is an engineering number, the same as in pull request #827, which reads other lists the same way. Nothing limits the lookup as a whole: each page may take 30 seconds, so the worst case is about 25 minutes inside one staff request. That is unlikely at our size and safe (it settles nothing), but part 2 gives it a total time limit that also ends as "not known".
 
 ## 8. Tests
 
 **Part 1** (`platform/payments-stripe/src/adapter.test.ts`): found on the second page; "not found" only after the last page; the limit reached, with and without a match; a later page that fails; a page that does not say whether there is more, or that has no id to go on from; the same payout on two pages; two different payouts; and, for a refund, the second page, the last page, the limit and a page that fails. Seven rules were broken by hand; a test failed each time.
 
-**Part 2, planned:** every line of section 5 at the press, before the send and in the claim; two people at once; a report between each two steps; the last look that finds, fails and finds nothing; a crash between the steps; the schema, the retention class, the privacy drill and the start-up list for the new table; the access table for the new route.
+**Part 2, planned:** every line of section 5 at the press, before the send and in the claim; two people at once; a report between each two steps; Stripe's reply older than a repeat of the request, on the same day too; the last look that finds, fails and finds nothing; a crash between the steps; the schema, the retention class, the privacy drill and the start-up list for the new table; the access table for the new route.
 
 **What tests cannot show:** nothing is run against Stripe. That Stripe forgets a request id after 24 hours, and that its list is complete, is its documentation and not our proof.
