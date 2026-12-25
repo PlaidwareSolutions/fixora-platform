@@ -71,7 +71,7 @@ The ids below come from the answers of earlier steps or from the contractor and 
 
 **Onboarding (FIX-VS-003 Part 2b, plan section 7.1).**
 
-> **Screen in progress (FIX-OPSW-007, on stubs only).** The Operations app's credential screens (`/ops/credentials`) carry every leg of the table below, the staff block and a reviewed technician's skills. Until they are live on Staging and have passed their part of FIX-VS-009, the script stays the current path for every leg (OD-W8-27 A; rule R-1). Creating a trade or a skill is on the Management app's trades screen, and the technician's own two steps are on the technician application.
+> **Screen in progress (FIX-OPSW-007, on stubs only).** The Operations app's credential screens (`/ops/credentials`) carry every leg of the table below, the staff block, a reviewed technician's skills and the staff fallback for a technician's availability. Until they are live on Staging and have passed their part of FIX-VS-009, the script stays the current path for every leg (OD-W8-27 A; rule R-1). Creating a trade or a skill is on the Management app's trades screen, and the technician's own two steps are on the technician application.
 
 | Step | Operation | Parameters and body |
 | --- | --- | --- |
