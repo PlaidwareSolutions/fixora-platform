@@ -272,13 +272,13 @@ Tier HIGH, as the requirement says: the Operations client, and one server rule a
 | Box | Proof (`apps/operations` unless named) |
 | --- | --- |
 | Every onboarding leg from the screen, against the stubbed API | `onboarding.spec.ts` "onboarding (AC-1): every staff leg of the runbook ..." (a new company to an active technician, with the bodies received, now with the working times). Its last check, new here, reads the runbook from Onboarding to Dispatch and wants a request received for every operation named there, but for the 13 of other applications (P2-1), so a leg added later fails until the journey takes it. Broken by hand (a leg added to the runbook's table): it failed; `credentials.spec.ts` "onboarding (AC-1): every review leg ..."; `onboarding.test.ts`: the runbook's legs against what the screen calls and the server forwards |
-| A reviewer of the technician's own company is refused, and the screen shows it | `credentials.spec.ts` "a reviewer of the technician's own company (AC-2) ..."; `onboarding.spec.ts` "skills: ... a person of the company is refused"; `refusals.test.ts`. That the real server refuses: `supply-independence.integration.test.ts` (API) and Supply's `application.integration.test.ts` |
+| A reviewer of the technician's own company is refused, and the screen shows it | `credentials.spec.ts` "a reviewer of the technician's own company (AC-2) ..."; `onboarding.spec.ts` "skills: ... a person of the company is refused" and "availability: a staff member of the same company is refused in words ..." (#887); `refusals.test.ts`. That the real server refuses: `supply-independence.integration.test.ts` (API) and Supply's `application.integration.test.ts` |
 | Evidence only after a request, and the read is audited | `credentials.spec.ts` "documents and typed detail (AC-3): read on a click only ..."; `source-scan.test.ts` (the signed link in one file, no reporter there). The audit: `reviewer-reads.integration.test.ts` "... the read is audited first" and "when the audit row cannot be written, no link is issued"; API `supply-reviewer-retirement.integration.test.ts` |
 
 ### 14.2 What DONE does not say
 
 - Two steps of the runbook are not staff steps and are on other applications: the technician's own two, and creating a trade or skill, with the fixture policies (Management).
 - No list of companies by name and none of a company's invitations (G-OPSW-007-4); no list of technicians across companies (G-OPSW-007-2, narrowed).
-- The working times can be changed by a staff member who belongs to the company (section 13, as the server was built).
+- The audit row of a change to the working times names who changed them and how many there were, not the times and no reason (section 13).
 - **No screen-reader pass by a person is recorded** (OD-W8-26 A). It is due before the screens go live. It is not an acceptance box.
 - Live use waits for FIX-SEC-005. Until then the staff script stays the current path for every leg (OD-W8-27 A).
