@@ -53,6 +53,26 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | G-PROD-006-3 | No gauge counts failed notifications, which OD-W11-22 names | messaging |
 | G-PROD-006-4 | The authentication provider adapter writes no log line of its own and no authentication metric exists | authentication |
 
+### 3.1 G-PROD-006-4 built (2026-12-25)
+
+**Review tier: HIGH** (operating model section 13: the adapter of an external provider, on the path of
+every signed-in request). No verdict, answer, error or right changes; only what is reported.
+
+- **What.** One counter, `auth.provider.calls` with `operation` and `outcome`, and one log line,
+  `authentication provider call failed`, for an operational failure. Both label sets are closed in
+  `platform/auth-stytch/src/observe.ts`; its README lists them.
+- **Where.** The API's session check and the staff applications' server sign-in. The API's composition
+  requires the logger and the telemetry, so leaving them out does not compile.
+- **A refusal is counted, not logged.** A wrong code or an ended session is ordinary, and a line for
+  each would bury the outage.
+- **Never reported:** credential, code, address, user id, request path, provider text. A test searches
+  both outputs for each of them.
+- **Broken by hand, each failed a test and was restored:** an unreadable answer not reported; refusals
+  logged; a timeout named "unreachable"; a request path in the log.
+- **Left open.** The browser sign-in of homeowners, contractors and technicians goes straight to the
+  provider and leaves no signal here. No alert threshold is set (OD-W11-22). Not seen against a real
+  provider: none answers the tests.
+
 ## 4. Review checklist (AC-3)
 
 - [x] No runbook tells anyone to edit a table, an outbox row or a ledger row by hand.

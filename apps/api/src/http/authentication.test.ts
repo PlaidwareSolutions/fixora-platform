@@ -1,6 +1,8 @@
 import { BearerCredential } from '@fixora/platform-auth';
 import type { StytchConfig } from '@fixora/platform-auth-stytch';
 import { ConfigError, SecretValue } from '@fixora/platform-config';
+import { createLogger, createMemorySink, createTelemetry } from '@fixora/platform-observability';
+import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { describe, expect, test } from 'vitest';
 
 import { UNSELECTED_PROVIDER, selectAuthenticationProvider } from './authentication.js';
@@ -19,11 +21,23 @@ const STYTCH: StytchConfig = Object.freeze({
   STYTCH_ENV: 'test',
 });
 
+const identity = {
+  service_name: 'fixora-api',
+  service_version: 'test',
+  environment: 'development' as const,
+};
+const sink = createMemorySink();
+const exporter = createMemoryExporter();
+const OBSERVERS = {
+  logger: createLogger({ identity, sink }),
+  telemetry: createTelemetry({ identity, exporter }),
+};
+
 describe('selectAuthenticationProvider (FIX-HO-001, decision D5)', () => {
   test('the closed set: exactly UNSELECTED_PROVIDER, or the Stytch adapter', () => {
     const names = new Set<string>();
     for (const config of [UNSELECTED, { ...UNSELECTED, STYTCH_ENV: 'live' as const }, STYTCH]) {
-      const provider = selectAuthenticationProvider(config);
+      const provider = selectAuthenticationProvider(config, OBSERVERS);
       if (config.AUTH_PROVIDER === 'unselected') expect(provider).toBe(UNSELECTED_PROVIDER);
       else expect(provider).not.toBe(UNSELECTED_PROVIDER);
       names.add(provider.name);
@@ -37,7 +51,8 @@ describe('selectAuthenticationProvider (FIX-HO-001, decision D5)', () => {
         new Response(JSON.stringify({ session: { user_id: 'user-test-1' } }), { status: 200 }),
       );
     const provider = selectAuthenticationProvider(STYTCH, {
-      fetch: fetcher as unknown as typeof fetch,
+      ...OBSERVERS,
+      fetch: fetcher,
     });
     expect(await provider.verify(new BearerCredential('fixture-session-token'))).toEqual({
       kind: 'authenticated',
@@ -49,7 +64,7 @@ describe('selectAuthenticationProvider (FIX-HO-001, decision D5)', () => {
     for (const key of ['STYTCH_PROJECT_ID', 'STYTCH_SECRET', 'STYTCH_ENV'] as const) {
       let error: unknown;
       try {
-        selectAuthenticationProvider({ ...STYTCH, [key]: undefined });
+        selectAuthenticationProvider({ ...STYTCH, [key]: undefined }, OBSERVERS);
       } catch (e) {
         error = e;
       }
@@ -60,9 +75,35 @@ describe('selectAuthenticationProvider (FIX-HO-001, decision D5)', () => {
   });
 
   test('stytch test environment with APP_ENV production is a ConfigError at start-up (review 21)', () => {
-    expect(() => selectAuthenticationProvider(STYTCH, { appEnv: 'production' })).toThrow(
-      ConfigError,
-    );
-    expect(selectAuthenticationProvider(STYTCH, { appEnv: 'staging' }).name).toBe('stytch');
+    expect(() =>
+      selectAuthenticationProvider(STYTCH, {
+        ...OBSERVERS,
+        appEnv: 'production',
+      }),
+    ).toThrow(ConfigError);
+    expect(
+      selectAuthenticationProvider(STYTCH, {
+        ...OBSERVERS,
+        appEnv: 'staging',
+      }).name,
+    ).toBe('stytch');
+  });
+
+  test('a failing provider reaches the log and the metric the API composed (G-PROD-006-4)', async () => {
+    const provider = selectAuthenticationProvider(STYTCH, {
+      ...OBSERVERS,
+      fetch: () => Promise.resolve(new Response('', { status: 503 })),
+    });
+    await expect(provider.verify(new BearerCredential('fixture-session-token'))).rejects.toThrow();
+    expect(sink.records.at(-1)).toMatchObject({
+      level: 'warn',
+      message: 'authentication provider call failed',
+      operation: 'session_check',
+      outcome: 'provider_error',
+    });
+    expect(exporter.records.at(-1)).toMatchObject({
+      name: 'auth.provider.calls',
+      labels: { operation: 'session_check', outcome: 'provider_error' },
+    });
   });
 });

@@ -2,7 +2,7 @@
 
 The Stytch adapter of the `AuthenticationProvider` port of `@fixora/platform-auth`, created by
 **FIX-HO-001** (decision D5 of `docs/implementation/FIX-HO-001-plan.md`; the provider choice is the
-founder's OD-HO-001-01). Server-only (Node preset), no vendor SDK, logs nothing. It follows the
+founder's OD-HO-001-01). Server-only (Node preset), no vendor SDK. It follows the
 FIX-PLAT-008 adapter conventions (`platform/adapters/README.md`).
 
 ## What it provides
@@ -58,6 +58,23 @@ FIX-PLAT-008 adapter conventions (`platform/adapters/README.md`).
   (`unavailable`). `apiOrigin` replaces the vendor's host only with `http` on a loopback address (the
   browser suite's stub). Failures carry a stable reason only. `AUTH_PROVIDER` is not consulted; the
   three Stytch keys are required. Unverified live (G-SEC-005-1).
+
+## What it reports (G-PROD-006-4)
+
+Both adapters take an optional `logger` and `telemetry`; the API and the staff applications pass both.
+
+- **Metric** `auth.provider.calls` (counter), one per call to the provider. `operation` is one of
+  `session_check` (the API, once per request with a credential), `session_refresh`, `session_revoke`,
+  `email_code_send`, `email_code_confirm`, `authenticator_read`, `authenticator_enrol`,
+  `authenticator_confirm` (the staff applications). `outcome` is one of `ok`, `refused`, `throttled`,
+  `provider_error`, `timeout`, `unreachable`, `credentials_rejected`, `unreadable`.
+- **Log line** `authentication provider call failed` for every outcome but `ok` and `refused`:
+  `provider`, `operation`, `outcome`, `http_status` when there was an answer, `duration_ms`. Level
+  `warn`; `error` for `credentials_rejected`, which is this deployment's own project id or secret.
+- **Never:** the credential, a code, an address, a user id, the request path or the provider's text.
+- **Not covered:** homeowners, contractors and technicians sign in from the browser straight at the
+  provider, so a failure there shows only in the API's `session_check` of those who still hold a
+  session. No alert threshold is set (OD-W11-22).
 
 ## Status
 
