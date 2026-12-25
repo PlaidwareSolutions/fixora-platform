@@ -46,7 +46,8 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  * - Three exact cases are acknowledged and not applied (G-COM-006-3, review 2026-12-02): a refund event
  *   whose refund is still pending, `payout.created` with no Fixora key (Stripe's own payout
  *   schedule), and a hold that Stripe itself ended (G-COM-006-1). Their payload is
- *   `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt, answers 2xx and changes nothing, so a redelivery storm cannot make Stripe disable the endpoint.
+ *   `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt, answers 2xx and
+ *   changes nothing, so a redelivery storm cannot make Stripe disable the endpoint.
  *
  * - What was done outside Fixora is told to a person and changes nothing (SC-6, amendment 2026-12-25):
  *   money taken back from the contractor's bank, by a person on the dashboard or by Stripe itself for a
