@@ -36,6 +36,7 @@ import {
   KEPT_UNTIL_SIGN_OUT,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -224,8 +225,8 @@ export function CallForm({
       }
       statement={
         confirm
-          ? `${found ?? ANSWER_UNREADABLE} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
-          : `This asks the provider what happened to the request of ${when(intent.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
+          ? `${found ?? ANSWER_UNREADABLE} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`
+          : `This asks the provider what happened to the request of ${when(intent.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`
       }
       valid={reason.valid && (!confirm || found !== undefined)}
       send={() =>

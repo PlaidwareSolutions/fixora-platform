@@ -10,6 +10,7 @@ import { when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -17,9 +18,6 @@ import {
   useExceptionReport,
   useReason,
 } from './payment-forms';
-
-/** Said before the click, of both steps: the server refuses them (`COMMERCE_ACTOR_NOT_PERMITTED`). */
-const NOT_THEIRS = 'The person who pays and people of the company being paid cannot do this.';
 
 /**
  * The two steps for a request that ended without a result, the same for a refund, a charge and a hold
@@ -68,7 +66,7 @@ export function CheckAtProviderForm({
       id={id}
       reportAs={reportAs}
       title={title}
-      statement={`This asks the provider ${about}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} ${next} ${NOT_THEIRS} ${NEEDS_SIGN_IN}`}
+      statement={`This asks the provider ${about}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} ${next} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() =>
         reconcilePayment(
@@ -157,7 +155,7 @@ export function ConfirmReadForm({
       id={id}
       reportAs={reportAs}
       title={title}
-      statement={`${found} ${effect} It sends nothing to the provider. It cannot be undone. ${NOT_THEIRS} ${SECOND_PERSON} ${NEEDS_SIGN_IN}`}
+      statement={`${found} ${effect} It sends nothing to the provider. It cannot be undone. ${NOT_FOR_PARTIES} ${SECOND_PERSON} ${NEEDS_SIGN_IN}`}
       valid={reason.valid && valid}
       send={() =>
         reconcilePayment(
