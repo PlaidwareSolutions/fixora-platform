@@ -77,6 +77,7 @@ Operations Home
 | /ops/ai-review/:id | AI review | Evidence, AI output, human disposition |
 | /ops/dispatch/:id | Dispatch exception | Matching/assignment intervention |
 | /ops/credentials/:id | Credential review | Evidence and eligibility decision workflow |
+| /ops/credentials/companies/:id | Company onboarding | The company, its administrator's invitation, its technicians, credentials and blocks (FIX-OPSW-007 Part 2) |
 | /ops/payments/:id | Payment exception | Payment/reconciliation support |
 | /ops/claims/:id | Complaint/claim | Risk/service recovery workflow |
 | /ops/markets/:id | Market operations | Operational market health |

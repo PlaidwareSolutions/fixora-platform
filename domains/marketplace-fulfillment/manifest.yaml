@@ -58,6 +58,8 @@ operations:
     # Amendment 2026-11-24 (FIX-FUL-006)
     - GetBookingOffer
     - ListCaseServiceRequests
+    # Amendment 2026-12-24 (FIX-OPSW-006)
+    - GetDispatchRequest
   # Section 16
   jobs:
     - MatchServiceRequest

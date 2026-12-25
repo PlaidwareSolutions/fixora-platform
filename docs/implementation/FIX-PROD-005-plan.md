@@ -17,7 +17,7 @@ Requirement: `docs/requirements/wave-11/FIX-PROD-005.md` (Wave 11, P0, tier HIGH
 4. **Hold.** A legal hold on the person vetoes the deletion everywhere; every planted row and file is still there. The hold is released and the run starts again.
 5. **Erase.** After the 24-hour window every participant's own pass runs.
 6. **Search** every table, every Redis key and every stored file.
-7. **Expire.** Every active retention operation runs as of 400 days later and the search runs again, for what a decision keeps for 30 days or one year only.
+7. **Expire.** Every active retention operation runs as of 400 days later, the worker's clean-up of finished jobs runs, and the search runs again, for what a decision keeps for 30 days or one year only.
 
 Events travel through the real outbox, the real BullMQ publisher and the worker's own consumer router.
 
@@ -101,7 +101,7 @@ The run works end to end: the export arrives and expires, a hold stops everythin
 | Home history, "do not contact" entries, erasure records | `home`, `engagement` | Open: OD-W7-14 |
 | Erasure records of marketing and analytics | `growth`, `intelligence` | Open: OD-W9-21 |
 | Incidents, complaints, holds and other risk records | 7 `risk` tables | Open: OD-RISK-007-01, OD-RISK-008-03, G-RISK-RET-1 |
-| Finished queue jobs with the account id | Redis | **Decided, not enforced yet:** at most 30 days (a part-owner, 2026-12-24). G-PROD-005-1 stays open until it is built |
+| Finished queue jobs with the account id | Redis | At most 30 days after the job ended (a part-owner, 2026-12-24); the worker removes them every hour (G-PROD-005-1) |
 | Records linked through another id (next table) | 71 of the 145 tables | Open under each domain's question |
 
 **Linked through another id.** These tables do not name the person, but their rows name a record that does. The drill does not search for them, so "no person" there never means "nothing about the person".
