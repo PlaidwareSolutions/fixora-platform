@@ -67,6 +67,9 @@ test('equal now: the recorded amount and effect first, one request without an am
   const statement = page.getByTestId(`${ID}-statement`);
   await expect(statement).toContainText('Fixora recorded a charge of $300.00');
   await expect(statement).toContainText('closed under your name');
+  await expect(statement).toContainText(
+    'If the card fee is as large as the company’s share, no payout is set up',
+  );
   await expect(statement).toContainText('This moves no money');
   await axe(page);
   expect(posts(ps)).toHaveLength(0);
@@ -92,6 +95,9 @@ test('still different: no payout, nothing claimed, and it can be asked again as 
     await reason(page).fill(REASON);
     await confirm(page);
     await expect(page.getByTestId('done')).toContainText('you can ask again');
+    await expect(page.getByTestId('done')).toContainText(
+      'or a new item when the card fee leaves nothing to pay out',
+    );
     await expect(page.getByTestId('payouts-none')).toBeVisible();
     await expect(page.locator('[data-section="items"]')).toContainText('Open.');
     await expect(reason(page)).toHaveValue('');
