@@ -395,7 +395,10 @@ describe('fileAround (G-PROD-004-1)', () => {
   test('a failed removal fails the attempt, and the next one removes the file', async () => {
     const f = fixture({ closeAt: 'apply' });
     f.world.removeFails = true;
-    await expect(f.deliver()).rejects.toThrow('not removed');
+    expect(await rejection(f.deliver())).toMatchObject({
+      code: 'EVENT_CONSUMER_FOLLOW_UP_FAILED',
+      cause: { message: 'fixture: not removed' },
+    });
     expect(f.world.file).toBe(true);
     f.world.removeFails = false;
     expect(await f.deliver()).toEqual({ outcome: 'duplicate' });
