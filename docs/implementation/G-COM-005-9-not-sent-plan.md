@@ -50,7 +50,10 @@ All three commands ask for a reason, two steps and a sign-in within 15 minutes, 
 
 Request id, payout id, the look it names, Stripe's case number, the date of the reply, who recorded it and when. **The case number is a reference only.** No text of the letter and no names. The person's reason goes to the audit as for every payout command, and passes the existing refusal of card numbers; the case number passes it as well. One record for a request; it is never changed or deleted. No command withdraws a wrong one: the second person must compare the case number before starting again.
 
-**Retention.** One new table, `commerce.payout_not_sent_confirmations`, in a class of its own that is deferred like every Commerce record. How long it is kept is **an open owner question, OD-W6-14**; nothing is chosen here.
+**Retention.** One new table, `commerce.payout_not_sent_confirmations`, in a class of its own that is deferred like every Commerce record. How long it is kept is **an open question, OD-W6-14** (counsel with a CPA); nothing is chosen here. To make that question short:
+
+- **What it holds about a person:** only the staff member's id. The request, payout and look ids are internal and lead to a contractor's company, not to a homeowner. Stripe's case number is Stripe's own reference: it says nothing about a person here, but Stripe can open its letters with it. No name, contact detail, bank detail or text of the letter.
+- **The closest existing class:** `payment-payout-read` (`platform.payment_payout_reads`, what Stripe showed when a person asked about a payout). It is deferred too, so **no approved period fits yet**. Recommendation: the same period as that class and the payout itself, because the record shows why a payout was sent a second time. The only approved Commerce period, 30 days for `commerce-aggregate-operation`, does not fit: that class holds saved request codes, not evidence.
 
 ## 5. Every refusal
 
@@ -90,11 +93,13 @@ They keep box 4 open and **block live keys**. Way 2 closes none of them:
 1. **The look is not kept, and does not exist for every request (part 2).** `resolvePaymentCall` asks Stripe only for a lost answer; for a request that was not taken it answers without asking. When nothing is found, no record is written, so "nothing there" and "could not read" cannot be told apart later.
 2. **The look read one page (part 1, built here).** Fixora read the first 100 payouts of the account since the request. With more than that, it said "not found" although it had not looked at everything. Now it reads every page, up to 50 pages of 100. If the list goes on, the answer is a failure ("not known"). Until now nothing depended on it: "not found" changed nothing.
 
+A refund looked up by its request id had the same gap and is closed the same way.
+
 The limit of 50 is an engineering number, the same as in pull request #827, which reads other lists the same way.
 
 ## 8. Tests
 
-**Part 1** (`platform/payments-stripe/src/adapter.test.ts`): found on the second page; "not found" only after the last page; the limit reached, with and without a match; a later page that fails; a page that does not say whether there is more, or that has no id to go on from; the same payout on two pages; two different payouts. Six rules were broken by hand; a test failed each time.
+**Part 1** (`platform/payments-stripe/src/adapter.test.ts`): found on the second page; "not found" only after the last page; the limit reached, with and without a match; a later page that fails; a page that does not say whether there is more, or that has no id to go on from; the same payout on two pages; two different payouts; and, for a refund, the second page, the last page, the limit and a page that fails. Seven rules were broken by hand; a test failed each time.
 
 **Part 2, planned:** every line of section 5 at the press, before the send and in the claim; two people at once; a report between each two steps; the last look that finds, fails and finds nothing; a crash between the steps; the schema, the retention class, the privacy drill and the start-up list for the new table; the access table for the new route.
 

@@ -952,7 +952,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     });
   });
 
-  describe('a payout read by operation id reads every page (G-COM-005-9, way 2)', () => {
+  describe('a payout or a refund read by operation id reads every page (G-COM-005-9, way 2)', () => {
     const CLAIMED = new Date('2026-12-01T12:00:00.000Z');
     const MINE = { metadata: { fixora_operation_id: OP } };
     const payout = (id: string, changes = {}) => object('payout_pending', { id, ...changes });
@@ -1029,6 +1029,55 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         page([payout('po_Fx0000000002', MINE)], false),
       );
       expect(await failureCode(ask(two))).toBe('PROVIDER_INVALID_RESPONSE');
+    });
+
+    test('a refund is read the same way, each page on the refunded payment', async () => {
+      const refund = (id: string, changes = {}) => object('refund_succeeded', { id, ...changes });
+      const askRefund = (p: ReturnType<typeof ports>) =>
+        p.gateway.getPaymentStatus(
+          {
+            subject: 'REFUND',
+            operationId: OP,
+            accountReference: ACCOUNT,
+            notBefore: CLAIMED,
+            paymentReference: `${ACCOUNT}/pi_Fx0000000001`,
+          },
+          CONTEXT,
+        );
+      const second = ports([
+        page([refund('re_Fx0000000001')], true),
+        page([refund('re_Fx0000000002', MINE)], false),
+      ]);
+      expect(await askRefund(second)).toMatchObject({
+        found: true,
+        providerReference: `${ACCOUNT}/re_Fx0000000002`,
+      });
+      const first = {
+        limit: '100',
+        'created[gte]': String(Math.floor(CLAIMED.getTime() / 1000) - 300),
+        payment_intent: 'pi_Fx0000000001',
+      };
+      expect(second.sent.map((one) => [one.path, one.account, one.query])).toEqual([
+        ['/v1/refunds', ACCOUNT, first],
+        ['/v1/refunds', ACCOUNT, { ...first, starting_after: 're_Fx0000000001' }],
+      ]);
+
+      const none = ports([page([refund('re_Fx0000000001')], true), page([], false)]);
+      expect(await askRefund(none)).toEqual({ found: false });
+      expect(none.sent).toHaveLength(2);
+
+      for (const seen of [{}, MINE]) {
+        const endless = ports(
+          Array.from({ length: RECORD_LIST_PAGES }, (_, at) =>
+            page([refund(`re_Fx${String(at).padStart(10, '0')}`, at === 0 ? seen : {})], true),
+          ),
+        );
+        expect(await failureCode(askRefund(endless))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+        expect(endless.sent).toHaveLength(RECORD_LIST_PAGES);
+      }
+
+      const broken = ports([page([refund('re_Fx0000000001')], true), error('server_error')]);
+      expect(await failureCode(askRefund(broken))).toBe('PROVIDER_OUTCOME_UNKNOWN');
     });
   });
 });

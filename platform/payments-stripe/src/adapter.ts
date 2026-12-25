@@ -65,8 +65,8 @@ import {
  * objects created from five minutes before it) and, for a refund, the payment it refunds
  * (`paymentReference`, a `pi_` or `ch_` composite of the same account). Each is optional in the
  * port, so the read is **refused before anything is sent** (`PROVIDER_REJECTED`) while the account,
- * or the claim time a list needs, is absent. A payout read by operation id reads every page of the
- * account's payouts since the claim; past `RECORD_LIST_PAGES` it fails as unknown, never "not found".
+ * or the claim time a list needs, is absent. A refund or a payout read by operation id reads every
+ * page of its list since the claim; past `RECORD_LIST_PAGES` it fails as unknown, never "not found".
  *
  * **Withheld (fail closed):**
  * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
@@ -712,7 +712,6 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return intentRead(subject, only, account);
       }
       if (subject === 'REFUND') {
-        const created = createdSince(input.notBefore, operation);
         const payment =
           input.paymentReference === undefined
             ? null
@@ -723,23 +722,15 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         if (payment !== null && payment.account !== account) {
           throw failure('PROVIDER_REJECTED', operation);
         }
-        const listed = await send(operation, context, () =>
-          stripe.refunds.list(
-            {
-              limit: 100,
-              created,
-              ...(payment === null
-                ? {}
-                : payment.kind === 'pi'
-                  ? { payment_intent: payment.objectId }
-                  : { charge: payment.objectId }),
-            },
-            { stripeAccount: account },
-          ),
+        const refunded =
+          payment === null
+            ? {}
+            : payment.kind === 'pi'
+              ? { payment_intent: payment.objectId }
+              : { charge: payment.objectId };
+        const matches = await everyRecord(operation, context, input, (query) =>
+          stripe.refunds.list({ ...query, ...refunded }, { stripeAccount: account }),
         );
-        const data: unknown = listed.data;
-        if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
-        const matches = data.filter((item) => hasOperation(item, operationId));
         if (matches.length === 0) return Object.freeze({ found: false });
         const [only] = matches;
         if (matches.length > 1 || only === undefined) {

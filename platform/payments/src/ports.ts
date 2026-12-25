@@ -212,7 +212,9 @@ export type PaymentStatusQuery = StatusQuery & {
 
 /**
  * A status read (ADR-0019 PC-5): the provider's own record of an operation or object. `found: false`
- * is not proof that nothing happened; the record stays unknown.
+ * is not proof that nothing happened; the record stays unknown. For a refund or a payout asked by
+ * operation id it means the provider's whole list since the claim was read; a read that could not
+ * reach its end is a provider failure instead.
  */
 export type StatusAnswer =
   | { readonly found: false }
@@ -294,9 +296,7 @@ export interface MarketplacePayoutProvider {
   /**
    * The provider's own record of a payout. `SUCCEEDED` means the provider shows it PAID (accepted or
    * on its way is `PENDING`), `DECLINED` that it failed or was canceled (ADR-0019 PC-5, amendment
-   * 2026-12-24: a person's confirmed read of it settles the payout). `found: false` means the provider's
-   * whole record was read; a read that could not reach its end is a provider failure instead. Even so,
-   * absence alone never proves that nothing was made (PC-5).
+   * 2026-12-24: a person's confirmed read of it settles the payout).
    */
   getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
 }
