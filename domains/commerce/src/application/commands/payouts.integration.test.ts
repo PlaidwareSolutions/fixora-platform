@@ -2045,11 +2045,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
       test('not taken again: the item stays open, and it may be repeated once more', async () => {
         const { s } = await notTaken();
+        const endedAt = async () =>
+          (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests.at(-1)?.resolved_at;
+        expect(await endedAt()).toBe(world.now.toISOString());
+        world.now = new Date(world.now.getTime() + 60_000);
         fake.scripts.createPayout.script(unavailable());
         expect(await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)))).toMatchObject({
           reconciliationKind: 'PROVIDER_NOT_APPLIED',
           resolved: true,
         });
+        // the staff page makes the key of the next try from this time, so it has to move
+        expect(await endedAt()).toBe(world.now.toISOString());
         expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
         await sweep();
         expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
