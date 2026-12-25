@@ -155,7 +155,7 @@ describe('payment refusals (D-8)', () => {
       /payout, charge the card again, or send the refund again/,
     );
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that an earlier try of this payout failed',
+      'you confirmed that a stuck earlier try of this payout failed',
     );
   });
 

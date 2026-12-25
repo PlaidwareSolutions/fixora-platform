@@ -188,8 +188,9 @@ function SendSameForm({
     >
       <p>
         It needs a second person: the server refuses it from whoever asked for this payout first,
-        closed an item about its dispute or about two answers that disagree, or confirmed that an
-        earlier try of this payout failed. It is possible within 23 hours of the first request.
+        closed an item about its dispute or about two answers that disagree, or confirmed that a
+        stuck earlier try of this payout failed. It is possible within 23 hours of the first
+        request.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>

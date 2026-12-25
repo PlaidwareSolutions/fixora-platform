@@ -1,6 +1,6 @@
 # FIX-OPSW-008: the staff buttons for a payout that got stuck (plan)
 
-**Status:** step 1 of section 6 ("send the same again") is built; step 2 ("start a new request") waits for #811. **Review tier:** HIGH (payout screen, one published read). **Test money only.**
+**Status:** step 1 of section 6 ("send the same again") is built; step 2 ("start a new request") is not in this pull request (G-OPSW-008-7). **Review tier:** HIGH (payout screen, one published read). **Test money only.**
 **Follows:** `FIX-OPSW-008-plan.md` (the screens, D-1 to D-15) and G-COM-005-9 (the two commands).
 **Needs first:** #757 (the payment screens), #814 ("send again"), #824 (the dispute warning) and #811 ("start again"), in the order in which they reach `main`.
 

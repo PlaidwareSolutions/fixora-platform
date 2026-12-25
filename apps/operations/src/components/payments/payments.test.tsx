@@ -362,7 +362,7 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     const markup = payoutPage(stuck(SOMEBODY));
     expect(actions(markup)).toEqual(['payout-send-same']);
     expect(markup.replace(/\s+/g, ' ')).toContain(
-      'or confirmed that an earlier try of this payout failed',
+      'or confirmed that a stuck earlier try of this payout failed',
     );
     expect(markup).toContain('It needs a second person');
     expect(markup).not.toContain('data-testid="handed-over"');

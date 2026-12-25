@@ -1764,6 +1764,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           test('at the button: refused, and another person may still ask when it was not the releaser', async () => {
             const { s } = await notTaken();
             await closedConflictBy(s, closer);
+            // nobody can send it again once the releaser closed it, so the page offers nothing
+            expect(await wayOut(s.payout.id)).toBe(
+              closer === OTHER_STAFF ? null : 'SEND_SAME_AGAIN',
+            );
             expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
             const third = repeat(s.payout.id, randomUUID());
             if (closer === OTHER_STAFF) expect(await refusal(third)).toBe('SECOND_PERSON_NEEDED');
