@@ -121,6 +121,26 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       ).rows[0];
       return row === undefined ? undefined : toReference(row);
     },
+
+    async loadPayeeByReference(tx: Transaction, provider, providerPayeeReference) {
+      const operation = 'loadPayeeByReference';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerPayeeReference),
+        operation,
+        'providerPayeeReference',
+        'a provider reference',
+      );
+      const row = (
+        await tx.query<ReferenceRow>(
+          `SELECT ${REFERENCE_COLUMNS} FROM commerce.payee_provider_references
+           WHERE provider = $1 AND provider_payee_reference = $2`,
+          [provider, providerPayeeReference],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toReference(row);
+    },
   });
 }
 

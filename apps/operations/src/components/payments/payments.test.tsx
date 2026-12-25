@@ -470,6 +470,7 @@ describe('the lists and the notice', () => {
     version: 1,
     payment_id: PAYMENT_ID as string | null,
     payout_id: PAYOUT_ID as string | null,
+    payee_organization_id: null,
   };
 
   it('links each item to its payment and payout, and says when it has neither', () => {
