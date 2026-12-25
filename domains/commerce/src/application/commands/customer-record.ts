@@ -1,10 +1,15 @@
 import { AppError } from '@fixora/platform-errors';
 import type { Transaction } from '@fixora/platform-database';
 
-import type { CustomerReferenceIntent, Payment } from '../../domain/aggregates/model.js';
+import type { CustomerReferenceIntent } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { closeItem } from './advance.js';
-import { hasOpenConflict, replaceWithConflict } from './held-asks.js';
+import {
+  type ReferenceStanding,
+  hasOpenConflict,
+  replaceWithConflict,
+  standingOf,
+} from './held-asks.js';
 import type { PaymentEntryRuntime } from './payment-entry.js';
 import {
   type RecoverableAsk,
@@ -14,8 +19,8 @@ import {
   notApplicable,
   readRecoveryRequest,
   recoverRecord,
+  requireAllowedNow,
   requireRecoverable,
-  requireRepeatWindow,
 } from './record-recovery.js';
 import {
   type UserActor,
@@ -53,13 +58,26 @@ export interface CustomerRecordDto {
 
 const NAME = 'RecoverCustomerRecord';
 
+/** How the reference stands to what is stored, with or without a provider call. */
+async function standing(
+  runtime: PaymentEntryRuntime,
+  tx: Transaction,
+  { payerUserId, provider, payeeOrganizationId }: CustomerReferenceIntent,
+  reference: string,
+): Promise<ReferenceStanding> {
+  const { profiles } = runtime;
+  const own = await profiles.loadProfileReference(tx, payerUserId, provider, payeeOrganizationId);
+  const holder = await profiles.loadProfileByReference(tx, provider, reference);
+  return standingOf(reference, own?.providerCustomerReference, holder !== undefined);
+}
+
 /** Checks everything, records who asks for what and why, and commits before any provider call. */
 async function recordAsk(
   runtime: PaymentEntryRuntime,
   tx: Transaction,
   actor: UserActor,
   input: RecoverCustomerRecordInput,
-  { action, reason }: RecoveryRequest,
+  request: RecoveryRequest,
 ): Promise<RecoverableAsk> {
   const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
   const payment = await loadPayment(runtime, tx, readId(input.paymentId, 'payment_id'));
@@ -76,23 +94,27 @@ async function recordAsk(
   const intent = await runtime.customerReferences.lockIntent(tx, operationId);
   await requireRecoverable(runtime, tx, itemId, intent);
   if (intent === undefined) throw notApplicable('NOT_RECOVERABLE');
-  if (action === 'REPEAT') await requireRepeatWindow(tx, operationId);
+  await requireAllowedNow(tx, request, operationId);
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(
     tx,
     intent.payeeProviderReferenceId,
   );
   if (payee === undefined) throw new Error(`${NAME}: the ask names no payee reference`);
-  await auditPayment(runtime, tx, {
-    actor,
-    action: `payment.customer-reference.${action.toLowerCase()}`,
-    before: payment,
-    after: payment,
-    reason,
-    extra: { operation_id: operationId, reconciliation_item_id: itemId },
-  });
+  const write = (inner: Transaction, step: string, reason?: string) =>
+    auditPayment(runtime, inner, {
+      actor,
+      action: `payment.customer-reference.${step}`,
+      before: payment,
+      after: payment,
+      ...(reason === undefined ? {} : { reason }),
+      extra: { operation_id: operationId, reconciliation_item_id: itemId },
+    });
+  await write(tx, request.action.toLowerCase(), request.reason);
   const conflict = async (inner: Transaction): Promise<'CONFLICT'> => {
     await runtime.customerReferences.lockIntent(inner, operationId);
-    return replaceWithConflict(runtime, inner, intent, itemId, actor.userId, NAME);
+    return replaceWithConflict(runtime, inner, intent, itemId, actor.userId, NAME, () =>
+      write(inner, 'conflict'),
+    );
   };
   return Object.freeze({
     provider: intent.provider,
@@ -111,10 +133,12 @@ async function recordAsk(
         itemId,
         await runtime.customerReferences.lockIntent(inner, operationId),
       ),
+    isHeld: async (inner: Transaction, reference: string) =>
+      (await standing(runtime, inner, intent, reference)) === 'TAKEN',
     store: async (inner: Transaction, reference: string) => {
-      if (!(await storeOnce(runtime, inner, actor, { payment, intent, itemId }, reference))) {
-        return conflict(inner);
-      }
+      const stored = await storeOnce(runtime, inner, operationId, reference);
+      if (stored === 'NOT_STORED') return conflict(inner);
+      if (stored === 'ENDED') await write(inner, 'record');
       await closeItem(runtime, inner, itemId, actor.userId);
       return 'RECORDED' as const;
     },
@@ -128,60 +152,37 @@ async function recordAsk(
         'NOT_APPLIED',
         runtime.clock(),
       );
-      await auditPayment(runtime, inner, {
-        actor,
-        action: 'payment.customer-reference.close',
-        before: payment,
-        after: payment,
-        extra: { operation_id: operationId, reconciliation_item_id: itemId },
-      });
+      await write(inner, 'close');
     },
   });
 }
 
-/** Stores the reference and ends the ask; `false` when another was answered or stored already. */
+/**
+ * Stores the reference and ends the ask, or says that another was answered or stored already: a
+ * stored reference is never replaced nor stored twice.
+ */
 async function storeOnce(
   runtime: PaymentEntryRuntime,
   tx: Transaction,
-  actor: UserActor,
-  recovery: {
-    readonly payment: Payment;
-    readonly intent: CustomerReferenceIntent;
-    readonly itemId: string;
-  },
+  operationId: string,
   reference: string,
-): Promise<boolean> {
-  const { payment, itemId } = recovery;
-  const { operationId } = recovery.intent;
+): Promise<'ENDED' | 'ENDED_BEFORE' | 'NOT_STORED'> {
   const intent = await runtime.customerReferences.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
-  // the request's own answer came after the confirmation and named another record
-  if (await hasOpenConflict(runtime, tx, operationId)) return false;
-  if (intent.resolution !== null) {
-    // the call's own answer, or another person, was first: a stored reference is never replaced
-    const profile = await runtime.profiles.loadProfileReference(
-      tx,
-      intent.payerUserId,
-      intent.provider,
-      intent.payeeOrganizationId,
-    );
-    return profile?.providerCustomerReference === reference;
+  const now = await standing(runtime, tx, intent, reference);
+  // or the request's own answer came after the confirmation and named another record
+  if (now === 'TAKEN' || (await hasOpenConflict(runtime, tx, operationId))) return 'NOT_STORED';
+  if (intent.resolution !== null) return now === 'STORED' ? 'ENDED_BEFORE' : 'NOT_STORED';
+  if (now === 'FREE') {
+    await runtime.profiles.recordProfileReference(tx, {
+      payerUserId: intent.payerUserId,
+      provider: intent.provider,
+      payeeOrganizationId: intent.payeeOrganizationId,
+      providerCustomerReference: reference,
+    });
   }
-  await runtime.profiles.recordProfileReference(tx, {
-    payerUserId: intent.payerUserId,
-    provider: intent.provider,
-    payeeOrganizationId: intent.payeeOrganizationId,
-    providerCustomerReference: reference,
-  });
   await runtime.customerReferences.resolveIntent(tx, operationId, 'RECORDED', runtime.clock());
-  await auditPayment(runtime, tx, {
-    actor,
-    action: 'payment.customer-reference.record',
-    before: payment,
-    after: payment,
-    extra: { operation_id: operationId, reconciliation_item_id: itemId },
-  });
-  return true;
+  return 'ENDED';
 }
 
 export async function recoverCustomerRecordCommand(

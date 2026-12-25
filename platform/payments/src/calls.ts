@@ -152,7 +152,7 @@ const SECOND_STATEMENT_SQL = /;\s*\S/;
  * data-modifying statement, a `WITH` (which may hide one) or `SELECT ... INTO` is refused before it
  * reaches the connection, and the handle is sealed once the hook returns.
  */
-function readOnlyHandle(tx: Transaction): {
+export function readOnlyHandle(tx: Transaction): {
   readonly handle: Transaction;
   readonly seal: () => void;
 } {

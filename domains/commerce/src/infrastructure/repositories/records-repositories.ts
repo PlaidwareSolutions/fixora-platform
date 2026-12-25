@@ -347,6 +347,20 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return rows[0]?.found === true;
     },
 
+    async closedItemOfOperation(tx: Transaction, operationId, userId) {
+      const operation = 'closedItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+          WHERE o.operation_id = $1 AND i.resolved_by_user_id = $2 LIMIT 1`,
+        [operationId, userId],
+      );
+      return rows.length > 0;
+    },
+
     async closedPayoutConflict(tx: Transaction, payoutId, userId) {
       const operation = 'closedPayoutConflict';
       assertTransaction(tx, operation);
@@ -1013,6 +1027,41 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toEventFact));
     },
 
+    async payoutReportsOfCall(tx: Transaction, input) {
+      const operation = 'payoutReportsOfCall';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(Array.isArray(input.providerReferences), operation, 'references', 'an array');
+      const { rows } = await tx.query<
+        { readonly reference: string | null; readonly outcome: string } & QueryRow
+      >(
+        `SELECT e.provider_object_reference AS reference, f.outcome
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND (f.ask_operation_id = $2 OR f.echoed_operation_id = $2
+              OR e.provider_object_reference = ANY ($3::text[])
+              OR e.provider_object_reference IN (
+                SELECT named.provider_object_reference
+                  FROM commerce.provider_event_facts other
+                  JOIN commerce.provider_events named ON named.id = other.provider_event_id
+                 WHERE named.provider = $1 AND other.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+                   AND (other.ask_operation_id = $2 OR other.echoed_operation_id = $2)))
+          ORDER BY e.id`,
+        [input.provider, input.operationId, input.providerReferences],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            providerReference: row.reference,
+            declined: row.outcome === 'DECLINED',
+          }),
+        ),
+      );
+    },
+
     async listPayoutRequestReports(tx: Transaction, payoutId, named) {
       const operation = 'listPayoutRequestReports';
       assertTransaction(tx, operation);
@@ -1435,6 +1484,26 @@ export function createCustomerPaymentProfileRepository(): CustomerPaymentProfile
           `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
            WHERE payer_user_id = $1 AND provider = $2 AND payee_organization_id = $3`,
           [payerUserId, provider, payeeOrganizationId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toProfile(row);
+    },
+
+    async loadProfileByReference(tx: Transaction, provider, providerCustomerReference) {
+      const operation = 'loadProfileByReference';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerCustomerReference),
+        operation,
+        'providerCustomerReference',
+        'a provider reference',
+      );
+      const row = (
+        await tx.query<ProfileRow>(
+          `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
+           WHERE provider = $1 AND provider_customer_reference = $2`,
+          [provider, providerCustomerReference],
         )
       ).rows[0];
       return row === undefined ? undefined : toProfile(row);

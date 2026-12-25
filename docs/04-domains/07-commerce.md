@@ -703,6 +703,15 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
 - **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
+# Amendment 2026-12-24: a person reads a stuck payout at the provider (G-COM-005-9; section 7)
+
+Approved by the engineering lead, for test money only. Record: `docs/implementation/G-COM-005-9-read-stuck-plan.md`. It changes "No command moves it" in the amendment above for the cases below only. No state, arrow, event or permission changes.
+
+- **`ReconcilePayout`** also serves a stuck payout when the provider named a payout for its last request. `READ` asks the provider about every payout named by the call or by a report. The finding is `PAID` when exactly one is paid with the asked amount and every other one failed, `FAILED` when every one failed, and otherwise `NOTHING`.
+- **`CONFIRM`** applies the finding the person names: `RELEASED` then `PAID`, or `FAILED`. It closes every open item of the request. It is refused (`REPORT_SINCE_READ`) when a report or a payout was added since the read. When the request's own answer was kept and never compared (Part 14 below), it is marked as compared only when it agrees with the finding.
+- **`RetryFailedPayout`** after such a `FAILED` refuses the person who confirmed it (`SECOND_PERSON_NEEDED`). It also refuses (`EARLIER_ANSWER_IN_CONFLICT`) once a later report does not say "failed", also after a person closed that report's item. The same holds once a slower read shows a payout pending or paid, or a late answer of the request names another payout. A report without a request id counts when it names a payout already held for the request.
+- **Still without a command:** another amount was paid, two payouts are paid, or a reported payout cannot be found.
+
 # Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
 
 **Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
@@ -850,11 +859,12 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 **Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the next amendment adds the one for a company's account.
 
 - **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation): a staff member settles the open item of a customer record whose answer was lost, by the rules below.
-- **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
-- **Finding nothing proves nothing.** `NONE`, `SEVERAL`, `TAKEN` (the record is already recorded for another request) and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
+- **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees; when the request has its answer meanwhile, it stores that one, needs no time and has no time limit. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
+- **Finding nothing proves nothing.** `NONE`, `SEVERAL`, `TAKEN` (Fixora already holds the record for someone else, or another one for this homeowner, however it was stored) and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
 - **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.
 - **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item, also when it arrives while a confirmation is being stored.
-- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `payment.customer-reference.record`, and `payment.customer-reference.close` when the provider had refused the only request. No provider reference in any of them, nor in the answer.
+- **A request that was not taken.** If the provider's own answer says so after the item was opened, nothing was made. `ResolveReconciliationItem` then ends the request with the item, and the homeowner's next try is a new request. Any other open request keeps its item (`INTENT_OPEN`), also one with two different answers: no command settles that one yet.
+- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `payment.customer-reference.record`, `payment.customer-reference.conflict` when a new item replaced this one, and `payment.customer-reference.close` when the provider had refused, or never took, the request. No provider reference in any of them, nor in the answer.
 
 # Amendment 2026-12-24: a staff member settles an unclear company account (G-COM-002-11 b; sections 7, 8, 14 and 15)
 

@@ -13,8 +13,8 @@ import {
   type RecoveryResult,
   readRecoveryRequest,
   recoverRecord,
+  requireAllowedNow,
   requireRecoverable,
-  requireRepeatWindow,
 } from './record-recovery.js';
 import {
   type UserActor,
@@ -55,7 +55,7 @@ async function recordAsk(
   tx: Transaction,
   actor: UserActor,
   input: RecoverPayeeAccountInput,
-  { action, reason }: RecoveryRequest,
+  request: RecoveryRequest,
 ): Promise<{ readonly payeeOrganizationId: string; readonly ask: RecoverableAsk }> {
   const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
   const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
@@ -75,7 +75,7 @@ async function recordAsk(
   }
   requireExpectedVersion(item.version, input.expectedVersion);
   await requireRecoverable(runtime, tx, itemId, intent);
-  if (action === 'REPEAT') await requireRepeatWindow(tx, intent.operationId);
+  await requireAllowedNow(tx, request, intent.operationId);
   const write = (inner: Transaction, step: string, resolution: string | null, why?: string) =>
     auditOnboarding(runtime, inner, {
       actor,
@@ -84,7 +84,7 @@ async function recordAsk(
       resolution,
       ...(why === undefined ? {} : { reason: why }),
     });
-  await write(tx, action.toLowerCase(), null, reason);
+  await write(tx, request.action.toLowerCase(), null, request.reason);
 
   const locked = (inner: Transaction) =>
     runtime.onboardingIntents.lockOnboardingIntent(inner, intent.operationId);
@@ -106,6 +106,7 @@ async function recordAsk(
       itemId,
       actor.userId,
       NAME,
+      () => Promise.resolve(),
     );
   };
   const ask: RecoverableAsk = Object.freeze({
@@ -116,6 +117,7 @@ async function recordAsk(
     },
     stillOpen: async (inner: Transaction) =>
       requireRecoverable(runtime, inner, itemId, await locked(inner)),
+    isHeld: () => Promise.resolve(false),
     store: async (inner: Transaction, reference: string) => {
       const now = await locked(inner);
       // the request's own answer came after the confirmation and named another account

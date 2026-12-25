@@ -1,10 +1,11 @@
 import { zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
+import { readPaymentCall } from '@fixora/platform-payments';
 
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { type ReconciliationKind, closeItem } from './advance.js';
-import { type CommerceRuntime, handOver } from './runtime.js';
+import { type CommerceRuntime, handOver, requestInvalid } from './runtime.js';
 
 /**
  * A provider call that moves no money and whose outcome is not clear (FIX-COM-002 Part 15, plan
@@ -82,6 +83,7 @@ export async function openHeldItem(
 /**
  * The provider answered an ask with two different records (G-COM-002-9): the item a person worked on
  * closes under them, and a `PROVIDER_ANSWER_CONFLICT` item says so from now on. Under the ask's lock.
+ * `audit` says so once, by whoever closed the item.
  */
 export async function replaceWithConflict(
   runtime: CommerceRuntime,
@@ -90,10 +92,57 @@ export async function replaceWithConflict(
   itemId: string,
   resolvedByUserId: string,
   operation: string,
+  audit: () => Promise<void>,
 ): Promise<'CONFLICT'> {
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (item?.status === 'OPEN') await audit();
   await closeItem(runtime, tx, itemId, resolvedByUserId);
   await openHeldItem(runtime, tx, ask, 'PROVIDER_ANSWER_CONFLICT', operation);
   return 'CONFLICT';
+}
+
+/**
+ * Whether an ask with an open item about its lost answer may end by closing that item: the call record
+ * says since then that the provider took none of its attempts (a repeat of an unclear one never says
+ * that), so nothing was made and the next request may ask anew. Under the ask's lock, which a send
+ * takes too, just before it goes out.
+ */
+export async function wasNeverTaken(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  itemId: string,
+  operationId: string,
+): Promise<boolean> {
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (item?.kind !== 'PROVIDER_OUTCOME_UNKNOWN') return false;
+  return (await readPaymentCall(tx, operationId))?.status === 'NOT_APPLIED';
+}
+
+/**
+ * A confirmation names the time a person was shown. Without one there is nothing to compare, so it is
+ * taken only when the request has its answer meanwhile: nothing is looked for then, and the call's own
+ * record says what is stored or ended. This has no time limit, unlike a repeat.
+ */
+export async function requireTimeOrAnswer(tx: Transaction, operationId: string): Promise<void> {
+  const status = (await readPaymentCall(tx, operationId))?.status;
+  if (status !== 'SUCCEEDED' && status !== 'NOT_APPLIED') {
+    throw requestInvalid(['provider_created_at']);
+  }
+}
+
+/**
+ * How an answered reference stands to what Commerce holds, however that was recorded: nothing
+ * (`FREE`), the same reference for the same party (`STORED`), or something it must not touch: another
+ * reference of that party, or this one for another party (`TAKEN`).
+ */
+export type ReferenceStanding = 'FREE' | 'STORED' | 'TAKEN';
+export function standingOf(
+  reference: string,
+  own: string | undefined,
+  heldByAnyone: boolean,
+): ReferenceStanding {
+  if (own !== undefined) return own === reference ? 'STORED' : 'TAKEN';
+  return heldByAnyone ? 'TAKEN' : 'FREE';
 }
 
 export interface CustomerReferenceRuntime extends CommerceRuntime {

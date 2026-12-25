@@ -1,6 +1,6 @@
 # FIX-OPSW-006 - Dispatch exception workbench
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 11 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Its workbench part needs only merged Fulfillment routes and may start first in lane B (OD-W8-02, OD-W8-16); its case-link part needs FIX-OPS-002, so the row finishes only after sequence 03.
 **Priority:** P1
@@ -82,10 +82,12 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 
 ## Acceptance Criteria
 
-- [ ] Every dispatch leg of `docs/runbooks/staff-script.md` can be done from the screen against the stubbed API, in a browser test.
-- [ ] A takeover without a recent sign-in shows the server's `AUTH_RECENT_SIGN_IN_REQUIRED` and a path to sign in again.
-- [ ] A `VERSION_CONFLICT` refetches and shows the current state; nothing is resent automatically.
-- [ ] No page holds data outside the access gate (the FIX-OPSW-001 rule, "Pages hold no data").
+- [x] Every dispatch leg of `docs/runbooks/staff-script.md` can be done from the screen against the stubbed API, in a browser test.
+- [x] A takeover without a recent sign-in shows the server's `AUTH_RECENT_SIGN_IN_REQUIRED` and a path to sign in again.
+- [x] A `VERSION_CONFLICT` refetches and shows the current state; nothing is resent automatically.
+- [x] No page holds data outside the access gate (the FIX-OPSW-001 rule, "Pages hold no data").
+
+Evidence, box by box: `docs/implementation/FIX-OPSW-006-plan.md`, section 14. DONE before the Staging proof follows a part-owner's decision of 2026-12-25 (OD-OPSW-006-01); rule R-1 above still holds.
 
 ## Tests
 
