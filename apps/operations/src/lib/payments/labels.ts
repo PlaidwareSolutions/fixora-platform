@@ -144,7 +144,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
-    'The provider shows another amount, or the card fee is larger than the company’s share. Fixora does not try again, and closing it does not create the payout. Tell the commerce lead first.',
+    'The provider showed another amount, or the card fee is larger than the company’s share. Fixora does not try again by itself, and closing it does not create the payout. While the amounts differ it cannot be closed: once the provider shows the right amount, use “Read the charge again at the provider” on the payment. Otherwise tell the commerce lead first.',
     false,
     // the page cannot tell a fee not read yet from a fee exactly as large as the share (G-COM-005-9)
     'Never pay the company outside Fixora because of this item: it could be paid twice. Leave it open until this page shows a payout. Fixora usually could not read the card fee yet, and then it keeps trying by itself. If the fee is exactly as large as the company’s share, it has stopped, and this page cannot tell the two apart. If no payout appears after some days, look at the fee at the provider and tell the commerce lead.',
