@@ -662,6 +662,15 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 - `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
 - No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
 
+# Amendment 2026-12-24: a stuck payout stays visible (G-COM-005-9; section 7)
+
+Recorded under the delegated authority of the engineering lead. Record: `docs/implementation/G-COM-005-9-plan.md`. No state, arrow, event or permission changes.
+
+- **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
+- **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
+- **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
+- **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
@@ -677,3 +686,14 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **`ResolveReconciliationItem`** refuses the item of an open customer-record request.
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
+
+# Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
+
+**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "entering a card again when Stripe did not take the request"). Implementation record: `docs/implementation/G-COM-002-2-plan.md`.
+
+1. **The rule.** When the request for a hold clearly did nothing at the provider, its payment moves `AUTHORIZATION_PENDING -> AUTH_FAILED`, and the homeowner may start a new payment. No arrow is added; the cause is new.
+2. **"Clearly" means** that the call record says so: the provider did not take the call, or no call was ever claimed ten minutes after the request. An unclear answer, a call in flight, any provider report about the request, or an item of another kind leaves the payment as it is, with a person.
+3. **A person still gets one item** (`PROVIDER_NOT_APPLIED` or `PROVIDER_CALL_NOT_SENT`), because Fixora could be wrong.
+4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
+5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
+6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.

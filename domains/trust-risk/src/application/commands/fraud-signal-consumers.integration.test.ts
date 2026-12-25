@@ -324,7 +324,13 @@ describe('FIX-RISK-011 the fraud signal consumers against a real PostgreSQL', ()
         await factsOf(workOrderId),
         audits,
       ]);
-      expect(everything).not.toContain('18517');
+      // a random identifier can hold the same five digits by chance, so identifiers are taken out first
+      expect(
+        everything.replace(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+          '<id>',
+        ),
+      ).not.toContain('18517');
       expect(everything).not.toContain('USD');
       expect(everything).not.toContain(String(captured.payload.payment_capture_id));
       expect(everything).not.toContain(String(declined.payload.reconciliation_item_id));

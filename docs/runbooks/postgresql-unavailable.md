@@ -2,7 +2,8 @@
 
 **Owner:** platform (FIX-PROD-006). **Record:** `docs/implementation/FIX-PROD-006-plan.md`.
 **Applies to:** every environment; in Production once FIX-DEP-003 exists. **Last drilled:** never
-(FIX-PROD-004 drills it on Staging, OD-W11-16). **Escalation:** the platform on-call role; person not
+(FIX-PROD-004 drills it on Staging, OD-W11-16). **Rehearsed:** locally and in CI,
+`apps/api/src/outage-drills.integration.test.ts` (FIX-PROD-004 Part 1; not a Staging drill). **Escalation:** the platform on-call role; person not
 named (FD-15, OD-W11-09).
 
 Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
@@ -19,8 +20,8 @@ or event exists (the outbox is written in the same transaction as the business r
 | Signal | Where |
 | --- | --- |
 | `GET /health/ready` on the API answers 503 `API_NOT_READY` with `details.checks` naming `database` | the API host; Railway's health check on `fixora-api` |
-| The worker's `/health/ready` (private port) reports `database:failed`; log `worker not ready` | `fixora-worker` logs |
-| Log lines `database ping failed`, `database idle connection failed`; on a start, `fixora-api failed to start` or `fixora-worker failed to start` and a restart loop (Railway restarts up to 10 times) | service logs |
+| The worker's `/health/ready` (private port) answers 503 with `database` at `fail` (or `timeout` when PostgreSQL does not answer at all); log `worker not ready` with `checks` `database:fail` | `fixora-worker` logs |
+| Log lines `database ping failed`, `database idle connection failed`, `database connection lost while in use`; on a start, `fixora-api failed to start` or `fixora-worker failed to start` and a restart loop (Railway restarts up to 10 times) | service logs |
 | `outbox dispatch tick failed; the loop continues` and `workflow health sample failed` in the worker | `fixora-worker` logs |
 | Alert | **none yet**: the minimum alerts of OD-W11-22 (readiness failure first) wait for a telemetry sink |
 
@@ -50,7 +51,7 @@ or event exists (the outbox is written in the same transaction as the business r
 
 ## Verification
 
-- `/health/ready` on the API answers 200 and the worker's readiness reports `database:ok`.
+- `/health/ready` on the API answers 200 and the worker's readiness reports `database` at `pass`.
 - The worker logs `outbox dispatch` progress again; `outbox.backlog.pending` falls back (see
   `worker-queue-backlog.md`).
 - On Staging or Production, `node scripts/railway/smoke.mjs --environment <env>` passes.
