@@ -27,6 +27,7 @@ import {
   assertVersionMutable,
   attributionFact,
   deliveryDetailFindings,
+  factAfterReminder,
   sendRequestFor,
 } from './invariant-rules.js';
 import { evaluationStep, sendStep } from './recipient-facts.js';
@@ -207,6 +208,29 @@ describe('invariant 5: attribution is derived and never mutates transactional tr
         'GROWTH_PRECONDITION_NOT_MET',
       );
     }
+  });
+});
+
+describe('OD-W9-10 A: a fact only of what happened after the reminder was sent', () => {
+  const sent = recipient('SENT');
+  const event = observedEvent();
+  const at = (offsetMs: number) => ({
+    ...event,
+    occurredAt: new Date(sent.stateChangedAt.getTime() + offsetMs),
+  });
+
+  test('before or at the same instant: no fact; after, however long after: the fact', () => {
+    expect(factAfterReminder(sent, at(-1))).toBeUndefined();
+    expect(factAfterReminder(sent, at(0))).toBeUndefined();
+    for (const offset of [1, 3 * 365 * 24 * 60 * 60 * 1000]) {
+      expect(factAfterReminder(sent, at(offset))).toEqual(attributionFact(sent, at(offset)));
+    }
+  });
+
+  test('a recipient never sent is still refused', () => {
+    expect(code(() => factAfterReminder(recipient('SEND_REQUESTED'), at(1)))).toBe(
+      'GROWTH_PRECONDITION_NOT_MET',
+    );
   });
 });
 
