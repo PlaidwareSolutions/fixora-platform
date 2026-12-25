@@ -9,6 +9,14 @@ import { REDIS_UNAVAILABLE } from './errors.js';
 export interface QueueConnection {
   /** The client BullMQ is given; never used for the store's commands. */
   readonly client: Redis;
+  /**
+   * From the abort of `signal` on, nothing waits for a Redis that is away (G-PROD-004-6): a lost
+   * connection gets one more attempt, and when Redis has not answered for `STOP_ANSWER_MS` this
+   * connection and the copies BullMQ made of it are ended, so whatever waits on them fails and the
+   * process can close. While Redis answers, nothing changes: jobs in flight finish and are
+   * acknowledged. A job that could not be acknowledged is delivered again after the next start.
+   */
+  endOnStop(signal: AbortSignal): void;
   close(): Promise<void>;
 }
 
@@ -19,6 +27,9 @@ export interface CreateQueueConnectionOptions {
 
 /** How long a graceful QUIT may take before the hard close; an implementation bound, not a setting. */
 const QUIT_BOUND_MS = 1_000;
+/** How long Redis may leave a stopping process without an answer; an implementation bound too. */
+const STOP_ANSWER_MS = 2_000;
+const STOP_CHECK_MS = 250;
 
 function isLogger(value: unknown): value is Logger {
   return isRecord(value) && typeof value.warn === 'function' && typeof value.error === 'function';
@@ -51,12 +62,57 @@ export function createQueueConnection(options: CreateQueueConnectionOptions): Qu
       describeError(new AppError(REDIS_UNAVAILABLE, { cause: error })),
     );
   });
+  // BullMQ gives each worker a copy for its blocking reads, and hands it to nobody else
+  const clients = new Set<Redis>([client]);
+  const duplicate = client.duplicate.bind(client);
+  client.duplicate = (override) => {
+    const copy = duplicate(override);
+    clients.add(copy);
+    copy.once('end', () => clients.delete(copy));
+    return copy;
+  };
   let closed = false;
+  let checking: ReturnType<typeof setInterval> | undefined;
+  const endWhenSilent = (): void => {
+    if (closed || checking !== undefined) return;
+    let answered = Date.now();
+    let asking = false;
+    const check = (): void => {
+      // an ended client rejects what waits on it, so a lost connection must not be tried for ever
+      for (const each of clients) each.options.retryStrategy = () => null;
+      if (client.status === 'ready' && !asking) {
+        asking = true;
+        client
+          .ping()
+          .then(() => {
+            answered = Date.now();
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            asking = false;
+          });
+      }
+      if (Date.now() - answered < STOP_ANSWER_MS) return;
+      for (const each of clients) {
+        // between two attempts there is no socket to end, and a `disconnect` there (BullMQ makes one)
+        // cancels the next attempt and leaves the client waiting for ever: one more attempt ends it
+        if (each.status === 'reconnecting') each.connect().catch(() => undefined);
+        else if (each.status !== 'end') each.disconnect();
+      }
+    };
+    check();
+    checking = setInterval(check, STOP_CHECK_MS);
+  };
   return Object.freeze({
     client,
+    endOnStop(signal: AbortSignal) {
+      if (signal.aborted) endWhenSilent();
+      else signal.addEventListener('abort', endWhenSilent, { once: true });
+    },
     async close() {
       if (closed) return;
       closed = true;
+      clearInterval(checking);
       // A graceful QUIT only on a ready connection, and only for a bounded time: on a connecting or
       // reconnecting client it would wait in the offline queue indefinitely. The hard close always follows.
       if (client.status === 'ready') {
