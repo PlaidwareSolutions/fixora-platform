@@ -226,6 +226,51 @@ export function createIntentRepository(): IntentRepository {
       return Object.freeze(rows.map(toIntent));
     },
 
+    async listDoubtfulRequests(tx: Transaction, input) {
+      const operation = 'listDoubtfulRequests';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.from), operation, 'from', 'a valid Date');
+      assertThat(isDate(input.before), operation, 'before', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${COLUMNS} FROM commerce.provider_call_intents i
+          WHERE i.resolution IS NOT NULL AND i.resolved_at >= $1 AND i.resolved_at < $2
+            AND i.command IN ('AuthorizePayment', 'AdjustAuthorization', 'RefundPayment')
+            AND ($4::timestamptz IS NULL OR (i.resolved_at, i.operation_id) > ($4, $5::uuid))
+            AND (EXISTS (
+              SELECT 1 FROM commerce.provider_event_facts f
+                LEFT JOIN commerce.provider_event_fact_sweeps s
+                  ON s.provider_event_id = f.provider_event_id
+               WHERE f.outcome = 'DECLINED'
+                 AND (f.ask_operation_id = i.operation_id OR s.restored_operation_id = i.operation_id))
+              OR i.reconciliation_item_id IS NOT NULL
+              OR EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations h
+                          WHERE h.operation_id = i.operation_id))
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_items r
+                LEFT JOIN commerce.reconciliation_item_operations o
+                  ON o.reconciliation_item_id = r.id
+               WHERE r.status = 'OPEN'
+                 AND (r.id = i.reconciliation_item_id OR o.operation_id = i.operation_id))
+          ORDER BY i.resolved_at, i.operation_id
+          LIMIT $3`,
+        [
+          input.from,
+          input.before,
+          input.limit,
+          input.after?.resolvedAt ?? null,
+          input.after?.operationId ?? null,
+        ],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
     async listReadCandidates(tx: Transaction, input) {
       const operation = 'listReadCandidates';
       assertTransaction(tx, operation);

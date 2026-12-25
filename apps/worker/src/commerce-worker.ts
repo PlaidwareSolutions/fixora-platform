@@ -245,28 +245,26 @@ export function createCommerceWorker(deps: {
         const shouldStop = (): boolean => context.signal.aborted || context.boundReached();
         const summary = await commerce.jobs.reconcilePayments({ shouldStop });
         // FIX-COM-002 Part 9: then the payouts still NOT_ELIGIBLE are evaluated, within the same
-        // bound; the eligible ones are held for a person's release and nothing is released
-        const evaluated = summary.interrupted
-          ? undefined
-          : await commerce.jobs.evaluatePayouts({ shouldStop });
+        // bound; the eligible ones are held for a person's release and nothing is released. A run
+        // told to stop reads and evaluates nothing there, and its summary says so
+        const evaluated = await commerce.jobs.evaluatePayouts({ shouldStop });
         // every step of the run that failed, and every item for a person that could not be written
         const failed = [
           summary.outcomes.failed,
           summary.outcomes.handoff_failed,
           summary.outcomes.payout_failed,
           summary.outcomes.payout_handoff_failed,
-          evaluated?.outcomes.evaluation_failed,
-          evaluated?.outcomes.evaluation_handoff_failed,
+          evaluated.outcomes.evaluation_failed,
+          evaluated.outcomes.evaluation_handoff_failed,
         ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
-        const interrupted = summary.interrupted || evaluated?.interrupted === true;
+        const interrupted = summary.interrupted || evaluated.interrupted;
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',
           summary: {
             examined: summary.examined,
             ...summary.outcomes,
-            ...(evaluated === undefined
-              ? {}
-              : { evaluation_examined: evaluated.examined, ...evaluated.outcomes }),
+            evaluation_examined: evaluated.examined,
+            ...evaluated.outcomes,
           },
         });
       } catch (error) {
