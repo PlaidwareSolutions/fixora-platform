@@ -91,6 +91,16 @@ Both only widen: longer lists and one nullable column. They come after 0155 (#82
 - **Work that was completed.** Before a release is recorded, and again just before it is sent, Commerce asks Service Execution whether the work order was completed. A homeowner can cancel after the work is done and before that news arrives. Completed, unknown or a failed read: no release, and one item for a person.
 - **A charge that was held back** because the job had ended leaves the payment in `CAPTURE_PENDING` with the hold still on the card, so a search for `AUTHORIZED` payments misses it. Step 3 must find it too, and release only when no charge was sent or the recorded one was not applied. A raise held back the same way leaves the payment `AUTHORIZED`; its closed request must not block the release.
 
+### Notes for step 3, not built yet
+
+- The rule on who has the job is `assignmentStandingOf`: release only on `TAKEN_BACK`. The Fulfillment port of G-COM-002-22 also answers it; use the same completed-work read as G-COM-002-22. Test the order: complete, cancel, deliver the news late.
+- Adopted: when a job is taken back from a company, or the homeowner cancels the request, Fixora frees that hold by itself through the regular check, with no new Fulfillment event. Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; looked at again before live keys. Record it as a dated amendment of ADR-0023.
+- Nothing is released when a charge was sent, is unclear or succeeded, or while a raise is open or unclear. An unknown end reason releases nothing and tells a person. No cancellation fee is assumed.
+- Homeowner cancellation is the third trigger: show it with the real command.
+- Just before the send, under the payment row's lock, ask again whether the job is still taken back or cancelled and whether a charge exists. Test a job given back to the same company within five minutes.
+- The regular check is bounded, oldest first, and rows that keep failing cannot starve it. A check that fails for good reaches a person.
+- The homeowner and staff screens accept `VOID_PENDING` and `VOIDED` in the same pull request, and the contract says how an older reader treats a new value.
+
 ### What must be live first
 
 | Order | What | Why |
