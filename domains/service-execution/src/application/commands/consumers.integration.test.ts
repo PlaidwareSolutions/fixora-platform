@@ -332,13 +332,25 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
         const consumer = byName(TECHNICIAN_ASSIGNED_CONSUMER);
         const eventA = assigned(a);
         const eventB = assigned(b);
-        // both read Fulfillment before either inserts: both pass the pure check, one loses on the index
-        world.beforeFulfillmentRead = barrier(2);
-        const results = await Promise.allSettled([
-          deliver(consumer, eventA),
-          deliver(consumer, eventB),
-        ]);
-        world.beforeFulfillmentRead = undefined;
+        // both reach the insert before either sends it: both passed the pure check, one loses on the
+        // index. Held at the read of Fulfillment instead, a slow racer could still find the other's
+        // committed work order and be acknowledged as skipped, which is right but is not this case
+        const bothAtInsert = barrier(2);
+        const racer: EventConsumer = {
+          ...consumer,
+          handle: (tx, event) =>
+            consumer.handle(
+              {
+                ...tx,
+                query: (async (sql: string, params?: readonly unknown[]) => {
+                  if (sql.includes('INSERT INTO service.work_orders ')) await bothAtInsert();
+                  return tx.query(sql, params as never);
+                }) as never,
+              },
+              event,
+            ),
+        };
+        const results = await Promise.allSettled([deliver(racer, eventA), deliver(racer, eventB)]);
         const won = results.filter((r) => r.status === 'fulfilled');
         const lost = results.filter((r) => r.status === 'rejected');
         expect(
