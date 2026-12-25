@@ -174,7 +174,11 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
       }),
     );
     const storage = createPrivacyExportStorage(createMemoryObjectBytesStore());
-    const consumer = world().worker.privacyExportConsumer({ storage, storageTimeoutMs: 5_000 });
+    const consumer = world().worker.privacyExportConsumer({
+      storage,
+      storageTimeoutMs: 5_000,
+      exportState: () => Promise.resolve('open'),
+    });
     const exportId = newId();
     const event = envelope(CONSUMED_EVENT_TYPES.PRIVACY_EXPORT_REQUESTED, {
       export_id: exportId,
