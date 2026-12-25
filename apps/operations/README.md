@@ -21,6 +21,9 @@ and workbench (`/ops/credentials`, `/ops/credentials/{technicianId}`). Record:
 `/ops/claims/{claimId}`); Part 2 the complaints and incidents of a work order and their screens
 (`/ops/complaints`, `/ops/complaints/{complaintId}`, `/ops/incidents`, `/ops/incidents/{incidentId}`).
 Record: `docs/implementation/FIX-OPSW-009-plan.md`.
+**FIX-OPSW-008** adds the payment exceptions and the payment and payout workbenches (`/ops/payments`,
+`/ops/payments/{paymentId}`, `/ops/payments/payouts/{payoutId}`). Record:
+`docs/implementation/FIX-OPSW-008-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
@@ -247,6 +250,43 @@ Trust & Risk operations are called, only from `src/lib/complaints/complaint-api.
 mount on `risk.complaint.read` and `risk.incident.read`; the case workspace links a `COMPLAINT` case to
 its workbench. Rule R-1 applies: on stubs only.
 
+## The payment and payout workbenches (FIX-OPSW-008)
+
+`/ops/payments` lists Commerce's open reconciliation items (`listReconciliationItems`: at most 50, oldest
+first; the screen says when more exist) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
+says so without it), and opens a payment or a payout by identifier. `/ops/payments/{paymentId}` reads one
+payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to the provider, items and
+payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
+pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
+
+Staff act straight from the payment (owner decision 2026-12-24). Eight Commerce staff commands are called,
+only from `src/lib/payments/payment-api.ts`; none names a state. What is offered is
+`src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
+`offer.test.ts`: charge, refund, ask the provider, confirm its answer, close an item; check, send and
+retry a payout. Every action states its amount and effect before "Confirm". Every one but the payout
+check (whose contract takes none) needs a reason, and the server requires two factors and a sign-in from
+the last 15 minutes. On `AUTH_RECENT_SIGN_IN_REQUIRED` the gate shows the sign-in form in place, then the
+same request is sent with the same key.
+
+- An answer that is not known yet is never shown as success: a 202 reads "Asked. The outcome is not known
+  yet", a payout in `RELEASED` "has not reported it paid", and Confirm is offered only for an answer
+  the server shows (`provider_answer`, `provider_read`), which the statement repeats.
+- Amounts are read, typed and formatted only in `src/lib/payments/money.ts`, on `@fixora/money`; no total
+  or balance is computed.
+- Every refusal has its own text (`src/lib/payments/refusals.ts`), held to Commerce's codes. A person who
+  closed a dispute item of a payout sees the button and the server's `SECOND_PERSON_NEEDED` refusal in
+  words: the screen does not work out that rule.
+- **The one thing kept in the browser** (`src/lib/payments/release-keys.ts`): the request key of a payout
+  release with no final answer, with its version and reason, in this tab's `sessionStorage`
+  (`fixora.ops.pending-releases`), bound to the person. The server recognises the request only by that key,
+  so "Ask again" works after a reload and never makes a second release. It is removed when the request is
+  answered for good, and at sign-out or a person change; it is never in a URL, a log or a report. Without
+  it a pending release waits for a person and has no button.
+
+Reports: `queue_opened`, `case_opened`, `payment_load_failed`, `payment_action_submitted`,
+`payment_action` and `payment_exception_resolved` (only when an item is closed or an answer applied), with
+closed names only. Rule R-1 applies: on stubs only, test money only.
+
 ## Configuration
 
 Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
@@ -335,8 +375,9 @@ no data and no text about a person; protected data is read through the API, whic
 
 The application's server keeps the provider session (ADR-0013 option C, FIX-SEC-005; see "The
 backend-for-frontend" above); the browser holds only the HttpOnly cookie. Fixora code writes nothing to
-`localStorage`, `sessionStorage` (the development fixture keeps its test token there), a script-readable
-cookie, a URL, a log or a report (`src/lib/source-scan.test.ts`, `@fixora/staff-shell` `reporting.ts`). Staff sessions
+`localStorage`, a script-readable cookie, a URL, a log or a report, and nothing to `sessionStorage` but the
+request key of a payout release with no final answer (FIX-OPSW-008, above; the development fixture also
+keeps its test token there) (`src/lib/source-scan.test.ts`, `@fixora/staff-shell` `reporting.ts`). Staff sessions
 are started at 8 hours (OD-HO-001-04 item 7) and the server refuses an older one (FIX-SEC-004 Part 1,
 OD-OPSW-001-04 option (a)). Only the email-code method is offered, with the authenticator app as the
 second factor, and the email send is login-only. The test provider is refused outside
@@ -349,7 +390,7 @@ Everything below is owned by later requirements and must not be added ahead of t
 - Every other queue, the case workspace, search and the other journeys of the specification (later
   requirements); the AI review queue and workbench are FIX-OPSW-005, the credential review queue and
   workbench FIX-OPSW-007, the dispatch exception list and workbench FIX-OPSW-006, the claims list and
-  workbench FIX-OPSW-009.
+  workbench FIX-OPSW-009, the payment and payout workbenches FIX-OPSW-008.
 - A step-up screen of its own for power actions (FIX-OPSW-007's block clear and FIX-OPSW-006's
   takeover use the shared notice and the gate's sign-in form) and a recovery-code screen for a lost
   authenticator (the runbook's support path stands in).

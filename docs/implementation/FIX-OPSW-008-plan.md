@@ -75,6 +75,17 @@ To settle when it is built: a repeated request must equal the first one, reason 
 
 Two more hand breaks: a new key made for a pending release; "Ask again" offered without the kept key.
 
+## 4b. As built, 2026-12-24
+
+Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the completing pull request, still waits for FIX-COM-002, 004 and 005.
+
+- **What is kept beside the key (D-15).** One `sessionStorage` entry, `fixora.ops.pending-releases`: the person, and per payout the kind (release or retry), key, version and reason. The server compares the whole request, so all of these are needed to repeat it.
+- **When it is written and removed.** Written before the request is sent, so an answer lost on the way can still be asked for. Removed when the server refuses for good, when a read shows the payout has moved on, at sign-out, on a person change, and when a reload finds nobody signed in. A refusal about the sign-in, a timeout or an unknown outcome keeps it.
+- **While it may be unanswered, only "Ask again" is offered.** No new release form is shown, also when the payout still reads `HOLD` or `FAILED` at the version the person asked at.
+- **Items are closed on the payment's page.** The payout's page lists them read-only.
+- **An item kind this screen does not know** is treated as a possible dispute: the stricter text is shown before it is closed.
+- **Not here yet:** the shared field and the focus movement into and out of the confirmation, which come with FIX-OPSW-015 (#754, D-14), and its rows for the three pages.
+
 ## 5. Acceptance criteria to tests
 
 | Criterion | Tests |
@@ -83,7 +94,7 @@ Two more hand breaks: a new key made for a pending release; "Ask again" offered 
 | Money actions follow OD-W6-08; refusals shown; no second-person rule assumed | `payments.spec.ts` (nothing sent before Confirm; the stale sign-in asked for once and the same key resent; a reason required; `SECOND_PERSON_NEEDED` shown with the button still offered); `refusals.test.ts` (every code and detail Commerce declares has its own text) |
 | Unknown is never success | component and browser tests: 202, `RECONCILIATION`, `RELEASED`, a timeout; no success word is on the page |
 | Offline, conflicts | off while offline, read again on return, typed text kept; a version conflict reads again and sends nothing |
-| Accessibility, keyboard, focus, console, privacy | axe WCAG 2.2 AA on each screen state; every control reached by Tab with a visible focus; focus into and out of the confirmation; no console error; no amount, identifier or reason in a report, storage or a URL beyond the record's own path |
+| Accessibility, keyboard, focus, console, privacy | axe WCAG 2.2 AA on each screen state; every control reached by Tab with a visible focus; focus into and out of the confirmation (with #754, section 4b); no console error; no amount, identifier or reason in a report or a URL beyond the record's own path, and nothing in storage but the entry of D-15 |
 
 Hand breaks, each to be caught by a named test: an offer added to a wrong state; the version sent plus one; a 202 worded as success; Confirm offered with no known answer; a refusal code unmapped; actions left on while offline; the reason not required; a forwarded operation dropped; an amount formatted through a binary number.
 

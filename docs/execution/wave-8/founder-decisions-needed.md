@@ -1018,18 +1018,21 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **Gap.** An item is readable only on its own payment, and `RECONCILIATION_EXCEPTION_CREATED` opens no Operations case. An unknown outcome or a dispute is therefore on no list.
 - **What would close it.** A Commerce staff read of the items by status, oldest first, naming the payment and the payout. No migration.
 - **Placeholder.** The screen lists the payment cases only and says that open items are not listed. The requirement is not complete without the list.
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
 
 ### G-OPSW-008-2 No staff read answers a payment's payouts (lead; Commerce; plan S-2; links G-OPSW-009-2)
 
 - **Gap.** A payout is reached only from a failed payout's case or by its identifier, so one waiting to be evaluated or released cannot be found.
 - **What would close it.** The payouts on the staff payment view (identifier, state, version, amount, time).
 - **Placeholder.** "Open by identifier".
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
 
 ### G-OPSW-008-3 The provider's recorded answer is not shown before a person confirms it (lead; Commerce; plan S-3; links G-COM-004-5)
 
 - **Gap.** After a `READ`, no field says whether the provider's answer was success, a decline or still unknown, except for a payout the provider never reported on. A person would confirm an answer they cannot see.
 - **What would close it.** The recorded answer on each provider call of the staff payment and payout views.
 - **Placeholder (fails closed).** Confirm is not offered for those calls.
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
 
 ### G-OPSW-008-4 A money action on the workbench is not a manual action of a case (lead; plan D-3; links G-OPSW-006-5, OD-W8-17)
 

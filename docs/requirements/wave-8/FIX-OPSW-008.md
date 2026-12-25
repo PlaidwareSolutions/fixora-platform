@@ -1,6 +1,6 @@
 # FIX-OPSW-008 - Payment/payout exception workbench
 
-**Status:** IN PROGRESS (planned, `docs/implementation/FIX-OPSW-008-plan.md`; waits for FIX-COM-002, 004 and 005 before it can be DONE)
+**Status:** IN PROGRESS (screens and actions built on stubs, `docs/implementation/FIX-OPSW-008-plan.md` section 4b; waits for FIX-COM-002, 004 and 005 before it can be DONE)
 **Wave:** 8 - Operations Hardening
 **Sequence:** 26 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-COM-002, 004, 005 (Wave 6). Required before real money (Wave 11), not before the Wave 8 exit (W8-C11).
 **Priority:** P1
