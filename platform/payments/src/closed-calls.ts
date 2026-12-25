@@ -33,15 +33,16 @@ export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
 
 export type ClosedCallReadOutcome =
   /** No refund call is recorded under this id: nothing was read. */
-  | { readonly kind: 'NOT_RECORDED' }
-  | {
-      readonly kind: 'READ';
-      /** The kept read's own id. */
-      readonly readId: string;
-      readonly finding: ClosedCallFinding;
-      /** The stable code of a read the provider did not answer; `null` when it answered. */
-      readonly failureCode: string | null;
-    };
+  { readonly kind: 'NOT_RECORDED' } | KeptClosedCallRead;
+
+export interface KeptClosedCallRead {
+  readonly kind: 'READ';
+  /** The kept read's own id. */
+  readonly readId: string;
+  readonly finding: ClosedCallFinding;
+  /** The stable code of a read the provider did not answer; `null` when it answered. */
+  readonly failureCode: string | null;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -83,6 +84,9 @@ function shownResult(answer: StatusAnswer, recorded: string | null, asked: Money
  * `scope`, both recorded by the owning domain, from the time the call was made. Sends nothing that
  * moves money. Outside any transaction (PC-4). A failed or unclear read, and every answer that does not
  * count, is kept as `NOTHING`, so it replaces an earlier finding.
+ *
+ * `whenKept` is the owning domain's step in the transaction that keeps the read, for example the alert
+ * that tells a person about it: both are saved, or neither.
  */
 export async function readClosedCall(
   database: Database,
@@ -90,6 +94,7 @@ export async function readClosedCall(
   operationId: string,
   context: ProviderCallContext,
   scope: StatusReadScope = {},
+  whenKept: (tx: Transaction, read: KeptClosedCallRead) => Promise<void> = () => Promise.resolve(),
 ): Promise<ClosedCallReadOutcome> {
   const where = 'readClosedCall';
   assertDatabase(database, where);
@@ -129,18 +134,20 @@ export async function readClosedCall(
   }
   const shown = shownResult(answer, row.provider_reference, asked);
   const finding = shown?.finding ?? 'NOTHING';
-  const kept = await database.transaction((tx) =>
-    tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
+  return database.transaction(async (tx) => {
+    const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
       operationId,
       finding,
       shown?.reference ?? null,
       shown?.occurredAt ?? null,
       startedAt,
-    ]),
-  );
-  const readId = kept.rows[0]?.read_id;
-  if (readId === undefined) throw new Error(`${where}: the read was not kept`);
-  return Object.freeze({ kind: 'READ', readId, finding, failureCode });
+    ]);
+    const readId = kept.rows[0]?.read_id;
+    if (readId === undefined) throw new Error(`${where}: the read was not kept`);
+    const read = Object.freeze({ kind: 'READ' as const, readId, finding, failureCode });
+    await whenKept(tx, read);
+    return read;
+  });
 }
 
 export interface ClosedCallRead {

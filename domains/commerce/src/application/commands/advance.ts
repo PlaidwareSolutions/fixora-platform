@@ -8,6 +8,7 @@ import {
   type PaymentCallRequest,
   type PaymentCallResult,
   type PaymentProviderFact,
+  type KeptClosedCallRead,
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
@@ -1366,7 +1367,8 @@ function reportUnsettledRead(runtime: CommerceRuntime, errorCode: string): void 
  * second amendment of 2026-12-24): the provider's record of exactly that refund, read outside any
  * transaction and kept beside the call record, and audited with who asked and what it said. Nothing
  * moves: a refund shown paid waits for `CONFIRM`, with an open item that says so, or one opened here.
- * `undefined` when the refund is not one that may be asked about.
+ * The read, its audit row and the item are saved together, so a refund is never known as paid while
+ * nothing tells a person. `undefined` when the refund is not one that may be asked about.
  */
 async function askAboutClosedRefund(
   runtime: CommerceRuntime,
@@ -1383,6 +1385,7 @@ async function askAboutClosedRefund(
     return { scope: await statusReadScopeOf(runtime, tx, operationId) };
   });
   if (asked === undefined) return undefined;
+  let outcome: AdvanceOutcome | undefined;
   const read = await readClosedCall(
     database,
     providers,
@@ -1392,46 +1395,61 @@ async function askAboutClosedRefund(
       cancellation: NEVER_CANCELLED,
     },
     asked.scope,
+    async (tx, kept) => {
+      outcome = await onReadKept(runtime, tx, operationId, actor, kept);
+    },
   );
-  if (read.kind === 'NOT_RECORDED') return undefined;
-  if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
-  return database.transaction(async (tx) => {
-    const intent = await runtime.intents.lockIntent(tx, operationId);
-    if (intent === undefined) throw new Error('advance: the intent vanished');
-    await runtime.audit(tx, {
-      // the person who asked (the composition passes them as the actor of a READ)
-      actor: { type: actor.type, id: actor.id },
-      action: 'payment.reconcile.read-result',
-      resource: { type: 'payment', id: intent.paymentId },
-      after: {
-        operation_id: operationId,
-        refund_id: intent.refundId,
-        provider_read: read.finding,
-        provider_read_id: read.readId,
-      },
-    });
-    if (read.finding !== 'SUCCEEDED') return resolutionOf(runtime, tx, operationId);
-    // confirmed by a colleague while the provider was read: nothing is left to confirm
-    if ((await closedRefundStanding(runtime, tx, intent)) !== 'ASK') {
-      return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
-    }
-    await runtime.payments.lockPayment(tx, intent.paymentId);
-    // a refund that another one replaced counts again, as after a report that it was paid
-    await countFailedRefundAgain(runtime, tx, intent);
-    // an item that only says "declined" does not tell anyone that the provider shows it paid
-    const open = (await itemsAboutRequest(runtime, tx, intent)).find(
-      (i) => i.status === 'OPEN' && AWAITS_PERSON.has(i.kind),
-    );
-    return Object.freeze({
-      kind: 'RECONCILIATION' as const,
-      reconciliationKind: 'CONFIRMATION_REQUIRED' as const,
-      reconciliationItemId:
-        open?.id ??
-        (await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
-          actor,
-        })),
-      resolved: true,
-    });
+  if (read.kind === 'READ' && read.failureCode !== null) {
+    reportUnsettledRead(runtime, read.failureCode);
+  }
+  return outcome;
+}
+
+/** What a kept read of a closed refund means here, in the transaction that keeps it. */
+async function onReadKept(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  actor: CommerceEventActor,
+  read: KeptClosedCallRead,
+): Promise<AdvanceOutcome> {
+  // the call's record is held by the row just written, then the request, then the payment: the order
+  // of a claim and of a report
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent === undefined) throw new Error('advance: the intent vanished');
+  await runtime.audit(tx, {
+    // the person who asked (the composition passes them as the actor of a READ)
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.reconcile.read-result',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: operationId,
+      refund_id: intent.refundId,
+      provider_read: read.finding,
+      provider_read_id: read.readId,
+    },
+  });
+  if (read.finding !== 'SUCCEEDED') return resolutionOf(runtime, tx, operationId);
+  // confirmed by a colleague while the provider was read: nothing is left to confirm
+  if ((await closedRefundStanding(runtime, tx, intent)) !== 'ASK') {
+    return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
+  }
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  // a refund that another one replaced counts again, as after a report that it was paid
+  await countFailedRefundAgain(runtime, tx, intent);
+  // an item that only says "declined" does not tell anyone that the provider shows it paid
+  const open = (await itemsAboutRequest(runtime, tx, intent)).find(
+    (i) => i.status === 'OPEN' && AWAITS_PERSON.has(i.kind),
+  );
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: 'CONFIRMATION_REQUIRED' as const,
+    reconciliationItemId:
+      open?.id ??
+      (await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+        actor,
+      })),
+    resolved: true,
   });
 }
 

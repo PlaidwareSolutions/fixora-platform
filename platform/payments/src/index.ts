@@ -126,7 +126,12 @@ export type {
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
 export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
-export type { ClosedCallFinding, ClosedCallRead, ClosedCallReadOutcome } from './closed-calls.js';
+export type {
+  ClosedCallFinding,
+  ClosedCallRead,
+  ClosedCallReadOutcome,
+  KeptClosedCallRead,
+} from './closed-calls.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
