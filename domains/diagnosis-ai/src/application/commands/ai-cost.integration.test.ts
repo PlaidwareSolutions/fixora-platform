@@ -318,6 +318,19 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
       cost_micro_usd: 0,
       label_reading_cost_micro_usd: 0,
     });
+    // sent at exactly midnight, one answered and one not: both belong to the month that begins
+    const midnight = new Date('2031-11-01T00:00:00.000Z');
+    const [first, second] = [newId(), newId()];
+    await start(first, midnight);
+    await start(second, midnight);
+    await answer(first, { costMicroUsd: 5, recordedAt: new Date('2031-11-01T00:00:02.000Z') });
+    expect(await month('2031-10')).toMatchObject({ calls: 0, unanswered_calls: 0 });
+    expect(await month('2031-11')).toMatchObject({
+      calls: 1,
+      unanswered_calls: 1,
+      cost_micro_usd: 905,
+      label_reading_cost_micro_usd: 905,
+    });
     // a label read always has a price, and its row is as fixed as the cost row
     expect(
       constraintOf(await rejection(answer(stopped, { costMicroUsd: null, recordedAt: now }))),
