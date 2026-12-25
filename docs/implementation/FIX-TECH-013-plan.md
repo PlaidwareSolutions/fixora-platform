@@ -86,7 +86,7 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 
 ### 5.2 Deltas from the plan
 
-- An unknown payout status is not exercised in the browser: the contract check refuses a status outside the published enum, so its fallback words and code are held by the component tests only.
+- An unknown payout status is not exercised in the browser: the contract check refuses a status outside the published enum, so its fallback words and code are held by the component tests only. **Amended 2026-12-24:** it is now, by a test that serves the status on purpose (section 6).
 - The E2E composition change above (not foreseen in section 3; needed for the unmocked journey).
 
 ### 5.3 Checks
@@ -116,3 +116,57 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 | `earningsDisplay` returns current when offline or after a failed re-read | `lib/earnings.test.ts`: 2 tests (D-11) |
 | A "Request payout" button added to the panel | `source-scan.test.ts`: "no payout action and nothing kept on the device" |
 
+## 6. Ready to complete (2026-12-24)
+
+**Status:** still IN PROGRESS. FIX-COM-002, FIX-COM-004 and FIX-COM-005 are not DONE, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+
+**Added here.** Tests only: the payout of a disputed, failed and resent job, followed over HTTP on both reads, and the browser test of a status the app does not know. The app needed no change.
+
+### 6.1 Evidence, box by box
+
+| Box of the requirement | Code | Tests |
+| --- | --- | --- |
+| 1. Server-confirmed status of the technician's own completed jobs | Commerce `queries/earnings.ts`; Service Execution `queries/completed-work.ts`; the adapter in `apps/api/src/composition/commerce.ts`; `apps/technician` `lib/earnings.ts`, `components/earnings.tsx` | `earnings.integration.test.ts` (every state), `completed-work.integration.test.ts`, `technician-earnings.integration.test.ts`, `payout-reads.integration.test.ts` (payouts the system created); browser `tech-013-earnings.spec.ts` (unmocked) and `tech-013-earnings-states.spec.ts` |
+| 2. Amounts hidden | No amount is selected, answered or in the published schema (D-2) | `earnings.integration.test.ts` D-2, `api.contract.test.ts`, `payout-reads.integration.test.ts`, `earnings.test.tsx` |
+| 3. Another technician's or company's job never reachable | The payee filter in `PAYOUT_STATUSES_SQL`; the adapter's company and `ACTIVE` filters; `technician.self.earnings.read` | `technician-earnings.integration.test.ts`, `earnings.integration.test.ts`, `authorization-matrix`, `payout-reads.integration.test.ts` |
+
+### 6.2 Against the dispute changes of 2026-12-24 (#740, #744)
+
+Neither adds a payout state. The new second test of `payout-reads.integration.test.ts` drives one payout and asks both reads after each step:
+
+1. The payment is disputed and then won: `HOLD`. A release is refused.
+2. One person closes the dispute's items: `HOLD`. That same person is refused the release.
+3. A second person releases it: `RELEASE_PENDING`. The provider reports a failure: `FAILED`.
+4. The first person is refused the retry; the second sends it again: `RELEASE_PENDING`, `RELEASED`, `PAID`.
+
+It answers "Not shown: `FAILED` on a created payout" of section 5. The provider is still scripted.
+
+### 6.3 Results
+
+All on current `main`, after the merge of the dispute changes.
+
+| Check | Result |
+| --- | --- |
+| `apps/api`: `payout-reads`, `technician-earnings`, `contractor-payouts`, `commerce-matrix`, `authorization-matrix`; contract | 43 of 43; 8 of 8 |
+| Commerce query integration tests; Service Execution `completed-work` | 12 of 12; 5 of 5 |
+| Technician unit tests | 1744 passed, 1 todo |
+| Browser, own database and ports: `tech-013` | 10 of 10 |
+
+### 6.4 Broken by hand (each restored after)
+
+| Broken | Caught by |
+| --- | --- |
+| The payee filter of the technician's read | Commerce `earnings.integration.test.ts` only |
+| The adapter's company filter; its `ACTIVE` filter | `technician-earnings.integration.test.ts`, 2 tests; 1 test |
+| Completions of any technician answered | 3 `apps/api` and 2 Service Execution tests |
+| An amount in the answer | `earnings.integration.test.ts` D-2 |
+| Disputed payments, or `FAILED` payouts, left out of the reads | the new test only |
+| A "Request payout" button | `source-scan.test.ts` |
+
+### 6.5 Not proved, or for someone else
+
+- **Dependencies:** FIX-COM-002, FIX-COM-004 and FIX-COM-005 DONE.
+- **Staging and real Stripe:** no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so no real payout has been read.
+- **Owner:** an amount for a technician needs a decision that makes a technician a payee (OD-W6-20).
+- **Words that may promise too much (not changed; the read gives no reason, so the screen cannot tell the cases apart):** a payout withheld at the last check stays `RELEASE_PENDING` and reads "Being sent to your company" (G-COM-005-9); a payout refused for good after a lost dispute still reads "Not ready for payout yet" or "Waiting for Fixora to release it"; a payment disputed before its payout exists reads "No payout recorded yet".
+- `origin/req/FIX-TECH-013-created-payout` is fully merged (#742); nothing is left on it.
