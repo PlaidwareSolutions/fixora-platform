@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { SecretValue } from '@fixora/platform-config';
-import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  type Database,
+  REQUEST_POOL_SETTINGS,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -292,6 +297,53 @@ describe('fixora-api bootstrap against the real database', () => {
       expect(await workOrderClaims?.openClaimState(claimed)).toBe('OPEN');
       expect(await workOrderClaims?.openClaimState(unclaimed)).toBe('NONE');
     } finally {
+      controller.abort();
+      await run;
+    }
+  });
+
+  test('FIX-COM-002: the API reads the approved price on the decision pool: it answers while every connection of the request pool is held', async () => {
+    composedWith.commerce.length = 0;
+    const controller = new AbortController();
+    let listening: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      listening = resolve;
+    });
+    const run = startApi({
+      source: source('approved-price-1'),
+      signal: controller.signal,
+      sink,
+      onListening: () => {
+        listening();
+      },
+    });
+    let release: () => void = () => undefined;
+    let holders: Promise<void>[] = [];
+    try {
+      await Promise.race([ready, run]);
+      const { approvedScope, database } = composedWith.commerce[0] as CommerceDeps;
+      if (approvedScope === undefined) throw new Error('no approved-price read composed');
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let taken = 0;
+      holders = Array.from({ length: REQUEST_POOL_SETTINGS.max }, () =>
+        database.transaction(async () => {
+          taken += 1;
+          await held;
+        }),
+      );
+      await expect.poll(() => taken).toBe(REQUEST_POOL_SETTINGS.max);
+      const waited = new Promise((resolve) =>
+        setTimeout(resolve, 3_000, 'waited for a connection'),
+      );
+      // no such work order: the read ran and found none
+      expect(
+        await Promise.race([approvedScope.approvedScope(randomUUID()), waited]),
+      ).toBeUndefined();
+    } finally {
+      release();
+      await Promise.all(holders);
       controller.abort();
       await run;
     }
