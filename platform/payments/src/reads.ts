@@ -32,6 +32,7 @@ import {
 } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { type CallRow, amountsOf, needsConfirmationFor } from './record.js';
+import { namesTheAskedHold } from './request-fingerprint.js';
 import { JOIN_BY_REFERENCE_SQL, READ_CALL_SQL } from './sql.js';
 
 /**
@@ -202,7 +203,7 @@ export interface JoinedAsk {
  * Fixora asked for, the one provider-call record of that object's creating operation, found by the
  * operation id the provider echoed, or else (except for a raise, a release or a capture) by the provider
  * reference the record holds. A record of another provider or operation, a record holding another
- * reference, none, or more than one is `HELD`. A dispute has no ask. A plain read on the caller's
+ * reference, a release of another hold than the one named, none, or more than one is `HELD`. A dispute has no ask. A plain read on the caller's
  * transaction: it locks and writes nothing.
  */
 export async function joinAsk(
@@ -235,7 +236,10 @@ export async function joinAsk(
   }
   if (row === null) return { ask: { kind: 'HELD' }, row: null };
   const asked = (await amountsOf(tx, row.operation_id)).asked;
-  if (asked === null) return { ask: { kind: 'HELD' }, row: null };
+  // a release names its hold: news of another hold is not about this call, whatever key it carries
+  if (asked === null || !namesTheAskedHold(row, asked, providerReference)) {
+    return { ask: { kind: 'HELD' }, row: null };
+  }
   return {
     ask: { kind: 'RECORDED', operationId: row.operation_id, amount: asked, joinedBy },
     row,

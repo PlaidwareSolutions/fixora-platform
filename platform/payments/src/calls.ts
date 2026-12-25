@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
-
-import { type Money, isMoney, toWire } from '@fixora/money';
+import { type Money, isMoney } from '@fixora/money';
 import {
   type ProviderCallContext,
   type ProviderFailureCode,
@@ -31,7 +29,6 @@ import {
   MONEY_OPERATION_SUBJECT,
   type MoneyCallAnswer,
   type MutatingAnswers,
-  type MutatingInputs,
   type MutatingOperation,
   type ReleaseAuthorizationAnswer,
   type StatusReadScope,
@@ -52,6 +49,11 @@ import {
   sameMoney,
 } from './record.js';
 import {
+  type PaymentCallRequest,
+  namesTheAskedHold,
+  paymentCallFingerprint,
+} from './request-fingerprint.js';
+import {
   COMPLETE_CALL_SQL,
   CONFIRM_OWN_ANSWER_SQL,
   INSERT_CLAIM_SQL,
@@ -64,6 +66,7 @@ import {
 } from './sql.js';
 
 export type { PaymentCallResult, PaymentCallState } from './record.js';
+export { type PaymentCallRequest, paymentCallFingerprint } from './request-fingerprint.js';
 
 /**
  * The provider-call protocol of ADR-0019 (Accepted 2026-11-25; OD-W6-24), FIX-COM-006 plan D-5, made structural
@@ -90,10 +93,6 @@ export type { PaymentCallResult, PaymentCallState } from './record.js';
 export const PAYMENT_CALL_LEASE_SECONDS = 120;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-export type PaymentCallRequest = {
-  [O in MutatingOperation]: { readonly operation: O; readonly input: MutatingInputs[O] };
-}[MutatingOperation];
 
 /** A claimed call, ready to dispatch. Only `claimPaymentCall` creates one. */
 export interface PaymentCallClaim {
@@ -208,30 +207,6 @@ export function assertDatabase(database: unknown, where: string): asserts databa
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError(`${where}: database must be a Database`);
   }
-}
-
-/**
- * Canonical JSON of a request: keys sorted, properties whose value is `undefined` left out (as JSON
- * leaves them out; review minor), `Money` as its wire object, `Date` as ISO text.
- */
-function canonical(value: unknown): string {
-  if (isMoney(value)) return canonical(toWire(value));
-  if (value instanceof Date) return JSON.stringify(value.toISOString());
-  if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
-  if (isRecord(value)) {
-    const keys = Object.keys(value)
-      .filter((key) => value[key] !== undefined)
-      .sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-/** The SHA-256 of the canonical request: what a repeated claim must match (PC-3). */
-export function paymentCallFingerprint(provider: string, call: PaymentCallRequest): string {
-  return createHash('sha256')
-    .update(canonical({ provider, operation: call.operation, input: call.input }))
-    .digest('hex');
 }
 
 function askedAmount(call: PaymentCallRequest): Money | null {
@@ -450,7 +425,16 @@ export async function dispatchPaymentCall(
     return mintDispatched({ claim, kind: 'FAILURE', code });
   }
   try {
-    return mintDispatched({ claim, kind: 'ANSWER', answer: readAnswer(claim.operation, raw) });
+    const answer = readAnswer(claim.operation, raw);
+    // an answer about another hold is no answer about this one (`namesTheAskedHold`)
+    if (
+      claim.call.operation === 'releaseAuthorization' &&
+      (answer as ReleaseAuthorizationAnswer).providerReference !==
+        claim.call.input.authorizationReference
+    ) {
+      return mintDispatched({ claim, kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
+    }
+    return mintDispatched({ claim, kind: 'ANSWER', answer });
   } catch {
     return mintDispatched({ claim, kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
   }
@@ -721,7 +705,8 @@ const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
  * provider reference the record already holds, or else by the operation id. Only a read that finds
  * the operation's own subject `SUCCEEDED` with exactly the asked amount, or `DECLINED`, settles the
  * record (in a transaction of its own, by compare-and-set); absence, `PENDING`, another subject,
- * another reference or another amount leave it unknown for a person (OD-W6-25). A read-resolved fact
+ * another reference, another hold than the one a release asked to end, or another amount leave it
+ * unknown for a person (OD-W6-25). A read-resolved fact
  * carries origin `PROVIDER_READ`, which the owning domain applies only after a person confirms it
  * (ADR-0019 PC-5a option B).
  *
@@ -781,6 +766,7 @@ export async function resolvePaymentCall(
       answer.status === 'PENDING' ||
       !isProviderReference(answer.providerReference) ||
       (row.provider_reference !== null && row.provider_reference !== answer.providerReference) ||
+      !namesTheAskedHold(row, asked, answer.providerReference) ||
       (answer.status === 'SUCCEEDED' && (asked === null || !sameMoney(answer.amount, asked)))
     ) {
       return UNRESOLVED;

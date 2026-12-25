@@ -740,9 +740,12 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
 
   describe('ADR-0023: the release of a hold', () => {
     const HOLD = 'acct_1/pi_rel';
-    const release = (operationId: string = randomUUID()): PaymentCallRequest => ({
+    const release = (
+      operationId: string = randomUUID(),
+      authorizationReference = HOLD,
+    ): PaymentCallRequest => ({
       operation: 'releaseAuthorization',
-      input: { operationId, authorizationReference: HOLD, amount: USD(30_000n) },
+      input: { operationId, authorizationReference, amount: USD(30_000n) },
     });
     const ended = (extra: Record<string, unknown> = {}) =>
       succeed({
@@ -752,7 +755,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         occurredAt: PROVIDER_TIME,
         ...extra,
       });
-    const report = (operationId: string | null, providerReference = HOLD) =>
+    const report = (operationId: string | null, providerReference: string | null = HOLD) =>
       paymentWebhookData({
         subject: 'AUTHORIZATION_RELEASE',
         outcome: 'CONFIRMED',
@@ -857,7 +860,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       );
       // a hold no other test names: then exactly one record holds its reference
       const hold = 'acct_1/pi_rel_only';
-      const call = release();
+      const call = release(randomUUID(), hold);
       await run(fake, call);
       // the hold expired by itself: the same reference, no key of Fixora's
       const lapsed = await receive('evt_rel_lapsed', report(null, hold));
@@ -877,6 +880,60 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         fact: { ask: { kind: 'HELD' } },
         settled: 'NONE',
       });
+    });
+
+    test('news of another hold of the same amount settles nothing: a read, a report, the answer itself', async () => {
+      const other = 'acct_1/pi_other_hold';
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'releaseAuthorization'),
+      );
+      const call = release();
+      const { operationId } = call.input;
+      await run(fake, call);
+      const read = (providerReference: string, status: 'SUCCEEDED' | 'DECLINED') => {
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'AUTHORIZATION_RELEASE',
+            status,
+            providerReference,
+            amount: status === 'SUCCEEDED' ? USD(30_000n) : null,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        return resolvePaymentCall(db(), fake.providers, operationId, CONTEXT, {
+          accountReference: 'acct_1',
+          paymentReference: providerReference,
+        });
+      };
+      // neither "that hold ended" nor "that hold was charged" says anything about this one
+      expect(await read(other, 'SUCCEEDED')).toEqual({ kind: 'UNRESOLVED' });
+      expect(await read(other, 'DECLINED')).toEqual({ kind: 'UNRESOLVED' });
+      // this release's own key, naming the other hold or none: kept as held, so it reaches a person
+      for (const [eventId, named] of [
+        ['evt_rel_other', other],
+        ['evt_rel_no_hold', null],
+      ] as const) {
+        expect(await receive(eventId, report(operationId, named))).toMatchObject({
+          fact: { ask: { kind: 'HELD' } },
+          settled: 'NONE',
+        });
+      }
+      expect(await recorded(operationId)).toMatchObject({ status: 'UNKNOWN' });
+      // its own hold still settles it
+      expect(await read(HOLD, 'SUCCEEDED')).toMatchObject({
+        kind: 'RESOLVED',
+        result: { status: 'SUCCEEDED', providerReference: HOLD },
+      });
+
+      for (const status of ['SUCCEEDED', 'DECLINED'] as const) {
+        fake.scripts.releaseAuthorization.script(ended({ status, providerReference: other }));
+        expect(await run(fake, release())).toMatchObject({
+          status: 'UNKNOWN',
+          code: 'PROVIDER_INVALID_RESPONSE',
+        });
+      }
     });
 
     test('its webhook before its answer settles the same call; the answer then agrees', async () => {

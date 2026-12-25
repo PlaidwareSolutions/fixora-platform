@@ -30,7 +30,8 @@ entry states the account it belongs to (`accountReference`, or `null` for the pl
 the provider's browser library must be opened with. Both are references, never secrets.
 
 `releaseAuthorization` (ADR-0023) frees a whole hold and charges nothing. Its `amount` is the recorded
-hold, the ask the provider's answer is compared with; no part can be released. A succeeded result says
+hold, the ask the provider's answer is compared with; no part can be released. Only news of the
+hold the release named settles it; news of another hold never does. A succeeded result says
 in `holdAlreadyEnded` whether this call ended the hold (`false`), it had ended before or expired
 (`true`), or the provider did not say (`null`). The call record keeps it, so a replay returns it.
 

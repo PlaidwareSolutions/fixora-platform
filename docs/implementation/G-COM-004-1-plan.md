@@ -81,7 +81,15 @@ Both only widen: longer lists and one nullable column. They come after 0153 (G-C
   A report with the key of any other Fixora call is refused.
 - **A hold already charged** is answered `DECLINED`.
 - **An unclear answer** is settled only by a read of the hold or by the report with the release's key, and both need a person (PC-5a). The read needs the account and the hold's reference as its scope.
+- **Only news of the same hold counts** (review of #862). The call record keeps no hold, only the fingerprint of the request. So before an answer, a read or a report settles a release, the hold it names is compared with the one asked for. News of another hold settles nothing, even with the right amount and the right key: a report is kept and one `UNMATCHED_AUTHORIZATION` item tells a person, and a read or an answer leaves the release unclear.
 - **Nothing calls the operation yet.** Step 3 does.
+
+### Rules step 3 must hold itself (review of #862)
+
+- **One release for each payment.** The call record stops a repeat of the same operation id only. Two releases of one hold under two operation ids are both sent, and both succeed (the second as already ended). Step 3 must refuse the second before it is recorded.
+- **Contradicting answers.** `saved-answers.ts` in Commerce lists the payment calls whose own answer is compared again later. `releaseAuthorization` is not in that list, because nothing sends it yet. Step 3 adds it, with a test.
+- **Work that was completed.** Before a release is recorded, and again just before it is sent, Commerce asks Service Execution whether the work order was completed. A homeowner can cancel after the work is done and before that news arrives. Completed, unknown or a failed read: no release, and one item for a person.
+- **A charge that was held back** because the job had ended leaves the payment in `CAPTURE_PENDING` with the hold still on the card, so a search for `AUTHORIZED` payments misses it. Step 3 must find it too, and release only when no charge was sent or the recorded one was not applied. A raise held back the same way leaves the payment `AUTHORIZED`; its closed request must not block the release.
 
 ### What must be live first
 
