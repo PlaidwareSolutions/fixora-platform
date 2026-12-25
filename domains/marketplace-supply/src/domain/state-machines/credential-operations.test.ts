@@ -33,7 +33,7 @@ const decision = { decider: reviewer, technicianUserId: null, now: NOW };
 const OPERATIONS: Readonly<
   Record<CredentialOperation, (c: Credential) => CredentialOperationResult>
 > = {
-  startVerification,
+  startVerification: (c) => startVerification(c, decision),
   verifyCredential: (c) => verifyCredential(aggregate(c), decision),
   rejectCredential: (c) => rejectCredential(c, { ...decision, reasonCode: 'FIXTURE_REASON' }),
   markCredentialExpiring,
@@ -127,6 +127,7 @@ describe('the credential operations', () => {
 
   test('invariant 4: the contractor, the holder and an unknown scope cannot decide', () => {
     const c = credential('VERIFYING');
+    const submitted = credential('SUBMITTED');
     const own = { ...decision, decider: { userId: REVIEWER, contractorIds: [CONTRACTOR] } };
     const holder = { ...decision, technicianUserId: REVIEWER };
     const unknown = { ...decision, decider: { userId: REVIEWER, contractorIds: null } };
@@ -138,6 +139,8 @@ describe('the credential operations', () => {
       expect(() => verifyCredential(aggregate(c), input)).toThrow(
         expect.objectContaining({ code }),
       );
+      // G-OPSW-007-5: nor start the review
+      expect(() => startVerification(submitted, input)).toThrow(expect.objectContaining({ code }));
       expect(() => rejectCredential(c, { ...input, reasonCode: 'FIXTURE_REASON' })).toThrow(
         expect.objectContaining({ code }),
       );

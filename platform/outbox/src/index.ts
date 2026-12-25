@@ -57,6 +57,7 @@ export {
   OUTBOX_DISPATCH_JOB_TYPE,
   readOpenJobFailures,
   recordJobFailure,
+  isJobFailureOpenWith,
   resolveJobFailure,
 } from './failures.js';
 export type { JobFailureInput, JobFailureRecord } from './failures.js';

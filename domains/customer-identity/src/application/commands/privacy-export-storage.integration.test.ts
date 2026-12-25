@@ -35,7 +35,7 @@ import {
 } from './application-integration.test-support.js';
 import { createCommandRuntime } from './command-support.js';
 import { eraseUserPersonalData } from './erase-user.js';
-import { IDENTITY_STORE } from './store.js';
+import { IDENTITY_STORE, type IdentityStore } from './store.js';
 import { createCustomerIdentityWorker } from '../../contracts/application.js';
 import { connectTestDatabase } from '../../infrastructure/repositories/identity.test-support.js';
 
@@ -170,12 +170,12 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
         batchSize: 200,
       }),
     );
-  const erase = (userId: string) =>
+  const erase = (userId: string, store: IdentityStore = IDENTITY_STORE) =>
     unit(() =>
       db().transaction((tx) =>
         eraseUserPersonalData(
           createCommandRuntime({
-            store: IDENTITY_STORE,
+            store,
             logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
             telemetry: NOOP_TELEMETRY,
             outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
@@ -447,6 +447,99 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
       expect(await filesOf(id), String(at)).toEqual([]);
       expect(await readyEvents(id)).toBe(0);
     }
+  });
+
+  test('an erasure still open when the build ends: the last step waits for it, holds nothing meanwhile, and nothing becomes READY', async () => {
+    now = T0;
+    const { id, userId } = await requested();
+    const stamped = createDeferred<undefined>();
+    const commit = createDeferred<undefined>();
+    let erasing: Promise<unknown> | undefined;
+    // the real erasure, held after it stamped the person and before it closes their requests
+    const held: IdentityStore = {
+      ...IDENTITY_STORE,
+      async forgetHttpRecordsOf(...args) {
+        stamped.resolve(undefined);
+        await commit.promise;
+        return IDENTITY_STORE.forgetHttpRecordsOf(...args);
+      },
+    };
+    const store = watched(async (call, name) => {
+      if (call !== 'size' || name !== 'bundle.zip') return;
+      erasing = erase(userId, held);
+      await stamped.promise;
+    });
+    const running = runJob({ storage: store });
+    const waits = async () => {
+      const waiting = await db().transaction((tx) =>
+        tx.query('SELECT 1 FROM pg_locks WHERE NOT granted'),
+      );
+      return waiting.rows.length > 0;
+    };
+    const run = { ended: false };
+    void running.finally(() => {
+      run.ended = true;
+    });
+    await stamped.promise;
+    while (!run.ended && !(await waits())) await delay(20);
+    try {
+      expect(run.ended).toBe(false);
+      await nobodyHolds(id); // the erasure needs this row next: it can go on, so no deadlock
+    } finally {
+      commit.resolve(undefined);
+      await erasing;
+    }
+    expect(await running).toMatchObject({ summary: { ready: 0, errors: 0, failed: 1 } });
+    expect((await row(id)).state).toBe('FAILED');
+    expect(await readyEvents(id)).toBe(0);
+    expect(await filesOf(id)).toEqual([]);
+  });
+
+  test('an erasure and the last step racing freely: no deadlock, and one of the two orders each time', async () => {
+    now = T0;
+    for (let round = 0; round < 20; round += 1) {
+      const { id, userId } = await requested();
+      let erasing: Promise<unknown> | undefined;
+      const store = watched(
+        () => undefined,
+        async (call, name) => {
+          if (call !== 'size' || name !== 'bundle.zip') return;
+          erasing = erase(userId);
+          await delay(round % 5);
+        },
+      );
+      const ran = await runJob({ storage: store });
+      expect(ran, String(round)).toMatchObject({ outcome: 'succeeded', summary: { errors: 0 } });
+      await erasing;
+      const { state } = await row(id);
+      expect(['READY', 'FAILED']).toContain(state);
+      expect(await readyEvents(id), state).toBe(state === 'READY' ? 1 : 0);
+      if (state === 'FAILED') expect(await filesOf(id)).toEqual([]);
+    }
+    await cleanup();
+  });
+
+  test('a run that ends after another made it READY, the person was erased and the files were removed leaves no file', async () => {
+    now = T0;
+    const { id, userId } = await requested();
+    const reached = createDeferred<undefined>();
+    const release = createDeferred<undefined>();
+    const slow = watched(async (call, name) => {
+      if (call !== 'write' || name !== 'bundle.zip') return;
+      reached.resolve(undefined);
+      await release.promise;
+    });
+    const late = runJob({ storage: slow });
+    await reached.promise;
+    expect(await runJob()).toMatchObject({ summary: { ready: 1 } });
+    await erase(userId);
+    await cleanup();
+    expect(await filesOf(id)).toEqual([]);
+    release.resolve(undefined); // the late run stores its bundle, then finds READY and an erased person
+    await late;
+    expect((await row(id)).state).toBe('READY');
+    expect(await filesOf(id)).toEqual([]);
+    expect(await readyEvents(id)).toBe(1);
   });
 
   test('when the files of a refused run cannot be removed, the cleanup pass removes them', async () => {

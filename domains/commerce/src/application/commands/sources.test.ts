@@ -30,8 +30,9 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // (the payments package's own transaction) are held to the same rule
 // G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
+// G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|findCreatedRecord|confirmCreatedRecord)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout|findCreatedRecord|confirmCreatedRecord)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',

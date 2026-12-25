@@ -2,6 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
   DISPUTE_CLOSE_EFFECT,
@@ -54,14 +55,7 @@ interface FormProps {
 
 export function CaptureForm({ context, payment }: FormProps) {
   const reason = useReason(`${paymentScope(payment.id)}:capture`);
-  const latest = payment.authorizations.reduce<
-    StaffPaymentResponse['authorizations'][number] | undefined
-  >(
-    (last, hold) =>
-      last === undefined || hold.sequence_number > last.sequence_number ? hold : last,
-    undefined,
-  );
-  const amount = readAmount(latest?.amount);
+  const amount = readAmount(latestHold(payment)?.amount);
   if (amount === undefined) {
     return (
       <p data-testid="capture-unreadable">

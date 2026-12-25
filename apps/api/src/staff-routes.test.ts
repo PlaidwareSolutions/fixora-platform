@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 const UPDATE_PINS =
   'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
 
-import { createRouter, defineRoute } from './http/router.js';
+import { type ApiRequest, createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 import { STAFF_SESSION_RULES } from './http/staff-access.js';
 import { apiRoutes } from './routes/index.js';
@@ -285,6 +285,28 @@ describe('the staff-route declaration (AC-01)', () => {
       expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(
         HOMEOWNER_RECENT_ROUTES.includes(route.operationId),
       );
+    }
+  });
+
+  test('exactly these routes ask for a recent sign-in for some of their requests', () => {
+    // G-OPSW-007-6, G-OPSW-007-8: inviting or making a company's administrator, whoever does it
+    expect(
+      ROUTES.filter((route) => route.access?.recentAuthenticationWhen !== undefined).map(
+        (route) => route.operationId,
+      ),
+    ).toEqual(['inviteToOrganization', 'changeOrganizationMemberRoles']);
+    const rules = ROUTES.flatMap((route) => route.access?.recentAuthenticationWhen ?? []);
+    const asks = (body: unknown) => {
+      const answers = rules.map((rule) => rule({ body } as unknown as ApiRequest));
+      expect(new Set(answers).size).toBe(1);
+      return answers[0];
+    };
+    expect(asks({ role_keys: ['contractor_admin'] })).toBe(true);
+    expect(asks({ role_keys: ['technician', 'contractor_admin'] })).toBe(true);
+    expect(asks({ role_keys: ['technician'] })).toBe(false);
+    // the command refuses these, so nobody becomes one
+    for (const body of [null, [], {}, 'contractor_admin', { role_keys: 'contractor_admin' }]) {
+      expect(asks(body), JSON.stringify(body)).toBe(false);
     }
   });
 
