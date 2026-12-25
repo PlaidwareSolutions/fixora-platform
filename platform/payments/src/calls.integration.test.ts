@@ -26,7 +26,12 @@ import {
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
+import {
+  listOwnAnswers,
+  listUncomparedAnswers,
+  markAnswerCompared,
+  readUncomparedAnswer,
+} from './call-answers.js';
 import {
   type PaymentCallRequest,
   PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
@@ -1606,6 +1611,19 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         kind: 'RESULT',
         conflict: false,
       });
+    });
+
+    test('G-COM-002-19: the own answers of a call name what it answered, also one that contradicts the record, compared or not', async () => {
+      const c = await contradicted();
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual([]);
+      await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      const own = [{ state: 'SUCCEEDED', providerReference: c.reference }];
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
+      await inTx((tx) => markAnswerCompared(tx, c.operationId));
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
+      expect(await inTx((tx) => listOwnAnswers(tx, randomUUID()))).toEqual([]);
+      await expect(inTx((tx) => listOwnAnswers(tx, 'nope'))).rejects.toThrow(TypeError);
+      await expect(listOwnAnswers(db() as never, randomUUID())).rejects.toThrow(TypeError);
     });
 
     test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {

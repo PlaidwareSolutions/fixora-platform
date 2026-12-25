@@ -1,13 +1,61 @@
+import type { OpsCaseCommandResponse } from '@fixora/api-client';
+
+import { existingCaseOf } from '../dispatch/case-link';
+import { UUID } from './bodies';
+import { type CredentialDeps, type CredentialResult, keyed, submit } from './credential-api';
+
 /**
- * The seam for linking a technician review to an operations case (FIX-OPSW-007 Part 2, D-12). The
- * OpsCase routes belong to FIX-OPS-002, which is not merged, so the link is unavailable: the
- * workbench says so, offers no control and calls nothing. Part 2 replaces this module with the case
- * read and the link command, and must change `case-link.test.ts` in the same change.
+ * The link between a credential review and its Operations case (FIX-OPSW-007 Part 2, P2-7, D-12), as
+ * the dispatch case link (FIX-OPSW-006 Part 2). One command, `CreateOpsCase`, with the kind
+ * `CREDENTIAL` about the technician or the company by reference. The server keeps one working case per
+ * subject and kind (OD-W8-14 A), so its duplicate refusal names the case that exists and that case is
+ * the link. Nothing here changes the technician or the company.
  */
-export interface CaseLinkSeam {
-  readonly available: false;
-  /** The requirement that supplies the routes. */
-  readonly waitsFor: 'FIX-OPS-002';
+export const CREDENTIAL_CASE_KIND = 'CREDENTIAL';
+export type CaseSubject = 'TECHNICIAN' | 'CONTRACTOR';
+
+export const reviewCaseBody = (subject: CaseSubject, subjectId: string) =>
+  ({ case_kind: CREDENTIAL_CASE_KIND, subject_type: subject, subject_id: subjectId }) as const;
+
+export interface ReviewCaseLink {
+  readonly how: 'opened' | 'existing';
+  readonly caseId: string;
 }
 
-export const CASE_LINK: CaseLinkSeam = Object.freeze({ available: false, waitsFor: 'FIX-OPS-002' });
+export async function openReviewCase(
+  deps: CredentialDeps,
+  scope: string,
+  subject: CaseSubject,
+  subjectId: string,
+): Promise<CredentialResult<ReviewCaseLink>> {
+  const body = reviewCaseBody(subject, subjectId);
+  const key = `${scope}:open-case`;
+  let existing: string | undefined;
+  let reference = '';
+  const answer = await submit<OpsCaseCommandResponse>(
+    deps,
+    key,
+    body,
+    (intent) => {
+      reference = intent.correlationId;
+      return deps.api.call('createOpsCase', { body, ...keyed(intent) });
+    },
+    (failure) => {
+      existing = existingCaseOf(failure);
+    },
+  );
+  if (answer.ok) {
+    // the client does not check a success body: a case that is not an identifier is no link
+    const opened = (answer.data as { case?: { id?: unknown } } | null | undefined)?.case?.id;
+    if (typeof opened !== 'string' || !UUID.test(opened)) {
+      return { ok: false, refusal: { id: 'case_not_opened', effect: 'keep', reference } };
+    }
+    return { ok: true, data: { how: 'opened', caseId: opened }, replayed: answer.replayed };
+  }
+  if (existing !== undefined) {
+    // an answer, so this submission is over: the next one has its own key
+    deps.drafts.forgetIntent(key);
+    return { ok: true, data: { how: 'existing', caseId: existing }, replayed: false };
+  }
+  return answer;
+}

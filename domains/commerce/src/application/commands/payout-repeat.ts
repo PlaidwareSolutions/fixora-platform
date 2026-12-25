@@ -47,12 +47,14 @@ import {
 /**
  * Why the request may not be sent again, from Fixora's own payment records only, or `null`. Asked by
  * the command and once more inside the claim, the last moment before the send; it runs plain reads.
+ * `repeatedByUserId` is who asks for the repeat: the person at the button, then the one it records.
  */
 export async function repeatRefusal(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
   payout: Payout,
+  repeatedByUserId: string,
 ): Promise<Precondition | null> {
   const { operationId } = release;
   // the item says so until a person or a report says otherwise
@@ -70,11 +72,15 @@ export async function repeatRefusal(
     if (await runtime.providerEvents.hasReportOfCall(tx, asked)) return 'PROVIDER_REPORTED';
   }
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
-  // G-COM-005-4, for both people: the one who released and the one who repeats
-  for (const userId of [release.askedByUserId, release.repeat?.askedByUserId]) {
+  const { askedByUserId: releasedByUserId } = release;
+  // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
+  // neither closed a dispute's item or a conflict about this payout. `earlierPayoutInTheWay`, which
+  // every send asks too, looks at the releaser only, and only when there is an earlier request
+  const { reconciliation } = runtime;
+  for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
-      userId !== undefined &&
-      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId))
+      (await reconciliation.closedDisputeItem(tx, payout.paymentId, userId)) ||
+      (await reconciliation.closedPayoutConflict(tx, payout.id, userId))
     ) {
       return 'SECOND_PERSON_NEEDED';
     }
@@ -172,13 +178,8 @@ export async function repeatPayoutReleaseCommand(
       throw precondition('REPEAT_NOT_APPLICABLE');
     }
     // the owner's rule: whoever released does not also repeat (the schema refuses it too)
-    if (
-      release.askedByUserId === actor.userId ||
-      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId))
-    ) {
-      throw precondition('SECOND_PERSON_NEEDED');
-    }
-    const refusal = await repeatRefusal(runtime, tx, release, payout);
+    if (release.askedByUserId === actor.userId) throw precondition('SECOND_PERSON_NEEDED');
+    const refusal = await repeatRefusal(runtime, tx, release, payout, actor.userId);
     if (refusal !== null) throw precondition(refusal);
     requireEligiblePayout(payout, facts, rule, runtime.clock());
 

@@ -18707,6 +18707,67 @@ paths:
         - DATABASE_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/service-requests/{requestId}:
+    get:
+      operationId: getDispatchRequest
+      summary: 'One request for dispatch staff'
+      description: 'GetDispatchRequest (FIX-OPSW-006): one service request in any state, with the fields of an open dispatch exception, so staff can act on a request the exceptions do not list. No address, name, contact, requester, property or case. Staff only. Permission dispatch.exception.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: The service request id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DispatchRequestResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - FULFILLMENT_SERVICE_REQUEST_NOT_FOUND
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/service-requests/{requestId}/candidates:
     get:
       operationId: getMatchCandidates
@@ -39651,27 +39712,21 @@ components:
       properties:
         exceptions:
           type: array
-          items:
-            type: object
-            required:
-              [
-                service_request_id,
-                state,
-                state_changed_at,
-                trade_code,
-                postal_code,
-                reason,
-                version,
-              ]
-            additionalProperties: false
-            properties:
-              service_request_id: { type: string, format: uuid }
-              state: { type: string }
-              state_changed_at: { type: string, format: date-time }
-              trade_code: { type: string }
-              postal_code: { type: [string, 'null'] }
-              reason: { type: [string, 'null'] }
-              version: { type: integer }
+          items: { $ref: '#/components/schemas/DispatchRequestResponse' }
+    DispatchRequestResponse:
+      description: 'One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest.'
+      type: object
+      required:
+        [service_request_id, state, state_changed_at, trade_code, postal_code, reason, version]
+      additionalProperties: false
+      properties:
+        service_request_id: { type: string, format: uuid }
+        state: { type: string }
+        state_changed_at: { type: string, format: date-time }
+        trade_code: { type: string }
+        postal_code: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        version: { type: integer }
     CreateServiceRequestRequest:
       description: "The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's."
       type: object

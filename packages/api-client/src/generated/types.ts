@@ -2558,15 +2558,18 @@ export type MatchCandidatesResponse = {
 
 /** Requests that automation could not place, oldest first. */
 export type DispatchExceptionsResponse = {
-  readonly exceptions: ReadonlyArray<{
-    readonly service_request_id: string;
-    readonly state: string;
-    readonly state_changed_at: string;
-    readonly trade_code: string;
-    readonly postal_code: string | null;
-    readonly reason: string | null;
-    readonly version: number;
-  }>;
+  readonly exceptions: readonly DispatchRequestResponse[];
+};
+
+/** One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest. */
+export type DispatchRequestResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly reason: string | null;
+  readonly version: number;
 };
 
 /** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
@@ -6124,6 +6127,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
+  };
+  readonly getDispatchRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DispatchRequestResponse;
   };
   readonly assignTechnician: {
     readonly params: { readonly requestId: string; };
