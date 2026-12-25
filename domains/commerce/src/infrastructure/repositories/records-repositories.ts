@@ -869,6 +869,36 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
+    async hasReportedRefund(tx: Transaction, input) {
+      const operation = 'hasReportedRefund';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        input.references.every(isProviderReference),
+        operation,
+        'references',
+        'opaque provider references',
+      );
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+             LEFT JOIN commerce.provider_event_fact_sweeps s
+               ON s.provider_event_id = f.provider_event_id
+            WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
+              AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
+                OR s.restored_operation_id = $1
+                OR (e.provider_object_reference = ANY($2::text[])
+                  AND e.provider = (SELECT p.provider FROM commerce.provider_call_intents i
+                                      JOIN commerce.payments p ON p.id = i.payment_id
+                                     WHERE i.operation_id = $1)))
+         ) AS found`,
+        [input.operationId, [...input.references]],
+      );
+      return rows[0]?.found === true;
+    },
+
     async reportedDeclineReferences(tx: Transaction, operationId) {
       const operation = 'reportedDeclineReferences';
       assertTransaction(tx, operation);

@@ -51,6 +51,17 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear: tell the commerce lead.
 
+**A hold or charge that got an answer while its payment still did not move** keeps its last item the same way (`REQUEST_STUCK`):
+
+| What happened | What you can do |
+| --- | --- |
+| The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
+| The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | Look at it at the provider and tell the commerce lead. No button ends it yet |
+| The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+| The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+
+**A refund made for another amount than asked** can be closed. While its item is open, nothing more of the payment can be refunded. Look at the provider first, tell the commerce lead what you saw, and close it. Fixora counts the amount that was asked, not the one that was paid.
+
 **Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
@@ -62,7 +73,7 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 | Difference | What happened | What to do |
 | --- | --- | --- |
 | Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
-| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
+| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`, the button "Read the charge again at the provider" on the payment's page): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
 | Not zero, and `CheckCaptureAgain` answers `NOTHING_TO_CHECK` | The fee is larger than the contractor's share | Tell the commerce lead. Staff decide case by case, then close the item |
 | Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
 
