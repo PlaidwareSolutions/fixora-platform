@@ -129,7 +129,7 @@ describe('the restore of a recorded webhook fact (PC-7 amendment)', () => {
       prefixOf(idempotency, 'WEBHOOK_OPERATION_PREFIX'),
     );
     expect(idempotency).toMatch(
-      /INSERT INTO platform\.idempotency_records \(operation, idempotency_key, request_hash, status\) VALUES \(\$1, \$2, \$3, 'completed'\)/,
+      /INSERT INTO platform\.idempotency_records \(operation, idempotency_key, request_hash, status, expires_at\) VALUES \(\$1, \$2, \$3, 'completed', /,
     );
     expect(ours).toMatch(
       /FROM platform\.idempotency_records WHERE operation = \$1 AND idempotency_key = \$2 AND status = 'completed'/,
