@@ -303,6 +303,7 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
         version: 1,
         payment_id: null,
         payout_id: null,
+        payee_organization_id: null,
       });
       expect(items[1]?.payment_id).toBe(paymentId);
       expect(items.some((i) => i.id === closed.id)).toBe(false);

@@ -497,7 +497,9 @@ Not a founder decision. (a) The payments port's `onboardPayee` creates the accou
 1. The staff list of open items names the company of an onboarding item. Today no list shows an item without a payment, and the list in pull request #761 shows neither the company nor the operation.
 2. Staff can close an onboarding item whose request has already ended, by a late answer. `ResolveReconciliationItem` needs a payment, so today that item stays open, and after a late refusal the company stays refused.
 
-**This blocks live keys.** With a real provider, one lost answer can leave a contractor company unable to start being paid, and no staff command ends that. Nothing is held today: no deployed service composes a payment provider.
+**(b) built 2026-12-24 for test money** (`RecoverPayeeAccount`; `docs/implementation/G-COM-002-9-plan.md`, section 6): both parts above, the announcement, and a command that looks for the account, confirms it or sends the same request again. **(a) stays open:** an account that was found gets no new hosted address, and the Stripe adapter still withholds the onboarding call.
+
+**This still blocks live keys.** With a real provider, a company whose account was found, or whose address lapsed, cannot finish its setup, and after 23 hours with nothing found it stays refused until the provider confirms in writing. Nothing is held today: no deployed service composes a payment provider.
 
 ### G-COM-002-8 After the release call, a later provider fact about a payout reaches a person only (lead item; raised by the FIX-COM-002 Part 3 plan, P3-D1, P3-D7)
 

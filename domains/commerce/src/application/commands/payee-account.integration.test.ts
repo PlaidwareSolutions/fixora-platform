@@ -1,0 +1,352 @@
+import { randomUUID } from 'node:crypto';
+
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { type MarketplacePayoutProvider, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  ageTestPaymentCall,
+  createScriptedPaymentProvider,
+  fail,
+  scriptedFailure,
+  setTestPaymentCall,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type { CommerceApplication, RecoverPayeeAccountInput } from '../../contracts/application.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import { type World, STAFF, composeFor, newWorld, person } from './application.test-support.js';
+
+/**
+ * G-COM-002-11 (b) (ADR-0019, amendment 2026-12-24, part B; `docs/implementation/G-COM-002-9-plan.md`)
+ * on a real PostgreSQL with the scripted provider: a staff member looks for, confirms or asks again for
+ * a contractor company's account whose answer was lost. The steps it shares with `RecoverCustomerRecord`
+ * are held by that command's suite.
+ */
+const MADE_AT = new Date('2026-12-24T09:59:58.000Z');
+const VALID_UNTIL = new Date('2026-12-24T10:30:00.000Z');
+const ADDRESS = 'https://provider.example/onboard/again';
+const HOUR = 60 * 60;
+const STARTER = randomUUID();
+
+describe('G-COM-002-11: RecoverPayeeAccount', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    inContext(() => handle.inTx(work));
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+  let insideAtCall: boolean[];
+  /** What happens elsewhere while the next provider call is on its way. */
+  let duringCall: (() => Promise<void>) | undefined;
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    insideAtCall = [];
+    duringCall = undefined;
+    const observed = (name: 'onboardPayee' | 'findPayees') => {
+      const method = fake.payouts[name].bind(fake.payouts) as (...a: unknown[]) => unknown;
+      return async (...args: unknown[]) => {
+        insideAtCall.push(isInsideTransaction());
+        const meanwhile = duringCall;
+        duringCall = undefined;
+        await meanwhile?.();
+        return method(...args);
+      };
+    };
+    const payouts = Object.freeze({
+      ...fake.payouts,
+      provider: fake.payouts.provider,
+      onboardPayee: observed('onboardPayee'),
+      findPayees: observed('findPayees'),
+    }) as unknown as MarketplacePayoutProvider;
+    app = composeFor(db(), world, registerPaymentProviders({ gateway: fake.gateway, payouts }), {
+      payeeCompanies: { contractorExists: () => Promise.resolve(true) },
+    });
+  });
+
+  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
+    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const items = (company: string) =>
+    rows<{
+      id: string;
+      kind: string;
+      status: string;
+      version: number;
+      resolved_by_user_id: string | null;
+    }>(
+      `SELECT i.id, i.kind, i.status, i.version, i.resolved_by_user_id
+         FROM commerce.reconciliation_items i
+         JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+         JOIN commerce.payee_onboarding_intents a ON a.operation_id = o.operation_id
+        WHERE a.payee_organization_id = $1 ORDER BY i.detected_at, i.created_at, i.id`,
+      [company],
+    );
+  const stored = async (company: string) =>
+    (
+      await rows<{ reference: string }>(
+        'SELECT provider_payee_reference AS reference FROM commerce.payee_provider_references WHERE payee_organization_id = $1',
+        [company],
+      )
+    ).map((row) => row.reference);
+  const asks = (company: string) =>
+    rows<{ operation_id: string; resolution: string | null }>(
+      'SELECT operation_id, resolution FROM commerce.payee_onboarding_intents WHERE payee_organization_id = $1 ORDER BY asked_at, created_at',
+      [company],
+    );
+  const start = (company: string) =>
+    inContext(() =>
+      app.payeeOnboarding.start({
+        actor: person(STARTER),
+        payeeOrganizationId: company,
+        reason: 'the company asked to be paid',
+      }),
+    );
+  const account = (reference: string) =>
+    succeed({
+      payeeReference: reference,
+      onboarding: { url: ADDRESS, expiresAt: VALID_UNTIL },
+      occurredAt: MADE_AT,
+    });
+  const listed = (...references: string[]) =>
+    succeed(references.map((reference) => ({ reference, occurredAt: MADE_AT })));
+
+  /** A company whose account's answer was lost, and the item a person then has. */
+  async function held() {
+    const company = randomUUID();
+    fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+    await appRejection(start(company));
+    const [item] = await items(company);
+    const [ask] = await asks(company);
+    if (item === undefined || ask === undefined) throw new Error('the company is not held');
+    insideAtCall = [];
+    const recover = (action: string, more: Partial<RecoverPayeeAccountInput> = {}) =>
+      inContext(() =>
+        app.payeeAccounts.recover({
+          actor: person(STAFF),
+          reconciliationItemId: item.id,
+          action,
+          reason: 'the company called',
+          expectedVersion: 1,
+          ...more,
+        }),
+      );
+    return {
+      company,
+      itemId: item.id,
+      operationId: ask.operation_id,
+      recover,
+      reference: `acct_${randomUUID()}`,
+    };
+  }
+  type Held = Awaited<ReturnType<typeof held>>;
+  /** Nothing changed: the company is still held by the same open item. */
+  async function unchanged({ company, itemId }: Held) {
+    expect(await items(company)).toEqual([
+      expect.objectContaining({ id: itemId, status: 'OPEN' }),
+    ]);
+    expect((await asks(company)).map((ask) => ask.resolution)).toEqual([null]);
+    expect(await stored(company)).toEqual([]);
+  }
+  async function settled({ company, reference }: Held) {
+    expect(await items(company)).toEqual([
+      expect.objectContaining({ status: 'RESOLVED', resolved_by_user_id: STAFF }),
+    ]);
+    expect((await asks(company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+    expect(await stored(company)).toEqual([reference]);
+  }
+  const close = (reconciliationItemId: string, version: number, by = STAFF) =>
+    inTx((tx) =>
+      app.commands.resolveUnmatchedReconciliationItem(tx, {
+        actor: person(by),
+        reconciliationItemId,
+        reason: 'looked at the provider',
+        expectedVersion: version,
+      }),
+    );
+
+  test('the item is announced, and the staff list names its company', async () => {
+    const one = await held();
+    expect(world.recorded).toEqual([
+      expect.objectContaining({
+        facts: [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
+      }),
+    ]);
+    const { items: shown } = await inTx((tx) => app.queries.listReconciliationItems(tx));
+    expect(shown.find((item) => item.id === one.itemId)).toMatchObject({
+      payment_id: null,
+      payout_id: null,
+      payee_organization_id: one.company,
+    });
+  });
+
+  test('look, then confirm: the account is stored, the item closes under the person, no address is shown', async () => {
+    const one = await held();
+    fake.scripts.findPayees.script(listed(one.reference), listed(one.reference));
+    const looked = await one.recover('LOOK');
+    expect(looked).toEqual({
+      payee_organization_id: one.company,
+      reconciliation_item_id: one.itemId,
+      result: 'FOUND',
+      provider_created_at: MADE_AT.toISOString(),
+      onboarding: null,
+    });
+    await unchanged(one);
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: looked.provider_created_at }),
+    ).toMatchObject({ result: 'RECORDED', onboarding: null });
+    await settled(one);
+    expect(insideAtCall).toEqual([false, false]);
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === one.company,
+    );
+    expect(audit.map((row) => row.action)).toEqual([
+      'payee.onboarding.look',
+      'payee.onboarding.confirm',
+      'payee.onboarding.record',
+    ]);
+    expect(JSON.stringify(audit)).toContain('the company called');
+    expect(JSON.stringify([audit, looked])).not.toContain('acct_');
+  });
+
+  test('ask again: the identical request goes out under the same id; its address is answered once and kept nowhere', async () => {
+    const one = await held();
+    fake.scripts.onboardPayee.script(account(one.reference));
+    expect(await one.recover('REPEAT')).toMatchObject({
+      result: 'RECORDED',
+      onboarding: { url: ADDRESS, valid_until: VALID_UNTIL.toISOString() },
+    });
+    await settled(one);
+    const sent = fake.sentInputs('onboardPayee');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(insideAtCall).toEqual([false]);
+    expect(JSON.stringify(await readAuditEvents(db(), { actorId: STAFF }))).not.toContain(ADDRESS);
+    expect((await appRejection(start(one.company))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+  });
+
+  test('ask again is refused after 23 hours, and nothing is sent', async () => {
+    const one = await held();
+    await inTx((tx) => ageTestPaymentCall(tx, one.operationId, 23 * HOUR + 1));
+    expect(await appRejection(one.recover('REPEAT'))).toMatchObject({
+      details: { precondition: 'REPEAT_WINDOW_OVER' },
+    });
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    await unchanged(one);
+  });
+
+  test.each([
+    ['its answer is lost too', () => fail(new Error('lost again'))],
+    ['it is not taken', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee')],
+    ['it is refused', () => scriptedFailure(PROVIDER_REJECTED, 'onboardPayee')],
+  ])('ask again when %s: the first request stays unclear, and no address is shown', async (_, answer) => {
+    const one = await held();
+    fake.scripts.onboardPayee.script(answer());
+    expect(await one.recover('REPEAT')).toMatchObject({ result: 'STILL_UNCLEAR', onboarding: null });
+    await unchanged(one);
+  });
+
+  test.each([
+    ['none', 'NONE', () => listed()],
+    ['two', 'SEVERAL', () => listed('acct_a', 'acct_b')],
+  ])('confirming with %s found changes nothing', async (_, result, list) => {
+    const one = await held();
+    fake.scripts.findPayees.script(list());
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result });
+    await unchanged(one);
+  });
+
+  test('two different answers: neither is stored, this item closes and a new one is announced', async () => {
+    const one = await held();
+    world.recorded.length = 0;
+    duringCall = () =>
+      inTx((tx) => setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: 'acct_other' }));
+    fake.scripts.onboardPayee.script(account(one.reference));
+    expect(await one.recover('REPEAT')).toMatchObject({ result: 'CONFLICT', onboarding: null });
+    const after = await items(one.company);
+    expect(after.map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(one.company)).toEqual([]);
+    expect(JSON.stringify(world.recorded)).toContain(after[1]?.id);
+    expect((await appRejection(start(one.company))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+    expect(
+      await appRejection(one.recover('LOOK', { reconciliationItemId: after[1]?.id })),
+    ).toMatchObject({ details: { reason: 'NOT_RECOVERABLE' } });
+  });
+
+  test('every refusal comes before any provider call and writes nothing', async () => {
+    const one = await held();
+    const member = randomUUID();
+    world.memberships.set(member, [one.company]);
+    // an item no onboarding request owns
+    const other = randomUUID();
+    await rows(
+      `INSERT INTO commerce.reconciliation_items
+         (id, kind, status, currency, difference_minor, provider_event_id, detected_at, version)
+       SELECT $1, kind, status, currency, difference_minor, provider_event_id, detected_at, 1
+         FROM commerce.reconciliation_items WHERE id = $2 RETURNING id`,
+      [other, one.itemId],
+    );
+    const refusals: readonly [Partial<RecoverPayeeAccountInput>, object][] = [
+      [{ actor: person(member) }, { code: 'COMMERCE_ACTOR_NOT_PERMITTED' }],
+      [{ action: 'DELETE' }, { details: { fields: ['action'] } }],
+      [{ reason: ' ' }, { code: 'COMMERCE_REQUEST_INVALID' }],
+      [{ expectedVersion: undefined }, { details: { fields: ['expected_version'] } }],
+      [{ expectedVersion: 2 }, { details: { current_version: 1 } }],
+      [{ action: 'CONFIRM' }, { details: { fields: ['provider_created_at'] } }],
+      [{ reconciliationItemId: randomUUID() }, { code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' }],
+      [{ reconciliationItemId: other }, { code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' }],
+    ];
+    for (const [change, refusal] of refusals) {
+      expect(await appRejection(one.recover('LOOK', change))).toMatchObject(refusal);
+    }
+    expect(fake.scripts.findPayees.callCount).toBe(0);
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    expect(await readAuditEvents(db(), { actorId: member })).toEqual([]);
+    await unchanged(one);
+  });
+
+  test('closing by hand: refused while the request is open and to a member of the company, allowed once it ended', async () => {
+    const one = await held();
+    expect(await appRejection(close(one.itemId, 1))).toMatchObject({
+      details: { reason: 'INTENT_OPEN' },
+    });
+    await unchanged(one);
+    // the lost answer came after all, and it was a refusal
+    await rows(
+      `UPDATE commerce.payee_onboarding_intents SET resolution = 'NOT_APPLIED', resolved_at = asked_at
+        WHERE operation_id = $1`,
+      [one.operationId],
+    );
+    expect((await appRejection(start(one.company))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+    const member = randomUUID();
+    world.memberships.set(member, [one.company]);
+    expect((await appRejection(close(one.itemId, 1, member))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    expect((await close(one.itemId, 1)).data.reconciliation_item).toMatchObject({
+      status: 'RESOLVED',
+      resolved_by_user_id: STAFF,
+    });
+    // the company may be onboarded again, under a new request
+    fake.scripts.onboardPayee.script(account(one.reference));
+    await start(one.company);
+    expect(await stored(one.company)).toEqual([one.reference]);
+  });
+});

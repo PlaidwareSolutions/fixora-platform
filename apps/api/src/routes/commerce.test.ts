@@ -873,6 +873,68 @@ describe('G-COM-002-9: recoverCustomerRecord (ADR-0019, amendment 2026-12-24, pa
   });
 });
 
+describe('G-COM-002-11: recoverPayeeAccount (ADR-0019, amendment 2026-12-24, part B)', () => {
+  const ITEM = '00000000-0000-4000-8000-0000000000e2';
+  const USER = '00000000-0000-4000-8000-0000000000e3';
+  const asked: unknown[] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeAccounts: {
+        recover: (input: unknown) => {
+          asked.push(input);
+          return Promise.resolve({ result: 'NONE' });
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'recoverPayeeAccount');
+  if (route === undefined) throw new Error('recoverPayeeAccount is not mounted');
+  const signal = new AbortController().signal;
+
+  test('no request transaction and no idempotency record, on the key of the onboarding start with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({ method: 'POST', idempotency: 'none', concurrency: 'none' });
+    expect(route.access?.permission.key).toBe('payee.onboard');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the command takes the signed-in person, the item, the body and the deadline; the body is closed', async () => {
+    const request = (body: unknown) =>
+      ({
+        params: { reconciliationItemId: ITEM },
+        body,
+        actor: { kind: 'user', id: USER },
+        signal,
+      }) as never;
+    const body = { expected_version: 1, action: 'LOOK', reason: 'seen' };
+    expect(await route.handle(request(body))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        reconciliationItemId: ITEM,
+        expectedVersion: 1,
+        action: 'LOOK',
+        reason: 'seen',
+        providerCreatedAt: undefined,
+        cancellation: signal,
+      },
+    ]);
+    await expect(
+      route.handle(request({ ...body, payee_reference: 'acct_1' })),
+    ).rejects.toMatchObject({ details: { fields: ['payee_reference'] } });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer carries no provider reference', () => {
+    const names = responseSchemas(operation('recoverPayeeAccount')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+    expect(names).toContain('payee_organization_id');
+  });
+});
+
 describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
   const COMPANY = '00000000-0000-4000-8000-0000000000c1';
   const asked: unknown[][] = [];

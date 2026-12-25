@@ -12,9 +12,7 @@ Rule: ADR-0019, amendment 2026-12-24, part B; ADR-0021, amendment 2026-12-24. De
 | --- | --- | --- |
 | 1 | The payments package and the Stripe adapter can look, confirm and repeat | Built |
 | 2 | Staff command for a homeowner's customer record (`RecoverCustomerRecord`; section 5) | Built |
-| 3 | Staff command for a contractor company's account, with the staff list that names the company | Not built; the adapter still withholds this call |
-
-Until 3 exists, nobody can settle a company's account.
+| 3 | Staff command for a contractor company's account, with the staff list that names the company | Built (section 6); the Stripe adapter still withholds this call |
 
 ## 2. Decisions of this part
 
@@ -61,3 +59,21 @@ One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconcili
 **Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
 
 **Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two different answers; an answer that arrived meanwhile; every refusal. The API's route test and role matrix cover the route.
+
+## 6. The staff command for a company's account (pull request 3; G-COM-002-11 b)
+
+One new published operation, `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`, and one new field in the staff list, `payee_organization_id`. No migration.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B-17 | One shared flow (`record-recovery.ts`) for both commands; each owns who may ask and what is stored | The order of the steps is the safety rule, so it exists once |
+| B-18 | Permission `payee.onboard`, not `payment.reconcile` | A repeat may create the account, which is what that permission allows |
+| B-19 | The item is the way in: the route names no company | An onboarding item has no payment. The list and the answer name the company |
+| B-20 | The hosted address is answered once, with a stored repeat, and kept nowhere | ADR-0019 PC-8, as the onboarding start |
+| B-21 | An onboarding item is announced from now on | Version 2 of the event carries an item without a payment (G-COM-004-9) |
+| B-22 | `ResolveUnmatchedReconciliationItem` closes the item of a request that has ended | After a late refusal the company stayed refused, with nothing to end it |
+| B-23 | A conflict on a request that already has its result still opens an item | The provider made two accounts; one of them is unknown to Fixora |
+
+**Limits.** The Stripe adapter still withholds the onboarding call, so this works with the scripted provider only. After `CONFIRM` there is no address, and the company needs one to finish (G-COM-002-11 a, not built). As in section 5, no staff screen or script uses the operation yet. **Order at deployment:** the worker that reads version 2 first, then the API (`G-COM-004-9-plan.md`, section 6).
+
+**Tests.** `payee-account.integration.test.ts`: the announcement and the list; each action; the address; the window; two different answers; every refusal; closing by hand before and after the request ended. `payee-onboarding.integration.test.ts`: the company is asked for again after a late refusal and a close.
