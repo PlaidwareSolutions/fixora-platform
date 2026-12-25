@@ -495,6 +495,50 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
 
   // ---- D-9: concurrency ------------------------------------------------------------------------
   describe('D-9: racing money commands at one version', () => {
+    test('two raises of one hold: one intent, one provider call, the other a conflict with nothing written', async () => {
+      const raised = usd(15_000n);
+      for (let round = 0; round < 5; round += 1) {
+        const job = seedJob(world);
+        const paymentId = await authorized(job);
+        approveChange(world, job, raised);
+        const before = await staffView(paymentId);
+        fake.scripts.adjustAuthorization.reset();
+        const results = await Promise.allSettled(
+          [0, 1].map(() =>
+            inTx((tx) =>
+              app.commands.adjustAuthorization(tx, {
+                actor: person(job.payerUserId),
+                paymentId,
+                expectedVersion: before.version,
+              }),
+            ),
+          ),
+        );
+        const codes = results.map(codeOf).sort((a, b) => Number(b === 'OK') - Number(a === 'OK'));
+        expect(codes[0]).toBe('OK');
+        expect(CONFLICTS).toContain(codes[1]);
+        const winner = results.find((r) => r.status === 'fulfilled');
+        if (winner?.status !== 'fulfilled') throw new Error('no winner');
+        const intents = (view: Awaited<ReturnType<typeof staffView>>) =>
+          view.intents.filter((i) => i.command === 'AdjustAuthorization');
+        expect(intents(await staffView(paymentId))).toHaveLength(1);
+        fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', raised.amountMinor));
+        const followUp = followUpOf(winner.value);
+        await Promise.all([
+          app.providerCalls.advance(followUp),
+          app.providerCalls.advance(followUp),
+        ]);
+        await app.providerCalls.advance(followUp);
+        expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+        const now = await staffView(paymentId);
+        expect(now.state).toBe('AUTHORIZED');
+        // the first hold and one raise, whatever the two requests did
+        expect(now.authorizations).toHaveLength(2);
+        expect(intents(now)).toEqual([expect.objectContaining({ resolution: 'APPLIED' })]);
+        expect(now.reconciliation_items).toEqual([]);
+      }
+    });
+
     test('two captures: one intent, one provider call, the other a conflict with nothing written', async () => {
       const job = seedJob(world);
       const paymentId = await authorized(job);
