@@ -184,7 +184,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
         facts: [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
       }),
     ]);
-    const { items: shown } = await inTx((tx) => app.queries.listReconciliationItems(tx));
+    const { items: shown } = await app.queries.listReconciliationItems('OPEN');
     expect(shown.find((item) => item.id === one.itemId)).toMatchObject({
       payment_id: null,
       payout_id: null,

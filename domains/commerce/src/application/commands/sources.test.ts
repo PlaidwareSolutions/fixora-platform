@@ -45,8 +45,9 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/capture-check.ts',
   // FIX-COM-002 Part 11 (plan P11-D4): a staff member's onboarding start, one non-money call
   'commands/payee-onboarding.ts',
-  // G-COM-002-9: a staff member settles an unclear customer record; its calls move no money
-  'commands/customer-record.ts',
+  // G-COM-002-9, G-COM-002-11 (b): a staff member settles an unclear customer record or payee
+  // account through one shared path; its calls move no money
+  'commands/record-recovery.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -165,18 +166,24 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     // FIX-COM-002 Part 11: the onboarding start sends one call that moves no money; held below
     expect(sends).toEqual([
       'commands/advance.ts',
-      'commands/customer-record.ts',
       'commands/payee-onboarding.ts',
       'commands/payment-entry.ts',
       'commands/payment-entry.ts',
       'commands/payout-advance.ts',
+      'commands/record-recovery.ts',
     ]);
-    // G-COM-002-9: the staff repeat names one operation only, and it moves no money
-    const record = sources.find((s) => s.name === 'commands/customer-record.ts');
-    if (record === undefined) throw new Error('scan missed customer-record.ts');
-    expect([...record.text.matchAll(/\boperation: '(\w+)'/g)].map((m) => m[1])).toEqual([
-      'createCustomerReference',
-    ]);
+    // G-COM-002-9, G-COM-002-11 (b): the shared staff repeat sends what its two commands name: one
+    // operation each, and neither moves money
+    for (const [name, operation] of [
+      ['commands/customer-record.ts', 'createCustomerReference'],
+      ['commands/payee-account.ts', 'onboardPayee'],
+    ] as const) {
+      const command = sources.find((s) => s.name === name);
+      if (command === undefined) throw new Error(`scan missed ${name}`);
+      expect([...command.text.matchAll(/\boperation: '(\w+)'/g)].map((m) => m[1])).toEqual([
+        operation,
+      ]);
+    }
     const onboarding = sources.find((s) => s.name === 'commands/payee-onboarding.ts');
     if (onboarding === undefined) throw new Error('scan missed payee-onboarding.ts');
     expect(
