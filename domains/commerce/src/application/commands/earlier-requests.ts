@@ -57,6 +57,13 @@ export async function requestInTheWay(
     return 'EARLIER_ANSWER_IN_CONFLICT';
   }
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
+  // G-COM-002-23: a report that does not say clearly what became of a refund that ended unpaid
+  if (
+    open.some((item) => item.kind === 'PROVIDER_OUTCOME_UNKNOWN') &&
+    (await runtime.providerEvents.hasReportedRefund(tx, { operationId, references: [] }))
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
+  }
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
   if (resolution === 'APPLIED') {

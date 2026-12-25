@@ -51,6 +51,14 @@ const answer = (status: 'SUCCEEDED' | 'DECLINED', reference: string, minor: bigi
     occurredAt: new Date('2026-12-25T10:00:00.000Z'),
   });
 
+function deferred() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe('G-COM-002-23: a refund is always sent', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -181,15 +189,16 @@ describe('G-COM-002-23: a refund is always sent', () => {
     await rows(
       `INSERT INTO commerce.reconciliation_items
          (id, kind, payment_id, currency, difference_minor, detected_at)
-       VALUES ($1, 'WORK_ORDER_NOT_CHARGEABLE', $2, 'USD', 0, now())`,
-      [itemId, id],
+       VALUES ($1, 'WORK_ORDER_NOT_CHARGEABLE', $2, 'USD', 0, $3)`,
+      // the commands' clock, as everywhere: an item cannot be closed before it was detected
+      [itemId, id, world.now],
     );
     await rows(
       `UPDATE commerce.provider_call_intents
-          SET resolution = 'RECONCILIATION', resolved_at = now() + interval '1 day',
+          SET resolution = 'RECONCILIATION', resolved_at = $3,
               reconciliation_item_id = $2
         WHERE operation_id = $1`,
-      [operationId, itemId],
+      [operationId, itemId, world.now],
     );
   }
   const send = async (id: string, minor: number, reference: string) => {
@@ -197,6 +206,32 @@ describe('G-COM-002-23: a refund is always sent', () => {
     fake.scripts.refund.script(answer('SUCCEEDED', reference, BigInt(minor)));
     return app.providerCalls.advance(followUpOf(asked));
   };
+  /** The provider reports the refund of this request; `beforeCommit` runs while the report is held. */
+  async function report(
+    operationId: string,
+    minor: number | null,
+    outcome: 'CONFIRMED' | 'DECLINED' = 'CONFIRMED',
+    beforeCommit: () => Promise<void> = () => Promise.resolve(),
+  ): Promise<void> {
+    const verified = await verifiedPaymentWebhook(
+      `evt_${randomUUID()}`,
+      paymentWebhookData({
+        subject: 'REFUND',
+        outcome,
+        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        amount: minor === null ? null : usd(BigInt(minor)),
+        operationId,
+        occurredAt: new Date('2026-12-25T10:00:00.000Z'),
+      }),
+    );
+    await inTx(async (tx) => {
+      await app.providerWebhooks.record(
+        tx,
+        await readPaymentWebhook(tx, verified, fake.providers.provider),
+      );
+      await beforeCommit();
+    });
+  }
   const exceeds = { details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' } };
 
   test('a refund held back before the fix: staff ask for the same amount again and it is sent', async () => {
@@ -298,23 +333,142 @@ describe('G-COM-002-23: a refund is always sent', () => {
     const { id } = await captured();
     const asked = followUpOf(await refund(id, 12_000));
     await heldBack(id, asked.operationId);
-    const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
-      paymentWebhookData({
-        subject: 'REFUND',
-        outcome: 'CONFIRMED',
-        providerReference: 're_reported',
-        amount: usd(12_000n),
-        operationId: asked.operationId,
-        occurredAt: new Date('2026-12-25T10:00:00.000Z'),
+    await report(asked.operationId, 12_000);
+    expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+  });
+
+  describe('a report that the first refund was paid, after staff asked again', () => {
+    const closeItems = async (id: string): Promise<void> => {
+      for (const item of (await paymentOf(id)).reconciliation_items) {
+        if (item.status !== 'OPEN') continue;
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            reconciliationItemId: item.id,
+            expectedVersion: item.version,
+            reason: 'looked at it',
+          }),
+        );
+      }
+    };
+    /** The provider refused the first refund, or it was never sent; staff asked again. */
+    async function askedAgain(how: 'REFUSED' | 'NEVER_SENT', minor = 12_000) {
+      const { id } = await captured();
+      const first = followUpOf(await refund(id, minor));
+      if (how === 'NEVER_SENT') await heldBack(id, first.operationId);
+      else {
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        await app.providerCalls.advance(first);
+      }
+      const second = followUpOf(await refund(id, minor));
+      fake.scripts.refund.script(answer('SUCCEEDED', 're_2', BigInt(minor)));
+      return { id, first, second, before: fake.scripts.refund.callCount };
+    }
+
+    test.each(['REFUSED', 'NEVER_SENT'] as const)(
+      '%s: the second one is not sent, now or later, and a person is told',
+      async (how) => {
+        const { id, first, second, before } = await askedAgain(how);
+        await report(first.operationId, 12_000);
+        expect(await app.providerCalls.advance(second)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        await closeItems(id);
+        expect(await app.providerCalls.advance(second)).toMatchObject({
+          kind: 'RESOLVED',
+        });
+        expect(fake.scripts.refund.callCount).toBe(before);
+        fake.scripts.refund.reset(); // the answer the second one never asked for
+        // the reported one counts, the one that was not sent does not
+        expect(await appRejection(refund(id, 551))).toMatchObject(exceeds);
+        expect(await send(id, 550, 're_3')).toMatchObject({ kind: 'APPLIED' });
+      },
+    );
+
+    test.each(['REFUSED', 'NEVER_SENT'] as const)(
+      '%s: the report is being recorded while the second one is about to be sent',
+      async (how) => {
+        const { first, second, before } = await askedAgain(how);
+        const recorded = deferred();
+        const gate = deferred();
+        const reporting = report(first.operationId, 12_000, 'CONFIRMED', async () => {
+          recorded.resolve();
+          await gate.promise;
+        });
+        await recorded.promise;
+        // the send has to wait for the report to commit
+        const sending = app.providerCalls.advance(second);
+        await new Promise((done) => setTimeout(done, 200));
+        expect(fake.scripts.refund.callCount).toBe(before);
+        gate.resolve();
+        await reporting;
+        expect(await sending).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT' });
+        expect(fake.scripts.refund.callCount).toBe(before);
+      },
+    );
+
+    test('at the same moment, many times: sent only when the send came first, and then a person is told', async () => {
+      for (let round = 0; round < 12; round += 1) {
+        const { id, first, second, before } = await askedAgain('REFUSED');
+        const [sent] = await Promise.all([
+          app.providerCalls.advance(second),
+          report(first.operationId, 12_000),
+        ]);
+        const calls = fake.scripts.refund.callCount - before;
+        expect(calls).toBe(sent.kind === 'APPLIED' ? 1 : 0);
+        expect((await itemsOf(id)).map((i) => i.kind)).toContain('PROVIDER_ANSWER_CONFLICT');
+        fake.scripts.refund.reset();
+      }
+    });
+
+    test('the second one was sent already: the report opens an item of its own', async () => {
+      const { id, first, second } = await askedAgain('REFUSED');
+      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });
+      await report(first.operationId, 12_000);
+      expect(await itemsOf(id)).toEqual(
+        expect.arrayContaining([
+          { kind: 'PROVIDER_NOT_APPLIED', status: 'OPEN' },
+          { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+        ]),
+      );
+    });
+
+    test('a report without an amount says nothing clear: the second one waits until a person looked', async () => {
+      const { id, first, second, before } = await askedAgain('REFUSED', 5_000);
+      await report(first.operationId, null);
+      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'WAITING' });
+      expect(fake.scripts.refund.callCount).toBe(before);
+      expect((await itemsOf(id)).map((i) => i.kind)).toContain('PROVIDER_OUTCOME_UNKNOWN');
+    });
+
+    test('both would fit in the charge: the second one waits until a person looked', async () => {
+      const { id, first, second, before } = await askedAgain('REFUSED', 5_000);
+      await report(first.operationId, 5_000);
+      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'WAITING' });
+      expect(fake.scripts.refund.callCount).toBe(before);
+      expect((await itemsOf(id)).map((i) => i.kind)).toContain('PROVIDER_ANSWER_CONFLICT');
+    });
+  });
+
+  test('the item of a held-back refund can be closed after the new one was sent, and stays closed', async () => {
+    const { id } = await captured();
+    const old = followUpOf(await refund(id, 12_000));
+    await heldBack(id, old.operationId);
+    expect(await send(id, 12_000, 're_2')).toMatchObject({ kind: 'APPLIED' });
+    // sending the new one closes nothing by itself: a person does
+    expect(await itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE', status: 'OPEN' }]);
+    const [item] = (await paymentOf(id)).reconciliation_items;
+    await inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId: id,
+        reconciliationItemId: item?.id,
+        expectedVersion: item?.version,
+        reason: 'asked for again and sent',
       }),
     );
-    await inTx(async (tx) =>
-      app.providerWebhooks.record(
-        tx,
-        await readPaymentWebhook(tx, verified, fake.providers.provider),
-      ),
-    );
-    expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+    expect(await itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE', status: 'RESOLVED' }]);
   });
 });
