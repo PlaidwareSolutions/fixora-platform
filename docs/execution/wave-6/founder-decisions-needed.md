@@ -571,6 +571,12 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 
 **What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
 
+### G-COM-002-15 Staff could see an early report as the provider's own answer (lead item; raised by the follow-up to pull request #761). Built 2026-12-24.
+
+Not a founder decision. Example: Fixora asks for a $300 charge. Before the provider answers, a report says it was declined. The staff view then said `DECLINED`, with nothing to confirm, although the call was still running and could still answer something else. An early success had the same fault. It was a display fault only: it freed nothing and sent nothing.
+
+**Built:** the view says `IN_PROGRESS` until the call answers for itself or its lease of 120 seconds ends. From then it shows the answer, or the reported result. An answer that a person must confirm is still shown at once (`docs/implementation/FIX-OPSW-008-commerce-reads.md`, R-7b). The published contract is unchanged.
+
 ### G-COM-002-16 A raise or refund whose answer is lost, and that Stripe does not know, can never be cleared (lead item; raised by the review of pull request #803). **Blocks live keys.**
 
 Not a founder decision. Example: staff refund $50 and Stripe's answer never arrives. Staff press READ, and Stripe has no record of the request. The refund stays open for good, and every later refund of that payment is refused.
