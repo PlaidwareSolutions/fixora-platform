@@ -776,7 +776,10 @@ paths:
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
         - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/resolve:
     post:
       operationId: resolveReconciliationItem
@@ -952,7 +955,10 @@ paths:
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
         - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/reconciliation-items/{reconciliationItemId}/resolve:
     post:
       operationId: resolveUnmatchedReconciliationItem

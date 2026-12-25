@@ -182,7 +182,10 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: input.operationId,
       auth: 'authenticated',
       ...(input.method === 'POST' && input.transactional === false
-        ? { body: 'json' as const }
+        ? {
+            body: 'json' as const,
+            ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+          }
         : input.method === 'POST'
           ? {
               body: 'json' as const,
@@ -341,7 +344,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
 
-  /** The body and the item of a recovery (G-COM-002-9): no pipeline reads the version for it. */
+  /** The body and the item of a recovery (G-COM-002-9). */
   const recovery = (request: ApiRequest) => {
     const body = readBody(request.body, [
       'expected_version',
@@ -351,7 +354,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     ]);
     return {
       reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
-      expectedVersion: body.expected_version,
+      expectedVersion: request.expectedVersion,
       action: body.action,
       reason: body.reason,
       providerCreatedAt: body.provider_created_at,
@@ -772,6 +775,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: 'recoverCustomerRecord',
       permission: PAYMENT_RECONCILE,
       audience: 'staff',
+      versioned: true,
       transactional: false,
       errors: [
         REQUEST_INVALID,
@@ -802,6 +806,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: 'recoverPayeeAccount',
       permission: PAYEE_ONBOARD,
       audience: 'staff',
+      versioned: true,
       transactional: false,
       errors: [
         REQUEST_INVALID,

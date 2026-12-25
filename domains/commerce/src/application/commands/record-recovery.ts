@@ -61,7 +61,7 @@ export interface RecoveryInput {
   readonly reconciliationItemId: unknown;
   readonly action: unknown;
   readonly reason: unknown;
-  /** The item's version; required, since no pipeline reads it for these commands. */
+  /** The item's version; required. The API reads it from the body, and the command compares it. */
   readonly expectedVersion: unknown;
   /** `CONFIRM` only: the time `LOOK` showed. */
   readonly providerCreatedAt?: unknown;
