@@ -79,7 +79,6 @@ import {
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import {
   EVENT_DISPATCH_JOB,
-  type EventJob,
   QUEUE_NAMES,
   type QueueConnection,
   createBullmqEventPublisher,
@@ -427,7 +426,7 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
               await r.process({
                 id: job.id,
                 name: EVENT_DISPATCH_JOB,
-                data: job.data as EventJob['data'],
+                data: job.data,
                 attempt: job.attemptsStarted,
                 final: false,
               });
@@ -837,11 +836,9 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     await client.set(key, Buffer.from(me.email).toString('base64'), 'PX', 60_000);
     await putFile('leftovers/one', Buffer.from(me.street).toString('hex'));
     try {
-      const withLeftovers = await found(me);
-      expect(withLeftovers[table]?.length).toBeGreaterThan(0);
-      delete withLeftovers[table];
-      expect(withLeftovers).toEqual({
+      expect(await found(me)).toEqual({
         ...clean,
+        [table]: ['account id'],
         'files:leftovers': ['street address'],
         'redis:cache': ['contact'],
       });

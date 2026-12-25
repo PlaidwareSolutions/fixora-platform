@@ -249,8 +249,10 @@ function filled(person: SyntheticPerson, value: Value): Value {
     hash,
     code: hash.slice(0, 27),
   };
-  return value.replace(/\{(?:id:([a-z_.]+)|([a-z]+))\}/g, (text, table?: string, name = '') =>
-    table !== undefined ? plantedId(person, table) : (own[name] ?? text),
+  return value.replace(
+    /\{(?:id:([a-z_.]+)|([a-z]+))\}/g,
+    (text: string, table: string | undefined, name: string) =>
+      table !== undefined ? plantedId(person, table) : (own[name] ?? text),
   );
 }
 
