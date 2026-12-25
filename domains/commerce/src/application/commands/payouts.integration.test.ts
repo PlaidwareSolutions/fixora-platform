@@ -2351,6 +2351,33 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      test('G-COM-005-19: too busy once, a repeat asked for, and "failed" arrives before it goes out: nothing is sent and no command moves the payout (a limit)', async () => {
+        const { s, operationId } = await notTaken();
+        const asked = followUpOf(await repeat(s.payout.id));
+        const before = calls();
+        expect((await reported(operationId, 'DECLINED')).disposition).toBe('APPLIED');
+        await app.payoutCalls.advance(asked);
+        expect(calls()).toBe(before);
+        const stuck = await payoutNow(s.payout.id);
+        expect(stuck.state).toBe('FAILED');
+        await closeItems(s);
+        const input = {
+          actor: person(STAFF),
+          payoutId: s.payout.id,
+          expectedVersion: stuck.version,
+          reason: 'what now',
+        };
+        expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+        expect(await refusal(inTx((tx) => app.commands.startPayoutAgain(tx, input)))).toBe(
+          'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
+        );
+        const read = inTx((tx) =>
+          app.commands.reconcilePayout(tx, { ...input, operationId, action: 'READ' }),
+        );
+        expect(await refusal(read)).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+      });
+
       test('G-COM-005-19: made with our id, then failed WITHOUT it: the payout stays released and no command moves it (a limit)', async () => {
         const { s, operationId } = await turnedDown(declined());
         const providerReference = `po_${randomUUID().slice(0, 8)}`;

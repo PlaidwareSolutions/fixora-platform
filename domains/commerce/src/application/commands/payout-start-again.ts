@@ -55,6 +55,8 @@ export async function earlierRequestsRefuse(
   );
   for (const request of requests) {
     if (request.resolution === 'APPLIED') continue;
+    // a second line that no test reaches: a payout has one open request at most (migration 0144), a new
+    // one is only asked for once the last is closed, and only the last can be opened again
     if (request.resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
     if (await movedNothing(tx, request)) continue;
     // way 1: a person read every payout named for it at the provider, all had failed, nothing since
