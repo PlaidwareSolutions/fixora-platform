@@ -24,7 +24,15 @@ The two cases look the same in `getPayoutAsStaff`. Both are `RELEASE_PENDING` wi
 | **A (recommended)** | The staff read says which way out exists: `way_out` is `SEND_SAME_AGAIN`, `START_NEW` or null. Each request also carries `asked_by_user_id`, as a payment's requests already do. The server works both out from the rules its commands use |
 | B | The page shows both buttons and lets the server refuse the wrong one. Staff would have to guess, on a screen that sends money |
 
-`way_out` is a hint about the payout, not about the person, and the command checks everything again. It adds two fields to a staff answer; there is no migration, permission or new route.
+**The lead chose A on 2026-12-25,** with these conditions:
+
+- **One rule, not a copy.** `way_out` comes from the same function that each command asks, so the page cannot promise what the server refuses. A test compares the two over every state.
+- **Only a hint.** It speaks about the payout, not about the person reading it. The command checks everything again.
+- **Null also when the general retry guard would refuse** (its own pull request, not merged yet).
+- **`asked_by_user_id` only for people who may already read it,** as a payment's requests show it. Without it, the page says "somebody else must do this" and names nobody.
+- The contract, the Commerce amendment and the generated client change in the same pull request.
+
+It adds two fields to one staff answer. There is no migration, permission or new route.
 
 ## 3. Decisions
 
@@ -52,14 +60,14 @@ The words for `REPEAT_NOT_APPLICABLE`, `REPEAT_WINDOW_OVER` and `PROVIDER_REPORT
 
 | Rule | Test |
 | --- | --- |
-| `way_out` agrees with what each command accepts, for every end of a request | Commerce integration: each stuck case is read, then both commands are tried |
+| `way_out` agrees with what each command accepts, over every payout state and every end of a request; null when both refuse | Commerce integration: each case is read, then both commands are tried by a person whom no second-person rule stops |
 | The buttons per state, permission and person; the texts | `payments.test.tsx`, `offer.test.ts` |
 | Ana is told that it must be someone else; Ben sends it; one request each time | `payments.spec.ts`, two people on the stand-in server |
 | Each refusal in words, with what was typed kept | `payments.spec.ts` |
 | Lost answer and double press, reload, sign-in needed, offline, version conflict, two tabs | `payments.spec.ts` |
 | The dispute warning in both confirmations; keyboard, axe, 320 pixels | `payments.spec.ts`, `baseline.spec.ts` |
 
-Hand breaks: the wrong button for each case; the button shown to the person who released it; the warning left out of one confirmation; a new key for a pending new request; the version sent plus one.
+Hand breaks: the wrong button for each case; `way_out` worked out without one of the shared checks; the button shown to the person who released it; the warning left out of one confirmation; a new key for a pending new request; the version sent plus one.
 
 ## 6. Order
 
