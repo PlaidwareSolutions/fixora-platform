@@ -107,7 +107,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 
     **Correction 2026-12-24 to condition 1 (review of pull request #736).** The text above is kept as approved. Its words "its row is "pending"" were too narrow for case (b), and shut out by accident a case the approval names: the provider says the payout was created, and never says whether it was paid. When that first report arrives before the call's own answer is saved, the row is already settled. So in case (b) the row need not be "pending": it is enough that the payout is `RELEASED`, its call holds the provider's reference, and no paid or failed result was applied, however the call was settled (its own answer, the created report, or a confirmed read of a lost answer). Case (a) still needs a "pending" row. Conditions 2 to 6 are unchanged and apply in full. A paid report that agrees with a read still waits for a person in two cases: an earlier failure was reported and not applied, or the call's answer was lost and then settled by a read or by the created report (PC-5a, option B).
 
-    Holds, charges and refunds are not covered: a read never changes their pending rows. (For a refund whose request was closed, and a charge, see the second and third amendment below.)
+    Holds, charges and refunds are not covered: a read never changes their pending rows. (For a refund whose request was closed, a charge, and a hold of another amount than asked, see the second, third and fourth amendment below.)
 
     **Second amendment 2026-12-24 (G-COM-005-13; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask about a refund whose request was closed.** The case: the provider declined a refund, or answered in a way that closed its request, and paid it after all. Without this rule nothing can record that refund as paid. Every condition must hold:
 
@@ -119,7 +119,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
     6. The refund is then recorded as paid, once. The request keeps the resolution it was closed with. Later news about it, the call's own late answer included, is compared with the recorded refund, never applied. News that agrees opens nothing; news that disagrees reaches a person.
     7. While the latest read that found anything says paid, and the refund is not recorded, nothing more of that payment is refunded and the refund is not sent again. This is checked when staff ask and again just before the send. A read that finds nothing does not lift it; a read that shows the refund as not paid does. An open alert tells a person to confirm, and it cannot be closed without that.
 
-    A change at the provider that Fixora neither read nor was told about cannot be seen. A hold and a raise of a hold are still not covered; for a charge see the third amendment.
+    A change at the provider that Fixora neither read nor was told about cannot be seen. A hold and a raise of a hold are still not covered; for a charge see the third amendment, and for one case of a hold the fourth.
 
     **Third amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask about a charge that reads declined or unknown.** The cases: a charge the provider declined and made after all; one sent more than once and then declined; one refused for another reason than the card; and one whose answer was lost. A charge leaves no object of its own at the chosen provider, so a read by its operation id finds nothing. The hold does answer, because one hold can be charged only once. The seven conditions of the second amendment hold, with these differences:
 
@@ -130,6 +130,17 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
     5. An open request is closed as applied by the confirmation. A closed one keeps its resolution.
     6. While the hold shows as charged and the charge is not recorded, the card is not asked again.
     7. A hold shown as cancelled is kept as "not charged" and records nothing. What follows then is not decided (register G-COM-005-14).
+
+    **Fourth amendment 2026-12-25 (G-COM-005-15; recorded under the engineering lead's delegated authority; the recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask whether a hold of another amount than asked is gone.** The case: Fixora asked for a hold of one amount and the provider made another. Fixora never uses such a hold, so the payment waited for good and the homeowner could not enter a card. The conditions of the second amendment hold, with these differences:
+
+    1. The payment still waits for its hold. What Fixora knows about the request, by the call's answer and by reports, is exactly one hold, with a reference, of another amount or currency than asked. Two different holds, or one of the asked amount, are not this case. The request may be closed, or still open because its own answer was lost.
+    2. The read is bound to the provider's reference of that hold.
+    3. Only one finding counts: the hold was cancelled. A hold that is still there, one that was charged, and a read that failed are all "nothing", and nothing can be confirmed on them.
+    4. A report of the hold received since the read began refuses the confirmation.
+    5. The confirmation ends the payment as one without a hold. No money is recorded, and no declined card is announced. An open request is closed with a person, never as applied. The homeowner may then enter a card again, which is a new operation under a new id.
+    6. Fixora does not cancel the hold itself. A person does that at the provider, or the hold lapses.
+
+    A raise of a hold is still not covered.
 
   - **Every unsettled call reaches a person** through a reconciliation item (OD-W6-25 option A, lead-adopted: every mismatch reaches a person).
   - **Starting again.** A person may start a NEW operation under a new id only once the provider can no longer act on the old one: after the provider's stated memory of Fixora's id has passed, or once its list of recent operations shows the old one absent (criteria 4 and 14). If the provider offers neither, no new operation is started until the provider confirms in writing that the old one cannot act. The person follows the staff procedure of OD-W6-08 (a named engineer's audited script, test money only). Starting again is never offered while Commerce has already recorded a step for that operation id: then the call did happen as far as Fixora's books go, and only the reconciliation of that step applies. Nobody sets a payment state by hand (invariant 6).

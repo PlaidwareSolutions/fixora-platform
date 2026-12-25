@@ -110,6 +110,21 @@ A long reference number is sometimes refused by chance. Write only its last four
 1. **Look for open `PROVIDER_FACT_REFUSED` items about a dispute.** The version before this one (pull request #734) used that kind also for a dispute Fixora could not record. Their kind does not change. Treat each as `DISPUTE_NOT_RECORDED` above.
 2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.
 
+## The card was held for another amount than asked
+
+The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows a hold of another amount than the request. Fixora never uses that hold. Closing the item does not help.
+
+1. Open the hold at the provider. Cancel it there, or wait until it lapses.
+2. Ask Fixora to look (`reconcilePayment`, `READ`, with the operation id of the request). Load the payment again: `provider_read` of that request must say `DECLINED`. Here that means the hold is gone.
+3. Confirm it (`CONFIRM`, with the id of that read and a reason). The payment ends, its items are closed, and the homeowner can enter a card again.
+
+- **`NOTHING_TO_CONFIRM`:** the hold is still there, or Fixora could not see it. Go back to step 1.
+- **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
+- **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
+- **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.
+
+The staff pages do not show this read yet. Until they do, tell the commerce lead.
+
 ## An item that names no payment (`UNMATCHED_...`)
 
 The provider reported something that Fixora cannot match to a payment (G-COM-004-9). Nothing at Fixora has changed because of it.

@@ -652,3 +652,19 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | X-3 | A later report | It gets its own item instead of staying under the one that says "not taken", so a person sees it |
 
 **Tests:** `refund-retry.integration`, "a refund the provider refused to take" (5).
+
+# Box 4, part 2: a hold of another amount than asked (G-COM-005-15, 2026-12-25, its own pull request)
+
+**The case.** Fixora asks for $300 and the provider holds $280. Part 1 only keeps that payment in sight. This part gives it an end: staff cancel the hold at the provider, `READ`, and `CONFIRM`; the payment ends and the homeowner enters a card again.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| H-1 | `ReconcilePayment` serves it, on the reads of G-COM-005-13 | A new command, or closing the item: both would rest on a person's word |
+| H-2 | Only "cancelled" counts. Still held, charged and failed reads are all nothing | Keeping "charged" as a finding: nobody may record a charge that was never asked for |
+| H-3 | The wrong hold must be exactly one, with a reference, by the answer and every report together | Taking the newest report: a second hold would be left behind unseen |
+| H-4 | An open request counts only while its answer is lost. The confirmation closes it with a person | Closing it as applied: nothing was applied |
+| H-5 | The payment ends by the existing step for a hold that was never taken (`AUTH_FAILED`), with a reason of its own | A new state |
+| H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the record of reads and items | The item's time alone: request and item change in one transaction and get the same time |
+| H-7 | Fixora does not cancel the hold | An automatic cancel: it would be a new kind of call to the provider, not decided |
+
+**Tests:** `wrong-hold.integration` (12) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").

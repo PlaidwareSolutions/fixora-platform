@@ -873,3 +873,16 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Condition b also holds** when the provider itself refused to take the refund for another reason than a decline, and the refund was sent exactly once. It paid nothing. A provider that was unavailable is not that, and neither is a refusal at a second attempt.
 - **Its own open item** (`PROVIDER_NOT_APPLIED`) does not stop the retry, which closes it. Any other open item about the payment still does.
 - **A report that such a refund was paid** gets an item of its own, as for a declined one, and the refund is never sent again.
+
+# Amendment 2026-12-25: a hold of another amount than asked ends once it is gone (G-COM-005-15; sections 7, 8 and 15)
+
+**Status: in force for test money only; looked at again before live keys.** The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Recorded on ADR-0019 PC-5, fourth amendment. Implementation record: `docs/implementation/FIX-COM-005-plan.md`.
+
+- **The case.** Fixora asks for a hold of $300 and the provider holds $280. Fixora does not use that hold, and until now the payment stayed `AUTHORIZATION_PENDING` for good.
+- **Section 7: `ReconcilePayment` also serves that request.** `READ` keeps whether the provider shows the wrong hold as cancelled, and moves nothing. `CONFIRM` names that read (`provider_read_id`) and ends the payment (`AUTH_FAILED`). The homeowner may then enter a card again. A staff member's word alone is never enough.
+- **Refused** (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`): `NOTHING_TO_CONFIRM` when the read shows the hold still there, charged, or nothing; `REPORT_DISAGREES` when the hold was reported since the read; `SECOND_PERSON_NEEDED` for whoever closed an alert about conflicting answers on this request; and as in the amendments above for a read that is not the latest, the payer, and a member of the company.
+- **No declined card is announced,** because no card was declined.
+- **Fixora does not cancel the hold.** Staff cancel it at the provider, or wait until it lapses.
+- **Later reports** about that hold move nothing and open an alert.
+- **Section 8 and section 15.** As in the amendments above. The audit record names the read and who confirmed it.
+- **Not covered.** A hold the provider reported without a reference, two different holds for one request, and a raise of a hold: a person keeps the item.

@@ -191,3 +191,11 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 2. One staff member may confirm, with the same exceptions as for a refund. Alerts about every try to charge this payment count.
 3. Fixora keeps who asked, what the payment company's record said, and who confirmed.
 4. What happens when the hold turns out to be cancelled is not decided (register G-COM-005-14).
+
+## Addition 2026-12-25: a hold of another amount than asked (standing instruction, not a separate answer)
+
+**The recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-15.
+
+1. When the payment company held another amount than Fixora asked for, the payment may end only after Fixora itself has read there that this hold is gone.
+2. A named staff member then confirms that read, with a reason. A staff member's word alone is not enough. If the hold is still there, or the read shows nothing, it is refused.
+3. The homeowner may then enter a card again.
