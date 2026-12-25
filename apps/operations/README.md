@@ -181,7 +181,8 @@ trade or a skill stays on the Management app, and the technician's own two steps
   The skills are sent as the complete set, at the version that set was read at.
 - **Change when a technician can work** is for a technician who cannot use their own page. It needs
   `technician.availability.override`; without it the times are shown only. The complete list is sent, in UTC,
-  at the version it was read at.
+  at the version it was read at. A time that is over, or whose start is past, is named before it is added and
+  is not refused, as the server does not refuse it. "Over" is judged by the browser's clock.
 - **The case link** opens the credential case of the technician or the company, or shows the one that exists
   (`src/lib/credentials/case-link.ts`).
 
