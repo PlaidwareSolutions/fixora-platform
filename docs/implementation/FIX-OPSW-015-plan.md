@@ -50,7 +50,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 | 1. Authentication and authorization proven | `shell.spec.ts`, `second-factor.spec.ts` (AC-05, AC-08, AC-09, D16), `session-transport.spec.ts` (AC-11, AC-12, D-8), `entry-rule.spec.ts`, the refused state of every page with a key of its own (`baseline.spec.ts`), `access.test.ts`; on the server `staff-routes.test.ts`, `authorization-matrix.integration.test.ts`, `ops-review-chain.integration.test.ts` | The FIX-SEC-005 live proof |
 | 2. Core navigation stable | `shell.spec.ts` (`/` reaches the gate, a reload restores the session), `access.test.ts` (navigation by permission), every page opened by its own address and an unknown address (`baseline.spec.ts`) | |
 | 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec | All of it: run against Staging |
-| 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused, empty and offline, where it has the state; a page that cannot be drawn. Not tested: the home's AI review count refused (G-OPSW-015-5). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
+| 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused on its own (the technician page makes seven further reads: it asks for the blocks and for the override history twice, for the technician and for the company), empty and offline, where it has the state; a page that cannot be drawn. Not tested: the home's AI review count refused (G-OPSW-015-5). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
 | 5. Audit-relevant actions reach backend audit | The server's tests of the audit rows: `audit-inventory.test.ts` and `case-commands.integration.test.ts` (operations), `reviewer-result.integration.test.ts` and `safety-close.integration.test.ts` (diagnosis); `audit-history.spec.ts` shows the trail | Seen in the Staging audit history |
 | 6. Correlation ids in client and server telemetry | `baseline.spec.ts`: each refused read of item 4 shows as its support reference the correlation id of its one report (D-6); `api-client.integration.test.ts` AC-02 (the server keeps the id the client sends) | Seen in Staging logs |
 | 7. Accessibility passes the agreed gates | `baseline.spec.ts`: axe, structure, keyboard and focus, 320 px, no motion, a reason in text for every field that marks itself invalid | The recorded keyboard and screen-reader pass |
@@ -125,7 +125,7 @@ Built as decided, with these additions to D-4: a reason in text for every invali
 | A catalogue row removed | `report-catalog.test.ts` |
 | The whole record logged to the console on the claim page and on the technician page | "ready" on each |
 | A row with no record text; the record's text put in the signed-out document | "ready" and "signed out"; "signed out" |
-| Each of the five further reads of the technician page and the two of the dispatch request answered as if empty | that read's own test, all seven |
+| Each of the seven further reads of the technician page and the two of the dispatch request answered as if empty, one at a time | that read's own test, all nine |
 | The offline switch removed from search, claims, complaints and incidents | "offline" on each |
 | A form not filled; a "no action" reason on a page that has one | "offline" on that page |
 | A `page.ts` and a `page.jsx` added without a row | the coverage test (D-3) |
@@ -141,6 +141,7 @@ Three first attempts proved nothing and were redone: two changed a line that was
 - After the split: `baseline`, `review` and `session-transport` three times with every core kept busy, 552 of 552.
 - Operations unit tests 767 of 767; lint, types, Prettier; workspace, secrets, conflict and script checks; architecture tests 36 of 36.
 - After the review fixes, on `main` with #758: the full browser suite 320 of 320; the offline, focus and further-read checks twice more, 72 of 72; unit tests 767 of 767; architecture 36 of 36.
+- After the second review's fix: `baseline` and `credentials` 165 of 165; unit tests 767 of 767. The full browser suite was not run again.
 - Not run here: Staging, a screen reader, a second browser, the other applications' suites (CI runs those that this change selects).
 
 ## 7. Review
@@ -154,4 +155,5 @@ Independent review at tier HIGH, with a security pass by hand, at `9aee1bd1f`: s
 | L-1: focus lost after a refused command from a table row | Fixed for "Send to review" and "Take", with a test. The larger panel has a narrower case of it, recorded as G-OPSW-015-6 |
 | L-2: the offline check passed on nine pages with nothing switched on | Forms are filled first; a page with no action says why, and a wrong reason fails |
 | L-3: the tier | Corrected here and in the pull request |
+| Second review, minor: the blocks and the override history of the technician and of the company were refused together, so one of the two could be swallowed unseen | Four rows instead of two, matching `subject_type` as well as the path; each of the four hidden alone fails its own test and no other |
 | Smaller points | README wording, `page.ts` and `page.jsx`, three more headers, the favicon (G-OPSW-015-7) |

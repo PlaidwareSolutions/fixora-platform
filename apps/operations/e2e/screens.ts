@@ -41,6 +41,8 @@ export type Handler = (request: ApiRequestView) => ApiAnswer | undefined;
 /** A read of the screen: which request it is, and the report its refusal sends. */
 export interface ScreenRead {
   readonly match: RegExp;
+  /** Whose record it reads, where the page reads one path for the technician and for the company. */
+  readonly subjectType?: 'technician' | 'contractor';
   readonly report: string;
   /** Requests of the same path the access check sends first; they must pass for the screen to open. */
   readonly admission?: number;
@@ -309,8 +311,10 @@ export const SCREENS: readonly ScreenRow[] = [
       { match: /\/technicians\/[^/]+\/credentials$/, report: 'credential_load_failed' },
       { match: /\/contractors\/[^/]+\/credentials$/, report: 'credential_load_failed' },
       { match: /\/technicians\/[^/]+\/eligibility$/, report: 'credential_load_failed' },
-      { match: /\/eligibility-blocks$/, report: 'credential_load_failed' },
-      { match: /\/manual-overrides$/, report: 'credential_load_failed' },
+      ...(['technician', 'contractor'] as const).flatMap((subjectType) => [
+        { match: /\/eligibility-blocks$/, subjectType, report: 'credential_load_failed' },
+        { match: /\/manual-overrides$/, subjectType, report: 'credential_load_failed' },
+      ]),
     ],
     recordText: ['FIXTURE_LICENCE_1', 'FIXTURE_BLOCKED'],
   },

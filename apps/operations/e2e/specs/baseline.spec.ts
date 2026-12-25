@@ -124,7 +124,11 @@ function answering(row: ScreenRow, read: ScreenRead, answer: (real: Handler) => 
   const changed = answer(real);
   let seen = 0;
   return (request) => {
-    if (request.method !== 'GET' || !read.match.test(request.path)) return real(request);
+    const asked =
+      request.method === 'GET' &&
+      read.match.test(request.path) &&
+      (read.subjectType === undefined || request.query.subject_type === read.subjectType);
+    if (!asked) return real(request);
     seen += 1;
     return seen <= (read.admission ?? 0) ? real(request) : changed(request);
   };
@@ -307,7 +311,8 @@ for (const row of SCREENS) {
     }
 
     for (const other of row.otherReads ?? []) {
-      test(`only ${other.report} (${other.match.source}): an alert with the reference of its report`, async ({
+      const which = [other.match.source, other.subjectType].filter(Boolean).join(', ');
+      test(`only ${other.report} (${which}): an alert with the reference of its report`, async ({
         page,
       }) => {
         expectConsoleErrors(NETWORK);
