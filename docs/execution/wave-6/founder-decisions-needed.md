@@ -512,6 +512,26 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Remedy (owed before any live provider key is composed):** the payments package saves the conflict with the call record, in the transaction that completes the call, and the sweep opens the item from it, for payouts and payments. **Not a remedy:** comparing at retry time. It misses (b) and blocks legitimate retries.
 
+### G-COM-002-14 A second hold, raise or refund can be sent while the first may still succeed (lead item; raised by the follow-up to pull request #762). **Blocks live keys.**
+
+Not a founder decision. Example: a homeowner's card is asked for a $300 hold. Before Stripe answers, a report says it was declined. The homeowner enters a card again and a second $300 hold is sent. Then Stripe answers the first request: the hold was made. The card now carries two holds.
+
+Tested on `main` at 1ada59e00 with a scripted provider and a real test database: the second request was sent in 48 of 48 cases, 16 each for a hold, a raised hold and a partial refund. It was sent before and after the late answer, and also while an open `PROVIDER_ANSWER_CONFLICT` item said the two disagreed. A charge has no such path on `main`: a declined charge cannot be tried again there.
+
+**Payouts too.** #762 refuses a retry while a conflict item is open. A retry pressed after a declined report, but before the first call has answered for itself, is stopped only if that answer arrives before the send. Read in the code, not yet tested. It blocks live keys as well until it is fixed.
+
+**Two more gaps found with it.** After a declined refund, a late answer that it succeeded opens no conflict item when the call record was not settled first. For a hold and a raise, a late "pending" about another reference tells nobody in the same situation.
+
+**Now:** acceptable while only test money moves. For refunds the captured amount remains the limit.
+
+**Remedy (owed before any live provider key is composed):**
+
+1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
+2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Not built.**
+3. The same check for a payout retry. **Not built.**
+
+**What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
+
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.
@@ -537,6 +557,15 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 - **Recommendation.** B, the same rule as for disputes.
 - **Settled 2026-12-24 for test money: B. Not built, so A still applies.** Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
 - **Placeholder until decided.** A, as built: staff with two factors within 15 minutes and a reason, never a member of the payee company, audited.
+
+### OD-COM-002-05 May the person who closed a refund or charge conflict then refund or charge again alone (beside OD-COM-002-04)
+
+**Decided for testing 2026-12-24: option B.** The engineering lead took the recommended option under a part-owner's standing instruction of 2026-12-24; the part-owner did not answer this question separately. Test money only: to be decided again before real money. **Not built.**
+
+- **Question.** Stripe's answer to a refund contradicts a report about it, so a staff member checks and closes the item. May the same person then send the refund again?
+- **Why.** If that person is wrong, the customer is refunded twice, or charged twice.
+- **Options.** (A) The same person may do both. (B) Another staff member must send it again, as after a dispute.
+- **Not covered.** A hold or a raised hold: the homeowner asks for it, not the staff member who closed the item.
 
 ### OD-SVC-006-01 A version 2 of `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` carrying the approved price (raised by the FIX-SVC-006 plan; WITHDRAWN 2026-11-25)
 
