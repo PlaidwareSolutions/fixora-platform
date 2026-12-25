@@ -12,9 +12,8 @@ Commerce domain module. Owning PostgreSQL schema: `commerce`. Specification:
 twelve Wave 6 entities of specification section 3, the processing-fee record of the founder's
 round-18 rule and the idempotency-key table; the repositories
 inside this package are the only code that writes them. `Subscription`, `Membership` and
-`Entitlement` are not created (W6-C7). There is no command, query, route, policy, event, consumer,
-job or provider call yet: the commands and queries are FIX-COM-002, the provider port FIX-COM-006,
-the events FIX-COM-004. Wave 6 moves test money only (OD-W6-09).
+`Entitlement` are not created (W6-C7). The commands and queries came with FIX-COM-002, the
+provider port with FIX-COM-006, the events with FIX-COM-004. Wave 6 moves test money only (OD-W6-09).
 
 **FIX-COM-003: the state machines and invariants** (implementation record
 `docs/implementation/FIX-COM-003-plan.md`). `src/domain/state-machines/` holds the `Payment` and
@@ -36,6 +35,15 @@ record of ADR-0019, Accepted, a verified webhook or a status read), about the mo
 hand-built object is `COMMERCE_PROVIDER_FACT_REQUIRED`, and a confirmation is checked against the
 amount recorded as asked (`RECORDED_ASK_MISMATCH`). Rule tests mint evidence through
 `@fixora/platform-payments/testing`.
+
+**FIX-COM-002: the commands and queries** (implementation record
+`docs/implementation/FIX-COM-002-plan.md`; Part 16 lists each acceptance criterion with its test).
+`src/application/commands/` holds the payment, payout, dispute and reconciliation commands,
+`src/application/queries/` the reads. A command that needs the provider records its request in its own
+transaction; the call follows in an advance outside any transaction (ADR-0019), and the answer is
+applied in a later one. An answer that is unclear, or contradicts what is recorded, opens an item for a
+person. Test money only: the parts proven with the scripted provider alone, and what must be settled
+before live keys, are in section P16-1 of that record.
 
 **FIX-COM-004 Part 1: events, consumers and the intent sweep** (implementation record
 `docs/implementation/FIX-COM-004-plan.md`). The outbox writer (`application/commands/outbox-sink.ts`)
