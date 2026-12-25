@@ -62,16 +62,29 @@ async function signIn(page: Page, token: string): Promise<void> {
   );
 }
 
+/** The reads still running per page, and how many failed: a report nobody read proves nothing. */
+const reads = new WeakMap<Report[], { pending: Promise<void>[]; failed: number }>();
+
 /** Every report the development sink printed, as the sink received it. */
 function reportsOf(page: Page): Report[] {
   const seen: Report[] = [];
+  const state = { pending: [] as Promise<void>[], failed: 0 };
+  reads.set(seen, state);
   page.on('console', (message) => {
     if (!message.text().startsWith('[fixora report]')) return;
     const argument = message.args()[1];
     if (argument === undefined) return;
-    void argument.jsonValue().then((value: unknown) => {
-      seen.push(value as Report);
-    });
+    // a report printed as the test ends can no longer be read; `expectClean` waits for all before it
+    state.pending.push(
+      argument.jsonValue().then(
+        (value: unknown) => {
+          seen.push(value as Report);
+        },
+        () => {
+          state.failed += 1;
+        },
+      ),
+    );
   });
   return seen;
 }
@@ -141,7 +154,10 @@ async function goOffline(context: BrowserContext, page: Page): Promise<void> {
 }
 
 /** AC-3: nothing a report holds is customer content, a location or an identifier of the job. */
-function expectClean(reports: readonly Report[], secrets: readonly string[]): void {
+async function expectClean(reports: Report[], secrets: readonly string[]): Promise<void> {
+  const state = reads.get(reports);
+  await Promise.all(state?.pending ?? []);
+  expect(state?.failed, 'every report printed so far was read').toBe(0);
   expect(reports.length).toBeGreaterThan(0);
   for (const report of reports) {
     for (const field of Object.keys(report))
@@ -225,7 +241,7 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
     await expect.poll(() => reports.some((r) => r.name === 'online_restored')).toBe(true);
     expect(reports.find((r) => r.name === 'feature_flag_exposed')?.code).toBe('service_worker_on');
 
-    expectClean(reports, [
+    await expectClean(reports, [
       words,
       'Water stain',
       'Alvarez',
@@ -267,6 +283,6 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
     expect(failed?.operation).toMatch(/^[a-z][A-Za-z]+$/);
     expect(failed?.code).toMatch(/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/);
     await expect.poll(() => reports.find((r) => r.name === 'load_failed')?.correlationId).toBe(id);
-    expectClean(reports, [stranger, job.requestId, job.technician.token]);
+    await expectClean(reports, [stranger, job.requestId, job.technician.token]);
   });
 });

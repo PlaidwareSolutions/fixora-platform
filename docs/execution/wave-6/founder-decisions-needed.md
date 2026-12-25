@@ -709,6 +709,8 @@ Not a founder decision. The dispatcher completes an event with no consumer, so a
 
 **Half built 2026-12-01 by FIX-COM-002 Part 3 (on its branch, P3-D3):** a missing completion or sign-off fact is unknown, never "not completed", so such a payout is never eligible. **Still open:** Trust & Risk's own read of a work order's non-closed claims, for a claim opened before the consumer was deployed; not reachable while no payout exists (G-COM-002-6).
 
+**Built 2026-12-24 (on its branch):** payout eligibility also asks Trust & Risk whether the work order has a claim that is not closed (`GetOpenClaimState`). Yes blocks the payout; no answer is unknown and blocks it too. **Still open, before real money:** a time limit for this read and for the risk-hold read beside it. Only the wait for a database connection is limited, so a query that hangs holds the payout command until the request or the job gives up; it can never release a payout. Owner: the lead.
+
 ### G-COM-004-5 A reconciliation item keeps the kind it was opened with (lead item; raised by the FIX-COM-004 review fix round, MAJOR-3)
 
 Not a founder decision. When a capture decline is established on an intent that already holds an item (an unknown outcome, a confirmation, a sweep item), `PAYMENT_CAPTURE_FAILED` is now published once against that item, but the item keeps its first kind: the FIX-COM-001 schema fixes `kind` (`reconciliation_items_guard`) and the specification names no change of kind. **Now:** a person reads the outcome from the event and the call record, not from the kind. **Remedy:** if the workbench needs the current cause, a resolution code or a second item linked to the first (a schema change), decided with FIX-OPSW-008. A declined refund publishes no failure event: the catalog has none (`REFUND_REQUESTED` and `REFUND_COMPLETED` only), so its item and `RECONCILIATION_EXCEPTION_CREATED` are the record. Owner: the lead. **2026-12-01 (FIX-COM-004 Part 3 re-review MINOR-2):** a webhook fact that contradicts the call's own answer on an intent already holding an item does not reuse that item: it opens a `PROVIDER_ANSWER_CONFLICT` item of its own naming the event, so the conflict's kind is visible.
@@ -795,10 +797,11 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Two rare refusals stay silent** (nothing is sent, and nobody is told): a second "won" report dated earlier than the first, which makes an update in between count as later than the win; and an update for the same dispute that names no charge, or one Fixora does not hold, which is kept without the payment. The remedy above should cover both.
 
-### G-COM-005-9 Two disputed payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
+### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
 2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
+3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
