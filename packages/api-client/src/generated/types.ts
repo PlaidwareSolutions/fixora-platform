@@ -2171,6 +2171,16 @@ export type SetAvailabilityRequest = {
   }>;
 };
 
+/** SetAvailabilityRequest from staff, with a reason code. The server refuses a request without one, or with one outside its fixed list (400 SUPPLY_REQUEST_INVALID, field reason_code); it is optional in this schema only so that the change stays compatible for clients generated before it. */
+export type OverrideAvailabilityRequest = {
+  readonly expected_version: number;
+  readonly windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly reason_code?: string;
+};
+
 /** The complete zone set of a contractor or one technician, at the contractor version the caller read. Each zone names a service region, a postal code, or both, and optionally a trade. */
 export type SetServiceZonesRequest = {
   readonly expected_version: number;
@@ -6293,7 +6303,7 @@ export interface OperationTypes {
   readonly overrideTechnicianAvailability: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;
-    readonly body: SetAvailabilityRequest;
+    readonly body: OverrideAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly recordBackgroundCheck: {

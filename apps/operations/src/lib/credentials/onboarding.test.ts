@@ -221,20 +221,22 @@ describe('what is sent', () => {
       { starts_at: '2026-12-28T15:00:30.000Z', ends_at: '2026-12-28T23:00:00.000Z' },
       { starts_at: '2026-12-29T15:00:00.000Z', ends_at: '2026-12-29T23:00:00.000Z' },
     ];
+    const reason = 'TECHNICIAN_REQUEST';
     const { deps, seen } = await recordedDeps([
       problem(409, 'VERSION_CONFLICT'),
       ok(technician({ version: 6 })),
     ]);
-    const refused = await overrideAvailability(deps, 's', TECHNICIAN_ID, 4, windows);
+    const refused = await overrideAvailability(deps, 's', TECHNICIAN_ID, 4, windows, reason);
     expect(refused.ok ? 'ok' : refused.refusal.effect).toBe('refetch');
     expect(seen).toHaveLength(1);
-    expect((await overrideAvailability(deps, 's', TECHNICIAN_ID, 5, windows)).ok).toBe(true);
+    const sent = await overrideAvailability(deps, 's', TECHNICIAN_ID, 5, windows, reason);
+    expect(sent.ok).toBe(true);
     expect(seen[0]).toMatchObject({
       method: 'POST',
       path: `/api/v1/manage/technicians/${TECHNICIAN_ID}/availability`,
-      body: { expected_version: 4, windows },
+      body: { expected_version: 4, windows, reason_code: reason },
     });
-    expect(seen[1]?.body).toEqual({ expected_version: 5, windows });
+    expect(seen[1]?.body).toEqual({ expected_version: 5, windows, reason_code: reason });
     expect(seen[1]?.headers['idempotency-key']).not.toBe(seen[0]?.headers['idempotency-key']);
   });
 

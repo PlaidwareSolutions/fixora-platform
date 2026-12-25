@@ -17018,7 +17018,7 @@ paths:
     post:
       operationId: overrideTechnicianAvailability
       summary: 'Set the availability of a technician'
-      description: "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission technician.availability.override, a staff route."
+      description: "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Needs a reason_code from the fixed list of Marketplace Supply; the audit record keeps it with the times before and after (owner decision 2026-12-25, statement 3). Permission technician.availability.override, a staff route."
       security:
         - bearerAuth: []
       parameters:
@@ -17040,7 +17040,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SetAvailabilityRequest'
+              $ref: '#/components/schemas/OverrideAvailabilityRequest'
       responses:
         '200':
           description: 'Done.'
@@ -39075,6 +39075,36 @@ components:
               ends_at:
                 type: string
                 format: date-time
+    OverrideAvailabilityRequest:
+      description: SetAvailabilityRequest from staff, with a reason code. The server refuses a request without one, or with one outside its fixed list (400 SUPPLY_REQUEST_INVALID, field reason_code); it is optional in this schema only so that the change stays compatible for clients generated before it.
+      type: object
+      required:
+        - expected_version
+        - windows
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        windows:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required:
+              - starts_at
+              - ends_at
+            additionalProperties: false
+            properties:
+              starts_at:
+                type: string
+                format: date-time
+              ends_at:
+                type: string
+                format: date-time
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
     SetServiceZonesRequest:
       description: The complete zone set of a contractor or one technician, at the contractor version the caller read. Each zone names a service region, a postal code, or both, and optionally a trade.
       type: object

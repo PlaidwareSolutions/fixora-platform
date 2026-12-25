@@ -14,10 +14,12 @@ import {
 import { overrideAvailability } from '../../lib/credentials/credential-api';
 import { AVAILABILITY_OVERRIDE_PERMISSION } from '../../lib/credentials/permissions';
 import { type AvailabilityData, useAvailability } from '../../lib/credentials/use-credential-data';
+import { TECHNICIAN_AVAILABILITY_REASONS } from '../../lib/reason-codes';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
+import { ReasonSelect } from '../reason-select';
 import { when } from '../review/labels';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-forms';
@@ -56,6 +58,8 @@ function ChangeAvailability({
   const [text, setText] = useDraft(`${scope}:availability-changes`);
   const [start, setStart] = useDraft(`${scope}:availability-start`);
   const [end, setEnd] = useDraft(`${scope}:availability-end`);
+  const [reasonCode, setReasonCode] = useDraft(`${scope}:availability-reason`);
+  const reason = TECHNICIAN_AVAILABILITY_REASONS.find((o) => o.code === reasonCode);
   const { version, windows: held } = data;
   const changes = readWindowChanges(text);
   const plan = planWindows(held, changes);
@@ -103,13 +107,14 @@ function ChangeAvailability({
       reportAs="override_availability"
       reports={ONBOARDING_REPORTS}
       title="Change when the technician can work"
-      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. The change is recorded with your account.`}
+      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. ${reason === undefined ? '' : `Reason: ${reason.label} (${reason.code}). `}The change is recorded with your account, the times before and after, and the reason.`}
       // a time that is typed but not in the list would be lost without a word
-      valid={changed && !tooMany && !typing}
+      valid={changed && !tooMany && !typing && reason !== undefined}
       onReview={readClock}
-      send={() => overrideAvailability(deps, scope, technicianId, version, plan.next)}
+      send={() => overrideAvailability(deps, scope, technicianId, version, plan.next, reasonCode)}
       done={() => {
         setText('');
+        setReasonCode('');
         return 'The times are changed.';
       }}
     >
@@ -178,6 +183,13 @@ function ChangeAvailability({
       <p role="status" className="hint" data-testid="availability-past">
         {past === undefined ? null : PAST_WARNING[past]}
       </p>
+      <ReasonSelect
+        id="availability-reason"
+        value={reasonCode}
+        options={TECHNICIAN_AVAILABILITY_REASONS}
+        onChange={setReasonCode}
+        hint="Choose why you change the times and the technician does not. The reason is recorded and audited with the change; the server refuses any other reason."
+      />
     </Decision>
   );
 }
