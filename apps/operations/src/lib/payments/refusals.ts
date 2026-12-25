@@ -237,8 +237,13 @@ const BY_DETAIL: Readonly<
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
-        'The provider gave two different answers about an earlier try',
-        'The money may already have been sent, so the payout cannot be tried again yet. A person must look at the payout at the provider first, then close the open item on the payment’s page. Nothing was sent.',
+        'The provider gave two different answers about an earlier request',
+        'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
+      ),
+      EARLIER_HOLDS_NEED_REVIEW: entry(
+        'refetch',
+        'Two earlier card holds for this job must be looked at first',
+        `The provider did not take them. A staff member must close every open item of those payments; then the homeowner can enter a card again. ${NOTHING}`,
       ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
