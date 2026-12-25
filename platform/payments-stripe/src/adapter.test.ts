@@ -804,6 +804,21 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     ).toEqual({ found: false });
   });
 
+  test('a refund read by its reference names that refund', async () => {
+    const p = ports([ok(object('refund_succeeded'))]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'REFUND', providerReference: `${ACCOUNT}/re_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toMatchObject({
+      found: true,
+      subject: 'REFUND',
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/re_Fx0000000001`,
+    });
+  });
+
   test('404 on a read is found: false', async () => {
     const p = ports([error('not_found')]);
     expect(
@@ -895,6 +910,8 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       found: true,
       subject: 'REFUND',
       status: 'SUCCEEDED',
+      // the call record has no reference to compare it with, so this one is what is stored
+      providerReference: `${ACCOUNT}/re_Fx0000000001`,
     });
     expect(p.sent[0]).toMatchObject({
       method: 'GET',

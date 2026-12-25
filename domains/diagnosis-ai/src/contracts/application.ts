@@ -423,6 +423,7 @@ export type { AiRolloutStaffGrants };
 // FIX-DIAG-013: reading an equipment label (amendment A-55)
 export {
   LABEL_PURPOSES,
+  type LabelCallUsage,
   type LabelPurpose,
   type LabelReaderPort,
 } from '../application/ports/label-reader.js';
@@ -432,6 +433,8 @@ export {
   LABEL_READ_AUDIT_ACTION,
 } from '../application/queries/read-equipment-label.js';
 export type { EquipmentLabelReadResponse, LabelReadingComposition, ReadEquipmentLabelInput };
+import { isWholeAmount } from '../domain/value-objects/ai-cost.js';
+
 export { AI_MONTHLY_COST_CEILING_MICRO_USD } from '../domain/value-objects/ai-cost.js';
 export type { AiCostInput, AiCostResponse, RecordAiProviderCallInput };
 export type {
@@ -625,10 +628,12 @@ export interface DiagnosisApplication {
   };
   /**
    * FIX-DIAG-013: set where a reader is composed: the largest photo, which bounds the request body,
-   * and the reader's time limit, which has to end inside the request deadline.
+   * the reader's time limit, which has to end inside the request deadline, and how many reads may hold a
+   * photo at once.
    * The routes count such reads against a rate limit; `undefined` means no photo is ever received.
    */
-  readonly labelReading: { readonly maxPhotoBytes: number; readonly timeoutMs: number } | undefined;
+  readonly labelReading:
+    Pick<LabelReadingComposition, 'maxPhotoBytes' | 'timeoutMs' | 'maxReadsAtOnce'> | undefined;
   /** The event consumers of this domain, for the composition's consumer runner (FIX-DIAG-006). */
   readonly consumers: readonly EventConsumer[];
   readonly permissions: typeof DIAGNOSIS_PERMISSIONS;
@@ -676,9 +681,21 @@ export function createDiagnosisApplication(
     if (
       !isRecord(labelReading) ||
       !isRecord(labelReading.reader) ||
-      typeof labelReading.reader.readLabel !== 'function'
+      typeof labelReading.reader.readLabel !== 'function' ||
+      !isRecord(labelReading.runsAs) ||
+      [
+        labelReading.maxPhotoBytes,
+        labelReading.maxPhotoPixels,
+        labelReading.timeoutMs,
+        labelReading.maxReadsAtOnce,
+        labelReading.callCostCeilingMicroUsd,
+        labelReading.monthlySpendLimitMicroUsd,
+      ].some((limit) => !isWholeAmount(limit) || limit === 0) ||
+      options.environment === undefined
     ) {
-      throw new TypeError(`${owner}: labelReading must hold a LabelReaderPort and its limits`);
+      throw new TypeError(
+        `${owner}: labelReading must hold a LabelReaderPort, what it runs as and every limit, in a named environment`,
+      );
     }
     // OD-W12-04: a technician's photo is synthetic test data only, until counsel answers
     if (
@@ -838,6 +855,7 @@ export function createDiagnosisApplication(
         : Object.freeze({
             maxPhotoBytes: labelReading.maxPhotoBytes,
             timeoutMs: labelReading.timeoutMs,
+            maxReadsAtOnce: labelReading.maxReadsAtOnce,
           }),
     consumers: Object.freeze([createMediaUploadedConsumer(runtime)]),
     permissions: DIAGNOSIS_PERMISSIONS,

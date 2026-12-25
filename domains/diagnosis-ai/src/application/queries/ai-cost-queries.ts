@@ -24,14 +24,21 @@ export interface AiCostResponse {
   /** Exclusive. */
   readonly period_end: string;
   readonly currency: 'USD';
-  /** Billed provider answers recorded in the month. */
+  /** Billed provider answers of the month; a label read counts in the month its photo was sent. */
   readonly calls: number;
   /** Those with no price: their cost is unknown and is not in `cost_micro_usd`. */
   readonly unpriced_calls: number;
   readonly input_units: number;
   readonly output_units: number;
+  /**
+   * Label reads with no recorded answer (FIX-DIAG-013: a timeout, a cut-off answer, a stopped process,
+   * or one still running), each in `cost_micro_usd` at the most it can have cost.
+   */
+  readonly unanswered_calls: number;
   /** Whole micro-US-dollars (1 USD = 1,000,000), each call rounded up. */
   readonly cost_micro_usd: number;
+  /** The part of `cost_micro_usd` that reading equipment labels cost. */
+  readonly label_reading_cost_micro_usd: number;
   /** The owner's monthly ceiling (OD-W2-12), monitored and never a hard stop. */
   readonly monthly_ceiling_micro_usd: number;
 }
@@ -54,7 +61,9 @@ export async function getAiCost(
       unpriced_calls: totals.unpricedCalls,
       input_units: totals.inputUnits,
       output_units: totals.outputUnits,
+      unanswered_calls: totals.unansweredCalls,
       cost_micro_usd: totals.costMicroUsd,
+      label_reading_cost_micro_usd: totals.labelReadingCostMicroUsd,
       monthly_ceiling_micro_usd: AI_MONTHLY_COST_CEILING_MICRO_USD,
     });
   });

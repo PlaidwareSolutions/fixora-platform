@@ -32,3 +32,25 @@ FIX-DIAG-011 (`docs/implementation/FIX-DIAG-011-plan.md` D-16) moves the authori
 - **Owner approval.** OD-W9-17 needs the owner's recorded approval of every model version switch. **Decided, founder round 34 (OD-DIAG-011-01 A):** the approving staff member cites the owner's recorded decision (a record under `docs/01-business/founder-decisions/`) on the rollout, and a model version rollout cannot activate without it. Until that citation is built (plan H-2), the record refuses every model switch, the first rollout of an environment included, so no rollout can be activated and the real provider sends nothing.
 
 **The pull request that adds this note already implements the move** (D-17): once it merges, the deployed worker no longer reads the version ids from its environment and runs only as the active rollout, failing closed (it sends nothing, and a person reviews the case) until a rollout is active. That pull request is therefore for the owner to merge.
+
+## Amendment 2026-12-25 (by FIX-DIAG-013 step 3): label reading calls the provider from `fixora-api`, with a key of its own
+
+**Status: the recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer. It decides the design only.** Creating or placing a real key, choosing a spend limit (OD-W12-08) and switching label reading on stay the owners' own steps. No environment names a provider or a key for it, and no real call is made.
+
+**The case.** Ana photographs the label on her water heater and waits on the screen for the model number. The photo is needed for that one answer and is not kept (OD-W12-03). The provider is the one this record names (OD-W12-02). Until now only `fixora-ai-worker` calls it, for diagnosis, from a queue.
+
+| Option | Result |
+| --- | --- |
+| **(A) `fixora-api` calls the provider, with a key used for label reading only** | **Taken.** The photo stays in the memory of one service, for one request |
+| (B) `fixora-ai-worker` gets a private HTTP entry that `fixora-api` calls | Not taken. That service answers no requests today, there is no sign-in between Fixora's services, and both would have to be built and a second secret kept. The photo would be held by two services |
+| (C) The photo goes to `fixora-ai-worker` through the queue | Not possible: the photo would be stored on the way, against OD-W12-03 |
+
+**What A costs.** `fixora-api` is the service that faces the internet, and it then holds an AI key. Somebody who breaks into it could spend money with that key. So these are conditions before any real key is placed, not wishes:
+
+1. **A key of its own.** Never the diagnosis key, in no environment. A leak or a stop of one does not touch the other.
+2. **A spend limit of its own at the provider,** on that key. Fixora's own counting is not enough, because a stolen key does not pass through it.
+3. **An off switch of its own** (`LABEL_READING_PROVIDER=none`), separate from `DIAGNOSIS_AI_PROVIDER`. Off is the value of every environment, and an environment without the setting is off. Typing the values stays possible with it off.
+4. **No start with half a configuration.** The API refuses to start when a provider is named and its key, a limit or the rate limiter is missing.
+5. **No active rollout, no call.** The versions of the model and the prompt come from the audited rollout record, with an entry of its own for label reading (FIX-DIAG-011).
+
+**Unchanged.** The provider, the model, the signed terms before any customer photo (OD-W2-09), the consent for a technician's photo (OD-W12-04) and the accuracy bar (OD-W12-10).
