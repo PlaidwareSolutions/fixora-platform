@@ -239,7 +239,7 @@ export function HoldRaiseSection({
     >
       <h2 id="payment-raise-heading">The new total</h2>
       <p aria-live="polite" data-testid="payment-raise-text">
-        {copy.text}
+        {offered && copy.askText !== undefined ? `${copy.text} ${copy.askText}` : copy.text}
       </p>
       {copy.ask !== undefined && offered ? (
         <button type="button" data-testid="payment-raise-ask" disabled={busy} onClick={onAsk}>

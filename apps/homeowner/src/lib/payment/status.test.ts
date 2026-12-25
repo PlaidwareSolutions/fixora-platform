@@ -110,7 +110,9 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
         /charged|charges|paid|\$|\d/i,
       );
     }
-    expect(RAISE_COPY.WAITING.text).not.toMatch(/charge/i);
+    // only an open item means that a person was told; an outcome never learned is not "did not hold"
+    expect(HOLD_RAISES.filter((k) => /person/i.test(RAISE_COPY[k].text))).toEqual(['CHECKING']);
+    expect(RAISE_COPY.NOT_RAISED.text).toContain('no confirmation');
   });
 });
 

@@ -259,7 +259,7 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 
 **Old and new together.** The page and the API may be deployed in any order, and a phone may keep an old page open. A new page that gets an answer without `hold_raise` offers nothing. An old page reads only the names it knows, so it ignores the field and shows what it showed before.
 
-`CHECKING` covers every unclear request, also one that staff are sending again.
+`CHECKING` is said only while an open item about a raise is with a person. Any other request without a final answer is `WAITING`, also when the provider's report said "declined" before the call answered. `NOT_RAISED` says that there is no confirmation, not that the provider refused: after a person's check, the outcome of an earlier attempt may never have been learned (review of #868).
 
 ### 11.2 Open
 
@@ -270,7 +270,7 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 
 ### 11.3 Tests
 
-- **Real PostgreSQL, scripted provider** (`domains/commerce/src/application/commands/hold-raise.integration.test.ts`, 13): each word is read, then the command is tried at the version read. Nothing held; an equal and a lower price; needed, waiting, held; a decline and a second try; a further change; the provider not reached, an answer lost, a request refused; a person's check; a price that is not approved, a cancelled job, a failed read; no provider; another member of the household.
+- **Real PostgreSQL, scripted provider** (`domains/commerce/src/application/commands/hold-raise.integration.test.ts`, 15): each word is read, then the command is tried at the version read. Nothing held; an equal and a lower price; needed, waiting, held; a decline and a second try; a further change; the provider not reached, an answer lost, a request refused; a person's check; a report of a decline before the call answered; a price that is not approved, a cancelled job, a failed read; no provider; another member of the household.
 - **Page, unit** (`lib/payment`, `components/payment`): the words against the contract's list, the derived key, the body, offline, an offer out of date, the notices.
 - **Page, browser against the stubbed API** (`ho-013-payment-states.spec.ts`, 4 new): two taps, a lost answer and a reload are one request; a decline and an unclear answer; an offer out of date; a stale sign-in.
 - **Broken by hand, each caught and restored:** an earlier request offers nothing; any earlier raise counts whatever its version; an open item still reads "waiting"; the shared function without the earlier-request rule; a failed read of the price as "nothing"; no provider check; a random key; an unknown word passed over; a refused raise not read as a change; a button while the answer is unclear.

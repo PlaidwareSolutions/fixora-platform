@@ -1295,7 +1295,7 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   await page.goto(PAGE);
   await page.getByTestId('payment-raise-ask').click();
   await expect(page.getByTestId('payment-raise-text')).toContainText(
-    'The card provider did not hold the new total. Nothing was charged.',
+    'Fixora has no confirmation that the new total is held. Nothing was charged.',
   );
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
   await expect(page.getByTestId('payment-support')).toHaveAttribute('href', '/support');

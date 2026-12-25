@@ -57669,7 +57669,7 @@
                 "format": "date-time"
               },
               "hold_raise": {
-                "description": "Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no answer yet. NOT_RAISED: the last request did not raise the hold; it may be asked again. CHECKING: the answer is unclear and a person checks it. Null: nothing to raise, or it cannot be asked now.",
+                "description": "Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.",
                 "type": [
                   "string",
                   "null"

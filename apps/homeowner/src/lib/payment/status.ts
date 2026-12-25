@@ -114,6 +114,8 @@ export interface RaiseCopy {
   readonly text: string;
   /** The button that asks for the raise; absent where the server allows no request. */
   readonly ask?: string;
+  /** What the button does; shown only together with it. */
+  readonly askText?: string;
   readonly support: boolean;
 }
 
@@ -123,16 +125,17 @@ export interface RaiseCopy {
  */
 export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze({
   NEEDED: {
-    text: 'You approved a new total. Your card still holds the earlier amount. Ask the card provider to hold the new total. A hold is not a charge.',
+    text: 'You approved a new total. Your card still holds the earlier amount.',
     ask: 'Hold the new total',
+    askText: 'You can ask the card provider to hold the new total. A hold is not a charge.',
     support: false,
   },
   WAITING: {
-    text: 'Fixora asked the card provider to hold the new total and is waiting for its answer. The earlier hold stays.',
+    text: 'Fixora asked the card provider to hold the new total and has no final answer yet. This request never charges your card.',
     support: false,
   },
   NOT_RAISED: {
-    text: 'The card provider did not hold the new total. Nothing was charged. The earlier hold stays.',
+    text: 'Fixora has no confirmation that the new total is held. Nothing was charged.',
     ask: 'Try again',
     support: true,
   },

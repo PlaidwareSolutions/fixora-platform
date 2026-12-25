@@ -355,6 +355,7 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
   it('where nothing may be offered the words stay and the button goes', () => {
     expect(section('NEEDED', false)).toContain(RAISE_COPY.NEEDED.text);
     expect(section('NEEDED', false)).not.toContain('payment-raise-ask');
+    expect(section('NEEDED', false)).not.toContain('ask the card provider');
   });
 
   it('the notices never say "raised"; an unsettled one never says that nothing was sent', () => {

@@ -175,9 +175,9 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Recommendation.** Engineering holds all wording as server data marked "not for release", as the Wave 2 safety text and OD-W5-04 did.
 - **Placeholder until decided (fails closed).** Wording shown only in Development and Staging, marked not for release; no receipt is sent (Engagement is Wave 7).
 - **Drafts added 2026-12-25 for the owners and counsel (FIX-HO-013 H-5, raising the hold after a new total was approved).** Shown in Development and Staging only, marked not for release:
-  1. "You approved a new total. Your card still holds the earlier amount. Ask the card provider to hold the new total. A hold is not a charge." Button: "Hold the new total".
-  2. "Fixora asked the card provider to hold the new total and is waiting for its answer. The earlier hold stays."
-  3. "The card provider did not hold the new total. Nothing was charged. The earlier hold stays." Button: "Try again".
+  1. "You approved a new total. Your card still holds the earlier amount. You can ask the card provider to hold the new total. A hold is not a charge." Button: "Hold the new total".
+  2. "Fixora asked the card provider to hold the new total and has no final answer yet. This request never charges your card."
+  3. "Fixora has no confirmation that the new total is held. Nothing was charged." Button: "Try again".
   4. "Fixora did not get a clear answer about holding the new total. A person at Fixora is checking it. This request never charges your card."
   5. After the button: "Fixora asked the card provider to hold the new total. This page shows its answer once Fixora has it."
   6. No connection: "This needs a connection, and nothing was sent. Connect, then try again."

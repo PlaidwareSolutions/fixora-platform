@@ -817,6 +817,6 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 
 Recorded under the delegated authority of the engineering lead. No state, arrow, event, command or permission changes.
 
-- **`GetPaymentStatus`** also answers `hold_raise` for the newest payment: whether the payer can have the hold raised to the newly approved price (`AdjustAuthorization`, OD-W6-03). `NEEDED`: not asked for this price yet. `WAITING`: asked, no answer yet. `NOT_RAISED`: the last request did not raise the hold, and it may be asked again. `CHECKING`: the answer is unclear and a person checks it. Null: nothing to raise, or it cannot be asked now, for example because the approved price is equal or lower (OD-COM-003-02).
+- **`GetPaymentStatus`** also answers `hold_raise` for the newest payment: whether the payer can have the hold raised to the newly approved price (`AdjustAuthorization`, OD-W6-03). `NEEDED`: not asked for this price yet. `WAITING`: asked, no final answer yet. `NOT_RAISED`: the last request ended without a confirmed raise, and it may be asked again. `CHECKING`: the answer is unclear and an open item about it is with a person. Null: nothing to raise, or it cannot be asked now, for example because the approved price is equal or lower (OD-COM-003-02).
 - **The read and the command share one function,** so the read never offers what the command refuses. It is a statement at the time of the read; the command checks again.
 - **A price that Service Execution cannot give is a failed read,** never "nothing to raise".

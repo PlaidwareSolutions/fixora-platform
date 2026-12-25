@@ -11,10 +11,18 @@ import * as testing from '@fixora/platform-database/testing';
 import { isAppError } from '@fixora/platform-errors';
 import { runWithContext } from '@fixora/platform-observability';
 import {
+  readPaymentWebhook,
+  registerPaymentProviders,
+  settleCallFromWebhook,
+} from '@fixora/platform-payments';
+import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -281,6 +289,83 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     expect((await read()).hold_raise).toBe('NOT_RAISED');
     expect((await ask()).followUp).toBeDefined();
   });
+
+  test.each([
+    ['declined too: it ended with nobody told', 'DECLINED', 'NOT_RAISED'],
+    ['raised after all: the two answers conflict and an item is open', 'SUCCEEDED', 'CHECKING'],
+  ] as const)(
+    'a decline is reported while the call is out: WAITING, because no person was told; the call then answers %s',
+    async (_, status, then) => {
+      await held();
+      approveChange(world, job, RAISED);
+      const reference = `x_${randomUUID().slice(0, 8)}`;
+      let sent: () => void = () => undefined;
+      let release: () => void = () => undefined;
+      const sending = new Promise<void>((resolve) => {
+        sent = resolve;
+      });
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const slow = composeFor(
+        handle.db(),
+        world,
+        registerPaymentProviders({
+          gateway: {
+            ...fake.gateway,
+            adjustAuthorization: async () => {
+              sent();
+              await released;
+              return {
+                status,
+                providerReference: reference,
+                amount: status === 'SUCCEEDED' ? RAISED : null,
+                occurredAt: new Date(),
+              };
+            },
+          },
+          payouts: fake.payouts,
+        }),
+      );
+      const followUp = followUpOf(await ask());
+      const advancing = slow.providerCalls.advance(followUp);
+      await sending;
+
+      const eventId = `evt_${randomUUID()}`;
+      const verified = await verifiedPaymentWebhook(
+        eventId,
+        paymentWebhookData({
+          subject: 'AUTHORIZATION_ADJUSTMENT',
+          outcome: 'DECLINED',
+          providerReference: reference,
+          amount: null,
+          operationId: followUp.operationId,
+          occurredAt: new Date(),
+        }),
+      );
+      const delivery = await inTx(async (tx) => {
+        await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+        const reported = await readPaymentWebhook(tx, verified, fake.providers.provider);
+        await app.providerWebhooks.record(tx, reported);
+        return reported;
+      });
+      await settleCallFromWebhook(handle.db(), delivery);
+
+      const { id, hold_raise } = await read();
+      const openItems = async () =>
+        (await app.queries.getPaymentAsStaff(id)).reconciliation_items.filter(
+          (item) => item.status === 'OPEN',
+        );
+      expect(await openItems()).toHaveLength(0);
+      expect(hold_raise).toBe('WAITING');
+      expect(await refusal()).toBe('EARLIER_REQUEST_UNDECIDED');
+
+      release();
+      await advancing;
+      expect((await read()).hold_raise).toBe(then);
+      expect(await openItems()).toHaveLength(then === 'CHECKING' ? 1 : 0);
+    },
+  );
 
   test('a price that cannot be read as approved offers nothing; a failed read is a failure, never "nothing"', async () => {
     await held();

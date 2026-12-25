@@ -57,10 +57,10 @@ export async function prepareHoldRaise(
  * What the payer's page is told about raising the hold; `null` offers nothing:
  *
  * - `NEEDED`: the approved price is above the hold and was not asked for yet;
- * - `WAITING`: asked, and nothing else is known yet;
- * - `NOT_RAISED`: the last request for this scope version ended without raising the hold; it may be
+ * - `WAITING`: asked, there is no final answer yet, and no person was told about it;
+ * - `NOT_RAISED`: the last request for this scope version ended without a confirmed raise; it may be
  *   asked again;
- * - `CHECKING`: a person looks at a request whose outcome is not clear.
+ * - `CHECKING`: the outcome is not clear, and an open item about it is with a person.
  */
 export type HoldRaise = 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING';
 
@@ -93,11 +93,11 @@ export async function holdRaiseOf(
     if (error.code !== COMMERCE_PRECONDITION_NOT_MET.code) return null;
     const reason = await earlierRequestInTheWay(runtime, tx, 'adjustAuthorization', payment);
     if (reason === undefined || error.details?.precondition !== reason) return null;
-    for (const { operationId, resolution } of await raises()) {
-      if (resolution !== null) continue;
+    // "a person is checking it" is said only while an open item says so (review of #868, LOW 1)
+    for (const { operationId } of await raises()) {
       const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
-      if (items.length === 0 && reason === 'EARLIER_REQUEST_UNDECIDED') return 'WAITING';
+      if (items.some((item) => item.status === 'OPEN')) return 'CHECKING';
     }
-    return 'CHECKING';
+    return 'WAITING';
   }
 }
