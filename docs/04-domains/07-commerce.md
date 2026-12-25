@@ -731,6 +731,16 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 - **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
 - **Not covered.** A capture and a payout have rules of their own.
 
+# Amendment 2026-12-25: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 18. Test money only. The text above is unchanged; this amendment adds to it.
+
+- **`RetryFailedPayout` waits for the earlier call.** It is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`) while an earlier request of the payout may still turn out to have paid. A request is settled when it was never sent, when its call answered for itself (a refusal only at its only attempt), or when no answer can come any more, it was sent once and the provider reported the failure.
+- **What the reports say.** A payout that a report calls paid after its last reported failure, or made although its own call was declined, is not sent again (`EARLIER_REQUEST_UNDECIDED`), also after a person closed the item about it. Reports count in the order the provider dates them.
+- **A second person.** Whoever closed a `PROVIDER_ANSWER_CONFLICT` item about the payout may not retry it (`SECOND_PERSON_NEEDED`).
+- **Checked again before the send,** and in its claim. When it fails there, nothing is sent and the new request is closed with an item (`PROVIDER_CALL_NOT_SENT`).
+- **A known failure reported again is no news.** The report that the payout failed, about the same call and with the same provider reference as one already applied, changes nothing and no longer holds back the retry. Any other report about a replaced request still goes to a person.
+
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
 Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.

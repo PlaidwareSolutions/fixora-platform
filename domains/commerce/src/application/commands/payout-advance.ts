@@ -38,6 +38,7 @@ import {
   isWithheld,
   isWriteConflict,
 } from './advance.js';
+import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import {
   type PayoutRuntime,
   earlierAnswerInConflict,
@@ -385,6 +386,13 @@ const UNANSWERED: ReadonlySet<EligibilityReason> = new Set([
   'RISK_HOLD_UNKNOWN',
 ]);
 
+/** The request about to be sent, as the check of the earlier ones reads it. */
+const askedFor = (intent: PayoutReleaseIntent) => ({
+  payoutId: intent.payoutId,
+  userId: intent.askedByUserId,
+  except: intent.operationId,
+});
+
 /**
  * PR #579 HIGH review, finding 1 (ADR-0019 PC-5a, PC-9; as the payment advance's chargeability
  * check): immediately before a call is SENT (none recorded yet, or a re-send of one the provider did
@@ -434,6 +442,10 @@ async function withholdIfNotEligible(
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
+      // G-COM-002-19: nor may an earlier request still turn out to have paid
+      if ((await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined) {
+        return 'NOT_ELIGIBLE';
+      }
       // 4. G-COM-004-3: only reads that gave no answer are left
       return eligible ? 'ELIGIBLE' : 'UNKNOWN';
     });
@@ -554,6 +566,13 @@ async function advanceInContext(
         // Part 14 (P14-D3): once more in the claim itself, the last moment before the send
         const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
+          throw new SendWithheld();
+        }
+        // G-COM-002-19: the same for a request that may still turn out to have paid
+        if (
+          intent !== undefined &&
+          (await earlierPayoutInTheWay(runtime, tx, askedFor(intent))) !== undefined
+        ) {
           throw new SendWithheld();
         }
       },

@@ -51,7 +51,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // still hold back the next one (three)
     // G-COM-005-9, rule E: the captures whose fee could not be read (one)
     // G-COM-002-2: whether a report about a call is recorded (one)
-    expect(entries).toHaveLength(87);
+    // G-COM-002-19: a payout failure applied already, the reports of a payout, who closed a conflict
+    expect(entries).toHaveLength(90);
   });
 
   test.each(entries)('$name', async ({ call }) => {

@@ -10,6 +10,7 @@ import {
   FACT_SWEEP_OUTCOMES,
   PROVIDER_DISPUTE_STAGES,
   PROVIDER_EVENT_DISPOSITIONS,
+  type PayoutRequestReport,
   type ProviderDisputeStage,
   type ProviderEvent,
   type ProviderEventFact,
@@ -292,6 +293,27 @@ export function createReconciliationRepository(): ReconciliationRepository {
                     AND i.provider_event_id IN (${EVENTS_OF_PAYMENT})))
            ) AS found`,
         [paymentId, userId],
+      );
+      return rows[0]?.found === true;
+    },
+
+    async closedPayoutConflict(tx: Transaction, payoutId, userId) {
+      const operation = 'closedPayoutConflict';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+             SELECT 1 FROM commerce.reconciliation_items i
+              WHERE i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.resolved_by_user_id = $2
+                AND (i.payout_id = $1 OR EXISTS (
+                  SELECT 1 FROM commerce.payout_release_intents r
+                    LEFT JOIN commerce.reconciliation_item_operations o
+                      ON o.operation_id = r.operation_id
+                   WHERE r.payout_id = $1
+                     AND i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)))
+           ) AS found`,
+        [payoutId, userId],
       );
       return rows[0]?.found === true;
     },
@@ -914,6 +936,34 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toEventFact));
     },
 
+    async listPayoutRequestReports(tx: Transaction, payoutId) {
+      const operation = 'listPayoutRequestReports';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        {
+          readonly operation_id: string | null;
+          readonly subject: PayoutRequestReport['subject'];
+          readonly outcome: PayoutRequestReport['outcome'];
+        } & QueryRow
+      >(
+        `SELECT r.operation_id, f.subject, f.outcome
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.payout_release_intents r
+             ON r.payout_id = $1 AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+          WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND (e.payout_id = $1 OR r.operation_id IS NOT NULL)
+          ORDER BY e.occurred_at, f.created_at, f.provider_event_id`,
+        [payoutId],
+      );
+      return Object.freeze(
+        rows.map(({ operation_id: operationId, subject, outcome }) =>
+          Object.freeze({ operationId, subject, outcome }),
+        ),
+      );
+    },
+
     async appliedPayoutReferences(tx: Transaction, input) {
       const operation = 'appliedPayoutReferences';
       assertTransaction(tx, operation);
@@ -929,6 +979,24 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.provider, input.operationId],
       );
       return Object.freeze(rows.map((row) => row.reference));
+    },
+
+    async hasAppliedPayoutFailure(tx: Transaction, input) {
+      const operation = 'hasAppliedPayoutFailure';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject = 'PAYOUT_PAID' AND f.outcome = 'DECLINED'
+            AND f.ask_operation_id = $2 AND f.disposition = 'APPLIED'
+            AND e.provider_object_reference = $3 LIMIT 1`,
+        [input.provider, input.operationId, input.providerReference],
+      );
+      return rows.length > 0;
     },
 
     async countUnjoinedDisputes(tx: Transaction, input) {

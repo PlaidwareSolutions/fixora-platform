@@ -747,20 +747,15 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       const first = await releasePending(job, paymentId, charge);
       await first.fail();
       const [again, followUp] = await Promise.all([report(first.failed), first.retry()]);
-      // before the retry the failure is known; after it, it is news about a replaced attempt
-      expect(dispositionOf(again)).toBeOneOf(['ALREADY_APPLIED', 'RECONCILIATION']);
+      // the same failure is known before the retry and after it (G-COM-002-19)
+      expect(dispositionOf(again)).toBe('ALREADY_APPLIED');
       expect(await first.stateNow()).toBe('RELEASE_PENDING');
       // one payout asked for each attempt, never a second one for the same attempt
       expect(fake.scripts.createPayout.callCount - before).toBe(1);
-      // news about the replaced attempt holds the retry until a person has looked (P14-D3)
-      const held = dispositionOf(again) === 'RECONCILIATION';
-      // scripted only when it will be used: an answer left over would serve the next round
-      if (!held) fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
+      fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
       await Promise.all([app.payoutCalls.advance(followUp), app.payoutCalls.advance(followUp)]);
-      expect(fake.scripts.createPayout.callCount - before).toBe(held ? 1 : 2);
-      expect(await kindsOf(paymentId)).toEqual(
-        held ? ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_NOT_SENT'] : [],
-      );
+      expect(fake.scripts.createPayout.callCount - before).toBe(2);
+      expect(await kindsOf(paymentId)).toEqual([]);
     });
   });
 
@@ -783,9 +778,9 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         app.jobs.evaluatePayouts({ now: LATER() }),
       ]);
       expect([one, two].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
-      // the replaced attempt moves nothing: a person looks at what it says
+      // the replaced attempt moves nothing: its known failure is no news, anything else a person sees
       expect([failedAgain, releasedLate].map(dispositionOf)).toEqual([
-        'RECONCILIATION',
+        'ALREADY_APPLIED',
         'RECONCILIATION',
       ]);
       expect([refunded, disputed].map(dispositionOf).sort()).toEqual(['APPLIED', 'RECONCILIATION']);
@@ -796,7 +791,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         report(first.failed),
       ]);
       expect([paid, twice].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
-      expect(dispositionOf(late)).toBe('RECONCILIATION');
+      expect(dispositionOf(late)).toBe('ALREADY_APPLIED');
       expect(await first.stateNow()).toBe('PAID');
       // one payout asked for each attempt, never a second one
       expect(fake.scripts.createPayout.callCount - before).toBe(2);

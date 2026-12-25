@@ -33,6 +33,7 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -559,6 +560,9 @@ async function askRelease(
     if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
       throw precondition('EARLIER_ANSWER_IN_CONFLICT');
     }
+    // G-COM-002-19: the earlier payout may still turn out to have been paid
+    const inTheWay = await earlierPayoutInTheWay(runtime, tx, { payoutId, userId: actor.userId });
+    if (inTheWay !== undefined) throw precondition(inTheWay);
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
