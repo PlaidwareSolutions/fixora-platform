@@ -176,10 +176,10 @@ export class DispatchStub {
   readonly violations: string[] = [];
   /** The session's sign-in is within the 15 minutes of a power action. */
   recentSignIn = true;
-  /** Hold every answer of the exception list this long (a slow read). */
-  listDelayMs = 0;
-  /** Per-read delays of the next list reads, in order, before `listDelayMs` applies (review N-B). */
-  listDelays: number[] = [];
+  /** Hold every answer of the single-request read this long (a slow read). */
+  readDelayMs = 0;
+  /** Delays of the next single-request reads, in order, before `readDelayMs` applies (review N-B). */
+  readDelays: number[] = [];
   failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
   private counter = 0;
@@ -230,7 +230,7 @@ export class DispatchStub {
   private slow(data: unknown): ApiAnswer {
     const answer = ok(data);
     // the answer is computed now, as the server would, and only held back
-    const delay = this.listDelays.shift() ?? this.listDelayMs;
+    const delay = this.readDelays.shift() ?? this.readDelayMs;
     return delay > 0 ? { ...answer, delayMs: delay } : answer;
   }
 
@@ -245,25 +245,38 @@ export class DispatchStub {
     };
   }
 
+  /** DispatchRequestResponse: a list entry and the single read alike. */
+  private dispatchView(r: StubRequest) {
+    return {
+      service_request_id: r.id,
+      state: r.state,
+      state_changed_at: r.state_changed_at,
+      trade_code: r.trade_code,
+      postal_code: r.postal_code,
+      reason: r.reason,
+      version: r.version,
+    };
+  }
+
   private read(request: ApiRequestView): ApiAnswer | undefined {
     const { path, query } = request;
     if (path === '/api/v1/manage/dispatch-exceptions') {
       if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
-      return this.slow({
+      return ok({
         exceptions: this.serviceRequests
           .filter((r) => this.listed(r))
           .sort((a, b) => a.state_changed_at.localeCompare(b.state_changed_at))
           .slice(0, 50)
-          .map((r) => ({
-            service_request_id: r.id,
-            state: r.state,
-            state_changed_at: r.state_changed_at,
-            trade_code: r.trade_code,
-            postal_code: r.postal_code,
-            reason: r.reason,
-            version: r.version,
-          })),
+          .map((r) => this.dispatchView(r)),
       });
+    }
+    const one = /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})$/.exec(path);
+    if (one !== null) {
+      if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+      const r = this.find(one[1] ?? '');
+      return r === undefined
+        ? err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND')
+        : this.slow(this.dispatchView(r));
     }
     const m =
       /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(candidates|work-orders)$/.exec(path);

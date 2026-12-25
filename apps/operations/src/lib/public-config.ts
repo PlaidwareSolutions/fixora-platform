@@ -30,4 +30,11 @@ export const operationsPublicSection = definePublicSection('operations', {
       owner: 'FIX-OPSW-005',
     })
     .optional(),
+  PUBLIC_CONTRACTOR_APP_ORIGIN: field
+    .string({
+      description:
+        "The contractor app's origin, put before the path of a company administrator's invitation link; absent or not an https origin means the screen shows the path alone (FIX-OPSW-007)",
+      owner: 'FIX-OPSW-007',
+    })
+    .optional(),
 });

@@ -70,7 +70,7 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
 
 /**
  * The key of the dispatch exception screens (FIX-FUL-002: `listOpenDispatchExceptions` and
- * `getMatchCandidates`; FIX-OPSW-006 D-1). Presentation only: it decides whether the navigation shows
+ * `getMatchCandidates`; FIX-OPSW-006 D-1, which adds `getDispatchRequest`). Presentation only: it decides whether the navigation shows
  * the entry; every call is authorised by its route. A contract test ties it to the seed.
  */
 export const DISPATCH_EXCEPTION_PERMISSION = 'dispatch.exception.read';

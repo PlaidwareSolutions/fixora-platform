@@ -18,7 +18,7 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006 and the equipment list of FIX-SVC-008', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 and the single dispatch read of FIX-OPSW-006', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
       'assignTechnician',
@@ -32,6 +32,7 @@ describe('fulfillmentRoutes', () => {
       'getAppointment',
       'getAssignment',
       'getBookingOffer',
+      'getDispatchRequest',
       'getJobOffer',
       'getMatchCandidates',
       'getServiceRequest',
@@ -63,6 +64,7 @@ describe('fulfillmentRoutes', () => {
       getServiceRequest: 'service-request.read',
       cancelServiceRequest: 'service-request.cancel',
       listOpenDispatchExceptions: 'dispatch.exception.read',
+      getDispatchRequest: 'dispatch.exception.read',
       getMatchCandidates: 'dispatch.exception.read',
       startMatching: 'dispatch.match',
       generateMatchCandidates: 'dispatch.match',
