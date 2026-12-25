@@ -54,12 +54,14 @@ const MINT = /\bmintPaymentFact\b/;
 const TEST_ONLY =
   /\btestPaymentFact\b|\bcreateScriptedPaymentProvider\b|platform-payments\/testing/;
 const WEBHOOK_READER = /\b(readPaymentWebhook|settleCallFromWebhook)\b/;
-// silent-payouts: a person's status read of a silent payout (G-COM-002-10; PC-7's third source)
+// PC-7's third source, a person's status read: silent-payouts (G-COM-002-10), and closed-calls, a
+// refund whose request was closed (G-COM-005-13)
 const MINTING_MODULES = [
   'facts',
   'record',
   'reads',
   'silent-payouts',
+  'closed-calls',
   'webhook-facts',
   'testing',
 ].map((name) => `platform/payments/src/${name}.ts`);
