@@ -1,10 +1,10 @@
 # FIX-PROD-003 - Plan and Implementation Record (Load and performance baseline for critical journeys)
 
 **Requirement:** `docs/requirements/wave-11/FIX-PROD-003.md` (Wave 11, sequence 06 of 9, P0; owner
-platform). It is not changed by Part 1: no box is ticked and its status stays as it is.
+platform). No box is ticked. Part 1b sets its status to IN PROGRESS, because Part 1 is merged.
 **Review tier:** HIGH for Part 1. It changes the shared rule that says which database a test run may
-create, drop or write to (D-2). No product code, contract, migration, configuration or dependency
-changes.
+create, drop or write to (D-2). STANDARD for Part 1b: test code and this plan. No product code,
+contract, migration, configuration or dependency changes in either.
 **No value is invented.** OD-W11-10 (the pilot volume) is open: every record is labelled "engineering
 test load, not the pilot volume". OD-W11-16 (where it runs) and OD-W11-17 (a measurement, no
 thresholds, providers replaced by doubles) stand at the options the lead adopted.
@@ -13,7 +13,8 @@ thresholds, providers replaced by doubles) stand at the options the lead adopted
 
 | Part | What | State |
 | --- | --- | --- |
-| 1 | The journeys as load scenarios over provider doubles, run locally and in CI at a tiny volume | this change; payment and payout follow as Part 1b |
+| 1 | The journeys as load scenarios over provider doubles, run locally and in CI at a tiny volume | merged |
+| 1b | Payment, refund, payout and provider reports in the same run, and a check that no money rule was broken (D-7 to D-9) | this change |
 | 2 | The baseline record per journey, measured on Staging | blocked (section 6) |
 | 3 | Findings: a bottleneck that would fail the stated volume, with an owner | blocked by Part 2 and OD-W11-10 |
 
@@ -57,15 +58,37 @@ thresholds, providers replaced by doubles) stand at the options the lead adopted
   result, so `diagnose` measures that path; the AI path runs beside it over a scripted analysis. Staff
   match, because Production refuses the worker's own matching (FIX-FUL-009 D-2).
 
+**Part 1b (2026-12-24).**
+
+- **D-5, one more exception.** Charging, refunding and paying out are power actions, so the staff
+  person who does them (`cashier`) holds `platform_admin`, on this machine only. On Staging that needs
+  a narrow role first, as for the reviewer (section 6).
+- **D-7, a provider with a book of its own.** The scripted provider of the test suites answers what a
+  test tells it. This run needs one that behaves: `provider-book.ts` knows a request by its operation
+  id, moves the test money once for it, and reports what it did through the signed webhook route.
+  **Each report is sent twice at the same time,** while the call that caused it is still open, and all
+  of them once more after the run. It opens no connection and holds no real money.
+- **D-8, the payout job runs in the API's process.** The worker process of this run takes no
+  provider double. The same job code (`createCapturePayouts`, then the report sweep) runs beside the API instead.
+  Staff evaluate and release each payout, because no job may release one (OD-W6-07 option A).
+- **D-9, the check after the run is worth more than the times.** `moneyProblems` compares Fixora's
+  records with the provider's book, two accounts written by different code: per job one hold, raised
+  once to the approved price, one charge, and either one refund or one payout; the shares add up;
+  every report recorded once and applied; no open item and no call without an answer. Each rule is a
+  sentence, and a unit test breaks each one.
+- **The amounts, the 10% fee and the release rule are test values.** None is a decided one (OD-W6-05,
+  OD-W6-06, OD-W6-07 are open). No limit on time is set (D-3, OD-W11-17).
+
 ## 2. What runs, and what is a double
 
 Real: HTTP pipeline, authoriser, idempotency, PostgreSQL, outbox, dispatcher, BullMQ, every worker
-consumer. Doubles: sign-in provider, file storage, the media pipeline's mark, the AI analysis.
+consumer, the webhook route with its signature check. Doubles: sign-in provider, file storage, the
+media pipeline's mark, the AI analysis, the payment provider (D-7).
 
 ## 3. Files
 
 - `apps/api/src/test-support/load/`: `local-only.ts` (D-2, D-4), `measure.ts` (D-3), `world.ts`,
-  `journeys.ts`; unit tests beside them.
+  `journeys.ts`, `provider-book.ts` (D-7), `payments.ts` (D-8, D-9); unit tests beside them.
 - `apps/api/src/load-journeys.integration.test.ts`: the CI smoke run, and the local load run.
 
 ## 4. The journeys
@@ -80,7 +103,10 @@ consumer. Doubles: sign-in provider, file storage, the media pipeline's mark, th
 | Digital Twin update | the homeowner reads the service history | the completed job and its part in the home record |
 | Status stream | open a case's stream, change the case, receive the notice | - |
 | Outbox and worker | every event of the run above | the outbox is empty, the queues are idle, nothing parked or failed |
-| Payment and payout | **not in this part** | Part 1b |
+| Payment | create, card entry, hold; the hold is raised after the scope change; staff charge the finished job | - |
+| Payout (every other job) | the payout is created from the charge, staff evaluate and release it, the provider reports it paid | - |
+| Refund (the other jobs) | staff give a part back; no payout may follow | - |
+| Provider reports | every report twice at once, then all again | - |
 
 ## 5. How to run it
 
@@ -98,8 +124,7 @@ against each other, never what Staging or Production will do.
 
 | What | Blocked by |
 | --- | --- |
-| Payment and payout scenario (Part 1b) | the open Commerce pull requests that change capture, the payout answers and the staff payment routes; it is written after they merge |
-| The baseline record (second box) | a Staging run: access, synthetic Staging accounts, a narrow reviewer role instead of `platform_admin`, and an approved way past D-2 |
+| The baseline record (second box) | a Staging run: access, synthetic Staging accounts, narrow roles for the reviewer and the cashier instead of `platform_admin`, a provider test account or a double Staging may use, and an approved way past D-2 |
 | Slow statements and lock waits | a database that records them (Staging); a local count of connections is all Part 1 has |
 | The volume, and any finding against it (third box) | OD-W11-10, the owner's |
 | A Production run | OD-W11-16, the owner's approval |
@@ -119,6 +144,33 @@ the scenarios work and nothing else.
 | The queue wait (D-3a): the consumer of `AI_ANALYSIS_COMPLETED` made to fail slowly | the suite fails with 2 open job failures; with the outbox check alone it passed |
 | The fixture exclusion: a fixture event refused during the run, and a failure with another code | each fails the suite |
 | The runner's own rules and arithmetic | 17 unit tests in `measure.test.ts`, 9 in `e2e-guard.test.ts` |
+
+
+**Part 1b (2026-12-25).** Again no performance figure, on a shared, busy machine.
+
+| Check | Result |
+| --- | --- |
+| 4 jobs, 2 at once; 8 jobs, 4 at once | all passed. At 8 jobs: 36 reports, 108 deliveries, 57 of them refused at first and taken in when sent again; 36 recorded, none left unapplied, no open item, no failed job |
+| The product tells the provider another platform fee | the run fails: "the shares of a charge do not add up to it" |
+| Staff refund the same part twice | the run fails: "a refund is not the one that was asked, once" |
+| The provider's refund report never arrives | the run fails: "a provider report was not recorded exactly once" |
+| A payout sent to another company (found by the review of #861) | the run fails: "a payout went to another company" |
+| 4 jobs at once, twelve runs in a row | all passed, after the first card entries of two jobs were allowed to meet (see below) |
+| Each rule of `moneyProblems`, and the provider's book | 27 cases and 1 test in `payments.test.ts` |
+
+- **Found by this run, a real fault: G-COM-004-11.** Trust & Risk refused the worker's payout
+  evaluation, so no payout could be held by the job. Fixed in its own pull request (#860).
+- **Seen, and as designed:** the twin of a report still in work is refused with
+  `WEBHOOK_DELIVERY_IN_PROGRESS` and must be sent again, as a real provider does. The card fee is
+  recorded a moment after the charge and moves the payment's version, so a refund asked with the
+  version read before it is refused as stale.
+- **Two first card entries at once.** The jobs share one homeowner. While one job's entry creates the
+  customer at the provider, another's is answered `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE`, "try again".
+  The scenario asks again on exactly that code, for at most 10 seconds, as the app would.
+- **Not covered:** a provider that is slow, declines or is down; the fault suites of Commerce cover
+  those one at a time. The worker's own evaluation joins this run only by chance, every five minutes.
+
+**Part 1.**
 
 - **Found in the first run, a test matter:** 14 open worker failures. The shared harness verifies its
   fixture people as a stand-in system actor no registry names, and the worker refuses those events, as
