@@ -191,6 +191,12 @@ export async function requestMediaUpload(
 export interface ConfirmMediaUploadInput extends UserCommandBase {
   readonly caseId: string;
   readonly assetId: string;
+  /**
+   * The store is asked while the request's transaction is open, so the question ends with the
+   * caller's cancellation (the route passes the request's deadline signal): a store that never
+   * answers must not keep the transaction and its connection. Never cancelled when absent (a test).
+   */
+  readonly cancellation?: { readonly aborted: boolean };
 }
 
 /**
@@ -228,7 +234,10 @@ export async function confirmMediaUpload(
       verification = await verifyUpload(
         store,
         { key: asset.objectKey, contentType: asset.contentType, sizeBytes: asset.sizeBytes },
-        { correlationId: input.operationId, cancellation: { aborted: false } },
+        {
+          correlationId: input.operationId,
+          cancellation: input.cancellation ?? { aborted: false },
+        },
       );
     } catch (error) {
       count('provider_error');
