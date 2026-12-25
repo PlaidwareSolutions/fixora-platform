@@ -71,13 +71,20 @@ function ChangeAvailability({
   // a date field gives a value after every key (the year 2089 is 0002 first), so a time is judged only
   // as it stood when the person last left a field
   const both = `${start}/${end}`;
-  const [left, setLeft] = useState(both);
+  const [left, setLeft] = useState<string | undefined>(both);
   const leaveField = (event: FocusEvent): void => {
     // the window lost the focus and the field did not: the person may still be typing
     if (document.activeElement === event.target) return;
     readClock();
     setLeft(both);
   };
+  // typing takes the judgement back, also when it passes through the very time that was judged
+  const typeInto =
+    (set: (value: string) => void) =>
+    (value: string): void => {
+      setLeft(undefined);
+      set(value);
+    };
   const past = typed === undefined || left !== both ? undefined : pastOf(typed, now);
   const over = plan.added.filter((window) => pastOf(window, now) === 'over');
   const noteOf = (window: Window): string => {
@@ -152,7 +159,7 @@ function ChangeAvailability({
           value={start}
           invalid={false}
           error=""
-          onChange={setStart}
+          onChange={typeInto(setStart)}
         />
         <CheckedField
           id="availability-end"
@@ -162,7 +169,7 @@ function ChangeAvailability({
           invalid={start !== '' && end !== '' && typed === undefined}
           error="The end must be after the start."
           hint="Add the time to the list, or empty both fields, before you confirm."
-          onChange={setEnd}
+          onChange={typeInto(setEnd)}
         />
       </div>
       <button

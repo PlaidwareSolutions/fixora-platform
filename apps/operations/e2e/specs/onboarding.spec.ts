@@ -644,6 +644,56 @@ test('availability: a time is not judged while it is being typed', async ({ page
   expect(await said()).toEqual(['The start of this time is in the past.']);
 });
 
+test('availability: a warning that is gone while the time is typed again does not come back before the field is left', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, workbench(1));
+  const warning = panel(page, 'availability').getByTestId('availability-past');
+  // the start is past; the month of the end, 01, is typed again as 01: "0" first, then the same date
+  await typeTime(page, '2020-01-02T15:00', '2090-01-02T23:00');
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  const said = await watchText(warning);
+  const end = page.getByLabel('New time: end (UTC)');
+  await end.focus();
+  await end.fill('2090-10-02T23:00');
+  await expect(warning).toBeEmpty();
+  await end.fill('2090-01-02T23:00');
+  await expect(end).toHaveValue('2090-01-02T23:00');
+  await expect(warning).toBeEmpty();
+  expect(await said()).toEqual([]);
+  await end.blur();
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  expect(await said()).toEqual(['The start of this time is in the past.']);
+});
+
+test('availability: a time is not judged when the window loses the focus and the field keeps it', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, workbench(1));
+  const warning = panel(page, 'availability').getByTestId('availability-past');
+  await page.getByLabel('New time: start (UTC)').fill('2020-01-02T15:00');
+  const end = page.getByLabel('New time: end (UTC)');
+  await end.fill('2090-01-02T23:00');
+  await expect(end).toBeFocused();
+  // what a browser does when the person goes to another window: the field is told that the focus is
+  // gone and is still the active element. The test browser never loses its window, so it is sent here
+  const leaveWindow = (): Promise<void> =>
+    end.evaluate((el) => {
+      el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+  await leaveWindow();
+  // the page has drawn whatever the event changed
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  await expect(end).toBeFocused();
+  await expect(warning).toBeEmpty();
+  await end.blur();
+  await expect(warning).toHaveText('The start of this time is in the past.');
+});
+
 test('availability: a time that ends while the page is open is named, once, and again at the confirmation', async ({
   page,
 }) => {
