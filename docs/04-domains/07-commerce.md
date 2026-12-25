@@ -874,6 +874,16 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Its own open item** (`PROVIDER_NOT_APPLIED`) does not stop the retry, which closes it. Any other open item about the payment still does.
 - **A report that such a refund was paid** gets an item of its own, as for a declined one, and the refund is never sent again.
 
+# Amendment 2026-12-25: a rejected charge may be tried again, and a stuck request stays in sight (FIX-COM-005 box 4, G-COM-005-12 c; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.** Record: `docs/implementation/FIX-COM-005-plan.md`, section "Box 4". No state, arrow, event or permission changes. It replaces "a rejection for another reason" in condition a of the amendment on a declined charge.
+
+- **`RetryDeclinedCapture`** also accepts an earlier attempt that the provider itself rejected for another reason than the card, when that request was sent exactly once. It took no money. A request the provider was too busy to take, one that was sent more than once, an unclear answer and a report are still not enough (`DECLINE_NOT_PROVEN`). Conditions b to e stay as they are. The person who tries again closes the item about the rejection.
+- **A charge reported for a rejected attempt** opens its own item, as for a declined one, and stops every further try.
+- **`ResolveReconciliationItem`** refuses the last open item about a request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `REQUEST_STUCK`) while its payment has not moved, for: a hold or charge that the provider made for another amount than asked; a charge the provider rejected; a charge that was sent more than once and whose last answer is a decline or a rejection. When a charge of any attempt was reported and is not recorded, the last open item about all attempts to charge the payment is refused too. So the item stays among the open items. **Refunds are not held back:** while an item about a refund is open, nothing more of that payment can be refunded (G-COM-002-14), so its item must stay closable.
+- **A doubt is still closed first.** An item about a rejected charge that was opened for an unclear answer can be closed. Another staff member then tries the charge again (OD-COM-002-05).
+- **Not solved, only kept in sight.** A hold of another amount ends by the next amendment, once it is gone. A charge or refund of another amount, and a charge sent more than once, have no ending of their own (G-COM-005-12, G-COM-005-16). A refund of another amount stays `REQUESTED` and counts in full; once staff have looked at it and closed its item, the rest can be refunded.
+
 # Amendment 2026-12-25: a hold of another amount than asked ends once it is gone (G-COM-005-15; sections 7, 8 and 15)
 
 **Status: in force for test money only; looked at again before live keys.** The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Recorded on ADR-0019 PC-5, fourth amendment. Implementation record: `docs/implementation/FIX-COM-005-plan.md`.

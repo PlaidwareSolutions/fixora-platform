@@ -29,6 +29,7 @@ import type {
   CommerceOutboxEventInput,
   FollowUp,
 } from '../../contracts/application.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   appRejection,
   useTestDatabase,
@@ -234,9 +235,9 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     return of;
   }
 
-  async function closeItems(of: Asked): Promise<void> {
+  async function closeItem(of: Asked, kind: string): Promise<void> {
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
-      if (item.status !== 'OPEN') continue;
+      if (item.status !== 'OPEN' || item.kind !== kind) continue;
       await inTx((tx) =>
         app.commands.resolveReconciliationItem(tx, {
           actor: person(STAFF),
@@ -436,14 +437,19 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
 
   test('whoever closed an alert about conflicting answers does not also end the payment', async () => {
     const of = await wronglyHeld();
-    await closeItems(of);
-    // with the first alert closed, a report opens one of its own
-    await report(of, { amount: usd(of.job.price.amountMinor - 2n) });
-    expect(await kindsOf(of)).toEqual([
-      'PROVIDER_ANSWER_CONFLICT:OPEN',
-      'PROVIDER_FACT_REFUSED:RESOLVED',
-    ]);
-    await closeItems(of);
+    await inTx(async (tx) => {
+      const item = await reconciliationRepository.createReconciliationItem(tx, {
+        id: randomUUID(),
+        kind: 'PROVIDER_ANSWER_CONFLICT',
+        paymentId: of.paymentId,
+        difference: usd(0n),
+        detectedAt: world.now,
+      });
+      await reconciliationRepository.recordItemOperation(tx, item.id, of.ask.operationId);
+    });
+    await closeItem(of, 'PROVIDER_ANSWER_CONFLICT');
+    // the last alert stays while the payment waits (box 4, part 1): only the confirmation ends it
+    expect(await refused(of, () => closeItem(of, 'PROVIDER_FACT_REFUSED'))).toBe('REQUEST_STUCK');
     const read = await look(of, shows(of, 'DECLINED'));
     expect(await refused(of, () => confirm(of, read.id))).toBe('SECOND_PERSON_NEEDED');
     await expect(confirm(of, read.id, { actor: OTHER_STAFF })).resolves.toBeDefined();
