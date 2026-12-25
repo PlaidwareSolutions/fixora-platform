@@ -22,7 +22,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## A dispute that waits more than 30 days
 
-A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
+A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. The page of every payout warns about it at once, before that item exists. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
 
 If the charge is recorded within 30 days of the report, Fixora applies the dispute by itself. After that it cannot, because the proof of the report's delivery is deleted. The one exception: Stripe sends the same event again after those 30 days and before the charge is recorded. Fixora then applies the dispute it recorded the first time. Otherwise the payment gets a `DISPUTE_NOT_RECORDED` item instead, and the steps above apply.
 
@@ -70,6 +70,34 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
+## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
+
+This kind of item (`SWEEP_ADVANCE_FAILED`) has three causes. Find out which one it is first:
+
+| What you see | What happened | What to do |
+| --- | --- | --- |
+| It names **no payout** | Fixora could not finish a request about the payment | Look at that request at the provider |
+| It names a payout, and **one of the payout's release requests lists this item** | Fixora could not finish **sending** the payout. **The money may already have left** | "The payout may have been sent", below |
+| It names a payout, and **no release request lists this item** | Fixora could not **check** whether the payout may wait for release. Nothing was sent because of it | "The check keeps failing", below |
+
+Open the payout to see its release requests; each shows the item that belongs to it, if there is one. **Do not go by the payout's state alone:** an item about the check stays open after a good check, so the payout can already be on its way while that item is still open.
+
+### The payout may have been sent
+
+Ask the provider for the answer: read the payout first, and confirm what it shows if a person has to (`ReconcilePayout`, `READ` and then `CONFIRM`). The item cannot be closed while the request is open (`INTENT_OPEN`). **Never pay the contractor outside Fixora:** the first payout may have arrived, and he would be paid twice.
+
+### The check keeps failing
+
+Fixora checks by itself whether a contractor's payout may wait for release. This item says that the check kept failing for two hours or more, or that Trust & Risk gave no answer about a claim or a risk hold in that time. Example: Ali's job is finished and he is owed $87, but the check breaks each time, so nobody can release his payout.
+
+1. Open the payment and look at the payout.
+2. **It waits for release (`HOLD`):** a later check worked. Close the item and write that in the reason.
+3. **It is not ready (`NOT_ELIGIBLE`):** ask for the check yourself (`EvaluatePayoutEligibility`).
+   - The answer names an ordinary reason, such as an open claim: the check works again. Close the item; the payout waits for that reason.
+   - The check fails, or the answer names `CLAIM_STATUS_UNKNOWN` or `RISK_HOLD_UNKNOWN`: tell the engineering lead. The fault is in Fixora, not in the payout. Leave the item open until it is mended.
+
+Closing the item mends nothing and pays nobody. If the check still fails, Fixora opens a new item. **Never pay the contractor outside Fixora because of it:** once the check works, the payout can be released, and it could then be paid a second time.
+
 ## What never to write in a reason
 
 Never write a card number, bank account number, social security number, security code (the three or four digits on a card), password or key. **Fixora only detects card numbers.** It refuses a reason that holds one and answers `REASON_LOOKS_LIKE_CARD_NUMBER`. It cannot see any of the others, so they would stay in the audit record.
@@ -93,7 +121,7 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 | `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
-2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, and it does not warn you yet (a warning is decided for test money, not built).
+2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, so the payout's page warns you from the moment it is reported until its item is closed or a payment gets the dispute, on every payout that can still be sent. The warning does not stop you: look at the dispute first.
 3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
 
 If the provider reports something new about the same record later, you get a new item.

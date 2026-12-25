@@ -40539,7 +40539,7 @@ components:
         provider_answer:
           $ref: '#/components/schemas/ProviderAnswer'
     StaffPayoutResponse:
-      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference.'
+      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release.'
       type: object
       required:
         [
@@ -40555,6 +40555,7 @@ components:
           state_changed_at,
           created_at,
           release_requests,
+          unmatched_dispute_open,
         ]
       additionalProperties: false
       properties:
@@ -40578,6 +40579,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PayoutReleaseRequestStatus'
+        unmatched_dispute_open: { type: boolean }
     PaymentStatusResponse:
       description: "The newest payment of a work order the caller's request created, or null."
       type: object

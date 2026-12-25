@@ -33,7 +33,7 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 - **Migration:** one new table and one new key. Its number may change when this is merged.
 - **Deployment order:** migration, then worker, then API. An older worker does not know repeats: if one is asked while it runs, it still sees the request as ended and leaves it alone.
 - **While an old API instance still runs,** it does not know repeats either: if the provider's "paid" report reaches it, it sees the request as ended and only keeps the report, and the payout stays `RELEASE_PENDING`. So staff repeat a payout only after every API instance runs this version. Nothing is live today (`PAYMENT_PROVIDER=unselected`).
-- `getPayoutAsStaff` does not show whether a payout can be repeated. A staff screen needs that.
+- `getPayoutAsStaff` does not show whether a payout can be repeated. A staff screen needs that. The button's confirmation must also show the warning about a dispute that matches no payment (#824).
 
 ## 4. Limits
 
