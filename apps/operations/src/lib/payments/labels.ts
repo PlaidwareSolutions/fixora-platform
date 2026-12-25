@@ -122,7 +122,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   APPLY_CONFLICT: kind('A provider answer could not be applied', LOOKED),
   PROVIDER_CALL_NOT_SENT: kind(
     'A request was held back and never sent',
-    'Closing it does not send the request. If it is about a payout, tell the commerce lead: nothing on this screen moves that payout.',
+    'Closing it does not send the request. If it is about a payout, tell the commerce lead: nothing on this screen moves that payout, and the item cannot be closed while the payout is stuck.',
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(

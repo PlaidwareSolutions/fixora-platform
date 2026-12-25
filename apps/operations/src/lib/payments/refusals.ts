@@ -320,6 +320,11 @@ const BY_DETAIL: Readonly<
         'The request behind this item is still open',
         `Settle it first: ask the provider about it on the payment or on its payout. ${NOTHING}`,
       ),
+      PAYOUT_STUCK: entry(
+        'refetch',
+        'The payout behind this item is stuck',
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
       READ_REPLACED: entry(
         'refetch',
         'The provider was asked again after the answer you saw',
