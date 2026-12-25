@@ -10,6 +10,7 @@ import {
 } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import type { AppError } from '@fixora/platform-errors';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
@@ -1484,6 +1485,33 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
+    const wayOut = async (id: string) => (await app.queries.getPayoutAsStaff(id)).way_out;
+    /**
+     * Presses "send again", and holds what the staff view said just before against the answer, in every
+     * case below: the page offers it exactly when no rule about the payout itself refuses it (the lead's
+     * condition for `way_out`). Who presses and the release conditions are the command's own answer.
+     */
+    const asShown = async (
+      id: string,
+      press: () => Promise<PayoutCommandResult>,
+    ): Promise<PayoutCommandResult> => {
+      const hint = await wayOut(id);
+      const pressed = await press().then(
+        (result) => ({ result }),
+        (error: unknown) => ({ error }),
+      );
+      if ('result' in pressed) {
+        expect(hint).toBe('SEND_SAME_AGAIN');
+        return pressed.result;
+      }
+      const { code, details } = pressed.error as AppError;
+      if (code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE') expect(hint).toBe('SEND_SAME_AGAIN');
+      if (details?.precondition !== undefined && details.precondition !== 'SECOND_PERSON_NEEDED') {
+        expect(hint).toBeNull();
+      }
+      throw pressed.error;
+    };
+
     describe('G-COM-005-9 (owner decision 2026-12-24, question A): a second person sends a release again', () => {
       const HOURS = 3_600;
       const unavailable = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
@@ -1494,7 +1522,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           amount: usd(8_700n),
           occurredAt: PROVIDER_TIME,
         });
-      const repeat = async (id: string, actor = STAFF): Promise<PayoutCommandResult> => {
+      const press = async (id: string, actor = STAFF): Promise<PayoutCommandResult> => {
         const current = await payoutNow(id);
         return inTx((tx) =>
           app.commands.repeatPayoutRelease(tx, {
@@ -1505,6 +1533,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }),
         );
       };
+      const repeat = (id: string, actor = STAFF) => asShown(id, () => press(id, actor));
       const refusal = async (work: Promise<unknown>): Promise<unknown> => {
         const { code, details } = await appRejection(work);
         return details?.precondition ?? code;
@@ -1625,6 +1654,69 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
       });
 
+      test('the staff view names who released it, and offers nothing before the release and while it is on its way', async () => {
+        const s = await held();
+        expect(await wayOut(s.payout.id)).toBeNull();
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+        const followUp = followUpOf(await release(s.payout.id));
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(followUp);
+        const view = await app.queries.getPayoutAsStaff(s.payout.id);
+        expect(view.way_out).toBe('SEND_SAME_AGAIN');
+        expect(view.release_requests).toEqual([
+          expect.objectContaining({ asked_by_user_id: OTHER_STAFF }),
+        ]);
+        await repeat(s.payout.id);
+        expect(await wayOut(s.payout.id)).toBeNull();
+      });
+
+      test('after a retry it is the newest request that is offered, and that goes out again', async () => {
+        const s = await held();
+        const first = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+        await app.payoutCalls.advance(first);
+        expect(await wayOut(s.payout.id)).toBeNull();
+        const second = followUpOf(await retry(s.payout.id));
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(second);
+        const asked = await repeat(s.payout.id);
+        expect(asked.data.request?.operation_id).toBe(second.operationId);
+        fake.scripts.createPayout.script(taken());
+        await app.payoutCalls.advance(followUpOf(asked));
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+        expect(fake.sentOperationIds('createPayout')).toEqual([
+          first.operationId,
+          second.operationId,
+          second.operationId,
+        ]);
+      });
+
+      test('an earlier request that may still have paid: nothing is offered, and no repeat is recorded', async () => {
+        const s = await held();
+        const first = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+        await app.payoutCalls.advance(first);
+        const second = followUpOf(await retry(s.payout.id));
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(second);
+        await inTx((tx) => setTestPaymentCall(tx, first.operationId, 'SENT_TWICE'));
+        expect(await refusal(repeat(s.payout.id))).toBe('EARLIER_REQUEST_UNDECIDED');
+        expect(
+          await rows(
+            'SELECT count(*)::int AS n FROM commerce.payout_release_repeats WHERE operation_id = $1',
+            [second.operationId],
+          ),
+        ).toEqual([{ n: 0 }]);
+      });
+
+      test('a person who releases and closed a dispute item: nobody can send it again, so the view offers nothing', async () => {
+        const { s } = await notTaken();
+        await closedDisputeItemBy(s, OTHER_STAFF);
+        expect(await wayOut(s.payout.id)).toBeNull();
+        expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
+      });
+
       test('the person who released is refused, by the server and by the database', async () => {
         const { s, operationId } = await notTaken();
         expect(await refusal(repeat(s.payout.id, OTHER_STAFF))).toBe('SECOND_PERSON_NEEDED');
@@ -1672,6 +1764,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           test('at the button: refused, and another person may still ask when it was not the releaser', async () => {
             const { s } = await notTaken();
             await closedConflictBy(s, closer);
+            // nobody can send it again once the releaser closed it, so the page offers nothing
+            expect(await wayOut(s.payout.id)).toBe(
+              closer === OTHER_STAFF ? null : 'SEND_SAME_AGAIN',
+            );
             expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
             const third = repeat(s.payout.id, randomUUID());
             if (closer === OTHER_STAFF) expect(await refusal(third)).toBe('SECOND_PERSON_NEEDED');
@@ -1777,10 +1873,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         for (let round = 0; round < 5; round += 1) {
           const { s, operationId } = await notTaken();
           const before = calls();
-          const results = await Promise.allSettled([
-            repeat(s.payout.id),
-            repeat(s.payout.id, third),
-          ]);
+          const results = await Promise.allSettled([press(s.payout.id), press(s.payout.id, third)]);
           expect(results.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
           expect(results.find((one) => one.status === 'rejected')?.reason).toMatchObject({
             details: { precondition: 'REPEAT_NOT_APPLICABLE' },
@@ -1960,11 +2053,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
       test('not taken again: the item stays open, and it may be repeated once more', async () => {
         const { s } = await notTaken();
+        const endedAt = async () =>
+          (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests.at(-1)?.resolved_at;
+        expect(await endedAt()).toBe(world.now.toISOString());
+        world.now = new Date(world.now.getTime() + 60_000);
         fake.scripts.createPayout.script(unavailable());
         expect(await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)))).toMatchObject({
           reconciliationKind: 'PROVIDER_NOT_APPLIED',
           resolved: true,
         });
+        // the staff page makes the key of the next try from this time, so it has to move
+        expect(await endedAt()).toBe(world.now.toISOString());
         expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
         await sweep();
         expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
@@ -3429,13 +3528,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const busy = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
         const repeat = async (s: Seeded): Promise<PayoutCommandResult> => {
           const { version } = await payoutNow(s.payout.id);
-          return inTx((tx) =>
-            app.commands.repeatPayoutRelease(tx, {
-              actor: person(randomUUID()), // neither who released nor who closed an item
-              payoutId: s.payout.id,
-              expectedVersion: version,
-              reason: 'the provider was busy',
-            }),
+          return asShown(s.payout.id, () =>
+            inTx((tx) =>
+              app.commands.repeatPayoutRelease(tx, {
+                actor: person(randomUUID()), // neither who released nor who closed an item
+                payoutId: s.payout.id,
+                expectedVersion: version,
+                reason: 'the provider was busy',
+              }),
+            ),
           );
         };
         const notTakenAgain = { resolved: true };
@@ -4473,18 +4574,22 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
       const sendAgain = async (id: string, actor: string) => {
         const current = await payoutNow(id);
-        return inTx((tx) =>
-          app.commands.repeatPayoutRelease(tx, {
-            actor: person(actor),
-            payoutId: id,
-            expectedVersion: current.version,
-            reason: 'the provider was busy',
-          }),
+        return asShown(id, () =>
+          inTx((tx) =>
+            app.commands.repeatPayoutRelease(tx, {
+              actor: person(actor),
+              payoutId: id,
+              expectedVersion: current.version,
+              reason: 'the provider was busy',
+            }),
+          ),
         );
       };
 
       test('started again, then the provider is too busy: the new request may only be sent again under its own id, and one payout goes out', async () => {
         const { s, first } = await refusedPayout();
+        // no button for a payout that is started again yet (G-OPSW-008-7)
+        expect(await wayOut(s.payout.id)).toBeNull();
         const next = followUpOf(await startAgain(s.payout.id));
         await answered(next, NOT_TAKEN());
         await refuses(s, precondition('EARLIER_REQUEST_UNDECIDED'));
@@ -5892,15 +5997,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('confirmed failed, then the retry is too busy: it may be sent again under its own id, but not after any report', async () => {
           const busy = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
-          const { again, input } = await retriedAfter(await answeredAnotherAmount(), busy());
+          const { s, again, input } = await retriedAfter(await answeredAnotherAmount(), busy());
           // whoever confirmed the failure does not send the payout again, nor repeat it
           await expect(
-            inTx((tx) =>
-              app.commands.repeatPayoutRelease(tx, { ...input, actor: person(OTHER_STAFF) }),
+            asShown(s.payout.id, () =>
+              inTx((tx) =>
+                app.commands.repeatPayoutRelease(tx, { ...input, actor: person(OTHER_STAFF) }),
+              ),
             ),
           ).rejects.toMatchObject({ details: { precondition: 'SECOND_PERSON_NEEDED' } });
           const repeated = followUpOf(
-            await inTx((tx) => app.commands.repeatPayoutRelease(tx, input)),
+            await asShown(s.payout.id, () =>
+              inTx((tx) => app.commands.repeatPayoutRelease(tx, input)),
+            ),
           );
           expect(repeated.operationId).toBe(again.operationId);
           const calls = fake.scripts.createPayout.callCount;
@@ -5910,7 +6019,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
           const known = await retriedAfter(await reportedAnotherAmount(), busy());
           await expect(
-            inTx((tx) => app.commands.repeatPayoutRelease(tx, known.input)),
+            asShown(known.s.payout.id, () =>
+              inTx((tx) => app.commands.repeatPayoutRelease(tx, known.input)),
+            ),
           ).rejects.toMatchObject({ details: { precondition: 'PROVIDER_REPORTED' } });
         });
 
@@ -6959,6 +7070,44 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(world.recorded).toEqual([]);
     });
 
+    test('G-COM-004-11: a payout that waits for the review period leaves no decision record; a new rule version counts on the next run', async () => {
+      const s = await favourable();
+      world.policies.set(RULE_POLICY, {
+        version: 1,
+        values: { requireCustomerSignoff: false, reviewPeriodSeconds: 86_400 },
+      });
+      for (let look = 0; look < 3; look += 1) {
+        const waiting = await runJob();
+        expect(waiting.outcomes.evaluation_reason_review_period_not_elapsed).toBe(1);
+        expect(waiting.outcomes.evaluation_held).toBeUndefined();
+      }
+      expect(world.decisions).toEqual([]);
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+
+      world.policies.set(RULE_POLICY, { version: 2, values: TEST_RULE });
+      expect((await runJob()).outcomes.evaluation_held).toBe(1);
+      // the payout that is held has its recorded decision, one
+      expect(world.decisions).toEqual([RULE_POLICY]);
+      expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+    });
+
+    test('G-COM-004-11: the preview says yes and the recorded answer says not yet: the payout stays', async () => {
+      const s = await favourable();
+      // a version with a longer period becomes active between the two questions
+      world.beforeDecision = () => {
+        world.policies.set(RULE_POLICY, {
+          version: 2,
+          values: { requireCustomerSignoff: false, reviewPeriodSeconds: 86_400 },
+        });
+      };
+      const summary = await runJob();
+      expect(world.decisions).toEqual([RULE_POLICY]);
+      expect(summary.outcomes.evaluation_reason_review_period_not_elapsed).toBe(1);
+      expect(summary.outcomes.evaluation_held).toBeUndefined();
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'NOT_ELIGIBLE', version: 1 });
+      expect(world.recorded).toEqual([]);
+    });
+
     test('a risk hold that cannot be read (as with no risk port composed): nothing is eligible', async () => {
       const s = await favourable();
       world.risk.delete(s.payeeOrganizationId);
@@ -7139,6 +7288,23 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await alertsOf(s.payout.id)).toEqual([]);
         await lookAt(270);
         expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('G-COM-004-11: a preview that keeps failing reaches a person too, holds nothing and leaves no decision record', async () => {
+        const s = await favourable();
+        world.previewFails = true;
+        await looks(4);
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        expect((await lookAt(120)).outcomes).toMatchObject({
+          evaluation_failed: 1,
+          evaluation_item_opened: 1,
+        });
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+        expect(world.decisions).toEqual([]);
+        expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+        world.previewFails = false;
+        expect((await lookAt(150)).outcomes.evaluation_held).toBe(1);
+        expect(world.decisions).toEqual([RULE_POLICY]);
       });
 
       test('a good evaluation later holds the payout and leaves the item open for a person', async () => {

@@ -577,7 +577,7 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | # | Decision | Rejected |
 | --- | --- | --- |
 | C-1 | `ReconcilePayment` serves it, with the same route, permission and actions as every other lost answer | A new command and route |
-| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0156), append only | Changing the call's row: it keeps the provider's first answer |
+| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0157), append only | Changing the call's row: it keeps the provider's first answer |
 | C-3 | `CONFIRM` names the read; the newest one counts | Confirming "whatever is latest": a colleague's newer read would be confirmed unseen |
 | C-4 | The request keeps `RECONCILIATION`; the completed refund itself says that the step is recorded (`isStepRecorded`), so later news is compared, not applied | Reopening a request: its resolution is written once |
 | C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
