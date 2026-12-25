@@ -94,6 +94,8 @@ export async function retryDeclinedRefundCommand(
       requestedAt: runtime.clock(),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
+    // The guard comes before the item is closed below: a closed item counts as a person's check, so a
+    // refund sent twice would pass it. The rule above, "sent exactly once", already refuses that case
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     const item =
       declined.reconciliationItemId === null
