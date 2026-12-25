@@ -359,6 +359,12 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
     [1],
     ['service_request_id', 'work_order_id'],
   ),
+  source(
+    'service-execution',
+    'fixora.service_execution.work_order_cancelled',
+    [1],
+    ['service_request_id', 'work_order_id'],
+  ),
   source('commerce', 'fixora.commerce.payment_created', [1], ['work_order_id', 'payment_id']),
   source('commerce', 'fixora.commerce.payment_authorized', [1], ['work_order_id', 'payment_id']),
   source(

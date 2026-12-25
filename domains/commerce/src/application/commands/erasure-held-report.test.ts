@@ -27,8 +27,6 @@ import {
  * no `commerce` row is touched.
  */
 const RECORD_BLOCKER = 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)';
-const OPERATION_BLOCKER =
-  'FIX-COM-004 Part 2 (the expiry operation and its worker binding; FIX-COM-001 plan section 7, FIX-COM-004 plan D-1)';
 /** The registry's Commerce classes, in its order (platform/retention/src/registry.ts). */
 const COMMERCE_TABLES = [
   ['commerce.payments', 'commerce-payment'],
@@ -71,7 +69,7 @@ const TX = {
 } as unknown as Transaction;
 
 describe('G-COM-DEL-1: the Commerce held report builder', () => {
-  test('the report is exactly the shared shape: every Commerce class in registry order, HELD with its blocker verbatim', () => {
+  test('the report is exactly the shared shape: every Commerce class in registry order, HELD with its blocker verbatim, the operation keys EXPIRES at 30 days', () => {
     expect(commerceHeldReport(RETENTION_CLASSES, { intentId, generation: 2 })).toEqual({
       report: 'account-erasure-held.v1',
       domain: 'commerce',
@@ -81,9 +79,9 @@ describe('G-COM-DEL-1: the Commerce held report builder', () => {
       tables: COMMERCE_TABLES.map(([table, retention_class]) => ({
         table,
         retention_class,
-        disposition: 'HELD',
-        blocked_by:
-          retention_class === 'commerce-aggregate-operation' ? OPERATION_BLOCKER : RECORD_BLOCKER,
+        ...(retention_class === 'commerce-aggregate-operation'
+          ? { disposition: 'EXPIRES', window: { days: 30 } }
+          : { disposition: 'HELD', blocked_by: RECORD_BLOCKER }),
       })),
     });
   });

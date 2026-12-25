@@ -79,6 +79,8 @@ describe('closeAfterAssignmentEnded', () => {
         operation: expected[state],
         from: state,
         to: 'CANCELLED',
+        // G-COM-004-1 step 1: its own cause, whichever arrow it takes
+        cancellationCause: 'ASSIGNMENT_ENDED',
       });
     }
   });
@@ -128,6 +130,7 @@ describe('closeAfterAssignmentEnded', () => {
         cancelAfterAssignmentEnded(workOrder(state), { assignment: ended, awaiting: undefined });
       if ((IN_WORK_CLOSABLE_STATES as readonly string[]).includes(state)) {
         expect(run().change.state, state).toBe('CANCELLED');
+        expect(run().transition.cancellationCause, state).toBe('ASSIGNMENT_ENDED');
       } else {
         expect(codeOf(run).code, state).toBe('SERVICE_INVALID_STATE_TRANSITION');
       }

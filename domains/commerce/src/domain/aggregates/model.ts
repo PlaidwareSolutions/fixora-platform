@@ -555,6 +555,11 @@ export interface ReconciliationRepository {
     tx: Transaction,
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
+  /**
+   * G-COM-005-4: whether this person closed any item about a dispute of the payment. A
+   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
+   */
+  closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -962,6 +967,13 @@ export interface OperationRepository {
     aggregate: { readonly type: OperationAggregate; readonly id: string },
     operationId: string,
   ): Promise<string | undefined>;
+  /**
+   * FIX-COM-004 Part 4 (owner decision 2026-12-24): deletes, within one batch of at most `limit`, the keys
+   * recorded at or before `cutoff`; returns how many went. Only the retention operation calls it.
+   */
+  expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
+  /** The oldest stored key recorded at or before `cutoff` that is still held, or `null`. */
+  oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
 }
 
 // provider-call intent (FIX-COM-002 plan D-3) ---------------------------------------------------
