@@ -835,9 +835,12 @@ export interface ProviderEventRepository {
    * asked under this operation id as anything but declined; applied or not, joined or not, and
    * whatever became of its item. A report that came before the call answered may name only the
    * provider's reference: it counts once the sweep joined it to this operation, and before that when
-   * it names a reference the call's own record or answers name.
+   * it names one of `references`, the provider objects the call itself named.
    */
-  hasReportedRefund(tx: Transaction, operationId: string): Promise<boolean>;
+  hasReportedRefund(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<boolean>;
   /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
@@ -910,12 +913,20 @@ export interface ProviderEventRepository {
   ): Promise<readonly ProviderEventFact[]>;
   /**
    * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
-   * the provider says they happened, then in the order they were received.
+   * the provider says they happened, then in the order they were received. A report that names none of
+   * its requests is about the request for which `named`, or a report that names it, holds the same
+   * provider payout (G-COM-002-20): the provider's own "paid" and "failed" reports carry no request.
    */
   listPayoutRequestReports(
     tx: Transaction,
     payoutId: string,
+    named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
+  findPayoutRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
   /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.

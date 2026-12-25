@@ -56,6 +56,7 @@ export const ONBOARDING_ME: MeAnswer = {
         'risk.manual-override.read',
         'risk.manual-override.create',
         'contractor.create',
+        'contractor.read',
         'organization-invitation.create',
         'organization-invitation.revoke',
         'risk.eligibility-block.create',
@@ -302,6 +303,8 @@ export class CredentialStub {
     blocks: 0,
     history: 0,
   };
+  /** The signed-in person holds `contractor.read`; an operations agent does not (G-OPSW-007-7). */
+  companyReadAllowed = true;
   /** The signed-in person belongs to the technician's company (Supply invariant 4). */
   sameCompany = false;
   /** The session's sign-in is within the 15 minutes of a power action. */
@@ -431,6 +434,7 @@ export class CredentialStub {
     let m = /^\/api\/v1\/contractors\/([0-9a-f-]{36})(\/technicians)?$/.exec(path);
     if (m !== null) {
       const id = m[1] ?? '';
+      if (m[2] === undefined && !this.companyReadAllowed) return err(403, 'AUTH_FORBIDDEN');
       const company = this.companies.find((c) => c.id === id);
       if (company === undefined) return err(404, 'SUPPLY_CONTRACTOR_NOT_FOUND');
       if (m[2] === undefined) return ok({ ...company });

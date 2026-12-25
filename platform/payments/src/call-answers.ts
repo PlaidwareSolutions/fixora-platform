@@ -4,6 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
+  FIND_CALL_OF_ANSWER_SQL,
   INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CALL_ANSWER_SQL,
   LIST_CALL_ANSWERS_SQL,
@@ -183,6 +184,30 @@ export async function listOwnAnswers(
       }),
     ),
   );
+}
+
+/**
+ * The money call one of whose own answers named this provider object, the earliest; `undefined` when
+ * none did. It also finds an answer that contradicts what settled the call (G-COM-002-20).
+ */
+export async function findCallOfAnswer(
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly operation: MoneyOperation;
+    readonly providerReference: string;
+  },
+): Promise<string | undefined> {
+  const where = 'findCallOfAnswer';
+  checkTransaction(tx, where);
+  if (!isMoneyOperation(input.operation)) {
+    throw new TypeError(`${where}: operation must name a money call`);
+  }
+  const { rows } = await tx.query<{
+    readonly operation_id: string;
+    readonly [column: string]: unknown;
+  }>(FIND_CALL_OF_ANSWER_SQL, [input.provider, input.operation, input.providerReference]);
+  return rows[0]?.operation_id;
 }
 
 /** Where a page of `listUncomparedAnswers` ended. */

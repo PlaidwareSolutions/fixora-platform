@@ -109,9 +109,9 @@ export type TechnicianCommand =
     };
 
 export type CredentialCommand =
-  | { readonly operation: 'startVerification' | 'markCredentialExpiring' | 'expireCredential' }
+  | { readonly operation: 'markCredentialExpiring' | 'expireCredential' }
   | {
-      readonly operation: 'verifyCredential';
+      readonly operation: 'startVerification' | 'verifyCredential';
       readonly decider: Decider;
     }
   | {
@@ -291,8 +291,14 @@ export function createSupplyTransitionService(deps: TransitionServiceDeps): Tran
     const c = aggregate.credential;
     const now = clock();
     switch (command.operation) {
-      case 'startVerification':
-        return startVerification(c);
+      case 'startVerification': {
+        const outcome = startVerification(c, {
+          decider: command.decider,
+          technicianUserId: await holderUserOf(tx, c),
+        });
+        await refuseColleague(tx, c.contractorId, command.decider);
+        return outcome;
+      }
       case 'verifyCredential': {
         const outcome = verifyCredential(aggregate, {
           decider: command.decider,

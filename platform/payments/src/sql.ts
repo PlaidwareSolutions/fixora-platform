@@ -134,6 +134,9 @@ const NO_LATER_ANSWER =
 export const READ_CALL_ANSWER_SQL =
   'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
 
+export const FIND_CALL_OF_ANSWER_SQL =
+  'SELECT a.operation_id::text AS operation_id FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE c.provider = $1 AND c.operation = $2 AND a.provider_reference = $3 ORDER BY a.saved_at, a.operation_id LIMIT 1';
+
 /**
  * The mark, set once. `$2` null marks whatever is there; otherwise only the answer the caller holds:
  * the conflict, or the agreeing answer whose state is still `$3` (a pending answer beside a report's
