@@ -56,12 +56,16 @@ import {
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
 import {
-  type CustomerRecordAction,
   type CustomerRecordDto,
-  type CustomerRecordResult,
   type RecoverCustomerRecordInput,
   recoverCustomerRecordCommand,
 } from '../application/commands/customer-record.js';
+import {
+  type PayeeAccountDto,
+  type RecoverPayeeAccountInput,
+  recoverPayeeAccountCommand,
+} from '../application/commands/payee-account.js';
+import type { RecoveryAction, RecoveryResult } from '../application/commands/record-recovery.js';
 import type { CustomerReferenceRuntime } from '../application/commands/held-asks.js';
 import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
@@ -397,10 +401,12 @@ export type {
   ReleasePayoutInput,
   StaffPayoutDto,
   RefundDto,
-  CustomerRecordAction,
   CustomerRecordDto,
-  CustomerRecordResult,
+  PayeeAccountDto,
   RecoverCustomerRecordInput,
+  RecoverPayeeAccountInput,
+  RecoveryAction,
+  RecoveryResult,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
   ResolveUnmatchedItemData,
@@ -548,6 +554,13 @@ export interface CommerceApplication {
    */
   readonly customerRecords: {
     readonly recover: (input: RecoverCustomerRecordInput) => Promise<CustomerRecordDto>;
+  };
+  /**
+   * G-COM-002-11 (b): `RecoverPayeeAccount`, the same for a contractor company's account, from an item
+   * that names no payment.
+   */
+  readonly payeeAccounts: {
+    readonly recover: (input: RecoverPayeeAccountInput) => Promise<PayeeAccountDto>;
   };
   /**
    * FIX-COM-002 Part 11 (G-COM-002-7; owner decision 2026-12-02): `StartPayeeOnboarding`, a staff
@@ -750,6 +763,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       recover: (input: RecoverCustomerRecordInput) =>
         recoverCustomerRecordCommand(entryRuntime, input),
     }),
+    payeeAccounts: Object.freeze({
+      recover: (input: RecoverPayeeAccountInput) =>
+        recoverPayeeAccountCommand(onboardingRuntime, input),
+    }),
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
         startPayeeOnboardingCommand(onboardingRuntime, input),
@@ -767,7 +784,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
       checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
-        resolveUnmatchedItemCommand(runtime, tx, input),
+        resolveUnmatchedItemCommand(onboardingRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),

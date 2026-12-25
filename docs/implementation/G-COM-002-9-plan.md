@@ -12,9 +12,7 @@ Rule: ADR-0019, amendment 2026-12-24, part B; ADR-0021, amendment 2026-12-24. De
 | --- | --- | --- |
 | 1 | The payments package and the Stripe adapter can look, confirm and repeat | Built |
 | 2 | Staff command for a homeowner's customer record (`RecoverCustomerRecord`; section 5) | Built |
-| 3 | Staff command for a contractor company's account, with the staff list that names the company | Not built; the adapter still withholds this call |
-
-Until 3 exists, nobody can settle a company's account.
+| 3 | Staff command for a contractor company's account, with the staff list that names the company | Built (section 6); the Stripe adapter still withholds this call |
 
 ## 2. Decisions of this part
 
@@ -73,3 +71,22 @@ One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconcili
 - **A conflict has no way out.** While the request has no result, its `PROVIDER_ANSWER_CONFLICT` item can be neither recovered (`NOT_RECOVERABLE`) nor closed (`INTENT_OPEN`), and the homeowner stays held. Nothing wrong is stored, but only an engineer can end it.
 
 **Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two people at the same moment on real connections; two different answers, also while a confirmation is being stored; an answer that arrived meanwhile; a record stored without a provider call; a request that was not taken, and closing its item; every refusal. The API's route test and role matrix cover the route.
+
+## 6. The staff command for a company's account (pull request 3; G-COM-002-11 b)
+
+One new published operation, `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`, and one new field in the staff list, `payee_organization_id`. No migration.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B-21 | One shared flow (`record-recovery.ts`) for both commands; each owns who may ask and what is stored | The order of the steps is the safety rule, so it exists once |
+| B-22 | Permission `payee.onboard`, not `payment.reconcile` | A repeat may create the account, which is what that permission allows |
+| B-23 | The item is the way in: the route names no company | An onboarding item has no payment. The list and the answer name the company |
+| B-24 | The hosted address is answered once, with a stored repeat, and kept nowhere | ADR-0019 PC-8, as the onboarding start |
+| B-25 | An onboarding item is announced from now on | Version 2 of the event carries an item without a payment (G-COM-004-9) |
+| B-26 | `ResolveUnmatchedReconciliationItem` closes the item of a request that has ended | After a late refusal the company stayed refused, with nothing to end it |
+| B-27 | A conflict on a request that already has its result still opens an item | The provider made two accounts; one of them is unknown to Fixora |
+| B-32 | B-28 to B-31 hold here too: an account that Commerce holds without a provider call is `TAKEN`; a repeat sends nothing when the company already has one; `ResolveUnmatchedReconciliationItem` ends a request that was never taken, on the same terms; a conflict has its audit row (`payee.onboarding.conflict`); an answer that arrived meanwhile is confirmed without a time | The same dead ends, reproduced for a company |
+
+**Limits.** The Stripe adapter still withholds the onboarding call, so this works with the scripted provider only. After `CONFIRM` there is no address, and the company needs one to finish (G-COM-002-11 a, not built). As in section 5, no staff screen or script uses the operation yet, a different late answer can be lost (G-COM-002-28), and a conflict has no way out: neither command applies to it, so the company stays refused until an engineer acts. **Order at deployment:** the worker that reads version 2 first, then the API (`G-COM-004-9-plan.md`, section 6).
+
+**Tests.** `payee-account.integration.test.ts`: the announcement and the list; each action; the address; the window; two people at the same moment; two different answers, also while a confirmation is being stored; an account stored without a provider call; a request that was not taken; every refusal; closing by hand before and after the request ended. `payee-onboarding.integration.test.ts`: the company is asked for again after a late refusal and a close.

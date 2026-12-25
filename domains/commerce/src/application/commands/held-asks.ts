@@ -4,7 +4,7 @@ import { isPaymentCallInRepeatWindow, readPaymentCall } from '@fixora/platform-p
 
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
-import type { ReconciliationKind } from './advance.js';
+import { type ReconciliationKind, closeItem } from './advance.js';
 import { type CommerceRuntime, handOver, requestInvalid } from './runtime.js';
 
 /**
@@ -49,9 +49,8 @@ export const hasOpenConflict = async (
 
 /**
  * Hands an unclear ask to a person, under the ask's lock the caller holds: one open item naming the
- * call's operation. An ask with a payment announces its item; `RECONCILIATION_EXCEPTION_CREATED`
- * version 1 needs a payment, so an onboarding's item is announced only once version 2 is read
- * (P15-D3; G-COM-004-9).
+ * call's operation, announced in the item's transaction. An onboarding's item names no payment, which
+ * version 2 of `RECONCILIATION_EXCEPTION_CREATED` carries (P15-D3; G-COM-004-9, G-COM-002-11 (b)).
  */
 export async function openHeldItem(
   runtime: CommerceRuntime,
@@ -76,10 +75,30 @@ export async function openHeldItem(
     detectedAt: runtime.clock(),
   });
   await runtime.reconciliation.recordItemOperation(tx, item.id, ask.operationId);
-  if (ask.paymentId === null) return;
   await handOver(runtime, tx, operation, [], PROVIDER_ANSWER_ACTOR, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
+}
+
+/**
+ * The provider answered an ask with two different records (G-COM-002-9): the item a person worked on
+ * closes under them, and a `PROVIDER_ANSWER_CONFLICT` item says so from now on. Under the ask's lock.
+ * `audit` says so once, by whoever closed the item.
+ */
+export async function replaceWithConflict(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  ask: { readonly operationId: string; readonly paymentId: string | null },
+  itemId: string,
+  resolvedByUserId: string,
+  operation: string,
+  audit: () => Promise<void>,
+): Promise<'CONFLICT'> {
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (item?.status === 'OPEN') await audit();
+  await closeItem(runtime, tx, itemId, resolvedByUserId);
+  await openHeldItem(runtime, tx, ask, 'PROVIDER_ANSWER_CONFLICT', operation);
+  return 'CONFLICT';
 }
 
 /**

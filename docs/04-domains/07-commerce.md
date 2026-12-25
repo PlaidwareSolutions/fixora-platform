@@ -857,7 +857,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 
 # Amendment 2026-12-24: a staff member settles an unclear customer record (G-COM-002-9; sections 7 and 15)
 
-**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the company's account still has none.
+**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the next amendment adds the one for a company's account.
 
 - **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation): a staff member settles the open item of a customer record whose answer was lost, by the rules below.
 - **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees; when the request has its answer meanwhile, it stores that one, needs no time and has no time limit. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
@@ -866,6 +866,19 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item, also when it arrives while a confirmation is being stored.
 - **A request that was not taken.** If the provider's own answer says so after the item was opened, nothing was made. For 23 hours the way on is `REPEAT`, under the same id, and closing the item is refused (`INTENT_OPEN`). After that, or at once when the provider refused the request, `ResolveReconciliationItem` ends the request with the item, and the homeowner's next try is a new request. Any other open request keeps its item (`INTENT_OPEN`), also one with two different answers: no command settles that one yet.
 - **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `payment.customer-reference.record`, `payment.customer-reference.conflict` when a new item replaced this one, and `payment.customer-reference.close` when the provider had refused, or never took, the request. No provider reference in any of them, nor in the answer.
+
+# Amendment 2026-12-24: a staff member settles an unclear company account (G-COM-002-11 b; sections 7, 8, 14 and 15)
+
+**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`, section 6. It replaces the sentence about an onboarding item in "Event" of the amendment "an unclear customer-record or onboarding request reaches a person": the item is announced, shown and closed as follows.
+
+- **Section 7, Command contract.** `RecoverPayeeAccount` (Mutation): a staff member settles the open item of a company's account whose answer was lost, with the three actions and the rules of `RecoverCustomerRecord`.
+- **Who.** The permission `payee.onboard`, because a repeat may create the account; two factors, a sign-in within 15 minutes and a reason; never a member of that company. Route `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`.
+- **The hosted address** comes only with the answer to a `REPEAT` that is stored. It is shown once and never stored, logged or audited. After `CONFIRM` there is none (G-COM-002-11 a).
+- **`ResolveUnmatchedReconciliationItem`** also closes the item of an onboarding request that has ended, for example by a late refusal, or that the provider's own answer says was not taken; that one ends with its item, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it). The company can then be asked for again. Any other open request, also one with two different answers, is refused with `INTENT_OPEN`. A member of the company is refused always.
+- **Two different answers** always open a `PROVIDER_ANSWER_CONFLICT` item, also when the first one is already stored.
+- **Section 8.** `ListReconciliationItems` names the company of an onboarding item (`payee_organization_id`).
+- **Section 14.** An onboarding item is announced by version 2 of `RECONCILIATION_EXCEPTION_CREATED`, in the item's own transaction.
+- **Section 15.** `payee.onboarding.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `.record`, `.conflict` and `.close`.
 
 # Amendment 2026-12-25: a rejected charge may be tried again, and a stuck request stays in sight (FIX-COM-005 box 4, G-COM-005-12 c; section 7)
 

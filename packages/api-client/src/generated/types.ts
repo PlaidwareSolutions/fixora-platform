@@ -3001,6 +3001,26 @@ export type RecoverCustomerRecordResponse = {
   readonly provider_created_at: string | null;
 };
 
+/** RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it. */
+export type RecoverPayeeAccountRequest = {
+  readonly expected_version: number;
+  readonly action: "LOOK" | "CONFIRM" | "REPEAT";
+  readonly reason: string;
+  readonly provider_created_at?: string;
+};
+
+/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
+export type RecoverPayeeAccountResponse = {
+  readonly payee_organization_id: string;
+  readonly reconciliation_item_id: string;
+  readonly result: "FOUND" | "NONE" | "SEVERAL" | "TAKEN" | "UNREADABLE" | "ANSWERED" | "NOT_TAKEN" | "IN_PROGRESS" | "STILL_UNCLEAR" | "REPEAT_NOT_TAKEN" | "REPEAT_REFUSED" | "CONFLICT" | "RECORDED";
+  readonly provider_created_at: string | null;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  } | null;
+};
+
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
 export type ResolveReconciliationItemRequest = {
   readonly expected_version: number;
@@ -3286,7 +3306,7 @@ export type ProviderAnswer = {
   readonly needs_confirmation: boolean;
 };
 
-/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match. */
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company. */
 export type ReconciliationItemListResponse = {
   readonly items: ReadonlyArray<{
     readonly id: string;
@@ -3297,6 +3317,7 @@ export type ReconciliationItemListResponse = {
     readonly version: number;
     readonly payment_id: string | null;
     readonly payout_id: string | null;
+    readonly payee_organization_id: string | null;
   }>;
   readonly truncated: boolean;
 };
@@ -6074,6 +6095,12 @@ export interface OperationTypes {
     readonly query: { readonly status: "OPEN"; };
     readonly body: undefined;
     readonly data: ReconciliationItemListResponse;
+  };
+  readonly recoverPayeeAccount: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: RecoverPayeeAccountRequest;
+    readonly data: RecoverPayeeAccountResponse;
   };
   readonly resolveUnmatchedReconciliationItem: {
     readonly params: { readonly reconciliationItemId: string; };
