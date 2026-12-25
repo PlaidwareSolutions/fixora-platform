@@ -132,7 +132,29 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(15);
+    expect(applicable).toHaveLength(16);
+  });
+
+  const bodyOf = (code: string, details: Record<string, string>): string =>
+    paymentCopy(paymentRefusalOf(api(code, details)).id).body;
+  it('a report that disagrees with a read: ask again first, and only then the commerce lead', () => {
+    const body = bodyOf('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'REPORT_DISAGREES' });
+    expect(body).toMatch(
+      /Ask the provider again, then confirm the new answer.*tell the commerce lead/,
+    );
+  });
+  it('a refund reported paid: the way out also where the page has no button to check it', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REFUND_REPORTED_PAID' });
+    expect(body).toContain('If there is no such button');
+    expect(body).toContain('tell the commerce lead');
+  });
+  it('a wrong hold that was charged: no asking again, and why the item stays', () => {
+    const body = bodyOf('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'CHARGE_REPORTED' });
+    expect(body).toContain('The customer may have paid');
+    expect(body).not.toContain('Ask the provider again');
+    expect(bodyOf('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'REQUEST_STUCK' })).toContain(
+      'a charge that Fixora did not ask for',
+    );
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {

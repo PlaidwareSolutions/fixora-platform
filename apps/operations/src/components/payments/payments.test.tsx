@@ -137,6 +137,21 @@ describe('what a payment’s page offers (D-4)', () => {
     );
   });
 
+  it('an open charge the provider did not take is called "send again", and never only a question', () => {
+    const open = (status: 'NOT_APPLIED' | 'UNKNOWN'): string =>
+      paymentPage(
+        payment({
+          state: 'CAPTURE_PENDING',
+          intents: [
+            intent({ provider_answer: { status, amount: null, needs_confirmation: false } }),
+          ],
+        }),
+      );
+    expect(open('NOT_APPLIED')).toContain('Send again what the provider did not take');
+    expect(open('NOT_APPLIED')).not.toContain('Ask the provider what happened');
+    expect(open('UNKNOWN')).toContain('Ask the provider what happened');
+  });
+
   it('a declined charge can be tried again: the amount of the newest hold, and what the request does', () => {
     const declined = payment({
       state: 'CAPTURE_PENDING',

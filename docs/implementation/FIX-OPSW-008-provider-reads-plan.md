@@ -38,12 +38,16 @@ A request that is still open keeps the one question it had ("Ask the provider wh
 | P-10 | "Charge the card again" is hidden while a read shows the charge as made | The server refuses it then (`CONFIRMATION_WAITING`) |
 | P-11 | Every question to the provider about a payment, and every confirmation, says before the click that the payer and people of the paid company cannot do it | The server refuses them both steps since the review of #888 |
 | P-12 | Before a charge is confirmed, the page says that nobody can record one that was sent with different Fixora fees; the refusal (`FEES_DIFFER`) says why and whom to tell | The page cannot see the fee of each try, so it cannot hide the button (G-COM-005-21) |
+| P-13 | Asking about a request that is still open says what the server then does. Not taken by the provider: a raise, a charge or a refund is **sent again**, so the button is called "Send again what the provider did not take" and names the money. Lost answer: a question only. Answered or taken and not finished: nobody is asked. A first hold is never sent again (no card details are kept) | The page said "nothing is sent again. This moves no money" for all of them, also before this pull request. The server's `READ` runs the request once more (`advanceInContext`, `claimPaymentCall`) |
+| P-14 | An open request that is asked about again follows P-9 too: the older read is named as older and cannot be confirmed | Until now only a closed request did |
+| P-15 | A wrong hold that was reported as charged (`CHARGE_REPORTED`) is refused in words: look at the charge and tell the commerce lead. A report that disagrees (`REPORT_DISAGREES`) says to ask again first, as the server and the runbook do | Asking again helps with the second, never with the first (G-COM-005-15) |
 
 ## 4. Tests
 
 | Rule | Test |
 | --- | --- |
 | Which button in which case | `read-offer.test.ts` |
+| What asking about an open request does (P-13) | `ask-words.test.ts` |
 | The buttons per permission and per finding, and the words | `reads.test.tsx` |
 | Each request, a refusal of the same person, a read replaced meanwhile, a lost answer with one key, an old sign-in, accessibility | `e2e/specs/provider-reads.spec.ts` |
 | The refund buttons on the shared forms, unchanged tests | `refunds.test.tsx`, `e2e/specs/refunds.spec.ts` |
@@ -56,6 +60,8 @@ On the join with the corrected #858: 1,100 unit tests of the Operations app and 
 After the first review (#863) and the join with `main` (#859): 1,129 unit tests of the app and 74 browser tests (the three above, `charge-again` and `charge-check`) passed. The browser stub now answers first and shows the read later, as the server does. 9 more rules were broken by hand and a named unit test failed each time: the older read stays confirmable, the waiting is not said, the page waits for ever, "charge the card again" beside a charge that was made, a missing permission ignored, and four counts of the actions an account may lack. With the note that a read was asked for taken away, 9 browser tests failed.
 
 **Joined with the newer server parts (2026-12-25, later):** #858 with the corrected #888 (`c2e482e06`), #877, #883, #862 and `main`, and the last version of the refund buttons, whose own copy of P-9 is replaced by the shared forms and whose two tests of an older read are kept. One rule is new: "send again" is also offered for a refund the provider did not take (B-9 of the refund buttons' plan). Three rules broken by hand, each caught by a named unit test: that offer, its words, and an older read that stays confirmable. The words of P-11 and P-12 are held by browser tests that failed before they were written. 88 browser tests passed (the five files above).
+
+**After the independent review (2026-12-25).** P-13 to P-15 are new, and B-10 of the refund buttons' plan. The words "the customer can enter a card again" now also name a job the company no longer has. A refund reported as paid that has no "Check with the provider" button is sent to the commerce lead. Each was first a failing test, but for the words of the hold's confirmation, whose browser test came with the change. 319 unit tests of the payment screens and 92 browser tests (the five files above) passed. Broken by hand, each caught: not taken read as a question, a first hold said to be sent again, a request on its way said to move nothing, the refund itself and one given up listed, and in the browser the list missing at "send again", the open request not marked as asked, and the statement not used.
 
 ## 5. Not here
 

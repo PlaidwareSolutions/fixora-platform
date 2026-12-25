@@ -34,6 +34,7 @@ Each needs two sign-in steps, a sign-in from the last 15 minutes and a reason.
 | B-7 | A refund that was given up reads "given up", not "asked for" | It is not waited for any more |
 | B-8 | The answer to "Check" says that the result is not known yet. Until Refresh brings a newer read, the older one is named as older and cannot be confirmed | The server reads the provider after it answers. An older read must never look like the new one. No timer (OD-W8-20) |
 | B-9 | "Send again" is also offered for a refund that the provider refused for another reason than a decline, and that button does not call it declined | The server takes such a refund since #888 (G-COM-005-17). Without the button it had no way out on the page. Whether it really took no money is the server's answer (`DECLINE_NOT_PROVEN`), as for "charge the card again" |
+| B-10 | "Send again" names the other refunds the payment lists, with the words of the ordinary refund form. The refund itself and one given up are left out | A colleague may have made a separate refund of the same amount meanwhile, and the customer would get both |
 
 ## 4. Tests
 

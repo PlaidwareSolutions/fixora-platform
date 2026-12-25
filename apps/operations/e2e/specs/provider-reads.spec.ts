@@ -270,6 +270,78 @@ test('an older finding is not the new answer: it is named as older, and nobody c
   expect(ps.violations).toEqual([]);
 });
 
+test('a wrong hold that was charged: refused in words, and the payment stays', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = waiting('hold');
+  ps.requestRead = 'DECLINED';
+  ps.holdCharged = true;
+  await open(page, ps);
+  await review(page, 'hold-check');
+  await askAndRefresh(page, 'hold-check');
+  // the promise of a new card has its limits
+  await expect(await review(page, 'hold-confirm')).toContainText(
+    'unless the company no longer has the job or earlier holds of this job still have open items',
+  );
+  await press(page, 'hold-confirm');
+  await expect(refusal(page)).toContainText('The provider reported that this hold was charged');
+  await expect(refusal(page)).toContainText('tell the commerce lead');
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  expect(ps.payment(1)).toMatchObject({ state: 'AUTHORIZATION_PENDING', version: 6 });
+  expect(ps.violations).toEqual([]);
+});
+
+test('a charge still open, asked again: the older finding is named as older and is not confirmed', async ({
+  page,
+}) => {
+  const ps = waiting('charge');
+  ps.readsWait = true;
+  const older = ps.payment(1);
+  older.intents = older.intents.map((i) => ({
+    ...i,
+    resolution: null,
+    resolved_at: null,
+    provider_answer: { status: 'UNKNOWN' as const, amount: null, needs_confirmation: false },
+    provider_read: {
+      id: operationId(80),
+      found: 'SUCCEEDED' as const,
+      read_at: '2026-12-19T08:00:00.000Z',
+    },
+  }));
+  await open(page, ps);
+  await expect(panel(page, 'charge-confirm')).toHaveCount(1);
+  await expect(await review(page, 'ask')).toContainText('nothing is sent again');
+  await press(page, 'ask');
+  await expect(page.getByTestId('done')).toBeVisible();
+  await expect(page.getByTestId('provider-read')).toContainText('This is the older answer, from');
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  ps.finishReads();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('provider-read')).toHaveText(/^Asked .*no proof/);
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a charge the provider did not take: the page says that asking sends it again', async ({
+  page,
+}) => {
+  const ps = waiting('charge');
+  const now = ps.payment(1);
+  now.intents = now.intents.map((i) => ({
+    ...i,
+    resolution: null,
+    resolved_at: null,
+    provider_answer: { status: 'NOT_APPLIED' as const, amount: null, needs_confirmation: false },
+  }));
+  await open(page, ps);
+  await expect(panel(page, 'ask')).toContainText('Send again what the provider did not take');
+  const statement = await review(page, 'ask');
+  await expect(statement).toContainText('the customer’s card can be charged $300.00');
+  await expect(statement).not.toContainText('nothing is sent again');
+  await expect(statement).not.toContainText('This moves no money');
+  await axe(page);
+  expect(ps.violations).toEqual([]);
+});
+
 test('a read made since is never confirmed unseen', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = waiting('charge');

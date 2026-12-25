@@ -113,6 +113,7 @@ test('a declined refund is sent again: one new refund of the same amount, and no
   const statement = await review(page, 'send-again');
   await expect(statement).toContainText('exactly $50.00');
   await expect(statement).toContainText('cannot be taken back');
+  await expect(statement).not.toContainText('already lists');
   await axe(page);
   expect(posts(ps)).toEqual([]);
   await confirm(page, 'send-again');
@@ -122,6 +123,30 @@ test('a declined refund is sent again: one new refund of the same amount, and no
   await expect(panel(page, 'send-again')).toHaveCount(0);
   expect(posts(ps)).toEqual([[`${REFUND_PATH}/retry`, { expected_version: 6, reason: REASON }]]);
   expect(ps.payment(1).refunds).toHaveLength(2);
+  expect(ps.violations).toEqual([]);
+});
+
+test('sending again beside a refund a colleague made meanwhile: that one is named before the click', async ({
+  page,
+}) => {
+  const ps = refunded('DECLINED');
+  const now = ps.payment(1);
+  now.state = 'PARTIALLY_REFUNDED';
+  now.refunds = [
+    ...now.refunds,
+    {
+      id: operationId(71),
+      payment_id: paymentId(1),
+      amount: usd(5000),
+      status: 'COMPLETED',
+      requested_at: '2026-12-21T10:00:00.000Z',
+      completed_at: '2026-12-21T10:01:00.000Z',
+    },
+  ];
+  await open(page, ps);
+  await expect(await review(page, 'send-again')).toContainText(
+    'This payment already lists a refund of $50.00: confirm only if you mean another one.',
+  );
   expect(ps.violations).toEqual([]);
 });
 

@@ -1,5 +1,6 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { amountText } from './money';
 import type { PaymentIntent } from './offer';
 
 /**
@@ -49,6 +50,20 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
     confirm: check ? paid : undefined,
   };
   return offer.again || offer.withdraw || offer.check ? offer : NOTHING;
+}
+
+/**
+ * The refunds already on the payment, so that the customer is not refunded twice by mistake. `again`:
+ * the one that is about to be sent again, which is left out, as is one that was given up.
+ */
+export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund): string {
+  const others =
+    again === undefined
+      ? refunds
+      : refunds.filter((r) => r.id !== again.id && r.failed_at === undefined);
+  return others.length === 0
+    ? ''
+    : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */

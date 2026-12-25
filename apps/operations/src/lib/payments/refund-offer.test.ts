@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OPERATION_ID, READ_ID, intent, payment, refund, usd } from './fixtures';
 import type { PaymentIntent } from './offer';
-import { type Refund, refundInWords, refundOffer } from './refund-offer';
+import { type Refund, alreadyListed, refundInWords, refundOffer } from './refund-offer';
 
 /** The buttons of a refund that did not go through, as a table (FIX-OPSW-008, the refund buttons). */
 
@@ -119,4 +119,17 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
     'given up on 2026-12-20, because it was sent again or withdrawn',
   );
   expect(refundInWords(refund(), at)).toBe('asked for, not known to be refunded');
+});
+
+it('names the refunds the payment already lists; the one sent again and one given up are left out', () => {
+  const one = refund();
+  const other = refund({ id: OPERATION_ID, amount: usd(2000) });
+  const of = (...refunds: Refund[]): StaffPaymentResponse => payment({ refunds });
+  const warning = (text: string): string =>
+    ` This payment already lists a refund of ${text}: confirm only if you mean another one.`;
+  expect(alreadyListed(of())).toBe('');
+  expect(alreadyListed(of(one, other))).toBe(warning('$50.00, and one of $20.00'));
+  expect(alreadyListed(of(one), one)).toBe('');
+  expect(alreadyListed(of(one, other), one)).toBe(warning('$20.00'));
+  expect(alreadyListed(of(one, { ...other, failed_at: AT }), one)).toBe('');
 });

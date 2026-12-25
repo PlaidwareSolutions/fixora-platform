@@ -55,11 +55,8 @@ export function CheckAtProviderForm({
   readonly found: string | undefined;
 }) {
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
-  const { drafts } = useServices();
-  const waits = useWaitsForRead(payment, request);
+  const question = useAskedRead(payment, request);
   const read = request.provider_read;
-  const older =
-    read === null || found === undefined ? undefined : `${when(read.read_at)}. ${found}.`;
   return (
     <PaymentCommand
       context={context}
@@ -80,16 +77,16 @@ export function CheckAtProviderForm({
       }
       onOk={() => {
         reason.set('');
-        drafts.set(askedScope(payment, request), shownRead(request));
+        question.asked();
         return READ_ASKED;
       }}
     >
       <p data-testid={testId}>
-        {waits
-          ? `You asked the provider, and its new answer is not here yet. Press Refresh.${older === undefined ? '' : ` This is the older answer, from ${older}`}`
-          : older === undefined
+        {question.waits
+          ? olderRead(read?.read_at, found)
+          : read === null || found === undefined
             ? 'No staff member has asked the provider about it yet.'
-            : `Asked ${older}`}
+            : `Asked ${when(read.read_at)}. ${found}.`}
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
@@ -110,10 +107,24 @@ const askedScope = (payment: StaffPaymentResponse, request: PaymentIntent): stri
   `${paymentScope(payment.id)}:read-asked:${request.operation_id}`;
 const shownRead = (request: PaymentIntent): string => request.provider_read?.id ?? NO_READ;
 
-function useWaitsForRead(payment: StaffPaymentResponse, request: PaymentIntent): boolean {
+/** `waits`: this person asked, and the read that is shown is still the one from before. */
+export function useAskedRead(
+  payment: StaffPaymentResponse,
+  request: PaymentIntent,
+): { readonly waits: boolean; readonly asked: () => void } {
   const { drafts } = useServices();
-  return drafts.get(askedScope(payment, request)) === shownRead(request);
+  const scope = askedScope(payment, request);
+  return {
+    waits: drafts.get(scope) === shownRead(request),
+    asked: () => {
+      drafts.set(scope, shownRead(request));
+    },
+  };
 }
+
+/** Said while the new answer is awaited; the older read, if there is one, is named as older. */
+export const olderRead = (readAt: string | undefined, found: string | undefined): string =>
+  `You asked the provider, and its new answer is not here yet. Press Refresh.${readAt === undefined || found === undefined ? '' : ` This is the older answer, from ${when(readAt)}. ${found}.`}`;
 
 /**
  * Said before the click: the server refuses this person, whatever the read shows. For a charge it looks
@@ -148,7 +159,7 @@ export function ConfirmReadForm({
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
   // a newer read was asked for: this one is not confirmed any more
-  if (useWaitsForRead(payment, request)) return null;
+  if (useAskedRead(payment, request).waits) return null;
   return (
     <PaymentCommand
       context={context}

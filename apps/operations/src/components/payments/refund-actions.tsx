@@ -6,7 +6,7 @@ import { amountText, readAmount } from '../../lib/payments/money';
 import type { PaymentIntent } from '../../lib/payments/offer';
 import { paymentScope, sendRefundAgain, withdrawRefund } from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
-import type { Refund, RefundOffer } from '../../lib/payments/refund-offer';
+import { type Refund, type RefundOffer, alreadyListed } from '../../lib/payments/refund-offer';
 import { when } from '../review/labels';
 import {
   ASKED,
@@ -56,7 +56,7 @@ function SendAgainForm({
           ? `Send the declined refund again: ${shown}`
           : `Send the refund that the provider did not take again: ${shown}`
       }
-      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid. ${NEEDS_SIGN_IN}`}
+      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid.${alreadyListed(payment, refund)} ${NEEDS_SIGN_IN}`}
       valid={reason.valid && readAmount(refund.amount) !== undefined}
       send={() =>
         sendRefundAgain(context.deps, payment.id, refund.id, payment.version, reason.toSend)

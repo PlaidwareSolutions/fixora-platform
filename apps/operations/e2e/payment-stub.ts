@@ -227,6 +227,8 @@ export class PaymentStub {
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** The tries to charge carried different fees: the server lets nobody record the charge. */
   feesDiffer = false;
+  /** The hold of another amount was reported as charged. */
+  holdCharged = false;
   /** Something reported the refund as paid: it is not sent again. */
   refundReportedPaid = false;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
@@ -558,6 +560,11 @@ export class PaymentStub {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
     if (fields.action === 'READ') {
+      // the first question found nothing, so the hold itself is read
+      if (intent.provider_read !== null) {
+        this.readProvider(payment, intent.operation_id, this.requestRead);
+        return this.waiting({ payment });
+      }
       replace({
         provider_answer: { status: 'CONFIRMED', amount: intent.amount, needs_confirmation: true },
       });
@@ -735,6 +742,7 @@ export class PaymentStub {
     const judged = payment.reconciliation_items.some(
       (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolved_by_user_id === ME_ID,
     );
+    if (!charge && this.holdCharged) return refused('CHARGE_REPORTED');
     if (charge && this.feesDiffer) return refused('FEES_DIFFER');
     if (judged) return refused('SECOND_PERSON_NEEDED');
     payment.version += 1;

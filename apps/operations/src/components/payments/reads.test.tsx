@@ -165,6 +165,10 @@ describe('reading a charge and a hold at the provider', () => {
       `charge-confirm-${OPERATION_ID}`,
     ]);
     expect(textOf(page(closed('charge', 'NOTHING', open)), 'provider-read')).toContain('no proof');
+    // asked again: the older read is named as older and is not confirmed until a newer one is shown
+    const held = page(closed('charge', 'SUCCEEDED', open), undefined, READ_ID);
+    expect(actions(held)).toEqual([`ask-${OPERATION_ID}`]);
+    expect(textOf(held, 'provider-read')).toMatch(/not here yet.*older answer, from .*2026/);
   });
 
   it('a charge whose amount cannot be read is shown, and says so instead of an amount', () => {
