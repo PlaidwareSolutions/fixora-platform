@@ -16,7 +16,13 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import { closeItem } from './advance.js';
-import { type ReferenceStanding, hasOpenConflict, openHeldItem, standingOf } from './held-asks.js';
+import {
+  type ReferenceStanding,
+  hasOpenConflict,
+  openHeldItem,
+  requireTimeOrAnswer,
+  standingOf,
+} from './held-asks.js';
 import type { PaymentEntryRuntime } from './payment-entry.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -87,7 +93,7 @@ export interface RecoverCustomerRecordInput {
   readonly reason: unknown;
   /** The item's version; required. The API reads it from the body, and the command compares it. */
   readonly expectedVersion: unknown;
-  /** `CONFIRM` only: the time `LOOK` showed. */
+  /** `CONFIRM` only: the time `LOOK` showed; none once the request has its answer (`ANSWERED`). */
   readonly providerCreatedAt?: unknown;
   /** The request's deadline: a call not yet sent when it passes is not sent. */
   readonly cancellation?: ProviderCallContext['cancellation'];
@@ -136,6 +142,7 @@ async function recordAsk(
   actor: UserActor,
   input: RecoverCustomerRecordInput,
   action: CustomerRecordAction,
+  seenAt: Date | null,
   reason: string,
 ): Promise<Recovery> {
   const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
@@ -154,6 +161,7 @@ async function recordAsk(
   if (action === 'REPEAT' && !(await isPaymentCallInRepeatWindow(tx, operationId))) {
     throw precondition('REPEAT_WINDOW_OVER');
   }
+  if (action === 'CONFIRM' && seenAt === null) await requireTimeOrAnswer(tx, operationId);
   // the request is rebuilt from the ask's fixed row, so it is the identical one
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(
     tx,
@@ -305,8 +313,9 @@ async function applySettled(
   return 'NOT_TAKEN';
 }
 
-/** The time `LOOK` showed, as `CONFIRM` sends it back. */
-function readTime(value: unknown): Date {
+/** The time `LOOK` showed, as `CONFIRM` sends it back; `null` when it names none. */
+function readTime(value: unknown): Date | null {
+  if (value === undefined) return null;
   const time = typeof value === 'string' ? new Date(value) : new Date(Number.NaN);
   if (!Number.isFinite(time.getTime())) throw requestInvalid(['provider_created_at']);
   return time;
@@ -327,7 +336,7 @@ export async function recoverCustomerRecordCommand(
     const providers = requireProviders(runtime);
     const database = requireDatabase(runtime);
     const recovery = await database.transaction((tx) =>
-      recordAsk(runtime, tx, actor, input, action, reason),
+      recordAsk(runtime, tx, actor, input, action, seenAt, reason),
     );
     const { call, itemId, intent } = recovery;
     const { operationId } = intent;
@@ -397,7 +406,10 @@ export async function recoverCustomerRecordCommand(
       }
       return seen(confirmed.search, true);
     }
-    return seen(await findCreatedRecord(database, providers, call, context, options), false);
+    return seen(
+      await findCreatedRecord(database, providers, call, context, options),
+      action === 'CONFIRM',
+    );
 
     async function seen(
       search: Awaited<ReturnType<typeof findCreatedRecord>>,

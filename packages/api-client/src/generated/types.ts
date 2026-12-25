@@ -2979,7 +2979,7 @@ export type CheckCaptureAgainResponse = {
   };
 };
 
-/** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it. */
+/** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; the other actions ignore it. CONFIRM needs it, except after ANSWERED or NOT_TAKEN, which name no time: without it, CONFIRM only applies the answer the request already has, and is refused (COMMERCE_REQUEST_INVALID) while the request is unclear. */
 export type RecoverCustomerRecordRequest = {
   readonly expected_version: number;
   readonly action: "LOOK" | "CONFIRM" | "REPEAT";

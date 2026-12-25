@@ -404,6 +404,37 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect(await stored(one.job)).toEqual([]);
   });
 
+  test('an answer that arrived meanwhile is stored after 23 hours too: confirming then needs no time, and nothing is searched or sent', async () => {
+    const one = await held();
+    await inTx((tx) => ageTestPaymentCall(tx, one.operationId, 23 * HOUR + 1));
+    // while the request is unclear, a person must have seen what they confirm
+    expect(await appRejection(one.recover('CONFIRM'))).toMatchObject({
+      details: { fields: ['provider_created_at'] },
+    });
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: one.reference }),
+    );
+    expect(await one.recover('LOOK')).toMatchObject({
+      result: 'ANSWERED',
+      provider_created_at: null,
+    });
+    expect(await appRejection(one.recover('REPEAT'))).toMatchObject({
+      details: { precondition: 'REPEAT_WINDOW_OVER' },
+    });
+    expect(
+      await appRejection(one.recover('CONFIRM', { providerCreatedAt: 'yesterday' })),
+    ).toMatchObject({ details: { fields: ['provider_created_at'] } });
+    expect(await one.recover('CONFIRM')).toMatchObject({ result: 'RECORDED' });
+    await settled(one);
+    expect(await audited(one.paymentId)).toEqual([
+      'payment.customer-reference.look',
+      'payment.customer-reference.confirm',
+      'payment.customer-reference.record',
+    ]);
+    expect(fake.scripts.findCustomerReferences.callCount).toBe(0);
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+  });
+
   const close = (paymentId: string, reconciliationItemId: string) =>
     inTx((tx) =>
       app.commands.resolveReconciliationItem(tx, {

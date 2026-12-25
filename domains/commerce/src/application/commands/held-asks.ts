@@ -5,7 +5,7 @@ import { readPaymentCall } from '@fixora/platform-payments';
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import type { ReconciliationKind } from './advance.js';
-import { type CommerceRuntime, handOver } from './runtime.js';
+import { type CommerceRuntime, handOver, requestInvalid } from './runtime.js';
 
 /**
  * A provider call that moves no money and whose outcome is not clear (FIX-COM-002 Part 15, plan
@@ -97,6 +97,18 @@ export async function wasNeverTaken(
   const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
   if (item?.kind !== 'PROVIDER_OUTCOME_UNKNOWN') return false;
   return (await readPaymentCall(tx, operationId))?.status === 'NOT_APPLIED';
+}
+
+/**
+ * A confirmation names the time a person was shown. Without one there is nothing to compare, so it is
+ * taken only when the request has its answer meanwhile: nothing is looked for then, and the call's own
+ * record says what is stored or ended. This has no time limit, unlike a repeat.
+ */
+export async function requireTimeOrAnswer(tx: Transaction, operationId: string): Promise<void> {
+  const status = (await readPaymentCall(tx, operationId))?.status;
+  if (status !== 'SUCCEEDED' && status !== 'NOT_APPLIED') {
+    throw requestInvalid(['provider_created_at']);
+  }
 }
 
 /**
