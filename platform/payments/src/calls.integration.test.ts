@@ -1197,7 +1197,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         [scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'), null],
       ] as const) {
         const asked = capture(USD(1_520n));
-        fake.scripts.capture.script(script as never);
+        fake.scripts.capture.script(script);
         await run(fake, asked);
         expect(await standing(asked.input.operationId)).toMatchObject({
           ownAnswer,
