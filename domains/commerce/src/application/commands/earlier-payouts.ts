@@ -139,11 +139,16 @@ export async function reportsAboutPayout(
  * earlier request, so nothing holds it here.
  *
  * An open item about two answers that disagree is refused before this (`earlierAnswerInConflict`).
+ * `userId` undefined: the staff view asks about the payout alone, before anybody presses.
  */
 export async function earlierPayoutInTheWay(
   runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
-  input: { readonly payoutId: string; readonly userId: string; readonly except?: string },
+  input: {
+    readonly payoutId: string;
+    readonly userId: string | undefined;
+    readonly except?: string;
+  },
 ): Promise<Precondition | undefined> {
   const { payoutId, userId, except } = input;
   const earlier = (await runtime.releaseIntents.listReleaseIntents(tx, payoutId)).filter(
@@ -173,6 +178,7 @@ export async function earlierPayoutInTheWay(
     const about = reports.filter((r) => r.operationId === operationId);
     if (!(await statementsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
   }
+  if (userId === undefined) return undefined;
   // G-COM-005-9: whoever confirmed that a request failed does not also send the payout again
   for (const operationId of confirmed) {
     if (await runtime.reconciliation.closedItemOfOperation(tx, operationId, userId)) {

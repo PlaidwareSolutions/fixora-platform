@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { OPERATIONS } from '@fixora/api-client';
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectAccessible, record, stored } from '../baseline-checks';
@@ -36,6 +40,44 @@ async function enter(page: Page, cs: CredentialStub, path: string, me: MeAnswer 
   await page.goto(path);
   await signInWithEmailCode(page);
   return stubs;
+}
+
+/** Runbook operations of this part that belong to other apps (the plan, P2-1). */
+const ELSEWHERE = new Set([
+  // the technician's own steps, on the technician app
+  'createTechnicianProfile',
+  'submitTechnicianProfile',
+  'getMyTechnician',
+  'listClaimableTechnicians',
+  'getMyAvailability',
+  'setMyAvailability',
+  // trades, skills and policies, on the Management app
+  'createTrade',
+  'createSkill',
+  'createPolicyVersion',
+  'validatePolicyVersion',
+  'approvePolicyVersion',
+  'activatePolicyVersion',
+  'retirePolicyVersion',
+]);
+
+/** Every operation the runbook names from Onboarding up to Dispatch, but for those of other apps. */
+function staffLegs(): string[] {
+  const file = join(import.meta.dirname, '../../../../docs/runbooks/staff-script.md');
+  const runbook = readFileSync(file, 'utf8');
+  const from = runbook.indexOf('**Onboarding (FIX-VS-003');
+  const to = runbook.indexOf('**Dispatch (FIX-VS-004');
+  expect(from).toBeGreaterThan(0);
+  expect(to).toBeGreaterThan(from);
+  const named = [...runbook.slice(from, to).matchAll(/`([a-zA-Z]+)`/g)].map((m) => m[1] ?? '');
+  return [...new Set(named)].filter((name) => name in OPERATIONS && !ELSEWHERE.has(name));
+}
+
+/** Whether the stub received a call of the operation, by its method and path in the contract. */
+function received(cs: CredentialStub, name: string): boolean {
+  const { method, path } = OPERATIONS[name as keyof typeof OPERATIONS];
+  const pattern = path.replace(/\{[^}]+\}/g, '[^/]+');
+  return cs.requestsTo(new RegExp(`^${method} ${pattern}$`)).length > 0;
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -88,7 +130,8 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   );
   await expectAccessible(page, 'the one-time link');
   await page.getByRole('button', { name: 'Done, I have the link' }).click();
-  await expect(page.getByTestId('invitation-done')).toBeVisible();
+  // the pressed button is gone, so the focus goes to the text that replaced it
+  await expect(page.getByTestId('invitation-done')).toBeFocused();
 
   // the company's and the technician's own steps, on their own apps
   cs.technicians = [
@@ -180,6 +223,10 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
     reason: REASON,
   });
   expect(new Set(posts.map((r) => r.key)).size).toBe(posts.length);
+  // the whole runbook: a leg added there fails here until this journey takes it on the screen
+  const legs = staffLegs();
+  expect(legs.length).toBeGreaterThanOrEqual(18);
+  expect(legs.filter((leg) => !received(cs, leg))).toEqual([]);
   expect(cs.violations).toEqual([]);
 });
 
@@ -449,6 +496,23 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   const sent = cs.requestsTo(/^POST /).map((r) => r.body as Record<string, unknown>);
   expect(sent.map((body) => body.expected_version)).toEqual([3, 4]);
   expect(cs.violations).toEqual([]);
+});
+
+test('availability: a staff member of the same company is refused in words, and nothing changes', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  cs.availability.set(technicianId(1), [stubWindow(28)]);
+  cs.sameCompany = true;
+  await enter(page, cs, workbench(1));
+  await panel(page, 'availability').getByRole('checkbox').uncheck();
+  await confirm(page, 'availability');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'self_approval');
+  expect(cs.availability.get(technicianId(1))).toEqual([stubWindow(28)]);
+  // what was changed stays on the screen
+  await expect(panel(page, 'availability').getByRole('checkbox')).not.toBeChecked();
 });
 
 test('availability: without the key the times are shown and cannot be changed', async ({

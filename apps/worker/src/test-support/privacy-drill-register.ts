@@ -182,6 +182,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
   'diagnosis.intake_answers': erased(),
+  'diagnosis.label_read_calls': none(TECHNICAL),
   'diagnosis.media_assets': erased({
     set: {
       object_key:
@@ -438,7 +439,9 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     },
   }),
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
+  'platform.payment_call_answer_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
+  'platform.payment_closed_call_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_calls': linked(PAYMENT, COMMERCE),

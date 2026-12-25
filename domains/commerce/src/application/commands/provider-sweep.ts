@@ -30,6 +30,7 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { openItemForRelease } from './payout-advance.js';
@@ -306,13 +307,14 @@ async function sweep(
 const JOINED_BY_ECHO_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
   'CAPTURE',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_RELEASE',
 ]);
 
 /**
  * The operation id the webhook carried (P3-D3): for a held fact the one kept with it; for a fact
  * joined at receipt, its ask's operation id when the provider echoed it. A row written before the
  * column was added (none in any environment) is read as echoed only where nothing else could have
- * joined it: a capture or a raise, or a fact with no reference.
+ * joined it: a capture, a raise or a release, or a fact with no reference.
  */
 function echoedOperationIdOf(kept: SweepFact): string | null {
   const ask = kept.fact.ask;
@@ -499,10 +501,10 @@ async function decide(
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
   let settled: Settled;
-  if (intent.resolution === 'RECONCILIATION') {
-    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
-  } else if (intent.resolution === 'APPLIED') {
+  if (await isStepRecorded(runtime, tx, intent)) {
     settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+  } else if (intent.resolution === 'RECONCILIATION') {
+    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {
     settled = await onOpenIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
   }

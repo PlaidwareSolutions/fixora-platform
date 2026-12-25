@@ -740,7 +740,10 @@ function readInstant(value: unknown, field: string): Date {
   return date;
 }
 
-/** `SetAvailability`: supply intent only (invariant 5); replaces the windows. */
+/**
+ * `SetAvailability` by staff, the fallback of FIX-SUP-006: supply intent only (invariant 5); replaces
+ * the windows. Refused to a person of the technician's company (`requireIndependentCaller`).
+ */
 export function setTechnicianAvailability(
   runtime: SupplyRuntime,
   tx: Transaction,
@@ -821,6 +824,9 @@ function replaceAvailability(
     if (aggregate.technician.version !== expectedVersion) {
       throw staleVersion(aggregate.technician.version);
     }
+    // the staff fallback only: matching ranks by soonest availability, so nobody sets it for a
+    // technician of their own company through the staff route (FIX-OPSW-007; invariant 4)
+    if (!ownOnly) await requireIndependentCaller(runtime, tx, actor, aggregate, name);
     const nextVersion = await runtime.technicians.replaceAvailability(
       tx,
       { technicianId: input.technicianId, version: expectedVersion },

@@ -12,7 +12,7 @@ export const PAYMENT_PAYOUT_READS_TABLE = 'platform.payment_payout_reads';
 export const PAYMENT_CALL_ANSWERS_TABLE = 'platform.payment_call_answers';
 
 const COLUMNS =
-  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, created_at AS claimed_at, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
+  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, created_at AS claimed_at, hold_already_ended, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
 
 /** The row of an operation id, locked for the rest of the claiming transaction. */
 export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1 FOR UPDATE`;
@@ -80,10 +80,10 @@ export const INSERT_AMOUNT_SQL =
 /**
  * The completion (PC-4): compare-and-set on the state and the attempt, so a stale or repeated
  * completion changes nothing. `$3` state, `$4` failure code, `$5` provider reference, `$6` the
- * provider's own time.
+ * provider's own time, `$7` whether a released hold had already ended (`null` for any other answer).
  */
 export const COMPLETE_CALL_SQL =
-  "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
+  "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, hold_already_ended = $7::boolean, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
 
 /**
  * G-COM-002-14 (ADR-0019 PC-9, clarification 2026-12-24): the call's own answer agrees with the
@@ -99,10 +99,11 @@ export const CONFIRM_OWN_ANSWER_SQL =
  * with `$8` true (a webhook naming the row's operation id, final check), also an `IN_FLIGHT` row
  * within its lease. `$2` state, `$3` provider reference (a decline without one never erases a recorded
  * one; third review minor 7), `$4` the provider's own time, `$5` how (`READ`, `EVENT` or
- * `EARLY_EVENT`), `$6` and `$7` the webhook's source and event id when an event.
+ * `EARLY_EVENT`), `$6` and `$7` the webhook's source and event id when an event, `$9` whether a
+ * released hold had already ended (`null` when not said, and for any other call).
  */
 export const SETTLE_OPEN_CALL_SQL =
-  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";
+  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, hold_already_ended = $9::boolean, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";
 
 /**
  * FIX-COM-004 Part 3 (ADR-0019 PC-7 amendment of 2026-12-01, condition 1): the platform webhook
@@ -133,6 +134,15 @@ export const LATEST_PAYOUT_READ_SQL =
 export const LATEST_PAYOUT_FAILURE_READ_SQL =
   "SELECT r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
+/** G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): `closed-calls.ts` only. */
+export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
+export const INSERT_CLOSED_CALL_READ_SQL =
+  'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz) RETURNING read_id::text AS read_id';
+export const LATEST_CLOSED_CALL_READ_SQL =
+  'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+export const CLOSED_CALL_LAST_SHOWN_SQL =
+  "SELECT finding FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND finding <> 'NOTHING' ORDER BY started_at DESC, id DESC LIMIT 1";
+
 /** Whether the first claim of an operation id is younger than the given seconds (database clock). */
 export const IN_REPEAT_WINDOW_SQL =
   'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
@@ -141,6 +151,14 @@ export const IN_REPEAT_WINDOW_SQL =
 export const INSERT_CALL_ANSWER_SQL =
   'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
 
+/** G-COM-005-13: the amount that answer named, if any. */
+export const INSERT_CALL_ANSWER_AMOUNT_SQL =
+  'INSERT INTO platform.payment_call_answer_amounts (operation_id, attempt, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, attempt) DO NOTHING';
+
+/** Every own answer the call gave, compared or not, by attempt. */
+export const LIST_CALL_ANSWERS_SQL =
+  'SELECT a.state, a.conflict, a.provider_reference, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
+
 const NO_LATER_ANSWER =
   'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';
 
@@ -148,12 +166,8 @@ const NO_LATER_ANSWER =
 export const READ_CALL_ANSWER_SQL =
   'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
 
-/** Every own answer the call gave, compared or not, by attempt. */
 export const FIND_CALL_OF_ANSWER_SQL =
   'SELECT a.operation_id::text AS operation_id FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE c.provider = $1 AND c.operation = $2 AND a.provider_reference = $3 ORDER BY a.saved_at, a.operation_id LIMIT 1';
-
-export const LIST_CALL_ANSWERS_SQL =
-  'SELECT state, provider_reference FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt';
 
 /**
  * The mark, set once. `$2` null marks whatever is there; otherwise only the answer the caller holds:

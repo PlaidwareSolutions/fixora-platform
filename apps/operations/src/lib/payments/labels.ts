@@ -123,7 +123,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
   PROVIDER_ANSWER_CONFLICT: kind(
     'Two answers of the provider disagree',
-    'Look at the provider at what really happened first. If it is about a payout, the money may already have been sent, and closing this item lets staff send that payout again.',
+    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent, and closing this item lets staff send it again.',
   ),
   PROVIDER_FACT_REFUSED: kind(
     'A provider report did not fit the payment',
@@ -135,12 +135,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   APPLY_CONFLICT: kind('A provider answer could not be applied', LOOKED),
   PROVIDER_CALL_NOT_SENT: kind(
     'A request was held back and never sent',
-    'Closing it does not send the request. If it is about a payout, tell the commerce lead: nothing on this screen moves that payout, and the item cannot be closed while the payout is stuck.',
+    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead.',
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
-    'A charge was held back because of the work order',
-    'Closing it does not send the charge.',
+    'A request was held back because of the work order',
+    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

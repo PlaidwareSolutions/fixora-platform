@@ -1952,7 +1952,9 @@ export type AiCostResponse = {
   readonly unpriced_calls: number;
   readonly input_units: number;
   readonly output_units: number;
+  readonly unanswered_calls: number;
   readonly cost_micro_usd: number;
+  readonly label_reading_cost_micro_usd: number;
   readonly monthly_ceiling_micro_usd: number;
 };
 
@@ -1966,6 +1968,7 @@ export type AiVersionListResponse = {
 /** A rollout (kind rollout: the three version ids and the evidence reference) or a rollback (kind rollback: the earlier superseded rollout to return to), against the active rollout the proposer read (null when none is active). */
 export type ProposeAiRolloutRequest = {
   readonly kind: "rollout" | "rollback";
+  readonly purpose?: "diagnosis" | "label_reading";
   readonly model_version_id?: string;
   readonly prompt_version_id?: string;
   readonly rule_version_id?: string;
@@ -1985,6 +1988,7 @@ export type AiRolloutDecisionRequest = {
 export type AiRolloutResponse = {
   readonly ai_rollout_id: string;
   readonly environment: "development" | "staging" | "production";
+  readonly purpose: "DIAGNOSIS" | "LABEL_READING";
   readonly kind: "ROLLOUT" | "ROLLBACK";
   readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
   readonly model_version_id: string;
@@ -2004,9 +2008,11 @@ export type AiRolloutResponse = {
 /** The active rollout of this environment (null when none) and a page of its rollout history, newest first. */
 export type AiRolloutListResponse = {
   readonly environment: "development" | "staging" | "production";
+  readonly purpose: "DIAGNOSIS" | "LABEL_READING";
   readonly active: {
     readonly ai_rollout_id: string;
     readonly environment: "development" | "staging" | "production";
+    readonly purpose: "DIAGNOSIS" | "LABEL_READING";
     readonly kind: "ROLLOUT" | "ROLLBACK";
     readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
     readonly model_version_id: string;
@@ -2947,12 +2953,19 @@ export type RetryDeclinedRefundRequest = {
   readonly reason: string;
 };
 
-/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
+/** A refund that was never sent, withdrawn (G-COM-005-13): the version read and a reason recorded in the audit. */
+export type WithdrawUnsentRefundRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund or charge whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12). */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
+  readonly provider_read_id?: string;
 };
 
 /** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on, or of a stuck one, requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
@@ -2977,6 +2990,42 @@ export type CheckCaptureAgainResponse = {
     readonly payment_capture_id: string;
     readonly status: "WAITING";
   };
+};
+
+/** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; the other actions ignore it. CONFIRM needs it, except after ANSWERED or NOT_TAKEN, which name no time: without it, CONFIRM only applies the answer the request already has, and is refused (COMMERCE_REQUEST_INVALID) while the request is unclear. */
+export type RecoverCustomerRecordRequest = {
+  readonly expected_version: number;
+  readonly action: "LOOK" | "CONFIRM" | "REPEAT";
+  readonly reason: string;
+  readonly provider_created_at?: string;
+};
+
+/** What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. A REPEAT answers TAKEN, and sends nothing, when Fixora already holds one for this homeowner. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; REPEAT may send it again within 23 hours of the first try; afterwards, or at once when the provider refused it, the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference. */
+export type RecoverCustomerRecordResponse = {
+  readonly payment_id: string;
+  readonly reconciliation_item_id: string;
+  readonly result: "FOUND" | "NONE" | "SEVERAL" | "TAKEN" | "UNREADABLE" | "ANSWERED" | "NOT_TAKEN" | "IN_PROGRESS" | "STILL_UNCLEAR" | "REPEAT_NOT_TAKEN" | "REPEAT_REFUSED" | "CONFLICT" | "RECORDED";
+  readonly provider_created_at: string | null;
+};
+
+/** RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it. */
+export type RecoverPayeeAccountRequest = {
+  readonly expected_version: number;
+  readonly action: "LOOK" | "CONFIRM" | "REPEAT";
+  readonly reason: string;
+  readonly provider_created_at?: string;
+};
+
+/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
+export type RecoverPayeeAccountResponse = {
+  readonly payee_organization_id: string;
+  readonly reconciliation_item_id: string;
+  readonly result: "FOUND" | "NONE" | "SEVERAL" | "TAKEN" | "UNREADABLE" | "ANSWERED" | "NOT_TAKEN" | "IN_PROGRESS" | "STILL_UNCLEAR" | "REPEAT_NOT_TAKEN" | "REPEAT_REFUSED" | "CONFLICT" | "RECORDED";
+  readonly provider_created_at: string | null;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  } | null;
 };
 
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
@@ -3126,7 +3175,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3141,6 +3190,7 @@ export type StaffPayoutResponse = {
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
   readonly way_out: "SEND_SAME_AGAIN" | null;
+  readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
 };
 
@@ -3152,6 +3202,7 @@ export type PaymentStatusResponse = {
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
     readonly version: number;
     readonly state_changed_at: string;
+    readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
   } | null;
 };
 
@@ -3223,9 +3274,16 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly refund_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
+    readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";
@@ -3263,7 +3321,7 @@ export type ProviderAnswer = {
   readonly needs_confirmation: boolean;
 };
 
-/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match. */
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company. */
 export type ReconciliationItemListResponse = {
   readonly items: ReadonlyArray<{
     readonly id: string;
@@ -3274,6 +3332,7 @@ export type ReconciliationItemListResponse = {
     readonly version: number;
     readonly payment_id: string | null;
     readonly payout_id: string | null;
+    readonly payee_organization_id: string | null;
   }>;
   readonly truncated: boolean;
 };
@@ -5046,7 +5105,7 @@ export interface OperationTypes {
   };
   readonly listAiRollouts: {
     readonly params: undefined;
-    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly query: { readonly purpose?: "diagnosis" | "label_reading"; readonly limit?: number; readonly after?: string; };
     readonly body: undefined;
     readonly data: AiRolloutListResponse;
   };
@@ -5908,6 +5967,12 @@ export interface OperationTypes {
     readonly body: ReconcilePaymentRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly recoverCustomerRecord: {
+    readonly params: { readonly paymentId: string; readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: RecoverCustomerRecordRequest;
+    readonly data: RecoverCustomerRecordResponse;
+  };
   readonly resolveReconciliationItem: {
     readonly params: { readonly paymentId: string; readonly reconciliationItemId: string; };
     readonly query: undefined;
@@ -5924,6 +5989,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; readonly refundId: string; };
     readonly query: undefined;
     readonly body: RetryDeclinedRefundRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly withdrawUnsentRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: WithdrawUnsentRefundRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getPayoutAsStaff: {
@@ -6045,6 +6116,12 @@ export interface OperationTypes {
     readonly query: { readonly status: "OPEN"; };
     readonly body: undefined;
     readonly data: ReconciliationItemListResponse;
+  };
+  readonly recoverPayeeAccount: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: RecoverPayeeAccountRequest;
+    readonly data: RecoverPayeeAccountResponse;
   };
   readonly resolveUnmatchedReconciliationItem: {
     readonly params: { readonly reconciliationItemId: string; };

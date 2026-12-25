@@ -113,4 +113,4 @@ Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the FIX-OPSW-001 and FIX-OPSW-005 records: plan recorded, independent review at tier HIGH (staff authority and protected data), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the FIX-OPSW-001 and FIX-OPSW-005 records: plan recorded, independent review at tier HIGH (staff authority and protected data), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. The pull request that completes it sets it DONE (owner decision of 2026-11-29).

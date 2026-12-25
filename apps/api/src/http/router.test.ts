@@ -148,7 +148,16 @@ describe('defineRoute', () => {
     expect(() =>
       defineRoute({ ...counted, idempotency: 'required', outsideCallTimeoutMs: 9 }),
     ).toThrow(/outsideCallTimeoutMs/);
+    const admission = () => () => undefined;
+    expect(defineRoute({ ...counted, admission }).admission).toBe(admission);
+    for (const wrong of [
+      { ...counted, admission: 3 as never },
+      { ...counted, idempotency: 'required' as const, admission },
+    ]) {
+      expect(() => defineRoute(wrong)).toThrow(/admission is a function, only on an "exclusive"/);
+    }
     // a hand-made route meets the same rules
+    expect(() => createRouter([{ ...route, admission: 3 as never }])).toThrow(TypeError);
     expect(() => createRouter([{ ...route, outsideCallTimeoutMs: 0 }])).toThrow(TypeError);
     expect(() => createRouter([{ ...route, idempotency: 'required' }])).toThrow(TypeError);
     expect(() => createRouter([{ ...route, beforeBody: undefined as never }])).toThrow(TypeError);

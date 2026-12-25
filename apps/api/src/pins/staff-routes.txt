@@ -162,7 +162,9 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion
@@ -224,3 +226,4 @@ validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
+withdrawUnsentRefund
