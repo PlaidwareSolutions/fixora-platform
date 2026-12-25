@@ -822,7 +822,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 ### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
-2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
+2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins. **Rule E built 2026-12-24 for test money (on its branch; `docs/implementation/G-COM-005-9-fee-read-again-plan.md`):** when only the card fee could not be read, Fixora keeps reading it and sets the payout up. A different amount, and a fee as large as the share, stay with a person.
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.

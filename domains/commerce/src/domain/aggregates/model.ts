@@ -319,6 +319,15 @@ export interface PaymentRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly limit: number },
   ): Promise<readonly PaymentCapture[]>;
+  /**
+   * G-COM-005-9, rule E: the captures without a processing fee whose payment holds a
+   * `PAYOUT_NOT_CREATED` item, open or closed, and none that shows a difference: only their fee could
+   * not be read. By id, after `afterId`.
+   */
+  listCapturesWithUnreadableFee(
+    tx: Transaction,
+    input: { readonly provider: string; readonly afterId?: string; readonly limit: number },
+  ): Promise<readonly PaymentCapture[]>;
 
   requestRefund(
     tx: Transaction,
