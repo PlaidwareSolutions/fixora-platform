@@ -409,7 +409,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 
 ## 14. Refusals that stay
 
-The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-09 as refusals that stay (PR-10 was added by FIX-DIAG-013 on 2026-12-24 and waits for the lead to confirm its class); that is a lead classification, not an owner decision, and the outline's permanent list stays at two.
+The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
 
 | ID | Refusal | Kind |
 | --- | --- | --- |
@@ -424,4 +424,4 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-07 | The fixture sign-in and unprotected staff access work in local Development only | Protection |
 | PR-08 | Outside Production, email goes to the provider simulator only | Protection |
 | PR-09 | Plain local addresses are accepted in Development only | Protection |
-| PR-10 | A technician's label photo is read as synthetic test data in Development only | Protection |
+| PR-10 | A technician's label photo is read as synthetic test data in Development only; reading real photos elsewhere is not decided and needs its own approval | Protection |

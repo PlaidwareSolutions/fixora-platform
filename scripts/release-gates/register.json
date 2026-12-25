@@ -1541,7 +1541,7 @@
       "id": "PR-10",
       "class": "protection",
       "title": "A technician's label photo is read as synthetic test data in Development only",
-      "why": "OD-W12-04: whose consent covers it is with counsel. FIX-DIAG-013 D-14.",
+      "why": "The server refuses it outside Development. Reading real technicians' photos in any other environment still needs its own approval, for privacy (OD-W12-04, with counsel) and for whether the provider terms accepted under OD-W2-09 cover such photos, and is not decided. FIX-DIAG-013 D-14.",
       "code": [
         {
           "file": "domains/diagnosis-ai/src/contracts/application.ts",
