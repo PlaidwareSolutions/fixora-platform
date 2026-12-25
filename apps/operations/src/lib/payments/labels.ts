@@ -1,7 +1,7 @@
-import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
+import type { ProviderAnswer } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
-import type { PaymentState, PayoutState } from './offer';
+import type { PaymentCommand, PaymentState, PayoutState } from './offer';
 
 /** Plain labels for Commerce's closed values (FIX-OPSW-008). Functional text, not for release. */
 export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.freeze({
@@ -14,6 +14,9 @@ export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.free
   PARTIALLY_REFUNDED: 'Charged, partly refunded',
   REFUNDED: 'Refunded',
   DISPUTED: 'Disputed by the customer’s bank',
+  // G-COM-004-1 step 3 (ADR-0023)
+  VOID_PENDING: 'The job ended: Fixora asked to free the hold, the outcome is not known yet',
+  VOIDED: 'The hold was freed, nothing was charged',
 });
 
 /** `RELEASED` is sent, never "paid": only the provider's report makes it so (D-6). */
@@ -28,13 +31,12 @@ export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze
 });
 
 /** Each completes "asked to ..." and "the request to ...". */
-export const COMMAND_LABEL: Readonly<
-  Record<StaffPaymentResponse['intents'][number]['command'], string>
-> = Object.freeze({
+export const COMMAND_LABEL: Readonly<Record<PaymentCommand, string>> = Object.freeze({
   AuthorizePayment: 'hold on the card',
   AdjustAuthorization: 'raise the hold on the card to',
   CapturePayment: 'charge the card',
   RefundPayment: 'refund',
+  ReleaseAuthorization: 'free the card hold of',
 });
 
 export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({
@@ -141,6 +143,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   WORK_ORDER_NOT_CHARGEABLE: kind(
     'A request was held back because of the work order',
     'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
+  ),
+  // G-COM-004-1 step 3 (ADR-0023)
+  HOLD_NOT_RELEASED: kind(
+    'The job ended, and the card hold is not freed',
+    'Fixora frees the hold by itself when a job ends before a charge. Here it could not: a charge may have been made, the work was completed first, or Fixora could not tell what became of the job. Closing it does not free the hold. Look at the payment at the provider, and tell the commerce lead when the customer’s money must be freed.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

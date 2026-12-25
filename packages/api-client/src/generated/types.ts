@@ -3061,6 +3061,7 @@ export type PaymentResponse = {
   } | null;
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
+  readonly hold_release: "PENDING" | "RELEASED" | null;
 };
 
 /** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact. */
@@ -3159,6 +3160,7 @@ export type PaymentStatusResponse = {
     readonly version: number;
     readonly state_changed_at: string;
     readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
+    readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
 };
 
@@ -3209,6 +3211,16 @@ export type StaffPaymentResponse = {
   } | null;
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
+  readonly hold_release: "PENDING" | "RELEASED" | null;
+  readonly hold_release_request: {
+    readonly operation_id: string;
+    readonly amount: PositiveMoney;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+    readonly provider_answer: ProviderAnswer;
+  } | null;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: ReadonlyArray<{

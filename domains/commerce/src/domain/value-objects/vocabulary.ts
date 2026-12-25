@@ -19,6 +19,9 @@ export const PAYMENT_STATES = Object.freeze([
   'PARTIALLY_REFUNDED',
   'REFUNDED',
   'DISPUTED',
+  // G-COM-004-1 step 3 (ADR-0023 RH-4): the hold of an ended job is being freed, and was freed
+  'VOID_PENDING',
+  'VOIDED',
 ] as const);
 export type PaymentState = (typeof PAYMENT_STATES)[number];
 

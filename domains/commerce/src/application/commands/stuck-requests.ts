@@ -17,13 +17,15 @@ import type { CommerceRuntime } from './runtime.js';
  * hand until the payment has moved. As a stuck payout (G-COM-005-9).
  */
 
-/** The hold or charge the request asked for has not been recorded, and the payment still waits. */
+/** The hold, charge or release the request asked for has not been recorded, and the payment still waits. */
 function stillWaits(payment: Payment, intent: ProviderCallIntent): boolean {
   switch (intent.providerOperation) {
     case 'authorize':
       return payment.state === 'AUTHORIZATION_PENDING';
     case 'capture':
       return payment.state === 'CAPTURE_PENDING';
+    case 'releaseAuthorization':
+      return payment.state === 'VOID_PENDING';
     default:
       return false;
   }
@@ -78,7 +80,8 @@ async function isLastSignOfReportedCharge(
  * - a charge the provider rejected at its only send: `RetryDeclinedCapture` tries it again and closes
  *   the item. An item of another kind (an unclear answer, a conflict) is a doubt a person must settle
  *   and close before that retry is allowed, so it is not held back;
- * - a charge of any attempt that was reported: no command tries again after that.
+ * - a charge of any attempt that was reported: no command tries again after that;
+ * - a release of the hold that ended without freeing it: Fixora asks once, so nothing else shows it.
  *
  * A raise and a declined charge that was sent once are not among them, and no refund is: while an item
  * about a refund is open, nothing more of that payment can be refunded (G-COM-002-14), so one that could
@@ -98,6 +101,7 @@ export async function isLastSignOfStuckRequest(
   }
   const about = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
   if (about.some((other) => other.status === 'OPEN' && other.id !== item.id)) return false;
+  if (intent.providerOperation === 'releaseAuthorization') return true;
   if (await doneForAnotherAmount(tx, intent, about)) return true;
   if (!isCaptureAttempt(intent)) return false;
   if ((await tookNothing(tx, intent)) === 'REJECTED') return item.kind === 'PROVIDER_NOT_APPLIED';

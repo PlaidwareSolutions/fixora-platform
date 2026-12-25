@@ -1,6 +1,6 @@
 # ADR-0023: Releasing a card hold when a job is cancelled
 
-**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); the payment provider operation (RH-4, RH-9, RH-10) is built by G-COM-004-1 step 2, and nothing calls it yet
+**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); the payment provider operation (RH-4, RH-9, RH-10) is built by G-COM-004-1 step 2; Commerce's side is step 3 (amendment 2026-12-25 below)
 **Date:** 2026-12-24
 **Deciders:** Owner (the three questions below); engineering drafted the record
 
@@ -51,3 +51,15 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - A taken-over job gets a new work order. Its old hold is released and the new work order asks for its own hold, so for a short time the homeowner may see two holds.
 - The homeowner should be told that the hold was released. The words are not decided here (OD-W6-12).
 - `docs/implementation/G-COM-004-1-plan.md` lists the build and its size.
+
+## Amendment 2026-12-25 (G-COM-004-1 step 3; test money only)
+
+**Example.** Staff take a job away from a company before the work is done. Nobody cancelled the work order, but that company will not do the work. The $300 on the homeowner's card must not stay held for it.
+
+- **RH-1 and RH-3, what starts a release.** Besides a cancelled work order: a job taken back from its company by staff, and a request the homeowner cancelled, each before the work was completed. A regular check finds them; there is no new event. **Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer from the owner.** Looked at again before live keys.
+- **RH-1, never after completed work.** When the work was completed before the job was taken back, the company may be owed money. The hold stays and a person decides. The same when Fixora cannot tell.
+- **RH-2, a charge that took nothing.** A charge that was asked for but never sent, or that the provider did not take at its only attempt, leaves the hold on the card. It is freed too (`CAPTURE_PENDING -> VOID_PENDING`), unless a report says that the charge was made. A declined charge stays with staff.
+- **RH-4, once.** One release for each payment, for all time; the database refuses a second one.
+- **RH-6, a request that was not sent.** When the provider was not reached, the request stays open and a person has it sent again under the same operation id.
+- **No fee** is taken, assumed or recorded.
+- Build record: `docs/implementation/G-COM-004-1-step-3-plan.md`.

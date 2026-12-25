@@ -40782,6 +40782,7 @@ components:
           capture,
           refunds,
           requests,
+          hold_release,
         ]
       additionalProperties: false
       properties:
@@ -40806,6 +40807,7 @@ components:
         state_changed_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         authorizations:
+          description: 'The confirmed holds, oldest first. Empty for the payer once the hold was freed (`hold_release` RELEASED): nothing is held.'
           type: array
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
@@ -40827,6 +40829,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PaymentRequestStatus'
+        hold_release:
+          description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
+          type: [string, 'null']
+          enum: [PENDING, RELEASED, null]
     PaymentCommandResponse:
       description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact.'
       type: object
@@ -41031,7 +41037,7 @@ components:
         work_order_id: { type: string, format: uuid }
         payment:
           type: [object, 'null']
-          required: [id, state, version, state_changed_at, hold_raise]
+          required: [id, state, version, state_changed_at, hold_raise, hold_release]
           additionalProperties: false
           properties:
             id: { type: string, format: uuid }
@@ -41055,6 +41061,10 @@ components:
               description: 'Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.'
               type: [string, 'null']
               enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
+            hold_release:
+              description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
+              type: [string, 'null']
+              enum: [PENDING, RELEASED, null]
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
@@ -41139,6 +41149,8 @@ components:
           capture,
           refunds,
           requests,
+          hold_release,
+          hold_release_request,
           payer_user_id,
           payee_organization_id,
           fee_splits,
@@ -41192,6 +41204,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PaymentRequestStatus'
+        hold_release:
+          description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
+          type: [string, 'null']
+          enum: [PENDING, RELEASED, null]
+        hold_release_request:
+          description: 'The one request to free the whole card hold (G-COM-004-1 step 3): null while there is none. Fixora asks by itself, so it names no person. It is not among `requests` or `intents`.'
+          type: [object, 'null']
+          required:
+            [
+              operation_id,
+              amount,
+              asked_at,
+              resolution,
+              resolved_at,
+              reconciliation_item_id,
+              provider_answer,
+            ]
+          additionalProperties: false
+          properties:
+            operation_id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            asked_at: { type: string, format: date-time }
+            resolution: { type: [string, 'null'], enum: [APPLIED, RECONCILIATION, null] }
+            resolved_at: { type: [string, 'null'], format: date-time }
+            reconciliation_item_id: { type: [string, 'null'], format: uuid }
+            provider_answer:
+              $ref: '#/components/schemas/ProviderAnswer'
         payer_user_id: { type: string, format: uuid }
         payee_organization_id: { type: string, format: uuid }
         fee_splits:

@@ -21,6 +21,8 @@ import {
   paymentOffer,
   payoutOffer,
   releaseOffer,
+  requestsOf,
+  stateOf,
   waitsForAsker,
 } from './offer';
 
@@ -77,6 +79,41 @@ describe('what a state offers', () => {
     expect(offering('evaluate')).toEqual(from('markPayoutEligible'));
     expect(offering('release')).toEqual(from('requestPayoutRelease'));
     expect(offering('retry')).toEqual(from('retryPayoutRelease'));
+  });
+});
+
+describe('a hold that is being freed (G-COM-004-1 step 3)', () => {
+  const request = {
+    operation_id: 'freed',
+    amount: { amount_minor: 30000, currency: 'USD' as const },
+    asked_at: '2026-12-25T12:00:00.000Z',
+    resolution: null,
+    resolved_at: null,
+    reconciliation_item_id: 'item',
+    provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  } as const;
+  const freeing = payment({
+    state: 'AUTHORIZED',
+    hold_release: 'PENDING',
+    hold_release_request: request,
+  });
+
+  it('offers no charge, although the published state still says that money is held', () => {
+    expect(stateOf(freeing)).toBe('VOID_PENDING');
+    expect(paymentOffer(stateOf(freeing))).toBeUndefined();
+    const freed = payment({ state: 'CREATED', hold_release: 'RELEASED' });
+    expect(stateOf(freed)).toBe('VOIDED');
+    expect(paymentOffer(stateOf(freed))).toBeUndefined();
+    expect(stateOf(payment({ state: 'AUTHORIZED' }))).toBe('AUTHORIZED');
+  });
+
+  it('shows the request, and an item about it is not closed while it is open', () => {
+    expect(requestsOf(freeing).map((r) => [r.operation_id, r.command])).toEqual([
+      ['freed', 'ReleaseAuthorization'],
+    ]);
+    const about = item({ id: 'item', status: 'OPEN' });
+    expect(isAboutPayout(freeing, about)).toBe(false);
+    expect(canClose(freeing, about)).toBe(false);
   });
 });
 

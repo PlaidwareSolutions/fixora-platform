@@ -15,6 +15,7 @@ import {
   type PaymentStatusDto,
   type RefundDto,
   type StaffPaymentDto,
+  publishedStateOf,
   toPaymentDto,
   toRefundDto,
   toStaffPaymentDto,
@@ -92,7 +93,7 @@ export async function getPaymentStatus(
           ? null
           : Object.freeze({
               id: newest.id,
-              state: newest.state,
+              ...publishedStateOf(newest.state),
               version: newest.version,
               state_changed_at: newest.stateChangedAt.toISOString(),
               // FIX-HO-013 H-5: the rules of `AdjustAuthorization`, as a statement

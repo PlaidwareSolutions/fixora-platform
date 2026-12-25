@@ -2,7 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText } from './money';
 import { ANSWERED_AS, COMMAND_LABEL, disputeText, itemKind } from './labels';
-import { isAboutPayout } from './offer';
+import { isAboutPayout, requestsOf } from './offer';
 
 /**
  * What happened to a payment, from the times in its own record (FIX-OPSW-008 D-11). Each line says what
@@ -25,7 +25,7 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
       text: `${amountText(hold.amount)} was held on the customer’s card.`,
     });
   }
-  for (const intent of payment.intents) {
+  for (const intent of requestsOf(payment)) {
     entries.push({
       id: `asked-${intent.operation_id}`,
       at: intent.asked_at,

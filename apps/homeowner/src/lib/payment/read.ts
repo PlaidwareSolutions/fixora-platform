@@ -42,6 +42,11 @@ export type PaymentState = (typeof PAYMENT_STATES)[number];
 const isState = (value: unknown): value is PaymentState =>
   typeof value === 'string' && (PAYMENT_STATES as readonly string[]).includes(value);
 
+/** The hold of an ended job is being freed, or was freed (`hold_release`; G-COM-004-1 step 3). */
+export type HoldRelease = 'PENDING' | 'RELEASED';
+const isHoldRelease = (value: unknown): value is HoldRelease =>
+  value === 'PENDING' || value === 'RELEASED';
+
 /** The contract's bound of the scope words (`work_description`, as FIX-HO-011's `read.ts`). */
 const MAX_WORK_DESCRIPTION = 4000;
 
@@ -107,6 +112,8 @@ export interface RefundView {
 export interface PaymentView {
   readonly id: string;
   readonly state: PaymentState;
+  /** Not null: the job ended, `state` says only what is held, and nothing can be done here. */
+  readonly release: HoldRelease | null;
   /** Sent back as `expected_version` by the authorization. */
   readonly version: number;
   /** The holds the provider confirmed, oldest first (more than one: the hold was raised). */
@@ -131,6 +138,9 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
   const version = own(raw, 'version');
   const currency = own(raw, 'currency');
   if (!isState(state) || !isVersion(version) || typeof currency !== 'string') return bad;
+  // absent: an API older than this page, which frees no hold
+  const release = own(raw, 'hold_release') ?? null;
+  if (release !== null && !isHoldRelease(release)) return bad;
 
   const rawHolds = own(raw, 'authorizations');
   if (!Array.isArray(rawHolds)) return bad;
@@ -192,6 +202,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     view: Object.freeze({
       id: paymentId,
       state,
+      release,
       version,
       holds: Object.freeze(holds),
       capture,

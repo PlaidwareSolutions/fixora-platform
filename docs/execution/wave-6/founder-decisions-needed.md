@@ -918,6 +918,16 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Step 1 merged (2026-12-24, pull request #753):** Service Execution publishes `WORK_ORDER_CANCELLED` version 1 (`docs/implementation/G-COM-004-1-step-1-plan.md`). (b) stays open until Commerce consumes it (step 3), and (c) until step 2. The residual risk above is unchanged: a hold already placed is still not released.
 
+**Step 2 merged (2026-12-25, pull request #896):** the provider call that ends a hold. Nothing calls it.
+
+**Step 3, first part, built 2026-12-25 (on its branch; `docs/implementation/G-COM-004-1-step-3-plan.md`):** the states `VOID_PENDING` and `VOIDED`, the database rules, the whole release and what the screens show. Nothing starts a release yet; the second part does. So the residual risk stays until both are live.
+
+**Left open by step 3:**
+
+- **For the owner, with OD-W6-12: the homeowner's sentences.** None is approved for "your card hold is being freed" and "your card hold was freed, nothing was charged". Until then the page shows what it shows for a held card, and afterwards no hold at all.
+- **A release that the provider refuses** has no way out in Fixora. Its item stays open and the bank lets the hold lapse.
+- **Sandbox check:** whether Stripe sends `refund.*` events with the release's key.
+
 ### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 review fix round, MAJOR-1; DECIDED 2026-11-28)
 
 **Decided 2026-11-28 (owner, question round; founder round 25, `docs/01-business/founder-decisions/founder-round-25.md`, item 7): creating a payment, holding or raising a hold, and capturing are allowed through completion and customer review, and refused once the work order is closed.** Options offered, in the round's words: through completion and customer review, refused once closed; allow in every state but cancelled; capture only after completion. Not chosen: allow in every state but cancelled; capture only after completion. The options were offered in those words and correspond to none of this entry's original lettered options A, B and C, which stay below as the record. **Built 2026-11-28 by FIX-COM-004 Part 1 (on its branch):** `CLOSED` refuses `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `CapturePayment` (`COMMERCE_APPROVED_PRICE_UNAVAILABLE`, `details.reason` `WORK_ORDER_CLOSED`) and withholds any call not yet sent (`WORK_ORDER_NOT_CHARGEABLE`); `COMPLETED` and `CUSTOMER_REVIEW` pass; an answer to a call sent before the close is still applied.

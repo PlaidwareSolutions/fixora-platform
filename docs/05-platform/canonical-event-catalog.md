@@ -267,6 +267,7 @@ Use IDs/object references.
 | `PAYMENT_CREATED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZATION_FAILED` | `commerce` | v1 | Business fact |
+| `PAYMENT_AUTHORIZATION_VOIDED` | `commerce` | v1 | Business fact |
 | `PAYMENT_CAPTURED` | `commerce` | v1 | Business fact |
 | `PAYMENT_CAPTURE_FAILED` | `commerce` | v1 | Business fact |
 | `REFUND_REQUESTED` | `commerce` | v1 | Business fact |
@@ -579,3 +580,9 @@ Recorded under ADR-0019 PC-7 (a provider report that joins nothing reaches a per
 
 - `RECONCILIATION_EXCEPTION_CREATED` (owner `commerce`) gains version 2: the version 1 payload with `payment_id` nullable and the kinds `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`, each with a null `payment_id`; `CONFIDENTIAL`. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
 - Section 26 applied in two deployments. First the consumer (the Operations timeline) lists versions 1 and 2 while Commerce still publishes version 1. Then, only where that `fixora-worker` is live, Commerce publishes version 2 for every item. Version 1 stays registered, so delivered events still validate.
+
+# Amendment 2026-12-25: G-COM-004-1 step 3 (`PAYMENT_AUTHORIZATION_VOIDED` registered)
+
+Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`), ADR-0023 and `docs/implementation/G-COM-004-1-step-3-plan.md`. The one change to the tables above is its row.
+
+- `PAYMENT_AUTHORIZATION_VOIDED` (owner `commerce`) is registered at version 1: the payment, its work order, the amount that was held and the state `VOIDED`; `CONFIDENTIAL`. It says that a hold was freed and nothing was charged. It carries no fee, reason or provider reference.

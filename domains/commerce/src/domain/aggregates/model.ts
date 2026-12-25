@@ -1166,8 +1166,13 @@ export interface OperationRepository {
 
 /** The commands of Part 1 that ask the provider to move money, and the port operation each calls. */
 export type IntentCommand =
-  'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment' | 'RefundPayment';
-export type IntentProviderOperation = 'authorize' | 'adjustAuthorization' | 'capture' | 'refund';
+  | 'AuthorizePayment'
+  | 'AdjustAuthorization'
+  | 'CapturePayment'
+  | 'RefundPayment'
+  | 'ReleaseAuthorization';
+export type IntentProviderOperation =
+  'authorize' | 'adjustAuthorization' | 'capture' | 'refund' | 'releaseAuthorization';
 export type IntentResolution = 'APPLIED' | 'RECONCILIATION';
 
 /**
@@ -1206,7 +1211,8 @@ export interface ProviderCallIntent {
   readonly paymentAuthorizationId: string | null;
   readonly refundId: string | null;
   readonly feePolicy: IntentFeePolicy | null;
-  readonly askedByUserId: string;
+  /** Null for the release of a hold only: Fixora asks for it by itself (G-COM-004-1 step 3). */
+  readonly askedByUserId: string | null;
   readonly askedAt: Date;
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
@@ -1224,7 +1230,8 @@ export interface NewProviderCallIntent {
   readonly paymentAuthorizationId?: string | null;
   readonly refundId?: string | null;
   readonly feePolicy?: IntentFeePolicy | null;
-  readonly askedByUserId: string;
+  /** Null for `ReleaseAuthorization` only. */
+  readonly askedByUserId: string | null;
   readonly askedAt: Date;
 }
 
