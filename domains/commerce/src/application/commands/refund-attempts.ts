@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  listOwnAnswers,
+  readPaymentCall,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
 
 import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
@@ -38,6 +42,32 @@ async function isProvenDecline(tx: Transaction, intent: ProviderCallIntent): Pro
   return (
     intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1
   );
+}
+
+/** Every provider object a call named: in each of its own answers, and in its record. */
+async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
+  const answers = await listOwnAnswers(tx, operationId);
+  const call = await readPaymentCall(tx, operationId);
+  let recorded: string | null = null;
+  if (call?.status === 'DECLINED') recorded = call.fact.providerReference;
+  if (call?.status === 'SUCCEEDED' || call?.status === 'PENDING') recorded = call.providerReference;
+  return [...answers.map((answer) => answer.providerReference), recorded].filter(
+    (reference) => reference !== null,
+  );
+}
+
+/**
+ * Whether the provider ever reported this refund as anything but declined. A report may have come
+ * before the call answered and name only the provider's reference, so the ones the call named are
+ * looked for as well (review of #795). Every question about a paid refund goes through here.
+ */
+export async function wasRefundReported(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const references = await referencesOfCall(tx, operationId);
+  return runtime.providerEvents.hasReportedRefund(tx, { operationId, references });
 }
 
 /** Whether this person closed an item in which two answers about one of these requests disagreed. */
@@ -82,7 +112,7 @@ export async function readRefundStanding(
   let paidReported = replaced.some((r) => r.status !== 'FAILED');
   for (const intent of intents) {
     if (!(await isProvenDecline(tx, intent))) declineProven = false;
-    if (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId)) paidReported = true;
+    if (await wasRefundReported(runtime, tx, intent.operationId)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   return Object.freeze({

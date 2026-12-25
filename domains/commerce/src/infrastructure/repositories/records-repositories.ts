@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
-import { listOwnAnswers, readPaymentCall } from '@fixora/platform-payments';
 
 import {
   type CustomerPaymentProfileReference,
@@ -722,18 +721,6 @@ function assertSweep(input: ProviderEventFactSweep, operation: string): void {
   assertThat(isDate(input.sweptAt), operation, 'sweptAt', 'a valid Date');
 }
 
-/** Every provider object a call named: in each of its own answers, and in its record (a read can settle it). */
-async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
-  const answers = await listOwnAnswers(tx, operationId);
-  const call = await readPaymentCall(tx, operationId);
-  let recorded: string | null = null;
-  if (call?.status === 'DECLINED') recorded = call.fact.providerReference;
-  if (call?.status === 'SUCCEEDED' || call?.status === 'PENDING') recorded = call.providerReference;
-  return [...answers.map((answer) => answer.providerReference), recorded].filter(
-    (reference) => reference !== null,
-  );
-}
-
 const isLimit = (value: unknown): boolean =>
   Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 1000;
 
@@ -868,10 +855,17 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
-    async hasReportedRefund(tx: Transaction, operationId) {
+    async hasReportedRefund(tx: Transaction, input) {
       const operation = 'hasReportedRefund';
       assertTransaction(tx, operation);
-      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        input.references.every(isProviderReference),
+        operation,
+        'references',
+        'opaque provider references',
+      );
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
            SELECT 1 FROM commerce.provider_event_facts f
@@ -886,7 +880,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                                       JOIN commerce.payments p ON p.id = i.payment_id
                                      WHERE i.operation_id = $1)))
          ) AS found`,
-        [operationId, await referencesOfCall(tx, operationId)],
+        [input.operationId, [...input.references]],
       );
       return rows[0]?.found === true;
     },

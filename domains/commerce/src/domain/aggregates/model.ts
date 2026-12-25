@@ -827,9 +827,12 @@ export interface ProviderEventRepository {
    * asked under this operation id as anything but declined; applied or not, joined or not, and
    * whatever became of its item. A report that came before the call answered may name only the
    * provider's reference: it counts once the sweep joined it to this operation, and before that when
-   * it names a reference the call's own record or answers name.
+   * it names one of `references`, the provider objects the call itself named.
    */
-  hasReportedRefund(tx: Transaction, operationId: string): Promise<boolean>;
+  hasReportedRefund(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<boolean>;
   /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
