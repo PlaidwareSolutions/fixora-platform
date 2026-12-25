@@ -36,6 +36,7 @@ import {
   requireProviders,
   userActor,
 } from './runtime.js';
+import { untakenHoldsNeedReview } from './untaken-holds.js';
 
 /**
  * `PreparePaymentEntry` (G-COM-002-1; `docs/implementation/G-COM-002-1-plan.md`, D-1 to D-10): the
@@ -131,6 +132,10 @@ async function checkedPayment(
     throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
   }
   requireState(payment.state, ENTRY_STATES, 'preparePaymentEntry');
+  // G-COM-002-2: no card is asked for while a hold for it would be refused
+  if (await database.transaction((tx) => untakenHoldsNeedReview(runtime, tx, payment))) {
+    throw held();
+  }
   return payment;
 }
 

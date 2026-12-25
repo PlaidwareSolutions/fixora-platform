@@ -421,7 +421,7 @@ Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 op
 
 **Answered and built 2026-12-24 (question I, part-owner, test money only; `docs/implementation/G-COM-002-2-plan.md`).** When the provider clearly did not take the request, or Fixora never sent it, the payment ends and the homeowner may enter a card again right away. Anything unclear stays with a person. Limits: plan section 4.
 
-**Open since the review of #787 (2026-12-24): how many tries.** Each further try that Fixora wrongly records as not taken can leave one more hold on the card. The part-owner was told of two, and no limit exists. Proposed: after two holds that were not taken for one booking, a new card entry waits until a person has looked. Not built. OD-RISK-011-01 (how many failed tries count against a homeowner) is a separate question.
+**How many tries (2026-12-24, review of #787).** Each further try that Fixora wrongly records as not taken can leave one more hold on the card, and the part-owner was told of two. **Built:** after two such holds for one booking, a new card entry waits until staff closed the items. This is the recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only. OD-RISK-011-01 (how many failed tries count as a fraud signal) stays open.
 
 ### G-COM-002-3 Applying a provider answer writes no audit row, and no transition is published (lead item; raised by the FIX-COM-002 review, MINOR-3)
 

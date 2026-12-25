@@ -82,3 +82,9 @@ Decided by a part-owner of Fixora. The engineering lead passed on the question a
 - **Two holds are possible.** If Fixora is wrong, the homeowner can have two holds on the card until the bank drops one. Fixora never charges the first one: a late report about it gives a staff member an item.
 - The homeowner is not reported to Trust & Risk, because a provider that is down is not their doing.
 - Test money only. It lifts nothing that blocks live keys.
+
+**Limit on repeated tries (added later on 2026-12-24). This is not a separate answer of a part-owner.** The lead took the recommended option under a part-owner's standing instruction of the same day, and tells them so. A part-owner may change it.
+
+- After two holds for one booking that Stripe did not take, a third card entry waits until a staff member has looked and closed the items. So the risk stays at the two holds that the question named, unless a staff member lets it go on.
+- A card the bank declined, a request Stripe refused and a request Fixora never sent do not count: nothing is held for them.
+- How many failed tries count as a sign of fraud (OD-RISK-011-01) is a different question and stays open.
