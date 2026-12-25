@@ -307,6 +307,7 @@
         "AUTH_PROVIDER": "unselected",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
+        "LABEL_READING_PROVIDER": "none",
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
         "DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES": "image/jpeg,image/png,image/heic,video/mp4,video/quicktime",
         "DIAGNOSIS_MEDIA_MAX_SIZE_BYTES": "524288000",
