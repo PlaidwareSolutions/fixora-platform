@@ -419,8 +419,8 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-63 | G-COM-005-13: what a declined refund does at the provider is not proven, and two of its outcomes have no command | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run, a step that records a refund that was paid after all, and one that withdraws a refund that was never sent |
 | Z-65 | G-COM-002-20: a payout report that names no request can go unnoticed when staff retry | Engineering | blocking | "Blocks live keys". Part 1 (a payout already known) is built; parts 2 and 3 are not |
 | Z-66 | G-COM-005-11: what a declined charge does at the provider is not proven | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run of its six steps, and the check of the hold's own status that follows from it |
-| Z-67 | G-COM-002-21: a payment after the work is completed, for the company that did it | Engineering | blocking | Built (#864). Still refused, although the work was done: a job the homeowner cancels, or staff take back, right after its completion and before the worker has passed that on. "Blocks live keys" |
-| Z-68 | G-COM-002-22: a payment made before a job was taken back or cancelled can still be held and charged | Engineering | blocking | Not built. "Blocks live keys" |
+| Z-67 | G-COM-002-21: a payment after the work is completed, for the company that did it | Engineering | blocking | Built (#864). Its open end, a job cancelled or taken back right after its completion, is built with Z-68. To be marked met when that merges. "Blocks live keys" |
+| Z-68 | G-COM-002-22: a payment made before a job was taken back or cancelled can still be held and charged | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys" |
 
 ## 14. Refusals that stay
 

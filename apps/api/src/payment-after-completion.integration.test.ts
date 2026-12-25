@@ -685,7 +685,6 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     }, 60_000);
 
     test('both pressed at once, again and again: a charge is sent once or not at all, and whoever pressed is told which', async () => {
-      const seen: string[] = [];
       for (let round = 0; round < 6; round += 1) {
         const job = await jobToCome();
         const id = await holdOn(job, `pi_race_${String(round)}`);
@@ -701,7 +700,6 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
           .toBe(true);
         const state = String((await rowOf(id))?.state);
         const calls = fake.scripts.capture.callCount;
-        seen.push(`${String(charged.status)} ${state} ${String(calls)}`);
         if (charged.status === 409) {
           expect(refusalOf(charged)).toEqual(refusal);
           expect([state, calls]).toEqual(['AUTHORIZED', 0]);
@@ -719,8 +717,6 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
         expect((await charge(id)).status).toBe(409);
         expect(fake.scripts.capture.callCount).toBe(calls);
       }
-      expect(seen).toHaveLength(6);
-      console.log('SEEN', seen);
       fake.scripts.capture.reset();
     }, 120_000);
   });
