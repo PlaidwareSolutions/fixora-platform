@@ -41,7 +41,7 @@ No ADR: no technology, deployable, vendor or boundary change; the read is Commer
 | D-7 | **CSV export** | **Client-side from the read**: the file holds exactly the rows the screen shows from the current answer, nothing the server did not send. Columns: `Payout reference`, `Work order reference`, `Status`, `Status code`, `Amount`, `Currency`, `Status changed (UTC)`, `Recorded (UTC)`, and a first row `Report as of (UTC)`. Amount is the exact decimal text of `@fixora/money` (`125.50`), never a float. **Injection guard:** a cell whose first character is `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`; every cell is quoted (RFC 4180, inner quotes doubled); lines end CRLF. The file is a `Blob` handed to the browser through an object URL, revoked at once; nothing stored. **Export is offered only for a current answer** (D-9): never from a list marked not current | A server CSV route (a second authorized surface and contract for the same data, a content type the API pipeline does not serve; nothing the client file cannot hold); exporting a stale list (a stale financial file looks authoritative) |
 | D-8 | **Screen `/payouts`** | `NAV` row "Payouts" for `contractor_admin` only; gate `offersSection(role, ROUTES.payouts)` so a technician sees the refusal without a request (FIX-CON-009 P2-D1). Heading "Payouts", a scope sentence (paid to your company, as Fixora records them), "as of" time, a table of the rows (recorded, work order reference, status in words, amount, status changed), "Export CSV" and "Check with Fixora again". Empty: "No payout recorded yet". `has_more`: "Showing the newest 100 payouts; older payouts are not listed here or in the export." **No payout action**: no control beyond those two buttons (source scan) | The illustrative `/contractor/payouts` path (no other contractor route has the prefix, FIX-CON-009 P2-D1); totals or sums (a derived figure the server did not answer) |
 | D-9 | **Stale display and re-reading** | The technician precedent (FIX-TECH-013 D-11; Client Experience Standard section 20): read on open; re-read on reconnect (`online`, a read only); by hand. No polling. The last good answer is kept in component memory only: when a later read fails or the device is offline it stays on screen **marked "Not current"** with its `as_of`, and **export is withdrawn**; a refusal (403, session expired, restricted) drops the list. A read that succeeds replaces it | Dropping the list on a failed re-read (FIX-CON-009 P2-D7: counts; here the requirement's reporting surface benefits from seeing the last answer, marked); polling |
-| D-10 | **Words** | `PAYOUT_STATUS_WORDS`, server state to words: `NOT_ELIGIBLE` "Not ready for payout yet"; `ELIGIBLE`, `HOLD` "Waiting for Fixora to release it"; `RELEASE_PENDING` "Being sent to your company"; `RELEASED` "Sent to your company"; `PAID` "Paid to your company"; `FAILED` "The payout did not go through. Contact Fixora support". The CSV carries the code beside the words. An answer out of contract (an unknown state, an unsupported currency, another company's id) is unreadable: nothing of it is shown | Raw codes on screen |
+| D-10 | **Words** | `PAYOUT_STATUS_WORDS`, server state to words: `NOT_ELIGIBLE` "Not ready for payout yet"; `ELIGIBLE`, `HOLD` "Waiting for Fixora to release it"; `RELEASE_PENDING` "Being sent to your company"; `RELEASED` "Sent to your company"; `PAID` "Paid to your company"; `FAILED` "The payout did not go through. Contact Fixora support". The CSV carries the code beside the words. **Amended 2026-12-24 (section 6):** a state newer than the app reads "Status not known" with its code, on screen and in the CSV, and its row, amount and the rest of the report stay. An answer out of contract (a status that is no state code, an unsupported currency, another company's id) is unreadable: nothing of it is shown | Raw codes on screen |
 | D-11 | **No device storage, no payout action** | Nothing of the answer is written to any storage; the source scan holds no storage API and no payout command operation in the app | Caching for offline viewing (payment state, section 10) |
 | D-12 | **Analytics, audit, events** | Funnel names `payout_report_viewed` and `payout_report_exported` (names only, section 15). No server audit of the read (a read is not audited, as `GetPayment`), no event. Registered as **G-CON-010-2**: section 17's "export should be logged where appropriate" is met by the client report only; a server audit row for a financial report read is a decision for the lead | A server audit per read (no decision asks for it; it would be the only audited partner read) |
 | D-13 | **Accessibility** | A table with a caption and column headers; a polite live region for the "as of" line and the not-current notice (text, not colour); 44 px buttons; axe in the browser specs | |
@@ -125,3 +125,54 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 - Info 5: the register says the amount is the payout's own amount with no adjustment.
 - Option 6: the CSV guard is `/^[\s"']*[=+\-@\t\r]/`, with tests.
 - Checks after the round: `db:validate` 126 migrations; Commerce unit 565, payouts integration 5; `apps/api` payouts, Commerce matrix and authorization matrix 30; contractor unit 279; architecture 287; `platform/api-contract` 77 (the earlier baseline failure is gone after the merge); `contracts:validate` OK, 351 operations; workspace script tests 362 passed; prettier clean.
+
+## 6. Ready to complete (2026-12-24)
+
+**Status:** still IN PROGRESS. FIX-COM-002, FIX-COM-004 and FIX-COM-005 are not DONE, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+
+**Changed here.** Before, one payout in a state the app did not know made the whole report unreadable: a new server state would have hidden every payout until the app was updated. Now that row reads "Status not known" with its code (D-10).
+
+### 6.1 Evidence, box by box
+
+| Box of the requirement | Code | Tests |
+| --- | --- | --- |
+| 1. Own payouts, every state, amounts, newest first, bounded, empty | `queries/contractor-payouts.ts`, `PAYOUTS_OF_PAYEE_SQL` in `payout-repository.ts` | Commerce `contractor-payouts.integration.test.ts` (every state, 100 and `has_more`, none); `payout-reads.integration.test.ts` (a payout the system created) |
+| 2. Never another company's; only the named fields | the payee filter in that SQL; `ContractorPayoutsResponse` in `openapi.yaml` | the same two suites; `api.contract.test.ts` |
+| 3. The administrator only | migration `0129`; the route's `contractor.payout-report.read` | `apps/api` `contractor-payouts.integration.test.ts`; `commerce-matrix` and `authorization-matrix` |
+| 4. Words, amounts, empty, "Not current" without export, no payout action | `apps/contractor` `lib/payouts.ts`, `components/payouts.tsx` | `lib/payouts.test.ts`, `components/payouts.test.tsx`, `source-scan.test.ts` |
+| 5. The CSV: the rows shown, quoted, guarded | `csvCell`, `payoutsCsv` | `lib/payouts.test.ts`; the file itself in `con-010-payouts-states.spec.ts` |
+| 6. Browser proof | | `con-010-payouts-states.spec.ts` (mocked), `con-010-payouts.spec.ts` (unmocked) |
+
+### 6.2 Against the dispute changes of 2026-12-24 (#740, #744)
+
+- Neither adds a payout state. The seven in the database, the contract and the screen are the same.
+- A disputed payout reads `HOLD` through the dispute, the win and the wait for a second person, then `RELEASE_PENDING` and onward. A failed payout reads `FAILED`, then `RELEASE_PENDING` again when it is sent again. The proof is a second test in `payout-reads.integration.test.ts`; it covers both reads and is in FIX-TECH-013's pull request, not this one.
+
+### 6.3 Results
+
+| Check | Result |
+| --- | --- |
+| Contractor unit tests; types; lint | 281 of 281; clean |
+| Browser, own database and ports: `con-010`, `con-001`, `con-012` | 61 of 61, 12 of them `con-010` |
+| `apps/api`: `payout-reads`, `contractor-payouts`, `technician-earnings`, both matrices; contract | 43 of 43; 8 of 8 (run with the test of 6.2, on the `main` before the last merge) |
+| Commerce query integration tests | 12 of 12 (the same) |
+
+### 6.4 Broken by hand (each restored after)
+
+| Broken | Caught by |
+| --- | --- |
+| The payee filter of the report | `payout-reads.integration.test.ts` |
+| The report's permission also given to `technician` | 4 tests of the `apps/api` integration suites |
+| Disputed payments, or `FAILED` payouts, left out of the reads | the new test of 6.2 only |
+| An unknown state refuses the report; its words blank | `lib/payouts.test.ts` and `components/payouts.test.tsx`, each time |
+| Any text accepted as a state code | `lib/payouts.test.ts` (2 tests) |
+| The code not shown beside the unknown words | `components/payouts.test.tsx` |
+| The CSV guard emptied | `lib/payouts.test.ts` |
+| A "Request payout" button | `source-scan.test.ts` |
+
+### 6.5 Not proved, or for someone else
+
+- **Dependencies:** FIX-COM-002, FIX-COM-004 and FIX-COM-005 DONE.
+- **Staging and real Stripe:** no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so no real payout has been read.
+- **Open for the lead or the owner:** G-CON-010-1 (who else in a company may read) and G-CON-010-2 (the export is reported by the client only).
+- **Words that may promise too much (not changed; the read gives no reason, so the screen cannot tell the cases apart):** a payout withheld at the last check stays `RELEASE_PENDING` and reads "Being sent to your company" (G-COM-005-9); a payout refused for good after a lost dispute still reads "Not ready for payout yet" or "Waiting for Fixora to release it"; a payment disputed before its payout exists has no row at all.
