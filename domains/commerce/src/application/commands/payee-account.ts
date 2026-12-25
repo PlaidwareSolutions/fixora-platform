@@ -4,7 +4,12 @@ import type { PayeeOnboardingAnswer } from '@fixora/platform-payments';
 
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { closeItem } from './advance.js';
-import { hasOpenConflict, replaceWithConflict, standingOf } from './held-asks.js';
+import {
+  ReferenceAlreadyStored,
+  hasOpenConflict,
+  replaceWithConflict,
+  standingOf,
+} from './held-asks.js';
 import { type PayeeOnboardingRuntime, auditOnboarding, hostedOf } from './payee-onboarding.js';
 import {
   type RecoverableAsk,
@@ -98,7 +103,7 @@ async function recordAsk(
     await write(inner, step, resolution);
   };
   const conflict = async (inner: Transaction): Promise<'CONFLICT'> => {
-    await locked(inner);
+    const now = await locked(inner);
     return replaceWithConflict(
       runtime,
       inner,
@@ -106,7 +111,7 @@ async function recordAsk(
       itemId,
       actor.userId,
       NAME,
-      () => write(inner, 'conflict', null),
+      () => write(inner, 'conflict', now?.resolution ?? null),
     );
   };
   /** How the account stands to what is stored, with or without a provider call. */
@@ -126,8 +131,15 @@ async function recordAsk(
       operation: 'onboardPayee' as const,
       input: { operationId: intent.operationId, payeeOrganizationId },
     },
-    stillSendable: async (inner: Transaction) =>
-      requireRecoverable(runtime, inner, itemId, await locked(inner)),
+    stillSendable: async (inner: Transaction) => {
+      await requireRecoverable(runtime, inner, itemId, await locked(inner));
+      const own = await runtime.payeeReferences.loadPayeeReference(
+        inner,
+        payeeOrganizationId,
+        intent.provider,
+      );
+      if (own !== undefined) throw new ReferenceAlreadyStored();
+    },
     isHeld: async (inner: Transaction, reference: string) =>
       (await standing(inner, reference)) === 'TAKEN',
     store: async (inner: Transaction, reference: string) => {

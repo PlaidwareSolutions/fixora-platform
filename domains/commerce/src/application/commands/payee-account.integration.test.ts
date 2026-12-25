@@ -202,6 +202,11 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     (await readAuditEvents(db(), { actorId: STAFF }))
       .filter((row) => row.resource_id === company)
       .map((row) => row.action);
+  /** The result of the request, as each conflict's audit row says it. */
+  const conflictSays = async (company: string) =>
+    (await readAuditEvents(db(), { actorId: STAFF }))
+      .filter((row) => row.resource_id === company && row.action === 'payee.onboarding.conflict')
+      .map((row) => (row.after_summary as { resolution: string | null }).resolution);
   const callOf = async (operationId: string) =>
     (await inTx((tx) => readPaymentCall(tx, operationId)))?.status;
   /** An account that Fixora holds although no provider call is recorded for it. */
@@ -368,6 +373,43 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect(await stored(one.company)).toEqual([other]);
   });
 
+  test('asking again sends nothing while the company already has an account, stored without a provider call', async () => {
+    const one = await held();
+    const other = `acct_${randomUUID()}`;
+    await storeWithoutCall(one.company, other);
+    expect(await one.recover('REPEAT')).toMatchObject({ result: 'TAKEN', onboarding: null });
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    expect(await callOf(one.operationId)).toBe('UNKNOWN');
+    expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual([null]);
+    expect((await items(one.company)).map(({ status }) => status)).toEqual(['OPEN']);
+    expect(await stored(one.company)).toEqual([other]);
+  });
+
+  test('two people find the same conflict: it is audited once', async () => {
+    const holder = await held();
+    fake.scripts.onboardPayee.script(account(holder.reference));
+    await holder.recover('REPEAT');
+    const one = await held();
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: holder.reference }),
+    );
+    let second: string | undefined;
+    afterTransaction = {
+      left: 1,
+      work: async () => {
+        second = (await one.recover('CONFIRM')).result;
+      },
+    };
+    expect(await one.recover('CONFIRM')).toMatchObject({ result: 'CONFLICT' });
+    expect(second).toBe('CONFLICT');
+    expect(await audited(one.company)).toEqual([
+      'payee.onboarding.confirm',
+      'payee.onboarding.confirm',
+      'payee.onboarding.conflict',
+    ]);
+    expect(await conflictSays(one.company)).toEqual([null]);
+  });
+
   test('the very account that was found is already stored for this company: confirming ends the request', async () => {
     const one = await held();
     await storeWithoutCall(one.company, one.reference);
@@ -432,20 +474,31 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       );
     expect(await recover('LOOK')).toMatchObject({ result: 'NOT_TAKEN' });
     expect((await appRejection(start(company))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+    // while the same request may be sent again, that is the way on, and the item stays
+    expect(await appRejection(close(itemId, 1))).toMatchObject({
+      details: { reason: 'INTENT_OPEN' },
+    });
+    fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+    expect(await recover('REPEAT')).toMatchObject({ result: 'NOT_TAKEN' });
     await inTx((tx) => ageTestPaymentCall(tx, ask?.operation_id ?? '', 23 * HOUR + 1));
     expect(await appRejection(recover('REPEAT'))).toMatchObject({
       details: { precondition: 'REPEAT_WINDOW_OVER' },
     });
     expect((await close(itemId, 1)).data.reconciliation_item.status).toBe('RESOLVED');
     expect((await asks(company)).map((one) => one.resolution)).toEqual(['NOT_APPLIED']);
-    expect(await audited(company)).toEqual(['payee.onboarding.look', 'payee.onboarding.close']);
+    expect(await audited(company)).toEqual([
+      'payee.onboarding.look',
+      'payee.onboarding.repeat',
+      'payee.onboarding.close',
+    ]);
     const reference = `acct_${randomUUID()}`;
     fake.scripts.onboardPayee.script(account(reference));
     await start(company);
     expect(await stored(company)).toEqual([reference]);
     const sent = fake.sentInputs('onboardPayee');
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).not.toEqual(sent[0]);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).not.toEqual(sent[0]);
   });
 
   test("the company's request was ended just before its next try: nothing goes out under it", async () => {
@@ -497,6 +550,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
     ]);
     expect(await stored(one.company)).toEqual([other]);
+    expect(await conflictSays(one.company)).toEqual(['RECORDED']);
   });
 
   test('two different answers: neither is stored, this item closes and a new one is announced', async () => {

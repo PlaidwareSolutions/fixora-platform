@@ -3009,7 +3009,7 @@ export type RecoverPayeeAccountRequest = {
   readonly provider_created_at?: string;
 };
 
-/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
+/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
 export type RecoverPayeeAccountResponse = {
   readonly payee_organization_id: string;
   readonly reconciliation_item_id: string;
