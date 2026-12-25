@@ -11,7 +11,12 @@ import {
 } from '../../domain/state-machines/payout-operations.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { type ReconciliationKind, isWriteConflict } from './advance.js';
-import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
+import {
+  type PayoutRuntime,
+  eligibilityFactsOf,
+  releaseRuleOf,
+  standingReleaseRuleOf,
+} from './payout-commands.js';
 import { handOver, requireDatabase } from './runtime.js';
 
 /**
@@ -26,8 +31,10 @@ import { handOver, requireDatabase } from './runtime.js';
  * - **It never releases.** A payout in `HOLD` waits for a person's `ReleasePayout` (OD-W6-07 A); this
  *   module does not import the release.
  *
- * The release rule is asked of Trust & Risk only for a payout whose other inputs already hold, so a
- * payout that waits on its work or on a claim costs no policy decision. Batches walk the payouts by
+ * The release rule is read from Trust & Risk only for a payout whose other inputs already hold, and
+ * first without a decision record: only a payout that rule would hold is asked about for the record.
+ * So a payout that waits, on its work, a claim, the review period or the sign-off, leaves none.
+ * Batches walk the payouts by
  * id from where the last run of this process stopped, so payouts that stay not eligible never keep
  * later ones from being looked at. No amount, reference or id is logged; the summary holds counts.
  *
@@ -89,6 +96,14 @@ async function evaluateOne(
     (reason) => reason !== RULE_ONLY,
   );
   if (others.length > 0) return { kind: 'NOT_ELIGIBLE', reasons: others };
+  // then the rule without a decision record: a payout it would not hold yet leaves none, however
+  // often it is looked at, and a new rule version counts on the next run (G-COM-004-11)
+  const standing = await standingReleaseRuleOf(runtime, payout);
+  if (standing !== undefined) {
+    const expected = evaluatePayoutEligibility(payout, facts, standing, now);
+    if (!expected.eligible) return { kind: 'NOT_ELIGIBLE', reasons: expected.reasons };
+  }
+  // the recorded decision, asked only for a payout that is about to be held
   const rule = await releaseRuleOf(runtime, payout, POLICY_ACTOR);
   const evaluated = evaluatePayoutEligibility(payout, facts, rule, now);
   if (!evaluated.eligible) return { kind: 'NOT_ELIGIBLE', reasons: evaluated.reasons };

@@ -93,6 +93,9 @@ export interface World {
     string,
     { readonly policyVersion?: string; readonly policyName?: string }
   >;
+  /** The policies evaluated for the record, in order; a preview adds none. */
+  decisions: string[];
+  previewFails: boolean;
   /** The clock every command and advance reads; tests move it. */
   now: Date;
 }
@@ -109,6 +112,8 @@ export function newWorld(): World {
     claims: new Map(),
     failScope: false,
     decisionOverrides: new Map(),
+    decisions: [],
+    previewFails: false,
     now: new Date('2026-11-27T10:00:00.000Z'),
   };
 }
@@ -120,8 +125,9 @@ const DEFINITIONS = {
 } as const;
 
 function policyOf(world: World): CommercePolicyPort {
-  return {
+  const port: Required<CommercePolicyPort> = {
     evaluate: (request) => {
+      world.decisions.push(request.policyName);
       const active = world.policies.get(request.policyName);
       if (active === undefined) return Promise.reject(noActiveVersionError());
       const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
@@ -140,7 +146,20 @@ function policyOf(world: World): CommercePolicyPort {
       if (active === undefined) return Promise.reject(new Error('no such version'));
       return Promise.resolve(active.values as Record<string, number>);
     },
+    // as Trust & Risk's own preview: the same answer, and no decision
+    preview: async (request) => {
+      if (world.previewFails) throw new Error('the preview is unavailable');
+      const before = world.decisions.length;
+      const answer = await port.evaluate({
+        ...request,
+        operationId: randomUUID(),
+        actor: { type: 'system', id: randomUUID() },
+      });
+      world.decisions.length = before;
+      return answer;
+    },
   };
+  return port;
 }
 
 export function recordingSink(world: World): TransitionSink {

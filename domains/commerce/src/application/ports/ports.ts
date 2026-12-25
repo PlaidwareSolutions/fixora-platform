@@ -143,6 +143,13 @@ export type CommercePolicyValues = Readonly<
 
 export interface CommercePolicyPort {
   evaluate(request: CommercePolicyRequest): Promise<CommercePolicyDecision>;
+  /**
+   * The same question without a decision record (ADR-0010 PE-22), for an answer that moves nothing.
+   * Absent: the caller asks `evaluate`.
+   */
+  preview?(
+    request: Omit<CommercePolicyRequest, 'operationId' | 'actor'>,
+  ): Promise<Omit<CommercePolicyDecision, 'decisionId'>>;
   valuesOf(
     decision: Pick<CommercePolicyDecision, 'policyName' | 'policyVersion'>,
   ): Promise<CommercePolicyValues>;
