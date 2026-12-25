@@ -450,3 +450,9 @@ Recorded under the owner's standing rule (gap G-VS-011-3, option A; OD-W9-24 A, 
 - **Section 3, queues (OD-W8-15 A).** The `CAMPAIGN` queue joins the seven, for the `CAMPAIGN` case kind, whose subject is a Growth campaign run by reference (never a recipient, an audience or a failure code).
 - **Consumed events (section 10; OD-W8-14 A).** The case intake also consumes `CAMPAIGN_RUN_FAILED` (a `CAMPAIGN` case about the run), with the linking rule of Part A1. A case changes nothing in Growth; the paused campaign stays paused.
 - **The timeline (Part A2).** A campaign run has no timeline source: Growth's other events that name a run include one per recipient and are not projected. The case shows its own history.
+
+# Amendment 2026-12-24: G-COM-004-9 (the timeline reads version 2 of a Commerce event)
+
+Recorded with the plan `docs/implementation/G-COM-004-9-plan.md` (D-5, D-6). The text above is unchanged and reads together with this note.
+
+- `TimelineProjection` reads `RECONCILIATION_EXCEPTION_CREATED` versions 1 and 2. Version 2 may name no payment. Such an event names no case subject, so the projection finishes it and writes no entry. Staff find that item in Commerce's own list, not on a case.

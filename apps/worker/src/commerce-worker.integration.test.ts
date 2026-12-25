@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type * as CommerceApplicationModule from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase } from '@fixora/platform-database';
@@ -24,7 +25,7 @@ import {
   createQueueConnection,
 } from '@fixora/platform-queues';
 import { createTestQueueHarness } from '@fixora/platform-queues/testing';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
   PAYMENTS_QUEUE,
@@ -35,6 +36,20 @@ import {
 } from './commerce-worker.js';
 import { COMMERCE_POLICY_DEFINITIONS } from './commerce-policy-definitions.js';
 import { createConsumerRouter } from './consumers.js';
+
+/** What the worker composed Commerce with; the real composition runs unchanged. */
+type CommerceDeps = Parameters<(typeof CommerceApplicationModule)['composeCommerceApplication']>[0];
+const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[] }));
+vi.mock('@fixora/domain-commerce/application', async (original) => {
+  const real = await original<typeof CommerceApplicationModule>();
+  return {
+    ...real,
+    composeCommerceApplication: (deps: CommerceDeps) => {
+      composedWith.commerce.push(deps);
+      return real.composeCommerceApplication(deps);
+    },
+  };
+});
 
 /**
  * FIX-COM-004 Part 1 through the worker's consumer router (the FIX-ID-004 runner) on a real
@@ -357,6 +372,28 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     });
     expect(stopped.outcome).toBe('interrupted');
     expect(stopped.summary).toMatchObject({ evaluation_examined: 0 });
+  });
+
+  test('G-COM-004-3: the payout evaluation asks Trust & Risk itself for the open claims of a work order', async () => {
+    const [claimed, unclaimed] = [randomUUID(), randomUUID()];
+    await ta().rows(
+      "INSERT INTO risk.claims (work_order_id, service_request_id, opened_by_actor_type, opened_by_actor_id, operation_id) VALUES ($1, $2, 'user', $3, $4)",
+      [claimed, randomUUID(), randomUUID(), randomUUID()],
+    );
+    createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      payoutEvaluation: {
+        decisionDatabase: db(),
+        declared: createDeclaredPolicies([...COMMERCE_POLICY_DEFINITIONS]),
+        serviceVersion: 'test',
+      },
+    });
+    const { workOrderClaims } = composedWith.commerce.at(-1) as CommerceDeps;
+    expect(await workOrderClaims?.openClaimState(claimed)).toBe('OPEN');
+    expect(await workOrderClaims?.openClaimState(unclaimed)).toBe('NONE');
   });
 
   test('Part 3 (P3-D11): the trigger adds one payments job per slot; a failing queue is a failed run', async () => {
