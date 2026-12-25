@@ -243,11 +243,6 @@ const BY_DETAIL: Readonly<
         'The provider gave two different answers about an earlier request',
         'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
       ),
-      EARLIER_REQUEST_UNDECIDED: entry(
-        'refetch',
-        'It is not certain what became of an earlier request',
-        `An earlier request of the same kind may still go through, so asking again could hold the card twice or refund twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
-      ),
       REPEAT_NOT_APPLICABLE: entry(
         'refetch',
         'This payout cannot be sent again',
@@ -262,6 +257,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The provider reported something about this payout',
         'The money may already have been sent, so the payout cannot be sent again. A person must look it up in the provider’s own records first. Nothing was sent.',
+      ),
+      EARLIER_REQUEST_UNDECIDED: entry(
+        'refetch',
+        'It is not certain what became of an earlier request',
+        `An earlier request of the same kind may still go through, so asking again could hold the card twice or refund twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',
