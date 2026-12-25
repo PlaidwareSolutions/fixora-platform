@@ -773,6 +773,7 @@ export class CredentialStub {
     }
     const conflict = this.versioned(body, t.version);
     if (conflict !== undefined) return conflict;
+    if (this.sameCompany) return err(403, 'SUPPLY_SELF_APPROVAL_REFUSED');
     this.availability.set(id, [...windows]);
     t.version += 1;
     return ok(this.techView(t));

@@ -497,6 +497,23 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   expect(cs.violations).toEqual([]);
 });
 
+test('availability: a staff member of the same company is refused in words, and nothing changes', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  cs.availability.set(technicianId(1), [stubWindow(28)]);
+  cs.sameCompany = true;
+  await enter(page, cs, workbench(1));
+  await panel(page, 'availability').getByRole('checkbox').uncheck();
+  await confirm(page, 'availability');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'self_approval');
+  expect(cs.availability.get(technicianId(1))).toEqual([stubWindow(28)]);
+  // what was changed stays on the screen
+  await expect(panel(page, 'availability').getByRole('checkbox')).not.toBeChecked();
+});
+
 test('availability: without the key the times are shown and cannot be changed', async ({
   page,
 }) => {
