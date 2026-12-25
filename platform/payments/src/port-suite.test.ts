@@ -55,6 +55,16 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
       };
     case 'onboardPayee':
       return { payeeReference: 'acct_1', onboarding: null, occurredAt };
+    case 'releaseAuthorization':
+      return outcome === 'ALREADY_ENDED'
+        ? {
+            status: 'SUCCEEDED',
+            providerReference: 'pi_1',
+            amount: PORT_SUITE_AMOUNTS.releaseAuthorization,
+            occurredAt,
+            holdAlreadyEnded: true,
+          }
+        : { ...shown(PORT_SUITE_AMOUNTS.releaseAuthorization), providerReference: 'pi_1' };
     case 'getPayeeStatus':
       return { status: outcome, occurredAt };
     case 'getPaymentStatus':
@@ -205,6 +215,7 @@ describe('the suite finds what it is for', () => {
       [
         'authorize',
         'adjustAuthorization',
+        'releaseAuthorization',
         'capture',
         'refund',
         'getPaymentStatus',
