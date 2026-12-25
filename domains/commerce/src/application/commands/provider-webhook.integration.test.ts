@@ -334,6 +334,13 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(outcome).toMatchObject({ disposition: 'APPLIED', reconciliationItemId: null });
     expect(await stateOf(paymentId)).toBe('CAPTURED');
     expect(await intentOf(operationId)).toMatchObject({ resolution: 'APPLIED' });
+    // FIX-OPSW-008: the answer to the call itself stays; the state and the resolution show the end
+    const view = await app.queries.getPaymentAsStaff(paymentId);
+    expect(view.intents.find((i) => i.operation_id === operationId)?.provider_answer).toEqual({
+      status: 'PENDING',
+      amount: null,
+      needs_confirmation: false,
+    });
     const [captured] = ofType('payment_captured');
     expect(captured).toMatchObject({
       actor_type: 'system',

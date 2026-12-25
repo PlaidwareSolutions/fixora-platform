@@ -637,6 +637,15 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
 
+# Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
+
+Three reads for the payment workbench, all on `payment.staff-read`. No command, event, state, table or key changes. Record: `docs/implementation/FIX-OPSW-008-commerce-reads.md`.
+
+- **`GetReconciliationStatus`** is built: `GET /api/v1/manage/reconciliation-items?status=OPEN`, oldest first, at most 50, and `truncated` when more exist. An item names a payment, a payout, both or neither (G-COM-004-9).
+- **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
+- **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline, and is also the answer when the provider reported another amount than was asked. `needs_confirmation` says that a person must still confirm the answer (ADR-0019 PC-5a); it is false once the request is resolved. It is the answer to the call itself: a later report about a call already answered (`PENDING`, then a webhook) shows in the state and the resolution, for payments and payouts alike.
+- **Never answered:** a provider reference, event or text, card data, a person's name.
+
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
 **Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
@@ -660,6 +669,7 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
 - **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
+- **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
 # Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
 
