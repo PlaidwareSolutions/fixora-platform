@@ -932,11 +932,11 @@ Not a founder decision. Every five minutes the worker looks at the payouts that 
 
 **Why no test saw it.** Commerce's tests answered for Trust & Risk with a stand-in that admits everyone, and the worker's test with the real one had no payout to evaluate.
 
-**Built 2026-12-24.** Trust & Risk admits this actor for the payout release policy only; it is refused for any fee, hold, charge or refund policy. A worker test now runs the job with the real Trust & Risk over a real payout: with no active rule, with a rule that says "not yet", and with a rule that says yes (the payout is held). It is the recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.
+**Built 2026-12-24.** Trust & Risk admits this actor for the payout release policy only; it is refused for the other two rules Commerce has, the platform fee and the refund rule, and for any rule of another domain. A worker test now runs the job with the real Trust & Risk over a real payout: with no active rule, with a rule that says "not yet", and with a rule that says yes (the payout is held). It is the recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.
 
 **The same gap was looked for elsewhere and not found.** The policy question is the only call of a Commerce job or consumer that names who asks. The payee's block and the open claims are read with no actor, and the new test reads both from the real Trust & Risk. The sweeps that finish provider calls work from Commerce's own records only (`recordOnly`), and the consumers write only Commerce's own tables. The matching job of Fulfillment and the two jobs of Growth were already listed.
 
-**Left open by it.** Each question to Trust & Risk is kept as a decision record. A payout whose other conditions hold and that still waits for the review period or the customer's sign-off is now asked about on every run, so one waiting payout adds up to 288 records a day. Nothing goes wrong with a few payouts. Before real volume, ask less often, for example once the review period can have ended. Owner: the lead.
+**Decision records (2026-12-25).** Each evaluation by Trust & Risk is kept as a decision record. How long those are kept is open for counsel (OD-0010-2), and until then nothing may purge them. With a rule that has a waiting period or needs a sign-off, one waiting payout would have added up to 288 records a day. So the job first reads the rule with the preview, which keeps no record (ADR-0010 PE-22), and asks for a recorded decision only when it is about to hold the payout. A waiting payout now leaves none. **This was a condition before such a rule version may be activated, and it is met once this is merged.** A new rule version, a closed dispute or a lifted block counts on the next run, within five minutes. "Not yet" keeps no record because it decides nothing: the payout stays as it is. The payout is held only on the recorded answer. A preview that keeps failing reaches a person like any other failed evaluation.
 
 ### G-COM-005-1 A capture records no reason (lead item, with OD-W6-08; raised by the FIX-COM-005 Part 1 plan, section 6)
 
@@ -1193,6 +1193,10 @@ Not a founder decision yet. The Contractor App Specification section 17 asks tha
 ### G-CON-010-2 The payout report's export is logged by the client only (lead item; raised by the FIX-CON-010 plan, D-12)
 
 Not a founder decision. The specification asks that "download/export actions should be logged where appropriate" (section 17). **Now:** the CSV is built in the browser from the current answer; the client reports `payout_report_exported` (name only) and the server's read is not audited (no partner read is). **Remedy, if the lead wants a server record:** an audit row per `listContractorPayouts` read (the FIX-PLAT-009 staff-read pattern), or a server export route that audits; neither changes what the company sees. Owner: the lead.
+
+### G-HO-013-1 No homeowner screen raises the card hold after extra work is approved (lead item; raised 2026-12-25 by the FIX-VS-007 plan, P-2; first noted as H-5 of the FIX-HO-013 plan)
+
+Not a founder decision: OD-W6-03 already says that the hold rises on approved extra work. **Now:** `AdjustAuthorization` has a route, only the payer may call it, and the homeowner application never sends it; its source scan forbids it. **Effect (fails closed):** after an approved change the hold keeps the earlier price, the charge for the new price is refused, and a person has to help. **Remedy:** the homeowner raises the hold on a screen, under FIX-HO-013. It is being built as H-5 of that plan (#868). Needed for FIX-VS-007 Part 2 (box 2, the scope change in the browser). An approved price equal to or below the hold stays OD-COM-003-02. Owner: the lead.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
