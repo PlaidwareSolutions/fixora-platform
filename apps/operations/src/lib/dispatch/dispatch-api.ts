@@ -96,7 +96,7 @@ export const readWorkOrders = (
  * refusal is not an expired credential, so it is answered by the step-up (D-8), not by a renewal and
  * a resend.
  */
-const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
+export const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
   !(!answer.ok && answer.failure.kind === 'api' && answer.failure.code === RECENT_SIGN_IN_CODE) &&
   isExpiredAnswer(answer);
 
@@ -111,6 +111,8 @@ export async function submitCommand<T, R extends ActionRefusal>(
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
   refusalOf: (failure: ApiFailure) => R,
+  /** How often one press may send its request; the runner's own number when left out. */
+  attempts?: number,
 ): Promise<ActionResult<T, R>> {
   const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () => createIntent());
   const bound = deps.session.bind();
@@ -118,6 +120,7 @@ export async function submitCommand<T, R extends ActionRefusal>(
     (attempt) => bound.withRenewal(() => send(attempt), isExpiredForCommand),
     {
       intent,
+      ...(attempts === undefined ? {} : { attempts }),
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
       stillCurrent: bound.current,
     },

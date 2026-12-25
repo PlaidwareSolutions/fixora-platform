@@ -22,6 +22,8 @@ export interface ListedReconciliationItemDto {
   readonly version: number;
   readonly payment_id: string | null;
   readonly payout_id: string | null;
+  /** The company of an onboarding request whose answer was lost (G-COM-002-11 (b)). */
+  readonly payee_organization_id: string | null;
 }
 
 export interface ReconciliationItemsDto {
@@ -42,7 +44,7 @@ export async function listReconciliationItems(
     );
     return Object.freeze({
       items: Object.freeze(
-        rows.slice(0, RECONCILIATION_LIST_LIMIT).map((item) =>
+        rows.slice(0, RECONCILIATION_LIST_LIMIT).map(({ item, payeeOrganizationId }) =>
           Object.freeze({
             id: item.id,
             kind: item.kind,
@@ -52,6 +54,7 @@ export async function listReconciliationItems(
             version: item.version,
             payment_id: item.paymentId,
             payout_id: item.payoutId,
+            payee_organization_id: payeeOrganizationId,
           }),
         ),
       ),
