@@ -1646,6 +1646,27 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await wayOut(s.payout.id)).toBeNull();
       });
 
+      test('after a retry it is the newest request that is offered, and that goes out again', async () => {
+        const s = await held();
+        const first = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+        await app.payoutCalls.advance(first);
+        expect(await wayOut(s.payout.id)).toBeNull();
+        const second = followUpOf(await retry(s.payout.id));
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(second);
+        const asked = await repeat(s.payout.id);
+        expect(asked.data.request?.operation_id).toBe(second.operationId);
+        fake.scripts.createPayout.script(taken());
+        await app.payoutCalls.advance(followUpOf(asked));
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+        expect(fake.sentOperationIds('createPayout')).toEqual([
+          first.operationId,
+          second.operationId,
+          second.operationId,
+        ]);
+      });
+
       test('a person who releases and closed a dispute item: nobody can send it again, so the view offers nothing', async () => {
         const { s } = await notTaken();
         await closedDisputeItemBy(s, OTHER_STAFF);
