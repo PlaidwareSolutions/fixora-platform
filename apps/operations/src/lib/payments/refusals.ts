@@ -164,7 +164,7 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
   COMMERCE_RECONCILIATION_ITEM_NOT_FOUND: entry(
     'refetch',
     'That open item was not found',
-    `This payment holds no such item. ${READ_AGAIN}`,
+    `Nothing was closed. ${READ_AGAIN}`,
   ),
   COMMERCE_WRITE_CONFLICT: entry(
     'refetch',
@@ -355,6 +355,11 @@ const BY_DETAIL: Readonly<
     field: 'reason',
     of: Object.freeze({
       RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      NOT_UNMATCHED: entry(
+        'refetch',
+        'This item belongs to a payment or a payout',
+        `It can only be closed on that payment’s page. ${NOTHING}`,
+      ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',
         'There is no provider answer to confirm',

@@ -582,19 +582,25 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Gap.** The requirement says the reviewer is never a member of the technician's company. The server refuses such a person when they decide (`SUPPLY_SELF_APPROVAL_REFUSED`), but not when they read the evidence (`getCredentialEvidence`) or start the verification (`startCredentialVerification`). Example: a staff member who also works for Ali's Plumbing can open its insurance papers, but cannot approve them.
 - **Why LOW.** Every decision is refused, and every evidence read is audited.
 - **What would close it.** The server refuses both for a member of the company, with the check the decisions use. Recommended, before real use.
-- **Placeholder (as built).** Both are allowed.
+- **Placeholder (until this change).** Both were allowed.
+- **Closed 2026-12-25.** The server refuses both with the check the decisions use, before any audit row or link (`docs/implementation/FIX-OPSW-007-plan.md`, section 11).
 
 ### G-OPSW-007-6 Inviting a company's administrator needs no recent sign-in (lead, Identity; raised by the security review of FIX-OPSW-007 Part 2; ADR-0014, OD-W8-24)
 
 - **Gap.** `inviteToOrganization` can give a person the `contractor_admin` role, and it does not ask for a sign-in within the last 15 minutes, as other sensitive staff actions do. The new screen makes it easier to reach. Example: somebody finds a staff member's open session and invites themselves to a company.
 - **What would close it.** The server asks staff for the recent sign-in on this action. Recommended, before real use. The same route also serves a company's own administrator, so the change decides what applies to them.
-- **Placeholder (as built).** The permission and the staff sign-in rules, without the 15 minutes.
+- **Placeholder (until this change).** The permission and the staff sign-in rules, without the 15 minutes.
+- **Closed 2026-12-25.** Inviting a `contractor_admin` needs a sign-in within 15 minutes, for staff and for a company's own administrator (ADR-0014 note of that date). Giving the role to an existing member is G-OPSW-007-8.
 
 ### G-OPSW-007-7 `ops_agent` cannot open the company page (lead, Identity seed; raised by the security review of FIX-OPSW-007 Part 2; OD-W8-03)
 
-- **Gap.** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
-- **What would close it.** A decision whether an operations agent works on companies; if so, a migration that adds the key. To settle before real use.
-- **Placeholder (as built, fails closed).** Only `platform_admin` can use the page.
+- **Closed for the screen (2026-12-25, FIX-OPSW-007 plan section 10.5; a lead decision, no role changed).** When only the company's own record is refused for the missing key, the page shows the rest and says that the account may not see that record.
+- **Gap (as found).** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
+- **Still a part-owner's to choose.** Whether an operations agent should also read the company's record; if so, a migration that adds the key.
+
+### G-OPSW-007-8 Making a member a company administrator needs no recent sign-in (lead, Identity; raised by the build of G-OPSW-007-6, 2026-12-25)
+
+Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes (ADR-0014 note of that date). `changeOrganizationMemberRoles` can still give that role to somebody who is already a member, from an older session, so the rule can be walked around in two steps: invite a technician, then change the role. Staff meet their second factor there, a company's own administrator does not. **Placeholder:** none; the gap stays as it was before. **Adopted 2026-12-25 (recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer), not built yet:** the same rule for a change that adds `contractor_admin`, together with a "sign in again" step in the contractor app, which uses this route and has none for it. Owner: the lead.
 
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 
@@ -761,10 +767,11 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 ### G-OPSW-006-6 An operations agent cannot open the dispatch workbench (lead for the screen, part-owner for the role; raised by the security review of FIX-OPSW-006 Part 3a, 2026-12-25)
 
-- **Gap.** The role `ops_agent` holds the four dispatch keys (migration `0102`; OD-W8-03 B gives it dispatch), but not `work-order.staff-read`, which only `platform_admin` holds (`0056`). The workbench needs three reads and shows nothing when one is refused (plan D-3); its third read, `listWorkOrdersForServiceRequestAsStaff`, asks for that key. Example: an agent opens a request from the list of open problems and sees a refusal instead of the request, although the server would let them assign it. This was so since Part 1. Confirmed by reading the migrations, the route and the read; `dispatch-api.test.ts` proves that one refused read fails the workbench.
+- **Closed for the workbench by option A (2026-12-25, FIX-OPSW-006 plan section 13; a lead decision, no role changed).** The other Operations screens were read against the seeds. What an operations agent holds covers every read of the credential queue and the technician's workbench, the queues, the case workspace and its staff picker. The screens for AI review, service exceptions, claims, complaints, incidents and payments, and the audit section of a case, are not shown to an agent at all: their keys were not given to the role, so nothing there closes half way. The search needs only the key an agent holds for cases, and the server leaves out each kind of result the person may not read. One screen closed in the same way: the company page of FIX-OPSW-007 Part 2 (`/ops/credentials/companies/:id`, pull request #829) needs `getContractor` (`contractor.read`, migration `0032`), which the role lacks, although links on the credential screens lead an agent to it. It is closed the same way under G-OPSW-007-7 (pull request #842).
+- **Gap (as found).** The role `ops_agent` holds the four dispatch keys (migration `0102`; OD-W8-03 B gives it dispatch), but not `work-order.staff-read`, which only `platform_admin` holds (`0056`). The workbench needs three reads and shows nothing when one is refused (plan D-3); its third read, `listWorkOrdersForServiceRequestAsStaff`, asks for that key. Example: an agent opens a request from the list of open problems and sees a refusal instead of the request, although the server would let them assign it. This was so since Part 1. Confirmed by reading the migrations, the route and the read; `dispatch-api.test.ts` proves that one refused read fails the workbench.
 - **Options.** (A) The screen shows what the account may read: when only the work orders are refused for the missing key, the rest is shown and that section says the account cannot see them. Any other failed read still fails the workbench whole. (B) Give `ops_agent` the key `work-order.staff-read`: a change of a role, so it needs a part-owner's yes and a migration, and the key opens more staff reads than this list.
 - **Engineering recommendation.** A. It changes no authority, and the server still refuses what it must, for example a takeover while a visit is under way.
-- **Placeholder (fails closed).** The workbench stays closed to `ops_agent`; an administrator dispatches, or the staff script is used. No role changes here.
+- **As built.** A. "May not see" is never shown as "none exists", and the takeover says that a visit under way cannot be seen. Option B stays a part-owner's to choose.
 
 ### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
 
