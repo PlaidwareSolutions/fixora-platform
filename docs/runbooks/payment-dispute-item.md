@@ -49,6 +49,10 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
 
+**Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
+
+The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
+
 ## A payout that was never set up (`PAYOUT_NOT_CREATED`)
 
 Disputed or not, this item says that Fixora charged the homeowner but could not set up the contractor's payout. Look at the difference it shows.
@@ -63,10 +67,6 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A staff member must close the item.** Fixora never does.
 - **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
-
-**Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
-
-The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
 ## What never to write in a reason
 
