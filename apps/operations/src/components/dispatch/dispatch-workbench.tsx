@@ -103,6 +103,7 @@ export function DispatchWorkbenchBody({
             action={action}
             version={request.version}
             candidates={candidates}
+            workOrdersHidden={workOrders === 'not_permitted'}
           />
         ))}
       </section>
@@ -138,7 +139,12 @@ export function DispatchWorkbenchBody({
       </section>
       <section aria-labelledby="work-orders-title" data-section="work-orders">
         <h2 id="work-orders-title">Work orders</h2>
-        {workOrders.length === 0 ? (
+        {workOrders === 'not_permitted' ? (
+          <p data-testid="work-orders-not-permitted">
+            Your account may not see the work orders of a request, so this screen cannot say whether
+            any exist. Everything else on this page is shown as usual.
+          </p>
+        ) : workOrders.length === 0 ? (
           <p data-testid="work-orders-none">No work order exists for this request.</p>
         ) : (
           <ul data-testid="work-orders">
