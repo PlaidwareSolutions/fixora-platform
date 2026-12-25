@@ -150,6 +150,37 @@ test('sending again beside a refund a colleague made meanwhile: that one is name
   expect(ps.violations).toEqual([]);
 });
 
+test('an open refund the provider did not take, beside another one: sending it again names that one first', async ({
+  page,
+}) => {
+  const ps = refunded('NOT_APPLIED');
+  const now = ps.payment(1);
+  now.intents = now.intents.map((i) => ({ ...i, resolution: null, resolved_at: null }));
+  now.refunds = [
+    ...now.refunds,
+    {
+      id: operationId(71),
+      payment_id: paymentId(1),
+      amount: usd(2000),
+      status: 'COMPLETED',
+      requested_at: '2026-12-21T10:00:00.000Z',
+      completed_at: '2026-12-21T10:01:00.000Z',
+    },
+  ];
+  await open(page, ps);
+  const ask = page.locator(`[data-action="ask-${operationId(1)}"]`);
+  await expect(ask).toContainText('Send again what the provider did not take');
+  await ask.getByLabel('Reason (required)').fill(REASON);
+  await ask.getByRole('button', { name: 'Review and confirm' }).click();
+  const statement = page.getByTestId(`ask-${operationId(1)}-statement`);
+  // the other refund only, never the one that is sent again
+  await expect(statement).toContainText(
+    'This payment already lists a refund of $20.00: confirm only if you mean another one.',
+  );
+  expect(posts(ps)).toEqual([]);
+  expect(ps.violations).toEqual([]);
+});
+
 test('a refund the provider did not take is sent again the same way, and is not called declined', async ({
   page,
 }) => {
