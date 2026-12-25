@@ -541,6 +541,11 @@ export interface IdentityApi {
 const POOL = 120;
 
 export interface StartIdentityApiOptions {
+  /**
+   * FIX-PROD-004: the database URL of the API's two pools, for example an outage proxy in front of
+   * the test database; `DATABASE_URL` when absent.
+   */
+  readonly databaseUrl?: string;
   /** FIX-PLAT-010: the flags the harness declares; none by default, as `FLAG_DEFINITIONS`. */
   readonly flagDefinitions?: readonly FlagDefinition[];
   /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
@@ -662,15 +667,16 @@ export async function startIdentityApi(
   options: StartIdentityApiOptions = {},
 ): Promise<IdentityApi> {
   const sink = createMemorySink();
+  const databaseUrl = options.databaseUrl ?? testDatabaseUrl();
   const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
   const database = createDatabase({
-    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     ...(options.requestPool === undefined ? {} : { pool: options.requestPool }),
   });
   // FIX-HOME-006 D7: the decision pool the consent port reads on (ADR-0011 P1)
   const decisionHandle = createDatabase({
-    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     pool: options.decisionPool ?? DECISION_POOL_SETTINGS,
   });
