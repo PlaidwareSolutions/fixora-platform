@@ -456,7 +456,12 @@ describe('operations that move no state run only in their states', () => {
         authorizations: [authorization(1)],
         currentApprovedPrice: PRICE_1,
         amount: PRICE_1.amount,
-        standing: { everyDeclineProven: true, chargeReported: false, otherItemOpen: false },
+        standing: {
+          everyDeclineProven: true,
+          chargeReported: false,
+          otherItemOpen: false,
+          doubtClosedByActor: false,
+        },
         now: authorization(1).authorizedAt,
       }),
   };

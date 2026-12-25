@@ -252,10 +252,11 @@ export async function recordTestWebhookReceipt(
 /**
  * TEST-ONLY (FIX-COM-004 Part 3 re-review NOTE 1): lapses the lease of a call in flight, as if its
  * caller had stalled past the 120-second lease, so a suite reaches the lapsed state without waiting.
+ * G-COM-002-14: also of a call a report settled first, whose own answer could still arrive.
  */
 export async function lapseTestPaymentCall(tx: Transaction, operationId: string): Promise<void> {
   await tx.query(
-    "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1 AND state = 'IN_FLIGHT'",
+    "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1 AND (state = 'IN_FLIGHT' OR settled_by = 'EARLY_EVENT')",
     [operationId],
   );
 }
