@@ -39,11 +39,13 @@ import { createConsumerRouter } from './consumers.js';
 
 /** What the worker composed Commerce with; the real composition runs unchanged. */
 type CommerceDeps = Parameters<(typeof CommerceApplicationModule)['composeCommerceApplication']>[0];
-const composedWith = vi.hoisted(() => ({
-  commerce: [] as unknown[],
-  /** What the payout evaluation answers instead of running, for the job's own reading of it. */
-  evaluated: undefined as unknown,
-}));
+const composedWith = vi.hoisted(
+  (): {
+    commerce: unknown[];
+    /** What the payout evaluation answers instead of running, for the job's own reading of it. */
+    evaluated: unknown;
+  } => ({ commerce: [], evaluated: undefined }),
+);
 vi.mock('@fixora/domain-commerce/application', async (original) => {
   const real = await original<typeof CommerceApplicationModule>();
   return {

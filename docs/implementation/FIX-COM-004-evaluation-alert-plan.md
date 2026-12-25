@@ -41,6 +41,8 @@ Closing the item does not mend the evaluation and pays nobody.
 - **A worker that restarts more often than every two hours never reaches the count.** The run is still reported as `partial` when an evaluation throws. A count that survives a restart needs a table.
 - **A long outage of Trust & Risk opens one item for each payout that waits only for its answer.** That follows from one item per payout.
 
+- **While the item is open, a declined refund of that payment cannot be sent again** once pull request #795 is on `main`: it refuses while any other item of the payment is open. Closing the item ends that.
+
 ## 6. Tests
 
 `payouts.integration.test.ts`, "an evaluation that keeps failing reaches a person", and `commerce-worker.integration.test.ts` for E-7. Every rule was broken by hand once; the results are in the pull request.
