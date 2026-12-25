@@ -7,6 +7,7 @@ import type { QueueRefusal } from '../../lib/queues/refusals';
 import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
 import type { Loaded } from '../../lib/use-read';
 import { when } from '../review/labels';
+import { OfflineNotice } from '../offline-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
@@ -143,6 +144,9 @@ export function QueueOverview({
             Refresh
           </button>
         </p>
+      ) : null}
+      {queues.offline ? (
+        <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>
       ) : null}
       {showReviews ? <ReviewTile state={reviews.state} /> : null}
       {showQueues ? <QueueSections state={queues.state} now={new Date()} /> : null}
