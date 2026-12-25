@@ -1,4 +1,4 @@
--- 0155_diagnosis-label-reading-calls.sql (FIX-DIAG-013 step 3; number allotted by the lead at merge)
+-- 0156_diagnosis-label-reading-calls.sql (FIX-DIAG-013 step 3; provisional number, 0155 belongs to #823; allotted by the lead at merge)
 -- owner: diagnosis-ai
 --
 -- Reading an equipment label is a second use of the AI provider, beside the diagnosis analysis

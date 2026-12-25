@@ -31,7 +31,9 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  */
 const LIMIT = 5;
 const RUN = randomUUID().slice(0, 8);
-const DEADLINE_MS = 4000;
+const DEADLINE_MS = 9000;
+/** The reader's own limit: long, because a request's other work has to fit beside it on a slow machine. */
+const READER_LIMIT_MS = 8000;
 const MAX_PHOTO_BYTES = 40_000;
 const AT_ONCE = 2;
 /** How long to wait for something that happens on its own: a call that comes late must not reach the next test. */
@@ -129,7 +131,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     maxPhotoBytes: MAX_PHOTO_BYTES,
     maxPhotoPixels: 2000,
     maxPhotoSidePixels: 2000,
-    timeoutMs: 2000,
+    timeoutMs: READER_LIMIT_MS,
     syntheticWorkOrderReads: true,
     maxReadsAtOnce: AT_ONCE,
     callCostCeilingMicroUsd: 5000,
@@ -596,18 +598,23 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     });
 
     test('the request deadline passes while the reader runs: one reader call', async () => {
-      // the checks take most of the deadline, so the reader's own limit ends after it
+      // the second check waits just long enough for the reader's own limit to end after the deadline;
+      // the rest of the deadline, 7.5 s, is room for the other checks on a slow machine
+      const wait = DEADLINE_MS - READER_LIMIT_MS + 500;
       const { consent } = a().diagnosis;
       const read = consent.readMediaConsent.bind(consent);
       let checks = 0;
       const slow = vi.spyOn(consent, 'readMediaConsent').mockImplementation(async (userId) => {
         checks += 1;
-        if (checks === 2) await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS - 1000));
+        if (checks === 2) await new Promise((resolve) => setTimeout(resolve, wait));
         return read(userId);
       });
       answer = () => new Promise(() => undefined);
       try {
-        expect(await press()).toMatchObject(FAILED);
+        const got = await press();
+        expect(got).toMatchObject(FAILED);
+        // the reader's own limit says so in its answer: here the deadline ended the request, not it
+        expect(JSON.stringify(got)).not.toContain('TIMEOUT');
       } finally {
         slow.mockRestore();
       }

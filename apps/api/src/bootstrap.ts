@@ -614,7 +614,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       approvedScope: createApprovedScopeAdapter(serviceExecutionFacade),
       parties: createPaymentPartiesAdapter({
         requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
-        technicianOfRequest: (id) => fulfillmentForService.lookups.technicianOfRequest(id),
+        assignmentContext: (id) => fulfillmentForService.lookups.assignmentContext(id),
         supply: fulfillmentSupply,
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
