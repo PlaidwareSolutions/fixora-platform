@@ -326,6 +326,22 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** The command still exits 1 and the release stops; whoever runs it reads the ledger with `db:migrate --plan` before deciding anything.
 
+### G-PROD-004-1 Places that hold a database connection while waiting on an outside service (lead item; raised by the review of pull request #798)
+
+- **Question.** Pull request #798 ends the wait for a silent file store with the request. Five other places ask an outside service inside an open transaction. Each is bounded, so none can wait forever, but each holds a connection meanwhile. Which must change, and before what?
+
+  | Place | Longest wait | Proposal |
+  | --- | --- | --- |
+  | Building a privacy export (`privacy-export-preparation.ts`) | 10 seconds a storage call, set in `deploy/railway/`; about ten calls in one transaction, which also locks the request row. The job's run limit does not end a call in progress | **Blocks live use**: read and write the files outside the transaction |
+  | The three section writers of that export (Home Intelligence, Diagnosis & AI, Engagement) | One call of 10 seconds in each consumer's transaction | **Blocks live use**, with the row above |
+  | Testing an integration and syncing an external catalog (`testIntegration`, `syncExternalCatalog`) | 10 seconds a call, inside the request | Before a real partner is connected; none is today |
+  | Confirming completion evidence (`attachCompletionEvidence`) | Ends with the request, as #798 does | Not blocking; it needs its own test with a silent store |
+  | Deleting Diagnosis media (`deletion-operations.ts`) | One call with the job's storage limit; one file a transaction | Not blocking; the object must be gone before the row says so |
+
+- **Options.** (A) As proposed in the table. (B) Accept all five for the pilot and watch the connection pools.
+- **Engineering recommendation.** A.
+- **Placeholder.** Nothing changes until this is decided: every wait keeps the limit it has.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.

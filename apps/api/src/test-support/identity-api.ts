@@ -193,6 +193,7 @@ import {
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
+import type { ObjectStore } from '@fixora/platform-storage';
 import type { StreamSettings } from '../http/stream.js';
 
 const IDENTITY = Object.freeze({
@@ -554,6 +555,11 @@ export interface IdentityApi {
 const POOL = 120;
 
 export interface StartIdentityApiOptions {
+  /**
+   * FIX-PROD-004: the database URL of the API's two pools, for example an outage proxy in front of
+   * the test database; `DATABASE_URL` when absent.
+   */
+  readonly databaseUrl?: string;
   /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
   readonly labelReading?: LabelReadingComposition;
   /** FIX-DIAG-013: needed with a label reader, whose routes are counted. */
@@ -667,6 +673,11 @@ export interface StartIdentityApiOptions {
    * is refused alike.
    */
   readonly engagementUnsubscribeLinks?: UnsubscribeLinks;
+  /**
+   * FIX-PROD-004: the file store of the Diagnosis and Supply routes, for a drill over the real
+   * adapter; the in-memory one when absent.
+   */
+  readonly objectStore?: ObjectStore;
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -679,15 +690,16 @@ export async function startIdentityApi(
   options: StartIdentityApiOptions = {},
 ): Promise<IdentityApi> {
   const sink = createMemorySink();
+  const databaseUrl = options.databaseUrl ?? testDatabaseUrl();
   const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
   const database = createDatabase({
-    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     ...(options.requestPool === undefined ? {} : { pool: options.requestPool }),
   });
   // FIX-HOME-006 D7: the decision pool the consent port reads on (ADR-0011 P1)
   const decisionHandle = createDatabase({
-    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     pool: options.decisionPool ?? DECISION_POOL_SETTINGS,
   });
@@ -999,6 +1011,7 @@ export async function startIdentityApi(
   // FIX-DIAG-002: the Diagnosis routes over the port fakes and an in-memory object store
   const diagnosis = diagnosisRoutesForTests({
     database: faults,
+    ...(options.objectStore === undefined ? {} : { store: options.objectStore }),
     ...(options.labelReading === undefined ? {} : { labelReading: options.labelReading }),
     // FIX-DIAG-011 review M-1: the real staff-grant check, as the bootstrap binds it
     staffGrants: application.staffGrants,
@@ -1057,6 +1070,7 @@ export async function startIdentityApi(
     : undefined;
   // FIX-SUP-002: the Supply routes over programmable port fakes and an in-memory object store
   const supply = supplyRoutesForTests({
+    ...(options.objectStore === undefined ? {} : { files: options.objectStore }),
     ...(realSupplyPorts === undefined ? {} : { real: realSupplyPorts }),
     database: faults,
     logger,

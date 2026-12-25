@@ -1,4 +1,4 @@
-import { type Money, compare, equals, money, subtract } from '@fixora/money';
+import { type Money, compare, equals, isZero, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
@@ -9,7 +9,7 @@ import {
   readCaptureProcessingFee,
 } from '@fixora/platform-payments';
 
-import type { PaymentCapture } from '../../domain/aggregates/model.js';
+import type { Payment, PaymentCapture, ReconciliationItem } from '../../domain/aggregates/model.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import type { ReconciliationKind } from './advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -34,11 +34,20 @@ import { handOver, requireDatabase } from './runtime.js';
  * Fail closed, each case one `PAYOUT_NOT_CREATED` reconciliation item for a person and no payout:
  * the provider's record shows another amount or currency; the payee share does not exceed the fee
  * (who carries that loss is FD-11 follow-up F-6, open; the fee is still recorded, it is a fact); the
- * fee stays unreadable beyond `giveUpAfterMs`. A capture whose payment holds such an item is not
- * read again. No amount, reference or id is logged; the summary holds counts only.
+ * fee stays unreadable beyond `giveUpAfterMs`.
+ *
+ * **G-COM-005-9, rule E (test money; `docs/implementation/G-COM-005-9-fee-read-again-plan.md`):** a
+ * capture handed over only because its fee could not be read is read again on every run, after the
+ * captures without an item, until its payout is set up. The item is closed by a staff member, never
+ * here; one closed too early is opened again by the next read that fails. An item that shows a
+ * difference stays with a person for good: that capture is not read again, and a later match does
+ * not set its payout up. The payment is locked first, so two sweeps set up one payout and a failed
+ * read never opens an item for a payout another sweep has just set up.
+ *
+ * No amount, reference or id is logged; the summary holds counts only.
  */
 export const CREATE_CAPTURE_PAYOUTS_SETTINGS = Object.freeze({
-  /** Captures per run (engineering constant). */
+  /** Captures per pass of a run (engineering constant). */
   captureBatch: 100,
   /**
    * How long after the capture an unreadable fee is retried before a person gets it (engineering
@@ -78,22 +87,34 @@ const KIND: ReconciliationKind = 'PAYOUT_NOT_CREATED';
 const OPERATION = 'CreateCapturePayout';
 const ACTOR = RECONCILE_PROVIDER_FACTS_ACTOR;
 
-/** One run. Never rejects for one capture; a capture that fails is counted and read again later. */
-export async function createCapturePayoutsSweep(
+/** Where the walk over the captures with an unreadable fee stopped (a capture id, or none). */
+interface Walk {
+  afterId: string | undefined;
+}
+
+/**
+ * The job of one process. A run never rejects for one capture; a capture that fails is counted and
+ * read again later. It keeps where its second pass stopped, in memory only: a restart or another
+ * replica starts from the first capture again, which repeats a read and changes nothing.
+ */
+export function createCapturePayoutsJob(
   runtime: PayoutRuntime,
-  run: PayoutCreationRun = {},
-): Promise<PayoutCreationSummary> {
-  if (getContext() !== undefined) return sweep(runtime, run);
-  return runWithContext({ correlation_id: runtime.newId() }, () => sweep(runtime, run));
+): (run?: PayoutCreationRun) => Promise<PayoutCreationSummary> {
+  const walk: Walk = { afterId: undefined };
+  return (run: PayoutCreationRun = {}) =>
+    getContext() !== undefined
+      ? sweep(runtime, run, walk)
+      : runWithContext({ correlation_id: runtime.newId() }, () => sweep(runtime, run, walk));
 }
 
 async function sweep(
   runtime: PayoutRuntime,
   run: PayoutCreationRun,
+  walk: Walk,
 ): Promise<PayoutCreationSummary> {
   if (isInsideTransaction()) {
     throw new TypeError(
-      'createCapturePayoutsSweep: runs outside any transaction (ADR-0011 T1, ADR-0019 PC-4)',
+      'createCapturePayouts: runs outside any transaction (ADR-0011 T1, ADR-0019 PC-4)',
     );
   }
   const outcomes: Record<string, number> = {};
@@ -113,46 +134,74 @@ async function sweep(
   const database = requireDatabase(runtime);
   const now = run.now ?? runtime.clock();
   const giveUpAfterMs = run.giveUpAfterMs ?? CREATE_CAPTURE_PAYOUTS_SETTINGS.giveUpAfterMs;
-  const candidates = await database.transaction((tx) =>
-    runtime.payments.listCapturesAwaitingProcessingFee(tx, {
+  const limit = run.captureBatch ?? CREATE_CAPTURE_PAYOUTS_SETTINGS.captureBatch;
+  const from = walk.afterId;
+  const { fresh, unreadable } = await database.transaction(async (tx) => ({
+    fresh: await runtime.payments.listCapturesAwaitingProcessingFee(tx, {
       provider: providers.provider,
-      limit: run.captureBatch ?? CREATE_CAPTURE_PAYOUTS_SETTINGS.captureBatch,
+      limit,
     }),
-  );
+    // G-COM-005-9, rule E: the ones a person already has, only because their fee was unreadable;
+    // listed now, so a capture handed over by this run is not read twice in it
+    unreadable: await runtime.payments.listCapturesWithUnreadableFee(tx, {
+      provider: providers.provider,
+      ...(from === undefined ? {} : { afterId: from }),
+      limit,
+    }),
+  }));
   const codes = new Set<string>();
   let captures = 0;
-  let interrupted = false;
-  for (const capture of candidates) {
-    if (run.shouldStop?.() === true) {
-      interrupted = true;
-      break;
-    }
-    captures += 1;
-    const overdue = now.getTime() - capture.capturedAt.getTime() >= giveUpAfterMs;
-    try {
-      count(await createForCapture(runtime, providers, capture, now, overdue));
-    } catch (error) {
-      codes.add(isAppError(error) ? error.code : 'INTERNAL');
-      count('failed');
-      if (!overdue) continue;
-      // past the margin a capture that still fails goes to a person, so it cannot head every batch
+  /** Reads each capture; `givesUp`: an unreadable fee reaches a person. False when it was stopped. */
+  const read = async (
+    list: readonly PaymentCapture[],
+    givesUp: (capture: PaymentCapture) => boolean,
+    examined: (capture: PaymentCapture) => void = () => undefined,
+  ): Promise<boolean> => {
+    for (const capture of list) {
+      if (run.shouldStop?.() === true) return false;
+      captures += 1;
+      examined(capture);
+      const overdue = givesUp(capture);
       try {
-        count(
-          await database.transaction((tx) =>
-            handToPerson(runtime, tx, capture, now, 'handed_unreadable'),
-          ),
-        );
-      } catch {
-        count('handoff_failed');
+        count(await createForCapture(runtime, providers, capture, now, overdue));
+      } catch (error) {
+        codes.add(isAppError(error) ? error.code : 'INTERNAL');
+        count('failed');
+        if (!overdue) continue;
+        // past the margin a capture that still fails goes to a person, so it cannot head every batch
+        try {
+          count(
+            await database.transaction((tx) =>
+              handToPerson(runtime, tx, capture, now, 'handed_unreadable'),
+            ),
+          );
+        } catch {
+          count('handoff_failed');
+        }
       }
     }
-  }
+    return true;
+  };
+  const finished =
+    (await read(
+      fresh,
+      (capture) => now.getTime() - capture.capturedAt.getTime() >= giveUpAfterMs,
+    )) &&
+    (await read(
+      unreadable,
+      () => true,
+      (capture) => {
+        walk.afterId = capture.id;
+      },
+    ));
+  // the end was reached: the next run starts from the first of them again
+  if (finished && unreadable.length < limit) walk.afterId = undefined;
   if (codes.size > 0) {
     runtime.logger.warn('commerce payout creation: captures failed and stay for the next run', {
       error_codes: [...codes].sort().join(','),
     });
   }
-  return summary(captures, interrupted);
+  return summary(captures, !finished);
 }
 
 async function createForCapture(
@@ -194,19 +243,18 @@ async function record(
   reading: CaptureFeeReading,
   now: Date,
 ): Promise<CaptureOutcome> {
-  const payment = await runtime.payments.loadPayment(tx, capture.paymentId);
-  if (payment === undefined) throw new Error('payout creation: the capture names no payment');
-  const fees = await runtime.payments.listProcessingFees(tx, payment.id);
-  if (fees.some((fee) => fee.paymentCaptureId === capture.id)) return 'already_recorded';
+  const { payment, items, settled } = await lockForCapture(runtime, tx, capture);
+  if (settled !== undefined) return settled;
   if (
     !equals(reading.amount, capture.amount) ||
     reading.processingFee.currency !== capture.amount.currency
   ) {
     // the provider's record is not the capture Commerce recorded: nothing is recorded from it
-    return handToPerson(
+    return openItem(
       runtime,
       tx,
       capture,
+      items,
       now,
       'handed_amount_differs',
       differenceOf(reading.amount, capture.amount),
@@ -217,7 +265,6 @@ async function record(
   );
   if (split === undefined) throw new Error('payout creation: the capture has no payee share');
   const share = split.payeeAmount;
-  // a stale version is a write conflict: the transaction rolls back and the next run reads again
   const recorded = await runtime.payments.recordProcessingFee(tx, payment.id, payment.version, {
     paymentCaptureId: capture.id,
     amount: reading.processingFee,
@@ -225,10 +272,11 @@ async function record(
   });
   if (compare(share.amount, reading.processingFee) <= 0) {
     // F-6 (open): nothing is paid out and nobody is charged; the recorded fee stays as a fact
-    return handToPerson(
+    return openItem(
       runtime,
       tx,
       capture,
+      items,
       now,
       'handed_share_not_above_fee',
       subtract(share.amount, reading.processingFee),
@@ -254,20 +302,63 @@ async function record(
   return 'created';
 }
 
-/** One `PAYOUT_NOT_CREATED` item per payment: a payment already holding one keeps it. */
+/**
+ * The payment locked before anything is decided or written (the order of G-COM-005-3), then what
+ * another sweep or a person settled meanwhile: a recorded fee ends the capture's reading, and so does
+ * an item that shows a difference.
+ */
+async function lockForCapture(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  capture: PaymentCapture,
+): Promise<{
+  readonly payment: Payment;
+  readonly items: readonly ReconciliationItem[];
+  readonly settled: 'already_recorded' | 'already_with_person' | undefined;
+}> {
+  const payment = await runtime.payments.lockPayment(tx, capture.paymentId);
+  if (payment === undefined) throw new Error('payout creation: the capture names no payment');
+  const fees = await runtime.payments.listProcessingFees(tx, payment.id);
+  const items = (
+    await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)
+  ).filter((item) => item.kind === KIND);
+  const settled = fees.some((fee) => fee.paymentCaptureId === capture.id)
+    ? 'already_recorded'
+    : items.some((item) => !isZero(item.difference))
+      ? 'already_with_person'
+      : undefined;
+  return { payment, items, settled };
+}
+
+/** A fee that could not be read: one open `PAYOUT_NOT_CREATED` item, opened again once closed. */
 async function handToPerson(
   runtime: PayoutRuntime,
   tx: Transaction,
   capture: PaymentCapture,
   now: Date,
   outcome: CaptureOutcome,
-  difference: Money = money(0n, capture.amount.currency),
 ): Promise<CaptureOutcome> {
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
-    tx,
-    capture.paymentId,
-  );
-  if (items.some((item) => item.kind === KIND)) return 'already_with_person';
+  const { items, settled } = await lockForCapture(runtime, tx, capture);
+  if (settled !== undefined) return settled;
+  return openItem(runtime, tx, capture, items, now, outcome, money(0n, capture.amount.currency));
+}
+
+/**
+ * One `PAYOUT_NOT_CREATED` item. One that shows no difference says nothing an open one does not say
+ * already (a fee exactly as large as the share, or a record in another currency), so it is not doubled.
+ */
+async function openItem(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  capture: PaymentCapture,
+  items: readonly ReconciliationItem[],
+  now: Date,
+  outcome: CaptureOutcome,
+  difference: Money,
+): Promise<CaptureOutcome> {
+  if (isZero(difference) && items.some((item) => item.status === 'OPEN')) {
+    return 'already_with_person';
+  }
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind: KIND,

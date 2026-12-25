@@ -27,7 +27,7 @@ import {
   RECONCILIATION_EXCEPTION_CREATED,
   REFUND_COMPLETED,
   REFUND_REQUESTED,
-  type ReconciliationExceptionCreatedPayloadV1,
+  type ReconciliationExceptionCreatedPayloadV2,
   type RefundCompletedPayloadV1,
   type RefundRequestedPayloadV1,
 } from '../../contracts/events.js';
@@ -80,6 +80,9 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
     fact: 'AUTHORIZATION_CONFIRMED' as const,
   }),
   'Payment:failAuthorization': PAYMENT_AUTHORIZATION_FAILED,
+  // G-COM-002-2: the provider was not reached or did not take the request. Nobody declined the card, so
+  // no PAYMENT_AUTHORIZATION_FAILED (a fraud signal); the reconciliation item announces it to a person
+  'Payment:endUntakenAuthorization': NO_EVENT,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
@@ -166,10 +169,8 @@ async function eventOfFact(
 ): Promise<CommerceOutboxEventInput> {
   if (fact.kind === 'RECONCILIATION_ITEM_OPENED') {
     const item = await readers.reconciliation.loadReconciliationItem(tx, fact.reconciliationItemId);
-    if (item?.paymentId === undefined || item.paymentId === null) {
-      throw missing('reconciliation item of a payment');
-    }
-    const payload: ReconciliationExceptionCreatedPayloadV1 = {
+    if (item === undefined) throw missing('reconciliation item');
+    const payload: ReconciliationExceptionCreatedPayloadV2 = {
       reconciliation_item_id: item.id,
       payment_id: item.paymentId,
       kind: item.kind,
