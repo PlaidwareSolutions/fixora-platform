@@ -123,7 +123,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
   PROVIDER_ANSWER_CONFLICT: kind(
     'Two answers of the provider disagree',
-    'Look at the provider at what really happened first. If it is about a payout, the money may already have been sent, and closing this item lets staff send that payout again.',
+    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent, and closing this item lets staff send it again.',
   ),
   PROVIDER_FACT_REFUSED: kind(
     'A provider report did not fit the payment',

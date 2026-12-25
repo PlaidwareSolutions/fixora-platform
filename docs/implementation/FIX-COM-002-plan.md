@@ -884,7 +884,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A contradicting answer from before #815 was never kept and cannot be found again. No alert fires when the sweep itself does not run: its limit is not set | G-COM-002-13, OD-DATA-007-01; the limit is owed before live keys | Nobody |
 | No payment could be created once the work was completed, and one on a work order whose job was taken over could name the next company | G-COM-002-21; blocks live keys until merged | Built 2026-12-25, its own pull request |
 | Nobody is told when a report names a second payout of the same request. No box needs it: no rule refuses that report, it is kept | G-COM-002-20 (registered in #837); blocks live keys | Nobody |
-| A refund of a closed or cancelled job was recorded and never sent | G-COM-002-23; blocks live keys until merged | Built: a refund no longer asks about the job |
+| A refund of a closed or cancelled job was recorded and never sent | G-COM-002-23; blocks live keys until merged | Built, its own pull request: a refund no longer asks about the job, and a second refund is not sent once a report says that the first may have been paid |
 | A payout whose reports and reads never agree can drop out of sight | G-COM-002-12; blocks live keys | Nobody; needs an owner's answer |
 | An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | #827 (part 1); the two staff commands follow it |
 | A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Nobody |

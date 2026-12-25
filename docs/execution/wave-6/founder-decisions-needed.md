@@ -649,6 +649,10 @@ Not a founder decision. Example: a job is closed and staff refund Maria $100. Fi
 - **Before:** the refund ended with an item and could not be sent again. It also kept counting, so a new refund of the same money was refused as too much.
 - **Built:** a refund is sent whatever became of the job, also when the job cannot be read. The rule is only for holds, raises and charges.
 - **A refund that was already held back:** staff ask for it again with `RefundPayment` and then close the old item. A refund that ended without reaching the provider no longer counts. An open, unclear, declined or retried one still counts.
+- **Paid twice, found in review and fixed on the branch.** The provider refused a refund of $120, staff asked again, and the first was then reported paid. The second was still sent: $240 on a charge of $125.50. Now all refunds that were or may be paid are added up once more just before the send, and a report that arrives before the send stops it.
+- **What cannot be stopped:** a report that arrives after the second refund was sent. A person gets an item of its own about it.
+- **Not closed:** a report that names neither Fixora's request nor a known refund cannot be joined to the payment, so it stops nothing. A refused refund often has no reference to match. This is the same open question as point 5 of G-COM-005-13, for the sandbox check.
+- **Closing the old item:** a person closes it, before or after the new refund is sent. Nothing closes it by itself.
 - **What stays:** the old request stays listed as asked for, and never completes.
 - **Checked in reverse:** the check has one caller. A payout, its repeat, a read and a report from the provider do not pass through it. A payout has a check of its own, which asks about the payout and not about the job's price.
 - **Not known:** nothing here was tried with real Stripe.
