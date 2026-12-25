@@ -3977,7 +3977,7 @@ paths:
     post:
       operationId: inviteToOrganization
       summary: Invite a person to an organization
-      description: 'InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Permission organization-invitation.create.'
+      description: 'InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Inviting a contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks; inviting a technician does not. Permission organization-invitation.create.'
       security:
         - bearerAuth: []
       parameters:
@@ -4044,6 +4044,7 @@ paths:
         - AUTH_FORBIDDEN
         - AUTH_MULTI_FACTOR_REQUIRED
         - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
         - AUTH_REQUIRED
         - AUTH_SESSION_TOO_OLD
         - DATABASE_COMMIT_UNKNOWN
@@ -15916,7 +15917,7 @@ paths:
     post:
       operationId: startCredentialVerification
       summary: 'Start the verification of a credential'
-      description: 'StartCredentialVerification (staff): SUBMITTED to VERIFYING. Permission credential.verify, a staff route.'
+      description: 'StartCredentialVerification (staff): SUBMITTED to VERIFYING. Refused for a member or technician of the company the credential belongs to (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission credential.verify, a staff route.'
       security:
         - bearerAuth: []
       parameters:
@@ -15995,9 +15996,12 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - SUPPLY_CREDENTIAL_NOT_FOUND
+        - SUPPLY_DECIDER_SCOPE_UNKNOWN
         - SUPPLY_IDEMPOTENCY_MISMATCH
         - SUPPLY_INVALID_STATE_TRANSITION
         - SUPPLY_REQUEST_INVALID
+        - SUPPLY_SELF_APPROVAL_REFUSED
+        - SUPPLY_TECHNICIAN_NOT_FOUND
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
         - VERSION_CONFLICT
@@ -16560,7 +16564,7 @@ paths:
     get:
       operationId: getCredentialEvidence
       summary: 'The evidence of a credential under review (staff)'
-      description: 'GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.'
+      description: 'GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Refused for a member or technician of the company the credential belongs to (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN): no link and no audit row. Permission credential.review.read, a staff route.'
       security:
         - bearerAuth: []
       parameters:
@@ -16619,8 +16623,11 @@ paths:
         - INTERNAL_UNEXPECTED
         - SUPPLY_CREDENTIAL_NOT_FOUND
         - SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW
+        - SUPPLY_DECIDER_SCOPE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
+        - SUPPLY_SELF_APPROVAL_REFUSED
         - SUPPLY_STORAGE_UNAVAILABLE
+        - SUPPLY_TECHNICIAN_NOT_FOUND
   /api/v1/manage/technicians/{technicianId}/availability:
     post:
       operationId: overrideTechnicianAvailability

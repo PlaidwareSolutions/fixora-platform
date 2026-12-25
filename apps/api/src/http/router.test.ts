@@ -326,6 +326,7 @@ describe('defineRoute', () => {
             allowUnregistered: false,
             organization: undefined,
             recentAuthentication: false,
+            recentAuthenticationWhen: undefined,
             requiredFactors: undefined,
             sessionAge: undefined,
           },
