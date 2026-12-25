@@ -207,6 +207,7 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
       ),
       memberships: { organizationsOf: () => Promise.resolve([]) },
       riskHolds: { payeeBlockState: () => Promise.resolve('CLEAR') },
+      workOrderClaims: { openClaimState: () => Promise.resolve('NONE') },
       policy: {
         evaluate: (request) => {
           const active = POLICIES[request.policyName];
