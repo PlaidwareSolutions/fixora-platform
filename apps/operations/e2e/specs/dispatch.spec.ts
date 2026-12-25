@@ -407,6 +407,25 @@ test('offline: actions are switched off, and coming back online reads again befo
   expect(posts(ds)).toHaveLength(0);
 });
 
+/** The same person without one key. */
+const without = (key: string): MeAnswer => {
+  const me = structuredClone(DISPATCHER_ME) as { body: { data: { permissions: string[] } } };
+  me.body.data.permissions = me.body.data.permissions.filter((held) => held !== key);
+  return me as unknown as MeAnswer;
+};
+
+test('without the work order key the work orders are never asked for, and the page says they are hidden (G-OPSW-006-6)', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, `/ops/dispatch/${requestId(1)}`, without('work-order.staff-read'));
+  await expect(page.getByTestId('work-orders-not-permitted')).toContainText('may not see');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(ds.requestsTo(/work-orders/)).toHaveLength(0);
+});
+
 test('an account that may not see the work orders still dispatches: that section says so, and the takeover says what cannot be seen (G-OPSW-006-6)', async ({
   page,
 }) => {
