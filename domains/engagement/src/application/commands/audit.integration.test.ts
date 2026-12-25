@@ -267,6 +267,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       world().worker.privacyExportConsumer({
         storage: createPrivacyExportStorage(createMemoryObjectBytesStore()),
         storageTimeoutMs: 5_000,
+        exportState: () => Promise.resolve('open'),
       }),
       envelope(CONSUMED_EVENT_TYPES.PRIVACY_EXPORT_REQUESTED, {
         export_id: newId(),
