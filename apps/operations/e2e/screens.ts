@@ -27,6 +27,16 @@ import {
 import { ExceptionsStub, meWith } from './exceptions-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { AGENT_ID, QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from './queue-stub';
+import {
+  PAYMENTS_ME,
+  PaymentStub,
+  paymentId,
+  payoutId,
+  stubItem,
+  stubPayment,
+  stubPayout,
+  usd,
+} from './payment-stub';
 import { REVIEWER_ME, ReviewStub, caseId, review, reviewId } from './review-stub';
 import { SearchStub, WO_ID } from './search-stub';
 
@@ -81,6 +91,8 @@ export interface ScreenRow {
    * addresses carry (the page's own identifier), so a record logged or sent as it came is found too.
    */
   readonly recordText: readonly string[];
+  /** The one address that may carry one of these texts: the link to that record, and only its path. */
+  readonly recordLink?: { readonly text: string; readonly path: string };
 }
 
 /** A field and what to type in it, or to choose when it is a list. */
@@ -173,6 +185,25 @@ const complaints = (filled: boolean) => (): Handler => {
   return stub.handler;
 };
 
+const payments = (filled: boolean) => (): Handler => {
+  const stub = new PaymentStub();
+  if (filled) {
+    stub.payments = [
+      stubPayment(1, {
+        state: 'CAPTURED',
+        capture: {
+          id: '00009801-0000-4000-8000-000000000000',
+          amount: usd(30000),
+          captured_at: '2026-12-20T11:00:00.000Z',
+        },
+        reconciliation_items: [stubItem(1)],
+      }),
+    ];
+    stub.payouts = [stubPayout(1)];
+  }
+  return stub.handler;
+};
+
 const NOTE = 'Baseline note: the customer asked for a call.';
 const opsCase = (): Handler => {
   const stub = new CaseStub();
@@ -239,6 +270,8 @@ export const SCREENS: readonly ScreenRow[] = [
     type: { field: '#ops-search-text', text: WO_ID, press: 'Search' },
     ready: '[data-kind="WORK_ORDER"]',
     recordText: [WO_ID, 'AUTHORIZED'],
+    // the found payment's own link, which the browser fetches ahead
+    recordLink: { text: WO_ID, path: `/ops/payments/${WO_ID}` },
   },
   {
     page: '/ops/ai-review',
@@ -330,6 +363,7 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
     empty: { handler: dispatch(false), marker: '[data-testid="dispatch-list-empty"]' },
     noAction: 'it lists requests; the commands are on the request page',
+    checkedFields: ['open-request'],
     recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE'],
   },
   {
@@ -341,7 +375,7 @@ export const SCREENS: readonly ScreenRow[] = [
     refusedMe: DIAGNOSIS_ONLY,
     handler: dispatch(true),
     ready: '[data-section="actions"]',
-    read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
+    read: { match: /\/service-requests\/[^/]+$/, report: 'dispatch_load_failed' },
     otherReads: [
       { match: /\/service-requests\/[^/]+\/candidates$/, report: 'dispatch_load_failed' },
       { match: /\/service-requests\/[^/]+\/work-orders$/, report: 'dispatch_load_failed' },
@@ -468,5 +502,53 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/manage\/incidents\/[^/]+$/, report: 'incident_load_failed' },
     noAction: 'an incident has no further step',
     recordText: ['FIXTURE_WATER'],
+  },
+  {
+    page: '/ops/payments',
+    opened: 'queue_opened',
+    path: '/ops/payments',
+    heading: 'Payments',
+    me: PAYMENTS_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: payments(true),
+    ready: '[data-section="open-items"] tbody tr',
+    read: { match: /\/manage\/reconciliation-items$/, report: 'payment_load_failed' },
+    otherReads: [{ match: /\/ops\/queues$/, report: 'payment_load_failed' }],
+    empty: { handler: payments(false), marker: '[data-testid="open-items-empty"]' },
+    checkedFields: ['open-payment-id', 'open-payout-id'],
+    noAction: 'it lists what needs a person; the commands are on the payment and payout pages',
+    // not the payment's identifier: its link names it, and the browser fetches that page ahead
+    recordText: ['2026-12-21'],
+  },
+  {
+    page: '/ops/payments/[paymentId]',
+    opened: 'case_opened',
+    path: `/ops/payments/${paymentId(1)}`,
+    heading: /^Payment /,
+    me: PAYMENTS_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: payments(true),
+    ready: '[data-testid="payment-state"]',
+    read: { match: /\/manage\/payments\/[^/]+$/, report: 'payment_load_failed' },
+    checkedFields: ['payment-refund-amount'],
+    fill: [
+      { field: '#payment-refund-amount', text: '50.00' },
+      { field: '#payment-refund-reason', text: 'Checked the finished work' },
+    ],
+    recordText: ['00009600', '2026-12-21'],
+  },
+  {
+    page: '/ops/payments/payouts/[payoutId]',
+    opened: 'case_opened',
+    path: `/ops/payments/payouts/${payoutId(1)}`,
+    heading: /^Payout /,
+    me: PAYMENTS_ME,
+    refusedMe: DIAGNOSIS_ONLY,
+    handler: payments(true),
+    ready: '[data-testid="payout-state"]',
+    read: { match: /\/manage\/payouts\/[^/]+$/, report: 'payment_load_failed' },
+    otherReads: [{ match: /\/manage\/payments\/[^/]+$/, report: 'payment_load_failed' }],
+    fill: [{ field: '#payout-release-reason', text: 'Checked the finished work' }],
+    recordText: ['00009600', '2026-12-20'],
   },
 ];

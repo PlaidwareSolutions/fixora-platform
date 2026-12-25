@@ -714,6 +714,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 ### G-OPSW-006-2 No staff read of one service request; the exception list is the only source of state and version (lead; raised by the FIX-OPSW-006 plan, F1, F2)
 
+- **Closed 2026-12-24** by FIX-OPSW-006 Part 3a: `getDispatchRequest` reads one request in any state (the fields of a list entry), the workbench takes state and version from it only, and `/ops/dispatch` opens a request by its identifier. The text below is the record of the gap.
+
 - **Gap.** No staff route reads one service request. `listOpenDispatchExceptions` returns a capped page of requests (the server's cap, 50 today) with no paging, and never lists `MATCHING`, an `OFFERING` request with a live offer, or an `ASSIGNED` or `SCHEDULED` request whose technician is still available. A request the list does not show has no state or version on the screen, so no action is offered for it (for example a takeover a person decides on while the technician is still active, or a request past the first 50). After a command on the screen, the request state and version the command returned stand in only while the list cannot show the request (`MATCHING`, or `OFFERING` with a live offer); any later successful read that lists the request, or that does not list a `MANUAL_DISPATCH` answer (a state the list holds unless it is full, the server capping it), drops it, and the takeover is never offered from such an answer (it needs the listed version), so after an assignment the screen shows the result and no takeover (plan D-3, D-8, section 9.7).
 - **What would close it.** A Fulfillment staff read of one request (state, version, live assignment), or paging on the list; a server change, recorded in Fulfillment.
 - **Placeholder.** The screen says the request is not listed and offers nothing; the staff script stays its path (OD-W8-27 A).
@@ -728,6 +730,21 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Gap.** No staff route answers "the working case about this service request". The dispatch workbench therefore cannot show an existing case when it opens; it learns one only from the duplicate refusal of `createOpsCase`.
 - **What would close it.** An Operations staff read of the working cases of a subject (a contract change of the Operations domain).
 - **Placeholder (as built).** One command, "Open or find the case": it opens the case or shows the one the server's duplicate refusal names. Nothing is looked up before the person asks.
+
+### G-OPSW-006-6 An operations agent cannot open the dispatch workbench (lead for the screen, part-owner for the role; raised by the security review of FIX-OPSW-006 Part 3a, 2026-12-25)
+
+- **Gap.** The role `ops_agent` holds the four dispatch keys (migration `0102`; OD-W8-03 B gives it dispatch), but not `work-order.staff-read`, which only `platform_admin` holds (`0056`). The workbench needs three reads and shows nothing when one is refused (plan D-3); its third read, `listWorkOrdersForServiceRequestAsStaff`, asks for that key. Example: an agent opens a request from the list of open problems and sees a refusal instead of the request, although the server would let them assign it. This was so since Part 1. Confirmed by reading the migrations, the route and the read; `dispatch-api.test.ts` proves that one refused read fails the workbench.
+- **Options.** (A) The screen shows what the account may read: when only the work orders are refused for the missing key, the rest is shown and that section says the account cannot see them. Any other failed read still fails the workbench whole. (B) Give `ops_agent` the key `work-order.staff-read`: a change of a role, so it needs a part-owner's yes and a migration, and the key opens more staff reads than this list.
+- **Engineering recommendation.** A. It changes no authority, and the server still refuses what it must, for example a takeover while a visit is under way.
+- **Placeholder (fails closed).** The workbench stays closed to `ops_agent`; an administrator dispatches, or the staff script is used. No role changes here.
+
+### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
+
+- **Question.** All four acceptance boxes of FIX-OPSW-006 ask for a proof on the stubbed API, and that proof exists. Two things are still open: (1) the row's dependency line has `live: FIX-SEC-005`, whose proof on Staging is not done; (2) step 5 of the flow says to record an action as a `ManualAction`, and a takeover done directly on the workbench writes none (G-OPSW-006-5; it is audited). May the row be DONE now?
+- **Reading 1: yes.** The Wave 8 sequence treats a `live:` entry as a condition for staff using real data, not for building. FIX-MGMT-001 has the same entry and is DONE on stubs; its live proof belongs to FIX-SEC-005. G-OPSW-006-5 was decided A: with a case linked, the takeover is done in the case and is a `ManualAction`.
+- **Reading 2: no.** This row's own plan (sections 11.7 and 11.8) keeps it IN PROGRESS until the live proof, and says the owner decides about step 5 before DONE.
+- **Engineering recommendation.** Reading 1, with rule R-1 unchanged: the "not for real data" notice stays, no staff member uses real data in the screen, and the staff script stays the current path until FIX-SEC-005's live proof is recorded.
+- **Placeholder (fails closed).** Reading 2: the row stays IN PROGRESS.
 
 ### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (decided; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
 
@@ -1024,6 +1041,54 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Gap.** The payout hold is Commerce's, from `CLAIM_OPENED` (FIX-COM-004). No staff read tells the claim workbench whether, or which, payout is held for its work order.
 - **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
 - **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
+
+## 32. Raised at planning: FIX-OPSW-008 (payment/payout exception workbench)
+
+Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercial value is registered or named.
+
+### G-OPSW-008-1 No staff read lists the open reconciliation items (lead; Commerce; plan S-1)
+
+- **Gap.** An item is readable only on its own payment, and `RECONCILIATION_EXCEPTION_CREATED` opens no Operations case. An unknown outcome or a dispute is therefore on no list.
+- **What would close it.** A Commerce staff read of the items by status, oldest first, naming the payment and the payout. No migration.
+- **Placeholder.** The screen lists the payment cases only and says that open items are not listed. The requirement is not complete without the list.
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
+
+### G-OPSW-008-2 No staff read answers a payment's payouts (lead; Commerce; plan S-2; links G-OPSW-009-2)
+
+- **Gap.** A payout is reached only from a failed payout's case or by its identifier, so one waiting to be evaluated or released cannot be found.
+- **What would close it.** The payouts on the staff payment view (identifier, state, version, amount, time).
+- **Placeholder.** "Open by identifier".
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
+
+### G-OPSW-008-3 The provider's recorded answer is not shown before a person confirms it (lead; Commerce; plan S-3; links G-COM-004-5)
+
+- **Gap.** After a `READ`, no field says whether the provider's answer was success, a decline or still unknown, except for a payout the provider never reported on. A person would confirm an answer they cannot see.
+- **What would close it.** The recorded answer on each provider call of the staff payment and payout views.
+- **Placeholder (fails closed).** Confirm is not offered for those calls.
+- **Built 2026-12-24** in #761, and used by the screens in #757. Closed when both merge.
+
+### G-OPSW-008-4 A money action on the workbench is not a manual action of a case (lead; plan D-3; links G-OPSW-006-5, OD-W8-17)
+
+- **Gap.** The requirement's step 3 calls every money action a manual action. No Commerce kind is declared, a kind cannot record an amount, and a reconciliation item has no case.
+- **Options.** (A) The workbench calls Commerce's staff commands, which already require the sign-in within 15 minutes and a reason and write the audit record. (B) Commerce kinds are declared first, with an amount in the recorded input and a closed list of money reasons.
+- **Recommendation.** A.
+- **Placeholder.** No money action is sent until this is answered.
+- **Answered 2026-12-24: A,** by a part-owner (`docs/01-business/founder-decisions/owner-decision-2026-12-24-staff-money-actions.md`). Closed.
+
+### G-OPSW-008-5 No limit on the provider requests of one payment (lead; Commerce; review of #761)
+
+- **Gap.** The staff view reads the recorded answer of each request of a payment one after another, and nothing bounds their number.
+- **What would close it.** A limit, before any screen shows many payments at once.
+- **Placeholder.** None needed now: each screen opens one payment.
+
+### G-OPSW-008-6 A refund on the record does not name the request that made it (lead; Commerce; review of #757)
+
+- **Gap.** `getPaymentAsStaff` answers each refund and provider request with identifiers the server made. The browser knows only its own `Idempotency-Key`. So after a lost answer no read can tell a person's refund from another one of the same amount.
+- **What would close it.** The staff read names, for the person who asked, which refund their request made, for example by a client reference recorded with the refund.
+- **What remains.** Only the browser tab that sent the refund knows of it before the server has recorded it. After a sign-out, in a tab that never held the request, or for another staff member, nothing shows it. So in that short window two refunds can be asked for, each a request of its own, and both can be made. The server still refuses more than was charged in total. Once the first is recorded, the page lists it and a new refund's confirmation names it.
+- **Signing out.** It drops the kept request. The page warns beside the request itself; the sign-out button, which every staff screen shares, does not ask.
+- **To decide before live keys** (also on the paid-pilot readiness checklist, Z-57). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
+- **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
