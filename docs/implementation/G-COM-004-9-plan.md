@@ -114,6 +114,27 @@ This is a money rule for an owner. Until it is answered the behaviour stays as i
 
 Once step 2 is live, never roll `fixora-worker` back past step 1. This is the check of `docs/runbooks/claim-withdrawal.md`, which had the same order.
 
+### Amendment 2026-12-24 (engineering lead): what counts as proof
+
+The text above is unchanged. This says which proof is enough in which environment.
+
+| Environment | Enough proof |
+| --- | --- |
+| Development and Staging | GitHub shows `fixora-worker: success` on step 1's commit and again on a later `main` commit |
+| Production | **Only the check above.** A person with Railway access sees that only the new worker runs, before version 2 is published there |
+
+**Seen in both environments:** `32d340d64` (step 1; 2026-12-25, 00:41 UTC) and the later `25f92f3bc` (01:21 UTC).
+
+**Why it is enough there:** no money, item, audit row or staff list can be lost. Only an event's entry on the payment's timeline can, and that event can be redelivered. The committed Staging manifest has `PAYMENT_PROVIDER=unselected`, so no provider reports arrive.
+
+**What this proof does not show**
+
+- That the new worker is still running. Its status follows one health check.
+- That the older worker has stopped. Only Railway's list shows that.
+- The live value of `PAYMENT_PROVIDER`. Only the committed manifest was read.
+
+The Production check is row Z-54 of `docs/execution/wave-11/paid-pilot-readiness-checklist.md`.
+
 ## 7. Built in step 2, and what stays open
 
 | Plan | Test |
