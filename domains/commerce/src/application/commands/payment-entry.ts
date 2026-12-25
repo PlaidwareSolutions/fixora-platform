@@ -279,8 +279,9 @@ async function handToPerson(
   return database.transaction(async (tx) => {
     const intent = await runtime.customerReferences.lockIntent(tx, operationId);
     if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
-    // resolved meanwhile by another request: a retry reads how
-    if (intent.resolution !== null) return unavailable();
+    // resolved meanwhile by another request: a retry reads how. Two different answers still reach a
+    // person: the provider made two records (G-COM-002-9)
+    if (intent.resolution !== null && kind !== 'PROVIDER_ANSWER_CONFLICT') return unavailable();
     await openHeldItem(runtime, tx, intent, kind, 'PreparePaymentEntry');
     return held();
   });
@@ -320,6 +321,13 @@ async function customerReferenceOf(
       input: { operationId, customerId: payment.payerUserId, payeeReference: asked.payeeReference },
     },
     contextOf(operationId, cancellation),
+    {
+      // a person may have ended the ask since it was read (`mayEndUntaken`): nothing goes out then
+      beforeSend: async (tx) => {
+        const intent = await runtime.customerReferences.lockIntent(tx, operationId);
+        if (intent?.resolution !== null) throw unavailable();
+      },
+    },
   );
   switch (outcome.kind) {
     case 'MISMATCH':

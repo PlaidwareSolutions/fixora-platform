@@ -6,11 +6,12 @@ import { PAY, WO, paymentBody, scopeBody } from '../../lib/payment/fixtures.test
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import type { EntryResult } from '../../lib/payment/entry';
 import { parseAuthorizedScope, parsePayment, type PaymentView } from '../../lib/payment/read';
-import { NOT_FOR_RELEASE, STATUS_COPY } from '../../lib/payment/status';
+import { NOT_FOR_RELEASE, RAISE_COPY, STATUS_COPY } from '../../lib/payment/status';
 import { render, testServices } from '../../lib/test-services';
 import { EntryUnavailable, PROVIDER_ENTRY_WORDS, PaymentEntry } from './payment-entry';
 import { PaymentLink } from './payment-link';
 import {
+  HoldRaiseSection,
   NoticeView,
   NotForRelease,
   OfferSection,
@@ -329,5 +330,46 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
       );
       expect(html.includes('service-payment-link'), appEnv).toBe(shown);
     }
+  });
+});
+
+describe('FIX-HO-013 H-5: raising the hold', () => {
+  const section = (standing: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING', offered = true) =>
+    renderToStaticMarkup(
+      <HoldRaiseSection standing={standing} offered={offered} busy={false} onAsk={noop} />,
+    );
+
+  it('each word of the server, announced, with a button only where a request is allowed', () => {
+    for (const standing of ['NEEDED', 'WAITING', 'NOT_RAISED', 'CHECKING'] as const) {
+      const html = section(standing);
+      expect(html).toContain(RAISE_COPY[standing].text);
+      expect(html).toContain('aria-live="polite"');
+      expect(html.includes('payment-raise-ask'), standing).toBe(
+        standing === 'NEEDED' || standing === 'NOT_RAISED',
+      );
+    }
+    expect(section('NEEDED')).toContain('A hold is not a charge.');
+    expect(section('NOT_RAISED')).toContain('data-testid="payment-support"');
+  });
+
+  it('where nothing may be offered the words stay and the button goes', () => {
+    expect(section('NEEDED', false)).toContain(RAISE_COPY.NEEDED.text);
+    expect(section('NEEDED', false)).not.toContain('payment-raise-ask');
+    expect(section('NEEDED', false)).not.toContain('ask the card provider');
+  });
+
+  it('the notices never say "raised"; an unsettled one never says that nothing was sent', () => {
+    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'raise_sent' }} />)).toContain(
+      COMMAND_WORDS.raiseSent,
+    );
+    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'raise_offline' }} />)).toContain(
+      COMMAND_WORDS.raiseOffline,
+    );
+    const lost = renderToStaticMarkup(<NoticeView notice={{ kind: 'unsettled', step: 'raise' }} />);
+    expect(lost).toContain(COMMAND_WORDS.raiseUnsettled);
+    expect(lost).not.toMatch(/nothing was sent/i);
+    const stepUp = renderToStaticMarkup(<StepUp step="raise" busy={false} onResend={noop} />);
+    expect(stepUp).toContain(COMMAND_WORDS.raiseStepUp);
+    expect(stepUp).toContain(COMMAND_WORDS.raiseResend);
   });
 });

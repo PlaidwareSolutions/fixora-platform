@@ -26,10 +26,13 @@ export function confidenceText(confidence: number | null): string {
 }
 
 export function factValueText(
-  fact: Pick<FactResponse, 'attribute' | 'value' | 'subject'>,
+  fact: Pick<FactResponse, 'attribute' | 'value' | 'subject' | 'status'>,
   equipment: readonly EquipmentResponse[],
 ): string {
   if (fact.value !== null) return String(fact.value);
+  // FIX-VS-008: the item carries only its current identifier. A replaced fact's own number is not in
+  // the answer, and showing the current one would put it beside the source that never stated it
+  if (fact.status === 'SUPERSEDED') return 'Not stated';
   // an identifier fact carries no value; the item's own current identifier is the value
   const id = fact.subject.equipment_id;
   const item =

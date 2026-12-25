@@ -9,8 +9,10 @@ import type {
   Payout,
   ProviderCallIntent,
   ReconciliationItem,
+  ReconciliationItemSubject,
   Refund,
 } from '../../domain/aggregates/model.js';
+import type { HoldRaise } from '../commands/hold-raise.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
 /**
@@ -93,6 +95,8 @@ export interface IntentDto {
 }
 
 export interface ReconciliationItemDto {
+  /** What the item is about, so that a page need not guess; no identifier and no person. */
+  readonly about: ReconciliationItemSubject;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -142,6 +146,8 @@ export interface PaymentStatusDto {
     readonly state: string;
     readonly version: number;
     readonly state_changed_at: string;
+    /** Whether the hold can be raised to the newly approved price, or null: nothing to offer. */
+    readonly hold_raise: HoldRaise | null;
   } | null;
 }
 
@@ -157,6 +163,8 @@ export interface PaymentFacts {
 export interface StaffPaymentFacts extends PaymentFacts {
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
+  /** By the item's id. */
+  readonly itemSubjects: ReadonlyMap<string, ReconciliationItemSubject>;
   readonly disputes: readonly Dispute[];
   readonly paymentPayouts: readonly Payout[];
   readonly payoutsTruncated: boolean;
@@ -235,6 +243,12 @@ function answerTo(facts: StaffPaymentFacts, operationId: string): ProviderAnswer
   return found;
 }
 
+function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItemSubject {
+  const found = facts.itemSubjects.get(itemId);
+  if (found === undefined) throw new Error('toStaffPaymentDto: an item without its subject');
+  return found;
+}
+
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
   return Object.freeze({
     ...toPaymentDto(facts),
@@ -273,6 +287,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     reconciliation_items: Object.freeze(
       facts.items.map((item) =>
         Object.freeze({
+          about: subjectOf(facts, item.id),
           id: item.id,
           kind: item.kind,
           status: item.status,

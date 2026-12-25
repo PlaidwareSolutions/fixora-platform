@@ -23,6 +23,8 @@ export {
 } from './ports.js';
 export type {
   AdjustAuthorizationInput,
+  ReleaseAuthorizationAnswer,
+  ReleaseAuthorizationInput,
   AuthorizeInput,
   CaptureInput,
   CreateCustomerReferenceInput,
@@ -128,6 +130,7 @@ export type {
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
+  CreatedRecordOptions,
   CreatedRecordSearch,
   RecordCallRequest,
 } from './created-records.js';

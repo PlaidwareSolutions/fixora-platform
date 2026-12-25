@@ -865,6 +865,34 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(fake.scripts.refund.callCount).toBe(1);
     });
 
+    test('G-COM-002-23: a held report about a failed refund, committed after its replacement was paid: it counts against the next refund', async () => {
+      const asked = await askRefund(await captured());
+      const reference = newReference();
+      const recorded = deferred();
+      const gate = deferred();
+      const reporting = report(asked, 'CONFIRMED', {
+        onlyReference: reference,
+        beforeCommit: async () => {
+          recorded.resolve();
+          await gate.promise;
+        },
+      });
+      await recorded.promise;
+      await decline(asked, reference);
+      const second = await retried(asked);
+      fake.scripts.refund.script(answer('SUCCEEDED', newReference(), FIFTY));
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
+      gate.resolve();
+      await reporting;
+      // 50 is back, 50 more may be: another 50 does not fit in 125.50
+      const third = await askRefund(asked);
+      expect(await app.providerCalls.advance(third.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.refund.callCount).toBe(2);
+    });
+
     test('a report racing the retry: whichever is first, nothing is lost and at most one refund is out unseen', async () => {
       for (let round = 0; round < ROUNDS; round += 1) {
         const first = await declined();

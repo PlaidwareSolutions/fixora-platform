@@ -24,8 +24,9 @@ export const ENGAGEMENT_JOBS_NOT_BUILT = Object.freeze({
 /** The events Engagement does not consume, and why (AC-5; W7-C10; OD-W7-18 option A). */
 export const ENGAGEMENT_CONSUMERS_NOT_BUILT = Object.freeze({
   PAYMENT_CAPTURED:
-    'Commerce has no producer yet (W7-C10): handed to the Commerce events requirement',
-  PAYOUT_FAILED: 'Commerce has no producer yet (W7-C10): handed to the Commerce events requirement',
+    'Commerce emits it (FIX-COM-004); not in the OD-W7-18 option A catalogue: no notice exists for it',
+  PAYOUT_FAILED:
+    'Commerce emits it (FIX-COM-004); not in the OD-W7-18 option A catalogue: no notice exists for it',
   CONSENT_WITHDRAWN:
     'consent is never projected (FIX-ENG-001 D-8): every send reads it live from Customer & Identity, so a withdrawal is reflected at the next recheck; a marketing withdrawal disables preferences through COMMUNICATION_PREFERENCE_CHANGED',
   SCOPE_CHANGE_APPROVED: 'not in the OD-W7-18 option A catalogue: no notice exists for it',
