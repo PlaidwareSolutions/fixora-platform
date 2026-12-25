@@ -1020,6 +1020,136 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     }
   });
 
+  // ---- G-OPS-004-7: the finished marker ------------------------------------------------------
+
+  const finished = (eventId: string) =>
+    count(
+      "SELECT count(*) AS n FROM platform.idempotency_records WHERE operation = 'event-consumer:diagnosis.ai-case-finished' AND idempotency_key = $1",
+      [eventId],
+    );
+  /** An allowed case with one processed upload, its job and a provider that answers for it. */
+  async function readyCase() {
+    const c = await submitted(ALLOW, { assets: 1 });
+    const provider = createFakeProvider({
+      kind: 'answer',
+      answer: answerWith('RESULT_READY', must(c.assetIds[0])),
+    });
+    return { c, provider, job: await jobFor(c) };
+  }
+  /** A processor whose analysis runs over `orchestrating` and whose marker is written over `marking`. */
+  function processorOver(
+    provider: FakeProvider,
+    orchestrating: Pick<Database, 'transaction'>,
+    marking: Pick<Database, 'transaction'> = db(),
+  ): CaseJobProcessor {
+    return createCaseJobProcessor({
+      database: marking,
+      contracts,
+      orchestrator: createOrchestrator({
+        database: orchestrating,
+        diagnosis,
+        store,
+        provider,
+        settings: SETTINGS,
+        logger,
+        telemetry,
+        sleep: () => Promise.resolve(),
+      }),
+      logger,
+      telemetry,
+    });
+  }
+
+  test('G-OPS-004-7: the worker stops after the provider answered and the result was saved, before the marker: the next delivery writes it and pays nothing', async () => {
+    const { c, provider, job } = await readyCase();
+    // the process dies at the write of the marker: that transaction never commits
+    const dying: Pick<Database, 'transaction'> = {
+      transaction: (work) =>
+        db().transaction(async (tx) => {
+          const done = await work(tx);
+          const written = await tx.query<{ n: string }>(
+            "SELECT count(*) AS n FROM platform.idempotency_records WHERE operation = 'event-consumer:diagnosis.ai-case-finished' AND idempotency_key = $1",
+            [job.id],
+          );
+          if (Number(must(written.rows[0]).n) > 0) throw new Error('process died');
+          return done;
+        }),
+    };
+    await expect(processorOver(provider, db(), dying).process(job)).rejects.toThrow('process died');
+    expect(provider.calls()).toBe(1);
+    expect(await analyses(c.caseId)).toBe(1);
+    expect(await finished(job.id)).toBe(0);
+
+    await processorOver(provider, db()).process({ ...job, attempt: 2 });
+    expect(provider.calls()).toBe(1);
+    expect(await analyses(c.caseId)).toBe(1);
+    expect(await finished(job.id)).toBe(1);
+    expect((await caseState(c.caseId)).status).toBe('PRELIMINARY_RESULT_READY');
+  });
+
+  test('G-OPS-004-7, the known limit: the worker stops after the provider answered but before the result is saved: the answer is gone, so the next delivery pays once more and saves one result', async () => {
+    const { c, provider, job } = await readyCase();
+    // the cost record is the first write after the answer and never fails an analysis; both it
+    // and the save of the result are lost with the process
+    let refusals = 0;
+    const stopped: Pick<Database, 'transaction'> = {
+      transaction: (work) => {
+        if (refusals < 2 && provider.calls() > 0) {
+          refusals += 1;
+          return Promise.reject(new Error('process died'));
+        }
+        return db().transaction(work);
+      },
+    };
+    await expect(processorOver(provider, stopped).process(job)).rejects.toThrow('process died');
+    expect(provider.calls()).toBe(1);
+    expect(await analyses(c.caseId)).toBe(0);
+    expect(await finished(job.id)).toBe(0);
+
+    await processorOver(provider, db()).process({ ...job, attempt: 2 });
+    expect(provider.calls()).toBe(2);
+    expect(await analyses(c.caseId)).toBe(1);
+    // finished now: any later repeat pays nothing
+    await processorOver(provider, db()).process({ ...job, attempt: 1 });
+    expect(provider.calls()).toBe(2);
+  });
+
+  test('G-OPS-004-7, a deployment both ways: a repeat from the old main worker runs nothing on the new AI worker, and a delivery the old AI worker finished without a marker is closed without a second call', async () => {
+    const { c, provider, job } = await readyCase();
+    const processor = processorOver(provider, db());
+    await processor.process(job);
+    const done = await caseState(c.caseId);
+
+    // new AI worker, old main worker: it sends the event again each time the old job is cleaned up
+    sink.clear();
+    await processor.process(job);
+    await processor.process(job);
+    expect(
+      sink.records.filter((r) => r.message === 'orchestrator job already finished'),
+    ).toHaveLength(2);
+    expect(sink.records.filter((r) => r.message === 'orchestrator step')).toEqual([]);
+
+    // new main worker, old AI worker: the work is done and nothing says so. The next delivery to the
+    // new AI worker finds nothing to do and writes the marker
+    await inTx((tx) =>
+      tx.query('DELETE FROM platform.idempotency_records WHERE idempotency_key = $1', [job.id]),
+    );
+    await processor.process(job);
+    expect(await finished(job.id)).toBe(1);
+    expect(provider.calls()).toBe(1);
+    expect(await analyses(c.caseId)).toBe(1);
+    expect(await caseState(c.caseId)).toEqual(done);
+  });
+
+  test('G-OPS-004-7: a delivery that ended in a failure record has no finished marker; the record owns it', async () => {
+    const c = await submitted(ALLOW, { assets: 1, final: 'UPLOADED' });
+    const { processor } = rig();
+    const job = await jobFor(c);
+    const error = await processor.process(job).catch((e: unknown) => e);
+    await processor.onExhausted(job, error);
+    expect(await finished(job.id)).toBe(0);
+  });
+
   /** Whether the named step's operation id has been committed for the case. */
   async function stepDone(caseId: string, step: string): Promise<boolean> {
     const names: Record<string, string> = {

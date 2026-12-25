@@ -142,6 +142,7 @@ import {
   type KeepOutBefore,
   createRedispatchJob,
 } from './redispatch.js';
+import { REMOTE_DELIVERIES } from './remote-deliveries.js';
 import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
@@ -866,6 +867,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           database,
           publisher,
           consumers: eventConsumers,
+          remoteDeliveries: REMOTE_DELIVERIES,
           logger,
           telemetry,
           settings: EVENT_REDISPATCH_SETTINGS,
@@ -880,6 +882,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           database,
           router,
           consumers: eventConsumers,
+          remoteDeliveries: REMOTE_DELIVERIES,
           logger,
           telemetry,
           settings: redeliverySettings,

@@ -17,6 +17,7 @@ import {
   createRedeliveryJob,
   redeliverySettingsFor,
 } from './redelivery.js';
+import type { RemoteDelivery } from './redispatch.js';
 
 /**
  * G-PLAT-EVT-REDELIVER-1 (plan D-4 to D-6) over a scripted PostgreSQL and a fake router: what the
@@ -160,6 +161,7 @@ function build(
     markerWindow?: { years: number; days: number } | null;
     pageSize?: number;
     consumers?: ReturnType<typeof consumer>[];
+    remoteDeliveries?: readonly RemoteDelivery[];
   } = {},
 ) {
   const sink = createMemorySink();
@@ -172,6 +174,7 @@ function build(
         return answer(name);
       },
     },
+    remoteDeliveries: options.remoteDeliveries ?? [],
     consumers: options.consumers ?? [
       consumer(READER),
       consumer(OTHER),
@@ -287,6 +290,20 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job', () => {
       { id: idOf(1), status: 'REFUSED', code: 'EVENT_REDELIVERY_EVENT_NOT_FOUND' },
     ]);
     expect(calls).toEqual([]);
+  });
+
+  test('G-OPS-004-7: an expiry record that also stands for the AI worker’s half stays open until that half is finished', async () => {
+    const remoteDeliveries: RemoteDelivery[] = [
+      { name: 'diagnosis.ai-half', eventType: TYPE, queue: 'ai-media', failureJobTypes: ['x'] },
+      { name: 'diagnosis.other', eventType: 'x', queue: 'ai-media', failureJobTypes: ['x'] },
+    ];
+    const markers = [`${READER}|${idOf(1001)}`, `${OTHER}|${idOf(1001)}`];
+    const waiting = script([{ n: 1 }], markers);
+    await build(waiting, delivered, { remoteDeliveries }).job.run(context);
+    expect(waiting.resolved).toEqual([]);
+    const finished = script([{ n: 1 }], [...markers, `diagnosis.ai-half|${idOf(1001)}`]);
+    await build(finished, delivered, { remoteDeliveries }).job.run(context);
+    expect(finished.resolved).toEqual([{ jobType: 'event-redispatch', jobId: idOf(1001) }]);
   });
 
   test('D-5: the expiry record is resolved only when every reader of the version has a marker', async () => {
@@ -471,6 +488,7 @@ describe('construction', () => {
       database: script([]).database as never,
       router: { redeliver: delivered },
       consumers: [],
+      remoteDeliveries: [],
       logger: createLogger({
         identity: { service_name: 'w', service_version: 't', environment: 'development' },
         sink: createMemorySink(),

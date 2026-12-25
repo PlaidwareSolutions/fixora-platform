@@ -519,7 +519,7 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
     });
     expect(await dispatcher.tick()).toMatchObject({ claimed: 1, published: 1, failed: 0 });
     expect((await outboxRows(correlationId))[0]?.published_at).toBeInstanceOf(Date);
-    expect(need(publisher, 'publisher').queueNameFor(EVENT_TYPE)).toBe('core-jobs');
+    expect(need(publisher, 'publisher').queueNamesFor(EVENT_TYPE)).toEqual(['core-jobs']);
     const queues = need(harness, 'harness');
     expect(await queues.counts('core-jobs')).toMatchObject({ waiting: 1 });
 
