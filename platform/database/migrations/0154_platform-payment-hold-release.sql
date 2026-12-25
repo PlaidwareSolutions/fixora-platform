@@ -1,4 +1,4 @@
--- 0153_platform-payment-hold-release.sql (G-COM-004-1, step 2)
+-- 0154_platform-payment-hold-release.sql (G-COM-004-1, step 2)
 -- owner: platform
 --
 -- The provider-call record accepts the release of a card hold (ADR-0023 RH-4, RH-9; plan

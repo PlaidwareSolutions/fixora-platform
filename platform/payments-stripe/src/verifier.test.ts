@@ -155,7 +155,7 @@ describe('after the signature (SC-5, SC-10)', () => {
 
   test('an unmapped type, another API version, no account or a body that is not JSON is refused', async () => {
     for (const body of [
-      event('charge.captured', object('payment_intent_captured')),
+      event('transfer.reversed', { id: 'tr_Fx0000000001', object: 'transfer' }),
       event('account.updated', object('account')),
       event('payment_intent.succeeded', object('payment_intent_captured'), {
         api_version: '2020-08-27',
@@ -205,36 +205,6 @@ describe('the mapping (SC-6)', () => {
       subject: 'AUTHORIZATION',
       operation_id: null,
     });
-  });
-
-  test('ADR-0023: a hold that ended is a release; only the release key makes it the report of one', async () => {
-    const canceled = object('payment_intent_requires_capture', {
-      status: 'canceled',
-      amount_capturable: 0,
-      canceled_at: 1764590400,
-    });
-    const type = 'payment_intent.canceled';
-    expect(STRIPE_MAPPED_EVENT_TYPES).toContain(type);
-    expect(
-      await payloadOf(event(type, canceled, {}, `fixora.v1.releaseAuthorization.${OP}`)),
-    ).toEqual({
-      subject: 'AUTHORIZATION_RELEASE',
-      outcome: 'CONFIRMED',
-      provider_reference: pi,
-      amount: { amount_minor: 12550, currency: 'USD' },
-      occurred_at: AT,
-      operation_id: OP,
-    });
-    // it expired by itself, or somebody cancelled it at Stripe: no operation of Fixora's
-    expect(
-      await payloadOf(event(type, { ...canceled, cancellation_reason: 'automatic' })),
-    ).toMatchObject({ subject: 'AUTHORIZATION_RELEASE', operation_id: null });
-    for (const body of [
-      event(type, object('payment_intent_requires_capture')),
-      event(type, canceled, {}, `fixora.v1.capture.${OP}`),
-    ]) {
-      expect(await codeOf(verified(body))).toBe('WEBHOOK_PAYLOAD_INVALID');
-    }
   });
 
   test("an echoed key of another operation, or Fixora's prefix malformed, is refused, never guessed", async () => {
@@ -397,6 +367,118 @@ describe('the mapping (SC-6)', () => {
     }
   });
 
+  // Stripe's documentation (docs.stripe.com/connect/payout-reversals): a reversal is a payout below zero
+  const reversal = () =>
+    object('payout_pending', {
+      id: 'po_Fx000000Rev1',
+      amount: -11900,
+      original_payout: 'po_Fx0000000001',
+    });
+
+  test('a payout taken back on the dashboard names its own payout and no amount, never the first one', async () => {
+    const reversed = `${ACCOUNT}/po_Fx000000Rev1`;
+    expect(await payloadOf(event('payout.created', reversal()))).toEqual({
+      subject: 'PAYOUT_RELEASE',
+      outcome: 'CONFIRMED',
+      provider_reference: reversed,
+      amount: null,
+      occurred_at: AT,
+      operation_id: null,
+    });
+    // the named first payout is enough by itself
+    expect(
+      await payloadOf(event('payout.created', { ...reversal(), amount: 11900 })),
+    ).toMatchObject({ subject: 'PAYOUT_RELEASE', provider_reference: reversed, amount: null });
+    for (const type of ['payout.paid', 'payout.failed', 'payout.canceled']) {
+      expect(await payloadOf(event(type, reversal())), type).toMatchObject({
+        subject: 'PAYOUT_PAID',
+        provider_reference: reversed,
+        amount: null,
+      });
+    }
+  });
+
+  test("Stripe's own debit of a balance below zero names no first payout, and is told in the same way", async () => {
+    // docs.stripe.com/payouts, "Negative payouts": after a refund or a dispute; nobody reversed a payout
+    const debit = { ...reversal(), original_payout: null };
+    for (const [type, subject] of [
+      ['payout.created', 'PAYOUT_RELEASE'],
+      ['payout.paid', 'PAYOUT_PAID'],
+      ['payout.failed', 'PAYOUT_PAID'],
+    ] as const) {
+      expect(await payloadOf(event(type, debit)), type).toMatchObject({
+        subject,
+        provider_reference: `${ACCOUNT}/po_Fx000000Rev1`,
+        amount: null,
+        operation_id: null,
+      });
+    }
+  });
+
+  describe('a hold that ended (payment_intent.canceled): three meanings (ADR-0021, 2026-12-25)', () => {
+    const type = 'payment_intent.canceled';
+    const canceled = (cancellation_reason: string | null) =>
+      object('payment_intent_requires_capture', {
+        status: 'canceled',
+        amount_capturable: 0,
+        cancellation_reason,
+      });
+
+    test("1. with the release's key: the report of that release, with the amount held, whatever the reason", async () => {
+      for (const reason of [null, 'automatic']) {
+        expect(
+          await payloadOf(event(type, canceled(reason), {}, `fixora.v1.releaseAuthorization.${OP}`)),
+          String(reason),
+        ).toEqual({
+          subject: 'AUTHORIZATION_RELEASE',
+          outcome: 'CONFIRMED',
+          provider_reference: pi,
+          amount: { amount_minor: 12550, currency: 'USD' },
+          occurred_at: AT,
+          operation_id: OP,
+        });
+      }
+    });
+
+    test('2. with no Fixora key: a cancellation at Stripe, reported on the hold without an amount', async () => {
+      for (const reason of [
+        null,
+        'requested_by_customer',
+        'duplicate',
+        'fraudulent',
+        'abandoned',
+        'failed_invoice',
+      ]) {
+        expect(await payloadOf(event(type, canceled(reason))), String(reason)).toEqual({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          provider_reference: pi,
+          amount: null,
+          occurred_at: AT,
+          operation_id: null,
+        });
+      }
+    });
+
+    test('3. with no Fixora key and a reason of Stripe: the hold lapsed, acknowledged only', async () => {
+      for (const reason of ['automatic', 'expired']) {
+        expect(await payloadOf(event(type, canceled(reason))), reason).toEqual({
+          acknowledged_only: 'HOLD_ENDED_BY_PROVIDER',
+        });
+      }
+    });
+
+    test('the key of another operation, or a hold that has not ended, is refused', async () => {
+      for (const body of [
+        event(type, canceled(null), {}, `fixora.v1.authorize.${OP}`),
+        event(type, canceled('automatic'), {}, `fixora.v1.capture.${OP}`),
+        event(type, object('payment_intent_requires_capture')),
+      ]) {
+        expect(await codeOf(verified(body))).toBe('WEBHOOK_PAYLOAD_INVALID');
+      }
+    });
+  });
+
   test('every subscribed type is mapped by a test above', () => {
     expect([...STRIPE_MAPPED_EVENT_TYPES].sort()).toEqual(
       [
@@ -476,6 +558,31 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         null,
         'PAYOUT_PAID',
         'CONFIRMED',
+      ],
+      // the dashboard's acts: unclear facts, which no rule can apply
+      [
+        'payment_intent.canceled',
+        object('payment_intent_requires_capture', {
+          status: 'canceled',
+          cancellation_reason: null,
+        }),
+        null,
+        'AUTHORIZATION',
+        'UNKNOWN',
+      ],
+      [
+        'payout.created',
+        object('payout_pending', { amount: -11900, original_payout: 'po_Fx0000000002' }),
+        null,
+        'PAYOUT_RELEASE',
+        'UNKNOWN',
+      ],
+      [
+        'payout.paid',
+        object('payout_pending', { amount: -11900, original_payout: 'po_Fx0000000002' }),
+        null,
+        'PAYOUT_PAID',
+        'UNKNOWN',
       ],
     ];
     for (const [type, data, key, subject, outcome] of cases) {

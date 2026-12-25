@@ -225,6 +225,29 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     },
   );
 
+  test('box 11: a payout taken back on the dashboard, its creation and then its end, is one item for a person; nothing moves', async () => {
+    const before = await money();
+    // what the Stripe verifier makes of the reversal: a payout of its own, with no amount
+    const providerReference = reference('po_reversal');
+    const created = await deliver({ subject: 'PAYOUT_RELEASE', providerReference, amount: null });
+    await sweepAfter(11);
+    expect(await itemsOf(created)).toEqual([
+      expect.objectContaining({ kind: 'UNMATCHED_PAYOUT', status: 'OPEN', payout_id: null }),
+    ]);
+    const ended = [
+      await deliver({ subject: 'PAYOUT_PAID', providerReference, amount: null }),
+      await deliver({
+        subject: 'PAYOUT_PAID',
+        providerReference,
+        outcome: 'DECLINED',
+        amount: null,
+      }),
+    ];
+    await sweepAfter(11);
+    expect(await itemsOf(created, ...ended)).toHaveLength(1);
+    expect(await money()).toEqual(before);
+  });
+
   test('row 4: a report about a call Commerce never asked for opens one item of its subject', async () => {
     const job = seedJob(world);
     const operationId = randomUUID();
