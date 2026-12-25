@@ -267,7 +267,8 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: () => new SearchStub().handler,
     type: { field: '#ops-search-text', text: WO_ID, press: 'Search' },
     ready: '[data-kind="WORK_ORDER"]',
-    recordText: [WO_ID, 'AUTHORIZED'],
+    // not the identifier: a payment's link names it, and the browser fetches that page ahead
+    recordText: ['IN_PROGRESS', 'AUTHORIZED'],
   },
   {
     page: '/ops/ai-review',
