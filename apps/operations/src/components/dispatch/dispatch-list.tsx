@@ -2,9 +2,10 @@
 
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { UUID } from '../../lib/dispatch/bodies';
 import { type DispatchException, useExceptions } from '../../lib/dispatch/use-dispatch-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
@@ -15,7 +16,8 @@ import { requestStateLabel } from './labels';
 
 /**
  * The open dispatch exceptions (FIX-OPSW-006 D-1, D-3): the requests automation could not place, oldest
- * state change first, as the server's read returns them (at most 50, no paging: G-OPSW-006-2). It
+ * state change first, as the server's read returns them (at most 50, no paging), and any other request by its
+ * identifier. It
  * decides nothing: no "overdue", no priority, no age band (the server returns the time; no threshold
  * is invented).
  */
@@ -40,6 +42,45 @@ function Row({ entry }: { readonly entry: DispatchException }) {
       <td>{entry.reason === null ? 'None recorded' : <code>{entry.reason}</code>}</td>
       <td>{entry.version}</td>
     </tr>
+  );
+}
+
+/** Any request by its identifier: one the list does not hold opens the same workbench. */
+function OpenById() {
+  const [value, setValue] = useState('');
+  const trimmed = value.trim().toLowerCase();
+  const valid = UUID.test(trimmed);
+  return (
+    <form
+      aria-label="Open a request by identifier"
+      onSubmit={(event) => {
+        event.preventDefault();
+      }}
+    >
+      <label htmlFor="open-request">
+        Request identifier (for a request not in this list, for example one with an active
+        technician)
+      </label>
+      <input
+        id="open-request"
+        value={value}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={value !== '' && !valid}
+        aria-describedby="open-request-hint"
+        onChange={(event) => {
+          setValue(event.target.value);
+        }}
+      />
+      <p id="open-request-hint" className="hint">
+        The full identifier, not the short one the list shows.
+      </p>
+      {valid ? (
+        <Link href={`/ops/dispatch/${trimmed}`} data-testid="open-by-id">
+          Open request {shortRef(trimmed)}
+        </Link>
+      ) : null}
+    </form>
   );
 }
 
@@ -110,6 +151,10 @@ export function DispatchList() {
           )}
         </section>
       ) : null}
+      <section aria-labelledby="open-request-title">
+        <h2 id="open-request-title">Open a request</h2>
+        <OpenById />
+      </section>
     </>
   );
 }

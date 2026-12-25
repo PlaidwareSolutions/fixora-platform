@@ -42,6 +42,8 @@ export interface DispatchRefusal {
   readonly reference: string;
   /** Closed reason codes the server named (`details.reason_codes`), shown as they are. */
   readonly reasonCodes?: readonly string[];
+  /** The account lacks exactly the route's permission (see the review screens' `Refusal`). */
+  readonly permissionMissing?: true;
 }
 
 interface Mapped {

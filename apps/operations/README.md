@@ -189,22 +189,21 @@ decides.
 
 `/ops/dispatch` lists the open dispatch exceptions as the server returns them
 (`listOpenDispatchExceptions`: at most 50, oldest state change first, no paging; no age band is
-invented). `/ops/dispatch/{requestId}` reads that list, the request's candidates (`getMatchCandidates`)
-and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing. Nine Fulfillment and
-Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with the review
-screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
+invented). Any other request is opened there by its full identifier. `/ops/dispatch/{requestId}` reads the
+request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
+(`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing, but for one case: when the server says that
+the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
+that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). Ten
+Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
+the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
 What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
 `MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
 candidate or a technician by identifier; eligibility is checked again by the server, never waived);
-`ASSIGNED` and `SCHEDULED` the takeover. The state and version are the list's; while the list cannot
-show the request (a `MATCHING` request, or `OFFERING` with a live offer) the request the server returned
-to this screen's last command stands in. Any later successful read that lists the request, or that does
-not list an answered `MANUAL_DISPATCH` request (a state the list holds unless it is full: the server caps
-it), drops that answer, as does a refusal that re-reads; the
-takeover is offered only from the list, never from an answer. A request in neither has no action
-(G-OPSW-006-2). Every action states its effect before "Confirm"; every refusal has its own text
+`ASSIGNED` and `SCHEDULED` the takeover. The state and version are always those of the latest read of the
+request, never of an earlier answer: after a command everything is read again, and actions are off while a
+read is in flight, after a failed one and offline. Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
 Each reason is chosen from the owner's approved list (`src/lib/reason-codes.ts`; founder round 34 item
 4, G-OPSW-006-1 A), and Fulfillment refuses any other code from a person.
