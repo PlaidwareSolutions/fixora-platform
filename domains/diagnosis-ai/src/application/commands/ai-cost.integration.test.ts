@@ -122,7 +122,9 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
       unpriced_calls: 0,
       input_units: 0,
       output_units: 0,
+      unanswered_calls: 0,
       cost_micro_usd: 0,
+      label_reading_cost_micro_usd: 0,
       monthly_ceiling_micro_usd: 50_000_000,
     });
     expect(AI_MONTHLY_COST_CEILING_MICRO_USD).toBe(50_000_000);
@@ -245,6 +247,7 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
       inTx((tx) =>
         aiProviderCallRepository.record(tx, {
           id: newId(),
+          purpose: 'DIAGNOSIS',
           modelVersionId: versions.modelVersionId,
           promptVersionId: null,
           ruleVersionId: null,
@@ -262,6 +265,101 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
     });
   });
 
+  test('FIX-DIAG-013: a label read is counted once: at its ceiling until its answer is recorded, then at its cost', async () => {
+    const versions = await inTx((tx) => registerVersions(tx));
+    const ids = {
+      modelVersionId: versions.modelVersionId,
+      promptVersionId: versions.promptVersionId,
+      ruleVersionId: versions.ruleVersionId,
+    };
+    const start = (id: string, startedAt: Date) =>
+      inTx((tx) =>
+        aiProviderCallRepository.startLabelRead(tx, {
+          id,
+          ...ids,
+          costCeilingMicroUsd: 900,
+          startedAt,
+        }),
+      );
+    const answer = (id: string, fields: { costMicroUsd: number | null; recordedAt: Date }) =>
+      inTx((tx) =>
+        aiProviderCallRepository.record(tx, {
+          id,
+          purpose: 'LABEL_READING',
+          ...ids,
+          inputUnits: 10,
+          outputUnits: 1,
+          ...fields,
+        }),
+      );
+    now = new Date('2031-09-30T23:59:59.000Z');
+    await record({ costMicroUsd: 40 }); // a diagnosis, beside the label reads
+    const [answered, stopped] = [newId(), newId()];
+    await start(answered, now);
+    await start(stopped, now);
+    const month = (name: string) => app.queries.getAiCost({ month: name });
+    expect(await month('2031-09')).toMatchObject({
+      calls: 1,
+      unanswered_calls: 2,
+      cost_micro_usd: 1840,
+      label_reading_cost_micro_usd: 1800,
+    });
+    // the answer arrives after midnight: it stays in the month whose limit it was held against
+    await answer(answered, { costMicroUsd: 77, recordedAt: new Date('2031-10-01T00:00:01.000Z') });
+    expect(await month('2031-09')).toMatchObject({
+      calls: 2,
+      unanswered_calls: 1,
+      cost_micro_usd: 1017,
+      label_reading_cost_micro_usd: 977,
+    });
+    expect(await month('2031-10')).toMatchObject({
+      calls: 0,
+      unanswered_calls: 0,
+      cost_micro_usd: 0,
+      label_reading_cost_micro_usd: 0,
+    });
+    // sent at exactly midnight, one answered and one not: both belong to the month that begins
+    const midnight = new Date('2031-11-01T00:00:00.000Z');
+    const [first, second] = [newId(), newId()];
+    await start(first, midnight);
+    await start(second, midnight);
+    await answer(first, { costMicroUsd: 5, recordedAt: new Date('2031-11-01T00:00:02.000Z') });
+    expect(await month('2031-10')).toMatchObject({ calls: 0, unanswered_calls: 0 });
+    expect(await month('2031-11')).toMatchObject({
+      calls: 1,
+      unanswered_calls: 1,
+      cost_micro_usd: 905,
+      label_reading_cost_micro_usd: 905,
+    });
+    // a label read always has a price, and its row is as fixed as the cost row
+    expect(
+      constraintOf(await rejection(answer(stopped, { costMicroUsd: null, recordedAt: now }))),
+    ).toBe('ai_provider_calls_label_priced_check');
+    for (const statement of [
+      `UPDATE diagnosis.label_read_calls SET cost_ceiling_micro_usd = 1 WHERE id = '${stopped}'`,
+      `DELETE FROM diagnosis.label_read_calls WHERE id = '${stopped}'`,
+      'TRUNCATE diagnosis.label_read_calls',
+    ]) {
+      expect(await rejection(inTx((tx) => tx.query(statement)))).toBeInstanceOf(Error);
+    }
+    const columns = await inTx((tx) =>
+      tx.query<{ name: string }>(
+        `SELECT column_name AS name FROM information_schema.columns
+          WHERE table_schema = 'diagnosis' AND table_name = 'label_read_calls' ORDER BY 1`,
+      ),
+    );
+    // no photo, no value, no person, no home, no work order
+    expect(columns.rows.map((row) => row.name)).toEqual([
+      'cost_ceiling_micro_usd',
+      'created_at',
+      'id',
+      'model_version_id',
+      'prompt_version_id',
+      'rule_version_id',
+      'started_at',
+    ]);
+  });
+
   test('the repository refuses a call outside a transaction', async () => {
     const notATransaction = {} as Transaction;
     await expect(
@@ -273,6 +371,7 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
     await expect(
       aiProviderCallRepository.record(notATransaction, {
         id: newId(),
+        purpose: 'DIAGNOSIS',
         modelVersionId: null,
         promptVersionId: null,
         ruleVersionId: null,

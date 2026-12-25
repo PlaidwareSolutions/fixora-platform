@@ -7,6 +7,7 @@ import type {
   ReasonedVersionRequest,
   RecordBackgroundCheckRequest,
   ReviseSkillsRequest,
+  SetAvailabilityRequest,
 } from '@fixora/api-client';
 
 /**
@@ -115,6 +116,12 @@ export const skillsBody = (
   skill_ids: skillIds,
   reason_code: reasonCode,
 });
+
+/** The complete list of times the technician holds afterwards. */
+export const availabilityBody = (
+  expectedVersion: number,
+  windows: SetAvailabilityRequest['windows'],
+): SetAvailabilityRequest => ({ expected_version: expectedVersion, windows });
 
 /** A technician id in the address: a uuid, or nothing is read. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -260,6 +260,11 @@ export async function reconcilePaymentCommand(
     );
 
     if (action === 'READ') {
+      // as for the confirmation: a READ may send the request again, and what it shows holds back refunds
+      if (actor.userId === payment.payerUserId) throw notParticipant();
+      if ((await organizationsOf(runtime, actor.userId)).includes(payment.payeeOrganizationId)) {
+        throw notParticipant();
+      }
       await auditPayment(runtime, tx, {
         actor,
         action: 'payment.reconcile.read',
