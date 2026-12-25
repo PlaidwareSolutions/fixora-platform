@@ -23,6 +23,7 @@ import {
   lapseTestPaymentCall,
   paymentWebhookData,
   scriptedFailure,
+  setTestPaymentCall,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -765,12 +766,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       const p = await declined();
       const second = await retried(p.paymentId);
       // no command leads here now that the press refuses it; the send must not rely on the press
-      await rows(
-        `UPDATE platform.payment_provider_calls SET settled_by = 'EARLY_EVENT',
-           settled_event_source = 'payments.' || provider, settled_event_id = 'evt_ahead'
-          WHERE operation_id = $1`,
-        [p.first.operationId],
-      );
+      await inTx((tx) => setTestPaymentCall(tx, p.first.operationId, 'ANSWERED_BY_A_REPORT'));
       expect(await app.providerCalls.advance(second)).toMatchObject({
         reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
         resolved: true,
