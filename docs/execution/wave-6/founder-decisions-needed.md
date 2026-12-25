@@ -823,7 +823,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 ### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
 1. **Withheld at the last check.** A contradicting report that lands after the release withholds the send. The payout stays `RELEASE_PENDING`; release, retry and the read of the provider's answer are all refused.
-2. **Never created.** A payment disputed before its payout is created can get a `PAYOUT_NOT_CREATED` item, and no command creates the payout later, even after the contractor wins.
+2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, and no command creates the payout later. For a disputed payment that holds even after the contractor wins. **The dispute is not the cause (corrected 2026-12-24, read in the code).** Disputed or not, the item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). From then on the payment is never read again, whether its item is open or closed. Whether Fixora may check again, and who starts it, is question E of pull request #764 (open).
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 4. **Not taken, refused or in conflict (added 2026-12-24, completion review of #768).** The provider was too busy, could not be reached or refused the request; or its answers disagree, or do not fit the payout. The release request ends, the payout stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused.
@@ -831,6 +831,10 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
 **Items 1 and 4 stay visible since 2026-12-24 (on its branch; `docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **No command moves such a payout yet, so this still blocks live keys.** The `PAYOUT_NOT_CREATED` item of case 2 can still be closed, and then nothing shows that payout.
+
+### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
+
+Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
