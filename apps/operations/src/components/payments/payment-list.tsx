@@ -75,7 +75,7 @@ export function ItemTable({
         <tbody>
           {data.items.map((item: OpenItem) => (
             <tr key={item.id} data-item={item.id}>
-              <th scope="row">{itemKind(item.kind).label}</th>
+              <th scope="row">{itemKind(item.kind, item.payout_id !== null).label}</th>
               <td>{when(item.detected_at)}</td>
               <td>{isNoAmount(item.difference) ? 'None' : amountText(item.difference)}</td>
               <td>

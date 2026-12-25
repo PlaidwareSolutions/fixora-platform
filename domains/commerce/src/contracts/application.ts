@@ -65,6 +65,7 @@ import {
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -272,6 +273,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.platform-fee',
   // FIX-COM-002 Part 3 (P3-D2): the release rule's version values (OD-W6-07)
   'commerce.payout-release',
+  // a staff refund reads the values of the decided version too (OD-W6-06)
+  'commerce.refund',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
@@ -599,7 +602,10 @@ export interface CommerceApplication {
     ) => Promise<ProviderWebhookOutcome>;
     /** The same record in the route's `PaymentWebhookRecorder` shape. */
     readonly recorder: {
-      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+      readonly record: (
+        transaction: Transaction,
+        delivery: PaymentWebhookFact,
+      ) => Promise<ProviderWebhookOutcome['kind']>;
     };
   };
 }
@@ -770,12 +776,21 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
       reconcilePayments: async (run?: SweepRun) => {
+        // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
+        // before a later step finds the same request undecided
+        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
-        if (payments.interrupted) return payments;
+        const both = Object.freeze({
+          examined: answers.examined + payments.examined,
+          outcomes: Object.freeze({ ...answers.outcomes, ...payments.outcomes }),
+          interrupted: payments.interrupted,
+        });
+        if (both.interrupted) return both;
         const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
         return Object.freeze({
-          examined: payments.examined + releases.examined,
-          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          examined: both.examined + releases.examined,
+          outcomes: Object.freeze({ ...both.outcomes, ...releases.outcomes }),
           interrupted: releases.interrupted,
         });
       },
@@ -795,13 +810,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(
+          const recorded = await recordProviderWebhook(
             runtime,
             runtime.providerEvents,
             transaction,
             delivery,
             payoutRuntime,
           );
+          return recorded.kind;
         },
       }),
     }),

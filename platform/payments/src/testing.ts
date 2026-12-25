@@ -252,10 +252,11 @@ export async function recordTestWebhookReceipt(
 /**
  * TEST-ONLY (FIX-COM-004 Part 3 re-review NOTE 1): lapses the lease of a call in flight, as if its
  * caller had stalled past the 120-second lease, so a suite reaches the lapsed state without waiting.
+ * G-COM-002-14: also of a call a report settled first, whose own answer could still arrive.
  */
 export async function lapseTestPaymentCall(tx: Transaction, operationId: string): Promise<void> {
   await tx.query(
-    "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1 AND state = 'IN_FLIGHT'",
+    "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1 AND (state = 'IN_FLIGHT' OR settled_by = 'EARLY_EVENT')",
     [operationId],
   );
 }
@@ -297,4 +298,42 @@ export async function setTestPaymentCall(
     [operationId, ...values],
   );
   if (rowCount !== 1) throw new Error('setTestPaymentCall: no such call');
+}
+
+/** G-COM-002-13: whether this statement saves the provider's own answer, for a test that stops there. */
+export const savesCallAnswer = (sql: string): boolean =>
+  sql.startsWith('INSERT INTO platform.payment_call_answers');
+
+/** G-COM-002-13: whether each kept answer of a call was compared, by attempt. */
+export async function keptCallAnswers(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly boolean[]> {
+  const { rows } = await tx.query<{ readonly compared: boolean }>(
+    'SELECT compared_at IS NOT NULL AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt',
+    [operationId],
+  );
+  return rows.map((row) => row.compared);
+}
+
+/**
+ * G-COM-002-13: makes a kept answer look like one recorded before answers were kept, saved at
+ * `savedAt` (or a new one saved then, with `carriedOver` false); `null` removes it. The table refuses both, so its triggers are off for these statements.
+ */
+export async function rewriteCallAnswer(
+  tx: Transaction,
+  operationId: string,
+  savedAt: Date | null,
+  carriedOver = true,
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  await (savedAt === null
+    ? tx.query('DELETE FROM platform.payment_call_answers WHERE operation_id = $1::uuid', [
+        operationId,
+      ])
+    : tx.query(
+        'UPDATE platform.payment_call_answers SET compared_at = NULL, carried_over = $3::boolean, saved_at = $2::timestamptz WHERE operation_id = $1::uuid',
+        [operationId, savedAt, carriedOver],
+      ));
+  await tx.query('SET LOCAL session_replication_role = origin');
 }
