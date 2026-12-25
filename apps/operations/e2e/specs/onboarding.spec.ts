@@ -15,7 +15,7 @@ import {
   technician,
   technicianId,
 } from '../credential-stub';
-import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import { CONTRACTOR_APP_ORIGIN } from '../playwright.config';
 
 /**
@@ -29,8 +29,8 @@ const COMPANY = `/ops/credentials/companies/${contractorId(1)}`;
 const workbench = (n: number): string => `/ops/credentials/${technicianId(n)}`;
 const REASON = 'fixture reason for the block';
 
-async function enter(page: Page, cs: CredentialStub, path: string) {
-  const stubs = await stub(page, ONBOARDING_ME);
+async function enter(page: Page, cs: CredentialStub, path: string, me: MeAnswer = ONBOARDING_ME) {
+  const stubs = await stub(page, me);
   stubs.handler = cs.handler;
   await page.goto(path);
   await signInWithEmailCode(page);
@@ -437,4 +437,42 @@ test('a company’s page: its technicians in every status, paged, its block, and
   await page.goto('/ops/credentials/companies/not-an-id');
   await expect(page.getByTestId('not-found')).toHaveText('That is not a company identifier.');
   expect(cs.requestsTo(/not-an-id/)).toHaveLength(0);
+});
+
+test('an account that may not read the company still gets its page, which says so (G-OPSW-007-7)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.companyReadAllowed = false;
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, COMPANY);
+  await expect(page.getByTestId('company-not-permitted')).toContainText('its name is not shown');
+  await expect(page.getByText('FIXTURE COMPANY ONE')).toHaveCount(0);
+  await expect(page.locator('[data-section="company-technicians"] tbody tr')).toHaveCount(1);
+  await expect(refusal(page)).toHaveCount(0);
+  await expectAccessible(page, 'a company this account may not read');
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'opened');
+  // an unknown company is still named as such, by the list of its technicians
+  await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
+  await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
+  // the same account that may read it again sees the name
+  cs.companyReadAllowed = true;
+  await page.goto(COMPANY);
+  await expect(page.getByTestId('company-name')).toHaveText('FIXTURE COMPANY ONE');
+  expect(cs.violations).toEqual([]);
+});
+
+test('without the company key the company is never asked for, and the page says its record is hidden (G-OPSW-007-7)', async ({
+  page,
+}) => {
+  const me = structuredClone(ONBOARDING_ME) as { body: { data: { permissions: string[] } } };
+  me.body.data.permissions = me.body.data.permissions.filter((key) => key !== 'contractor.read');
+  const cs = new CredentialStub();
+  await enter(page, cs, COMPANY, me as unknown as MeAnswer);
+  await expect(page.getByTestId('company-not-permitted')).toContainText('its name is not shown');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(cs.requestsTo(/\/contractors\/[0-9a-f-]+$/)).toHaveLength(0);
 });
