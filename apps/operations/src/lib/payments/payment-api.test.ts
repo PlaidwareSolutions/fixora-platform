@@ -31,6 +31,8 @@ import {
   reasonToSend,
   reconcilePayment,
   reconcilePayout,
+  recoverCustomerRecord,
+  recoverPayeeAccount,
   refundPayment,
   releasePayout,
   retryDeclinedCapture,
@@ -296,6 +298,71 @@ describe('asking for a payout again (D-15)', () => {
   });
 });
 
+describe('a stuck payout (section 4d, P-3, P-4)', () => {
+  const start = async (responses: (Response | 'lost')[]) => {
+    const parts = await setup(responses);
+    const result = await releasePayout(parts.deps, parts.asker, PAYOUT_ID, 'start', 3, 'Fixed');
+    return { ...parts, result };
+  };
+
+  it('starts a new request on its own route, kept before it leaves', async () => {
+    const { seen, result, heldAtSend, keys } = await start([waiting()]);
+    expect(result.ok).toBe(true);
+    expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
+      ['POST', `${PAYOUT}/start-again`, { expected_version: 3, reason: 'Fixed' }],
+    ]);
+    expect(heldAtSend).toEqual([1]);
+    expect(keys.read(PERSON_ID, PAYOUT_ID)).toMatchObject({ kind: 'start', key: keyOf(seen[0]) });
+  });
+
+  it.each([
+    ['a lost connection', 'lost' as const],
+    ['a server that failed', problem(503, 'SERVICE_UNAVAILABLE')],
+  ])(
+    '%s: sent once, kept, and asked again only by a person, as the same request',
+    async (_, one) => {
+      const { deps, asker, seen, keys, result } = await start([one, waiting()]);
+      expect(result.ok).toBe(false);
+      expect(seen).toHaveLength(1);
+      const held = keys.read(PERSON_ID, PAYOUT_ID);
+      if (held === undefined) throw new Error('nothing kept');
+      const reloaded = { ...deps, drafts: createDraftStore(() => 1) };
+      expect((await askReleaseAgain(reloaded, asker, PAYOUT_ID, held)).ok).toBe(true);
+      expect(seen).toHaveLength(2);
+      expect(keyOf(seen[1])).toBe(keyOf(seen[0]));
+      expect([seen[1]?.url, seen[1]?.body]).toEqual([seen[0]?.url, seen[0]?.body]);
+    },
+  );
+
+  it('a refusal for good leaves nothing to ask about', async () => {
+    const { items } = await start([
+      problem(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'EARLIER_REQUEST_UNDECIDED' }),
+    ]);
+    expect(items.size).toBe(0);
+  });
+
+  it.each(['READ', 'CONFIRM'] as const)(
+    '%s: a lost answer sends nothing by itself; pressing again is the same request',
+    async (action) => {
+      const { deps, seen } = await setup(['lost', ok({}, 202)]);
+      const ask = () =>
+        reconcilePayout(
+          deps,
+          PAYOUT_ID,
+          3,
+          OPERATION_ID,
+          action,
+          'why',
+          action === 'CONFIRM' ? READ_ID : undefined,
+        );
+      expect((await ask()).ok).toBe(false);
+      expect(seen).toHaveLength(1);
+      expect((await ask()).ok).toBe(true);
+      expect(keyOf(seen[1])).toBe(keyOf(seen[0]));
+    },
+  );
+});
+
 describe('asking for a refund again (D-15)', () => {
   const fifty = () => {
     const amount = readTypedAmount('50.00', 'USD');
@@ -342,5 +409,70 @@ describe('asking for a refund again (D-15)', () => {
     const { deps, asker } = await setup([problem(409, 'VERSION_CONFLICT', { current_version: 4 })]);
     const result = await refundPayment(deps, asker, PAYMENT_ID, 3, fifty(), 'why');
     expect(result.ok ? undefined : result.refusal).not.toHaveProperty('earlier');
+  });
+});
+
+describe('a lost customer record or company account (section 4c, L-4)', () => {
+  const MADE = '2026-12-20T09:59:58.123Z';
+  const customer = (result: string) =>
+    ok({
+      payment_id: PAYMENT_ID,
+      reconciliation_item_id: ITEM_ID,
+      result,
+      provider_created_at: null,
+    });
+
+  it('sends the item’s version, the step and the reason, the time only to confirm, and no key', async () => {
+    const { deps, seen, items } = await setup([
+      customer('NONE'),
+      customer('RECORDED'),
+      ok({ result: 'STILL_UNCLEAR' }),
+      ok({ result: 'RECORDED' }),
+    ]);
+    await recoverCustomerRecord(deps, PAYMENT_ID, ITEM_ID, 2, { action: 'LOOK' }, 'Lost');
+    await recoverCustomerRecord(
+      deps,
+      PAYMENT_ID,
+      ITEM_ID,
+      2,
+      { action: 'CONFIRM', createdAt: MADE },
+      'Seen',
+    );
+    await recoverPayeeAccount(deps, ITEM_ID, 4, { action: 'REPEAT' }, 'None found');
+    // the request has its answer: there is no time to send
+    const confirm = { action: 'CONFIRM', createdAt: null } as const;
+    await recoverPayeeAccount(deps, ITEM_ID, 4, confirm, 'Answered');
+    const path = `${PAYMENT}/reconciliation-items/${ITEM_ID}/customer-record`;
+    expect(seen.map((r) => [r.method, r.url, r.body])).toEqual([
+      ['POST', path, { expected_version: 2, action: 'LOOK', reason: 'Lost' }],
+      [
+        'POST',
+        path,
+        { expected_version: 2, action: 'CONFIRM', reason: 'Seen', provider_created_at: MADE },
+      ],
+      [
+        'POST',
+        `${BASE}/reconciliation-items/${ITEM_ID}/payee-account`,
+        { expected_version: 4, action: 'REPEAT', reason: 'None found' },
+      ],
+      [
+        'POST',
+        `${BASE}/reconciliation-items/${ITEM_ID}/payee-account`,
+        { expected_version: 4, action: 'CONFIRM', reason: 'Answered' },
+      ],
+    ]);
+    expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(items.size).toBe(0);
+  });
+
+  it.each([
+    ['a lost connection', 'lost' as const],
+    ['a server that failed', problem(503, 'SERVICE_UNAVAILABLE')],
+    ['a busy server', problem(429, 'RATE_LIMITED')],
+  ])('%s: never sent again by itself', async (_, first) => {
+    const { deps, seen } = await setup([first, ok({ result: 'RECORDED' })]);
+    const result = await recoverPayeeAccount(deps, ITEM_ID, 1, { action: 'REPEAT' }, 'None found');
+    expect(result.ok).toBe(false);
+    expect(seen).toHaveLength(1);
   });
 });

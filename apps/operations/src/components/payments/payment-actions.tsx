@@ -26,6 +26,7 @@ import {
   reconcilePayment,
   refundPayment,
 } from '../../lib/payments/payment-api';
+import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { readInWords } from '../../lib/payments/read-offer';
 import { alreadyListed } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
@@ -267,8 +268,9 @@ export function CloseItemForm({
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
   const aboutPayout = isAboutPayout(payment, item);
-  const text = itemKind(item.kind, aboutPayout);
-  const before = beforeClosing(item, aboutPayout);
+  const lost = isLostCustomerRecord(item);
+  const text = lost ? CUSTOMER_ITEM : itemKind(item.kind, aboutPayout);
+  const before = lost ? text.before : beforeClosing(item, aboutPayout);
   return (
     <PaymentCommand
       context={context}
