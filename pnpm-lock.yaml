@@ -882,6 +882,9 @@ importers:
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -892,9 +895,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
-      '@fixora/platform-retention':
-        specifier: workspace:*
-        version: link:../../platform/retention
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

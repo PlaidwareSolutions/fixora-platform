@@ -43,8 +43,9 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-2, a dispute that ended: every dispute report held for a payment (one)
     // G-COM-002-10: the reports about a payout that were not applied (one; the silent releases are
     // in the payout release repository, outside this walk)
+    // FIX-COM-004 Part 4: the expiry of old operation keys and the oldest overdue one (two)
     // FIX-COM-005: whether a charge was ever reported for a payment (one)
-    expect(entries).toHaveLength(74);
+    expect(entries).toHaveLength(76);
   });
 
   test.each(entries)('$name', async ({ call }) => {
