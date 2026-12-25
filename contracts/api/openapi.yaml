@@ -41336,7 +41336,7 @@ components:
         provider_answer:
           $ref: '#/components/schemas/ProviderAnswer'
     StaffPayoutResponse:
-      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold.'
+      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold.'
       type: object
       required:
         [
@@ -41353,6 +41353,7 @@ components:
           created_at,
           release_requests,
           way_out,
+          stuck_step,
           unmatched_dispute_open,
         ]
       additionalProperties: false
@@ -41378,6 +41379,9 @@ components:
           items:
             $ref: '#/components/schemas/PayoutReleaseRequestStatus'
         way_out: { type: [string, 'null'], enum: [SEND_SAME_AGAIN, null] }
+        stuck_step:
+          type: [string, 'null']
+          enum: [START_NEW, ASK_PROVIDER, CONFIRM_FOUND, null]
         unmatched_dispute_open: { type: boolean }
     PaymentStatusResponse:
       description: "The newest payment of a work order the caller's request created, or null."
@@ -41617,9 +41621,23 @@ components:
           items:
             type: object
             required:
-              [id, kind, status, difference, detected_at, resolved_by_user_id, resolved_at, version]
+              [
+                about,
+                id,
+                kind,
+                status,
+                difference,
+                detected_at,
+                resolved_by_user_id,
+                resolved_at,
+                version,
+              ]
             additionalProperties: false
             properties:
+              about:
+                description: "What the item is about: a request for the homeowner's customer record at the provider (recoverCustomerRecord), a payout of this payment, or the payment itself (a hold, a charge, a refund or a dispute). It names no person and no provider reference."
+                type: string
+                enum: [CUSTOMER_RECORD, PAYOUT, PAYMENT]
               id: { type: string, format: uuid }
               kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
               status: { type: string, enum: [OPEN, RESOLVED] }

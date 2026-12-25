@@ -1,11 +1,10 @@
 import type {
   ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
-  StaffPaymentResponse,
 } from '@fixora/api-client';
 
 import { type ItemKindText, itemKind } from './labels';
-import type { PaymentItem } from './offer';
+import { type PaymentItem, subjectOf } from './offer';
 
 /**
  * A customer record, or a contractor company's account, whose answer from the provider was
@@ -36,12 +35,9 @@ export const isLostCompanyAccount = (
   item: Pick<ListedItem, 'payee_organization_id' | 'kind'>,
 ): boolean => isAboutCompany(item) && item.kind === UNCLEAR;
 
-/**
- * The payment's view does not say what an item is about (G-OPSW-008-8). A customer record is asked for
- * before anything else, so an unclear item of a payment nobody was ever asked about is about it.
- */
-export const isLostCustomerRecord = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
-  item.kind === UNCLEAR && payment.intents.length === 0 && payment.payouts.length === 0;
+/** The server says what the item is about (section 4d, P-7); without its word nothing is guessed. */
+export const isLostCustomerRecord = (item: PaymentItem): boolean =>
+  item.kind === UNCLEAR && subjectOf(item) === 'CUSTOMER_RECORD';
 
 const NAME: Readonly<Record<LostSubject, string>> = Object.freeze({
   customer: 'customer record',

@@ -113,11 +113,13 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   created_at: AT,
   release_requests: [],
   way_out: null,
+  stuck_step: null,
   unmatched_dispute_open: false,
   ...overrides,
 });
 
 export const stubItem = (n: number, overrides: Partial<StubItem> = {}): StubItem => ({
+  about: 'PAYMENT',
   id: itemId(n),
   kind: 'DISPUTE_NOT_RECORDED',
   status: 'OPEN',
@@ -212,6 +214,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   'payee-account': ['action', 'expected_version', 'reason'],
   retry: ['expected_version', 'reason'],
   repeat: ['expected_version', 'reason'],
+  'start-again': ['expected_version', 'reason'],
   'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
@@ -234,6 +237,7 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['evaluate', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/evaluate$/],
   ['release', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/release$/],
   ['repeat', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/repeat$/],
+  ['start-again', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/start-again$/],
   ['retry', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/retry$/],
   ['payout-reconcile', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/reconcile$/],
 ];
@@ -255,6 +259,12 @@ export class PaymentStub {
   ineligible: string[] = [];
   /** The precondition a repeat is refused for, although the last read offered it. */
   repeatRefused: string | undefined;
+  /** The same for a payout that is started again. */
+  startRefused: string | undefined;
+  /** What the provider shows when a person asks about a payout. */
+  readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
+  /** A report arrives before the finding is confirmed. */
+  reportSinceRead = false;
   /** The server refuses to charge again, for this precondition. */
   captureRetryRefused: string | undefined;
   /** What the provider shows for a charge whose amount differed, when it is read again. */
@@ -421,7 +431,8 @@ export class PaymentStub {
       if (earlier !== undefined) {
         if (earlier.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
         // the stored answer, and the release is advanced again (review of #749)
-        if (['release', 'retry', 'repeat'].includes(name)) this.advance(match[1] ?? '');
+        if (['release', 'retry', 'repeat', 'start-again'].includes(name))
+          this.advance(match[1] ?? '');
         return { ...earlier.answer, headers: { 'idempotency-replayed': 'true' } };
       }
       const answer = this.run(name, match[1] ?? '', match[2] ?? '', fields);
@@ -534,7 +545,10 @@ export class PaymentStub {
       version: item.version + 1,
     };
     this.counter += 1;
-    const replacement = stubItem(this.counter, { kind: 'PROVIDER_ANSWER_CONFLICT' });
+    const replacement = stubItem(this.counter, {
+      kind: 'PROVIDER_ANSWER_CONFLICT',
+      about: item.about,
+    });
     const items = (all: readonly StubItem[]): StubItem[] => [
       ...all.map((i) => (i === item ? closed : i)),
       ...(conflict ? [replacement] : []),
@@ -570,7 +584,7 @@ export class PaymentStub {
     ok({ ...view, request: { operation_id: operationId(this.counter), status: 'WAITING' } }, 202);
 
   private run(name: string, id: string, inner: string, fields: Record<string, unknown>): ApiAnswer {
-    if (['evaluate', 'release', 'retry', 'repeat', 'payout-reconcile'].includes(name)) {
+    if (/^(evaluate|release|retry|repeat|start-again|payout-reconcile)$/.test(name)) {
       return this.runPayout(name, id, fields);
     }
     if (name === 'resolve-loose') return this.resolveLoose(id, fields);
@@ -830,21 +844,50 @@ export class PaymentStub {
       this.advance(id);
       return answer;
     }
+    if (name === 'start-again') {
+      const refused = (precondition: string): ApiAnswer =>
+        err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+      if (payout.state !== 'RELEASE_PENDING') {
+        return err(409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
+      }
+      if (this.ineligible.length > 0) {
+        return err(409, 'COMMERCE_PAYOUT_NOT_ELIGIBLE', { reasons: this.ineligible });
+      }
+      if (this.startRefused !== undefined) return refused(this.startRefused);
+      if (payout.stuck_step !== 'START_NEW') return refused('EARLIER_REQUEST_UNDECIDED');
+      // the state stays; the version moves, and the replaced request keeps its record
+      this.counter += 1;
+      payout.version += 1;
+      payout.stuck_step = null;
+      payout.release_requests = [...payout.release_requests, stubRelease(this.counter)];
+      const answer = this.waiting({ payout: { ...payout } });
+      this.advance(id);
+      return answer;
+    }
     if (latest === undefined || latest.operation_id !== fields.operation_id) {
       return err(404, 'COMMERCE_INTENT_NOT_FOUND');
     }
     if (fields.action === 'READ') {
       payout.release_requests = [
         ...payout.release_requests.slice(0, -1),
-        { ...latest, provider_read: { id: uuid(9900), found: 'PAID', read_at: AT } },
+        { ...latest, provider_read: { id: uuid(9900), found: this.readFinds, read_at: AT } },
       ];
+      if (payout.stuck_step !== null) {
+        payout.stuck_step = this.readFinds === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND';
+      }
       return this.waiting({ payout });
     }
     if (fields.provider_read_id !== latest.provider_read?.id) {
       return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'READ_REPLACED' });
     }
-    payout.state = 'PAID';
+    if (this.reportSinceRead) {
+      this.reportSinceRead = false;
+      payout.stuck_step = 'ASK_PROVIDER';
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'REPORT_SINCE_READ' });
+    }
+    payout.state = latest.provider_read?.found === 'FAILED' ? 'FAILED' : 'PAID';
     payout.version += 1;
+    payout.stuck_step = null;
     return ok({ payout, result: 'APPLIED' });
   }
 }

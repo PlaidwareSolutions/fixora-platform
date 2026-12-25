@@ -133,6 +133,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'releasePayout',
   'retryFailedPayout',
   'repeatPayoutRelease',
+  'startPayoutAgain',
   'reconcilePayout',
   // the lost customer record and the lost company account, and a new setup address for a company; the last two
   // answers carry a one-time address and are never cached or logged

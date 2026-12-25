@@ -258,7 +258,7 @@ export function CloseItemForm({
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
   const aboutPayout = isAboutPayout(payment, item);
-  const lost = isLostCustomerRecord(payment, item);
+  const lost = isLostCustomerRecord(item);
   const text = lost ? CUSTOMER_ITEM : itemKind(item.kind, aboutPayout);
   const before = lost ? text.before : beforeClosing(item, aboutPayout);
   return (

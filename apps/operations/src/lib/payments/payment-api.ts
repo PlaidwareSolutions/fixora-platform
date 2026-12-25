@@ -112,7 +112,11 @@ const submit = <T>(
   scope: string,
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
-): Promise<PaymentResult<T>> => submitCommand(deps, scope, body, send, paymentRefusalOf);
+  attempts?: number,
+): Promise<PaymentResult<T>> => submitCommand(deps, scope, body, send, paymentRefusalOf, attempts);
+
+/** One press is one request (section 4d, P-4): a lost answer is said, and only a person asks again. */
+const ONCE = 1;
 
 /** Asks to charge exactly the amount held on the card; the server takes no amount. */
 export function capturePayment(
@@ -232,8 +236,12 @@ export function reconcilePayout(
     reason,
     ...(providerReadId === undefined ? {} : { provider_read_id: providerReadId }),
   };
-  return submit(deps, `${payoutScope(payoutId)}:${action}:${operationId}`, body, (intent) =>
-    deps.api.call('reconcilePayout', { params: { payoutId }, body, ...keyed(intent) }),
+  return submit(
+    deps,
+    `${payoutScope(payoutId)}:${action}:${operationId}`,
+    body,
+    (intent) => deps.api.call('reconcilePayout', { params: { payoutId }, body, ...keyed(intent) }),
+    ONCE,
   );
 }
 
@@ -255,6 +263,7 @@ async function sendKept<T>(
   keep: (key: string) => HeldRequest,
   key: string | undefined,
   send: (intent: Intent) => Promise<ApiResult<T>>,
+  attempts?: number,
 ): Promise<PaymentResult<T>> {
   const { id, scope } = record;
   // a kept request is sent again under its own code, whatever this page still remembers
@@ -266,11 +275,17 @@ async function sendKept<T>(
   const held = keep(intent.idempotencyKey);
   asker.keys.keep(asker.person, id, held);
   let unanswered = key !== undefined;
-  const result = await submit(deps, scope, body, async (sent) => {
-    const answer = await send(sent);
-    if (!answer.ok && mayHaveActed(answer.failure)) unanswered = true;
-    return answer;
-  });
+  const result = await submit(
+    deps,
+    scope,
+    body,
+    async (sent) => {
+      const answer = await send(sent);
+      if (!answer.ok && mayHaveActed(answer.failure)) unanswered = true;
+      return answer;
+    },
+    attempts,
+  );
   // refused before anything started, with no earlier attempt in doubt: nothing is left to ask about
   if (!result.ok && (result.refusal.settled || !unanswered)) asker.keys.remove(id);
   if (result.ok || !unanswered) return result;
@@ -344,14 +359,18 @@ function sendRelease(
     body,
     (code) => ({ ...held, key: code }),
     key,
-    (sent) =>
-      kind === 'release'
-        ? deps.api.call('releasePayout', { params, body, ...keyed(sent) })
-        : deps.api.call('retryFailedPayout', { params, body, ...keyed(sent) }),
+    (sent) => {
+      const call = { params, body, ...keyed(sent) };
+      if (kind === 'start') return deps.api.call('startPayoutAgain', call);
+      return kind === 'release'
+        ? deps.api.call('releasePayout', call)
+        : deps.api.call('retryFailedPayout', call);
+    },
+    kind === 'start' ? ONCE : undefined,
   );
 }
 
-/** A new release or retry. Never called while an earlier request of the payout may be unanswered. */
+/** A new release, retry or start of a stuck payout. Never called while an earlier request of the payout may be unanswered. */
 export const releasePayout = (
   deps: PaymentDeps,
   asker: Asker,

@@ -114,13 +114,44 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 | L-4 | One press is one request. Neither operation takes an `Idempotency-Key`, so nothing is kept (D-15) and nothing is sent again by itself. After a lost answer the page reads again and offers only "Look" | A hidden second send could lose the setup address without anyone knowing. The server recognises the request itself |
 | L-5 | The last answer (its name and the time) is kept in memory with what was typed, until sign-out | The time must survive a new sign-in, and is never stored |
 | L-6 | The setup address is shown once: in the memory of the page, as text to copy and never as a link. It goes when it is put away, when the page is left, or when the session ends | ADR-0019 PC-8; as the invitation link (FIX-OPSW-007) |
-| L-7 | On a payment, an unclear item is about the customer record when nothing was ever asked about that payment. | The read does not say what an item is about (G-OPSW-008-8). A charge or a payout has always been asked for |
+| L-7 | On a payment, an unclear item is about the customer record when nothing was ever asked about that payment. | Replaced by P-7 (section 4d): the read now says what an item is about. Before: "The read does not say what an item is about (G-OPSW-008-8). A charge or a payout has always been asked for" |
 | L-8 | "Close the item" stays, and says that it works only once the request has ended | Only the server knows whether it has |
 | L-9 | After `ANSWERED` and `NOT_TAKEN` staff can confirm the provider's answer; no time is sent. After `NOT_TAKEN`, "send again" comes first. Closing before that is no longer possible is refused, and the page says so | The server's final rules (B-29, B-31, B-32 of the G-COM-002-9 plan). This closes G-OPSW-008-9 |
 
 **Tests.** `lost-records.test.ts`, `setup-address.test.ts`, `payment-api.test.ts`, `refusals.test.ts`, `payments.test.tsx`; `lost-records.spec.ts` in the browser.
 
 **Not covered.** After "confirm" the company has no setup address: staff make a new one on the company's page, to which the list leads (G-COM-002-11 a; `G-COM-002-9-plan.md`, section 7; 2026-12-25). After 23 hours, when nothing is found, only the commerce lead can go on. Two different answers stay with the commerce lead.
+
+## 4d. A payout that got stuck: start it again, or read it at the provider (2026-12-25)
+
+**Tier HIGH. Test money only. Merges after #891** (and so after #884, #885 and #834). Closes G-OPSW-008-7 and G-OPSW-008-8. The rules stay the server's: `StartPayoutAgain` (G-COM-005-9 C and D, #811) and `ReconcilePayout` for a stuck payout (G-COM-005-9 way 1, #823).
+
+**Example.** Stripe refuses a $400 payout because the account number is wrong. Until now the page sent staff to the commerce lead. Now, once the number is fixed, Ana writes what was fixed and starts a new request. In another case Stripe took the payout and then reported $390: Ana asks Stripe what happened, the page shows "paid", and she confirms it.
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| P-1 | `getPayoutAsStaff` gets one new field, `stuck_step`: `START_NEW`, `ASK_PROVIDER` (a read is possible), `CONFIRM_FOUND` (the latest read found it paid or failed and still stands, so it can be confirmed; asking again stays possible) or null. `way_out` is unchanged. No route, permission or migration | The contract gate refuses a new value in a published list, because an older client may not know it. An older page does not read the field and says, as today, that nothing on it moves the payout |
+| P-2 | The read and the command ask the same functions: `newRequestRefusal` for a new request, `stuckBasis` and `readStands` for a read. The view asks without a person; it leaves out the release checks and who may press | The page cannot promise what the server refuses (the lead's condition for `way_out`) |
+| P-3 | "Start a new payout request" is kept in the tab like a release (D-15, A-7). While it may be unanswered only "Ask again" is offered | A new key would be a second payout request |
+| P-4 | The new request, and every question or confirmation about a payout, is sent once for each press. A lost answer is said, and nothing is sent again by itself. A second press is the same request under the same key | The rule of section 4c, L-4, with the key these routes take |
+| P-5 | The confirmation says that this is a new request that the provider does not recognise as a repeat, and that sent money cannot be taken back. It begins with the unmatched-dispute warning | A-5, A-6 |
+| P-6 | Confirming "failed" says beforehand that the same person cannot send the payout again; nobody is stopped by the page | D-9 |
+| P-7 | Each item of `getPaymentAsStaff` says what it is about: `about` is `CUSTOMER_RECORD`, `PAYOUT` or `PAYMENT`. It replaces the guess of L-7. An API without the field offers no lost-record buttons, as for a company | The smallest answer to "is this the customer record?". No identifier, no person, no provider reference |
+
+**Order of deployment:** the API first, then the page. The other way round nothing breaks: the new buttons and the lost-record buttons are absent until the API answers.
+
+**Tests.** Commerce, on PostgreSQL: `payouts.integration.test.ts` compares `stuck_step` with what each command answers, in every existing case of both commands; `customer-record.integration.test.ts` and `staff-reads.integration.test.ts` for `about`. Page: `offer.test.ts`, `release-keys.test.ts`, `payment-api.test.ts`, `payments.test.tsx`, `lost-records.test.ts`, and `stuck-payouts.spec.ts` in the browser.
+
+**Not covered.** The endings that no command moves (G-COM-005-9, section 7 of the way 1 plan) and way 2 (Stripe's written reply) stay with the commerce lead, and the page says so.
+
+## 4e. What remains before this requirement can be DONE (2026-12-25)
+
+Section 4d merges first, after its base (#884, #885 and #891). Then two things remain:
+
+1. **FIX-COM-005 is DONE.** FIX-COM-002 and FIX-COM-004 already are.
+2. **A new setup address for a company** (G-COM-002-11 a): being built as its own change. After "confirm", or a lost answer, a company otherwise has no address and no button makes one.
+
+The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
 
 ## 5. Acceptance criteria to tests
 
