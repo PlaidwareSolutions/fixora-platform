@@ -3169,7 +3169,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3184,6 +3184,7 @@ export type StaffPayoutResponse = {
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
   readonly way_out: "SEND_SAME_AGAIN" | null;
+  readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
 };
 
@@ -3275,6 +3276,7 @@ export type StaffPaymentResponse = {
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
+    readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";
