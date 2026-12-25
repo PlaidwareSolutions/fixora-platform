@@ -39,7 +39,7 @@ export interface CallRow {
 }
 
 /** How a call was settled, and its lease (G-COM-002-14). */
-export type CallStandingRow = Pick<CallRow, 'state' | 'settled_by'> & {
+export type CallStandingRow = Pick<CallRow, 'state' | 'settled_by' | 'attempt'> & {
   readonly lease_expires_at: Date;
   readonly in_lease: boolean;
   readonly [column: string]: unknown;

@@ -703,6 +703,21 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
+    async hasReportedRefund(tx: Transaction, operationId) {
+      const operation = 'hasReportedRefund';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts
+            WHERE subject = 'REFUND' AND outcome <> 'DECLINED'
+              AND (ask_operation_id = $1 OR echoed_operation_id = $1)
+         ) AS found`,
+        [operationId],
+      );
+      return rows[0]?.found === true;
+    },
+
     async loadProviderEventFact(tx: Transaction, providerEventId) {
       const operation = 'loadProviderEventFact';
       assertTransaction(tx, operation);

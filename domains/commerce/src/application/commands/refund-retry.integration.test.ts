@@ -1,0 +1,636 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Money } from '@fixora/money';
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import type { Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  paymentWebhookData,
+  scriptedFailure,
+  succeed,
+  verifiedPaymentWebhook,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  type Job,
+  type World,
+  STAFF,
+  TEST_FEE_BPS,
+  composeFor,
+  followUpOf,
+  newWorld,
+  person,
+  seedJob,
+  seedProfile,
+  usd,
+} from './application.test-support.js';
+
+/**
+ * FIX-COM-005, "A declined refund may be sent again" (OD-COM-003-03; plan F-1 to F-10), on a real
+ * PostgreSQL with the scripted provider. The rule every test serves: the homeowner gets a refund once.
+ * Test amounts and test references only.
+ */
+const ANSWERED = new Date('2026-11-27T09:59:58.000Z');
+const REPORTED = new Date('2026-11-27T09:59:59.000Z');
+const OTHER_STAFF = randomUUID();
+const ROUNDS = 12;
+const FIFTY = usd(5_000n);
+
+const answer = (
+  status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
+  reference: string | null,
+  amount: Money | null,
+) => succeed({ status, providerReference: reference, amount, occurredAt: ANSWERED });
+
+function deferred() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+interface Paid {
+  readonly job: Job;
+  readonly paymentId: string;
+}
+interface Asked extends Paid {
+  readonly refundId: string;
+  readonly ask: FollowUp;
+}
+
+describe('FIX-COM-005: a declined refund may be sent again', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      handle.inTx(work),
+    );
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    app = composeFor(db(), world, fake.providers);
+    world.policies.set('commerce.platform-fee', {
+      version: 1,
+      values: { feeRateBps: TEST_FEE_BPS },
+    });
+    world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
+  });
+
+  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
+    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const paymentOf = (id: string) => app.queries.getPaymentAsStaff(id);
+  const refundsOf = (paymentId: string) =>
+    rows<{ id: string; status: string; amount: string; replaces: string | null }>(
+      `SELECT id, status, amount_minor::text AS amount, replaces_refund_id AS replaces
+         FROM commerce.refunds WHERE payment_id = $1 ORDER BY created_at, id`,
+      [paymentId],
+    );
+  const statusOf = async (paymentId: string, refundId: string) =>
+    (await refundsOf(paymentId)).find((r) => r.id === refundId)?.status;
+  const kindsOf = async (paymentId: string) =>
+    (await paymentOf(paymentId)).reconciliation_items.map((i) => `${i.kind}:${i.status}`).sort();
+
+  /** A captured payment of 125.50. */
+  async function captured(): Promise<Paid> {
+    const job = seedJob(world);
+    const hold = `pi_${randomUUID().slice(0, 12)}`;
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    const { payment } = (
+      await inTx((tx) =>
+        app.commands.createPayment(tx, {
+          actor: person(job.payerUserId),
+          workOrderId: job.workOrderId,
+        }),
+      )
+    ).data;
+    fake.scripts.authorize.script(answer('SUCCEEDED', hold, job.price));
+    const held = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    await app.providerCalls.advance(followUpOf(held));
+    fake.scripts.capture.script(answer('SUCCEEDED', `ch_${randomUUID().slice(0, 12)}`, job.price));
+    const { version } = await paymentOf(payment.id);
+    const charged = await inTx((tx) =>
+      app.commands.capturePayment(tx, {
+        actor: person(STAFF),
+        paymentId: payment.id,
+        expectedVersion: version,
+        reason: 'the work is done',
+      }),
+    );
+    expect(await app.providerCalls.advance(followUpOf(charged))).toMatchObject({ kind: 'APPLIED' });
+    return { job, paymentId: payment.id };
+  }
+
+  async function askRefund(paid: Paid, amount: Money = FIFTY): Promise<Asked> {
+    const { version } = await paymentOf(paid.paymentId);
+    const asked = await inTx((tx) =>
+      app.commands.refundPayment(tx, {
+        actor: person(STAFF),
+        paymentId: paid.paymentId,
+        expectedVersion: version,
+        amount: { amount_minor: Number(amount.amountMinor), currency: 'USD' },
+        reason: 'part of the work was not done',
+      }),
+    );
+    return { ...paid, refundId: String(asked.data.refund_id), ask: followUpOf(asked) };
+  }
+
+  async function decline(asked: Asked): Promise<Asked> {
+    fake.scripts.refund.script(answer('DECLINED', null, null));
+    expect(await app.providerCalls.advance(asked.ask)).toMatchObject({
+      reconciliationKind: 'PROVIDER_DECLINED',
+      resolved: true,
+    });
+    return asked;
+  }
+  const declined = async () => decline(await askRefund(await captured()));
+
+  async function retry(
+    of: Asked,
+    over: { actor?: string; reason?: unknown; version?: number; refundId?: string } = {},
+  ) {
+    const version = over.version ?? (await paymentOf(of.paymentId)).version;
+    return inTx((tx) =>
+      app.commands.retryDeclinedRefund(tx, {
+        actor: person(over.actor ?? STAFF),
+        paymentId: of.paymentId,
+        refundId: over.refundId ?? of.refundId,
+        expectedVersion: version,
+        reason: 'reason' in over ? over.reason : 'the account works again',
+      }),
+    );
+  }
+  async function retried(of: Asked, over: Parameters<typeof retry>[1] = {}): Promise<Asked> {
+    const asked = await retry(of, over);
+    return { ...of, refundId: String(asked.data.refund_id), ask: followUpOf(asked) };
+  }
+
+  /** A refused retry writes nothing and asks nobody. */
+  async function refused(of: Asked, over: Parameters<typeof retry>[1] = {}) {
+    const before = [await paymentOf(of.paymentId), await refundsOf(of.paymentId)];
+    const calls = fake.scripts.refund.callCount;
+    const error = await appRejection(retry(of, over));
+    expect([await paymentOf(of.paymentId), await refundsOf(of.paymentId)]).toEqual(before);
+    expect(fake.scripts.refund.callCount).toBe(calls);
+    return { code: error.code, details: error.details };
+  }
+  const precondition = (name: string) => ({
+    code: 'COMMERCE_PRECONDITION_NOT_MET',
+    details: { precondition: name },
+  });
+
+  async function report(
+    of: Asked,
+    outcome: 'CONFIRMED' | 'DECLINED',
+    input: { readonly operationId?: string; readonly beforeCommit?: () => Promise<void> } = {},
+  ) {
+    const verified = await verifiedPaymentWebhook(
+      `evt_${randomUUID().slice(0, 12)}`,
+      paymentWebhookData({
+        subject: 'REFUND',
+        outcome,
+        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        amount: FIFTY,
+        occurredAt: REPORTED,
+        operationId: input.operationId ?? of.ask.operationId,
+      }),
+    );
+    return inTx(async (tx) => {
+      const recorded = await app.providerWebhooks.record(
+        tx,
+        await readPaymentWebhook(tx, verified, fake.providers.provider),
+      );
+      await input.beforeCommit?.();
+      return recorded;
+    });
+  }
+
+  async function closeItems(paymentId: string, actor = STAFF): Promise<void> {
+    for (const item of (await paymentOf(paymentId)).reconciliation_items) {
+      if (item.status !== 'OPEN') continue;
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(actor),
+          paymentId,
+          reconciliationItemId: item.id,
+          reason: 'looked at it',
+          expectedVersion: item.version,
+        }),
+      );
+    }
+  }
+
+  describe('the new refund', () => {
+    test('replaces the declined one for the same amount under a new operation id, is sent after the commit, and works', async () => {
+      const first = await declined();
+      const before = await paymentOf(first.paymentId);
+      const second = await retried(first);
+      expect(second.ask.operationId).not.toBe(first.ask.operationId);
+      expect(fake.scripts.refund.callCount).toBe(1);
+      expect((await paymentOf(first.paymentId)).state).toBe(before.state);
+      expect(await refundsOf(first.paymentId)).toEqual([
+        { id: first.refundId, status: 'FAILED', amount: '5000', replaces: null },
+        { id: second.refundId, status: 'REQUESTED', amount: '5000', replaces: first.refundId },
+      ]);
+      expect(await kindsOf(first.paymentId)).toEqual(['PROVIDER_DECLINED:RESOLVED']);
+
+      fake.scripts.refund.script(answer('SUCCEEDED', 're_second', FIFTY));
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
+      const [one, two] = fake.sentInputs('refund');
+      expect(two).toEqual({ ...(one as object), operationId: second.ask.operationId });
+      expect(await statusOf(first.paymentId, second.refundId)).toBe('COMPLETED');
+      expect((await paymentOf(first.paymentId)).state).toBe('PARTIALLY_REFUNDED');
+      // a replayed key asks nobody
+      await app.providerCalls.advance(second.ask, { noResend: true });
+      expect(fake.scripts.refund.callCount).toBe(2);
+    });
+
+    test('is audited with its reason, the refund it replaces and the item it closed', async () => {
+      const first = await declined();
+      const [item] = (await paymentOf(first.paymentId)).reconciliation_items;
+      const second = await retried(first);
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (row) => row.resource_id === first.paymentId && row.action === 'payment.refund.retry',
+      );
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({
+        reason: 'the account works again',
+        after_summary: {
+          operation_id: second.ask.operationId,
+          refund_id: second.refundId,
+          retried_operation_id: first.ask.operationId,
+          failed_refund_id: first.refundId,
+          closed_reconciliation_item_id: item?.id,
+          refund_policy_version: 1,
+        },
+      });
+    });
+
+    test('staff see the failed refund with the published status and failed_at; the payer sees only the new one', async () => {
+      const first = await declined();
+      const second = await retried(first);
+      const [failed, asked] = (await paymentOf(first.paymentId)).refunds;
+      expect(failed).toMatchObject({ id: first.refundId, status: 'REQUESTED' });
+      expect(failed?.failed_at).toEqual(expect.any(String));
+      expect(asked).toMatchObject({ id: second.refundId, status: 'REQUESTED' });
+      expect(asked).not.toHaveProperty('failed_at');
+      const payer = await app.queries.getPayment(
+        { kind: 'payer', userId: first.job.payerUserId },
+        first.paymentId,
+      );
+      expect(payer.refunds.map((r) => r.id)).toEqual([second.refundId]);
+    });
+
+    test('declined again: a third is allowed, and it follows both', async () => {
+      const first = await declined();
+      const second = await decline(await retried(first));
+      const third = await retried(second);
+      expect((await refundsOf(first.paymentId)).map((r) => [r.status, r.replaces])).toEqual([
+        ['FAILED', null],
+        ['FAILED', first.refundId],
+        ['REQUESTED', second.refundId],
+      ]);
+      // a report about the FIRST one still stops the third
+      await report(first, 'CONFIRMED');
+      expect(await app.providerCalls.advance(third.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.refund.callCount).toBe(2);
+    });
+
+    test('nothing sends one again on its own', async () => {
+      const first = await declined();
+      const later = { now: new Date(world.now.getTime() + 24 * 3_600_000) };
+      await app.jobs.reconcilePayments(later);
+      expect(fake.scripts.refund.callCount).toBe(1);
+      expect(await refundsOf(first.paymentId)).toHaveLength(1);
+    });
+  });
+
+  describe('what can still be refunded', () => {
+    const REST = usd(7_549n); // 125.50 - 50.00 - 0.01: the most that leaves the chain intact
+
+    test('the declined refund counts until it is replaced; then the new one counts in its place', async () => {
+      const first = await declined();
+      const tooMuch = usd(7_551n);
+      expect((await appRejection(askRefund(first, tooMuch))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await retried(first);
+      expect((await appRejection(askRefund(first, tooMuch))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await expect(askRefund(first, REST)).resolves.toBeDefined();
+    });
+
+    test('a late report that the failed refund was paid opens a conflict item and it counts again', async () => {
+      const first = await declined();
+      const second = await retried(first);
+      const { version } = await paymentOf(first.paymentId);
+      expect(await report(first, 'CONFIRMED')).toMatchObject({ disposition: 'RECONCILIATION' });
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      expect(await kindsOf(first.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_DECLINED:RESOLVED',
+      ]);
+      const after = await paymentOf(first.paymentId);
+      expect(after.version).toBe(version + 1);
+      expect(after.refunds.every((r) => r.failed_at === undefined)).toBe(true);
+      // 50 + 50 count now, so 25.51 more is too much, and 25.49 is not
+      expect((await appRejection(askRefund(first, usd(2_551n)))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await expect(askRefund(first, usd(2_549n))).resolves.toBeDefined();
+      // and the new refund, not sent yet, is not sent any more
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+    });
+
+    test('also when the new refund was paid meanwhile: a person sees that the homeowner may have both', async () => {
+      const first = await declined();
+      const second = await retried(first);
+      fake.scripts.refund.script(answer('SUCCEEDED', 're_paid', FIFTY));
+      await app.providerCalls.advance(second.ask);
+      await report(first, 'CONFIRMED');
+      expect((await refundsOf(first.paymentId)).map((r) => r.status)).toEqual([
+        'REQUESTED',
+        'COMPLETED',
+      ]);
+      expect(await kindsOf(first.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    });
+
+    test('a second report that it was declined changes nothing', async () => {
+      const first = await declined();
+      await retried(first);
+      expect(await report(first, 'DECLINED')).toMatchObject({ disposition: 'KEPT' });
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+      expect(await kindsOf(first.paymentId)).toEqual(['PROVIDER_DECLINED:RESOLVED']);
+    });
+  });
+
+  describe('refused', () => {
+    test('a refund that is still waiting, one with no answer, and one the provider rejected for another reason', async () => {
+      const waiting = await askRefund(await captured());
+      expect(await refused(waiting)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+      await app.providerCalls.advance(waiting.ask);
+      expect(await refused(waiting)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+
+    test('a decline known only from a report', async () => {
+      const asked = await askRefund(await captured());
+      const started = deferred();
+      const gate = deferred();
+      const { gateway, payouts } = fake.providers;
+      const paused = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          refund: async (...args: Parameters<typeof gateway.refund>) => {
+            started.resolve();
+            await gate.promise;
+            return gateway.refund(...args);
+          },
+        }),
+        payouts,
+      });
+      fake.scripts.refund.script(answer('PENDING', null, null));
+      const sending = composeFor(db(), world, paused).providerCalls.advance(asked.ask);
+      await started.promise;
+      await report(asked, 'DECLINED');
+      const whileOut = await refused(asked);
+      gate.resolve();
+      await sending;
+      expect(whileOut).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      await closeItems(asked.paymentId);
+      expect(await refused(asked, { actor: OTHER_STAFF })).toEqual(
+        precondition('DECLINE_NOT_PROVEN'),
+      );
+    });
+
+    test('a refund sent more than once: the last answer says nothing about the first attempt', async () => {
+      const asked = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(asked.ask);
+      const { version } = await paymentOf(asked.paymentId);
+      const read = followUpOf(
+        await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId: asked.paymentId,
+            operationId: asked.ask.operationId,
+            action: 'READ',
+            reason: 'send it again',
+            expectedVersion: version,
+          }),
+        ),
+      );
+      fake.scripts.refund.script(answer('DECLINED', null, null));
+      await app.providerCalls.advance(read, { resolverUserId: STAFF });
+      expect(fake.scripts.refund.callCount).toBe(2);
+      await closeItems(asked.paymentId);
+      expect(await refused(asked)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+
+    test('once a report said it was paid, also after a person closed the alert', async () => {
+      const first = await declined();
+      expect(await report(first, 'CONFIRMED')).toMatchObject({ disposition: 'RECONCILIATION' });
+      expect(await kindsOf(first.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_DECLINED:OPEN',
+      ]);
+      expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      await closeItems(first.paymentId);
+      expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      expect(await refused(first, { actor: OTHER_STAFF })).toEqual(
+        precondition('REFUND_REPORTED_PAID'),
+      );
+    });
+
+    test('while another alert about the payment is open; and for the person who closed a conflict about this refund', async () => {
+      const first = await declined();
+      const itemId = randomUUID();
+      await inTx(async (tx) => {
+        await tx.query(
+          `INSERT INTO commerce.reconciliation_items
+             (id, kind, payment_id, currency, difference_minor, detected_at)
+           VALUES ($1, 'PROVIDER_ANSWER_CONFLICT', $2, 'USD', 0, $3)`,
+          [itemId, first.paymentId, world.now],
+        );
+        await tx.query(
+          `INSERT INTO commerce.reconciliation_item_operations
+             (reconciliation_item_id, operation_id) VALUES ($1, $2)`,
+          [itemId, first.ask.operationId],
+        );
+      });
+      expect(await refused(first)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
+      await closeItems(first.paymentId);
+      expect(await refused(first)).toEqual(precondition('SECOND_PERSON_NEEDED'));
+      await expect(retried(first, { actor: OTHER_STAFF })).resolves.toBeDefined();
+    });
+
+    test('the payer, a member of the company the payment pays, no reason, an old version, no active policy', async () => {
+      const first = await declined();
+      expect((await refused(first, { actor: first.job.payerUserId })).code).toBe(
+        'COMMERCE_ACTOR_NOT_PERMITTED',
+      );
+      const { payee_organization_id: payee } = await paymentOf(first.paymentId);
+      world.memberships.set(OTHER_STAFF, [payee]);
+      expect((await refused(first, { actor: OTHER_STAFF })).code).toBe(
+        'COMMERCE_ACTOR_NOT_PERMITTED',
+      );
+      expect((await refused(first, { reason: ' ' })).code).toBe('COMMERCE_REQUEST_INVALID');
+      expect((await refused(first, { version: 1 })).code).toBe('VERSION_CONFLICT');
+      world.policies.delete('commerce.refund');
+      expect((await refused(first)).code).toBe('COMMERCE_POLICY_NOT_CONFIGURED');
+    });
+
+    test('an unknown refund, a refund of another payment, a completed one and one already replaced', async () => {
+      const first = await declined();
+      expect((await refused(first, { refundId: randomUUID() })).code).toBe(
+        'COMMERCE_REFUND_NOT_FOUND',
+      );
+      const other = await declined();
+      expect((await refused(first, { refundId: other.refundId })).code).toBe(
+        'COMMERCE_REFUND_NOT_FOUND',
+      );
+      const second = await retried(first);
+      expect(await refused(first)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+      fake.scripts.refund.script(answer('SUCCEEDED', 're_done', FIFTY));
+      await app.providerCalls.advance(second.ask);
+      expect(await refused(second)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+    });
+  });
+
+  describe('at the same moment', () => {
+    test('two staff members give one new refund', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const first = await declined();
+        const { version } = await paymentOf(first.paymentId);
+        const results = await Promise.allSettled([
+          retry(first, { version }),
+          retry(first, { version, actor: OTHER_STAFF }),
+        ]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const refunds = await refundsOf(first.paymentId);
+        expect(refunds.map((r) => r.status).sort()).toEqual(['FAILED', 'REQUESTED']);
+      }
+    });
+
+    test('a new refund for the freed amount and the retry never take more than was charged', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const first = await declined();
+        const { version } = await paymentOf(first.paymentId);
+        await Promise.allSettled([retry(first, { version }), askRefund(first, usd(7_551n))]);
+        const counting = (await refundsOf(first.paymentId)).filter((r) => r.status !== 'FAILED');
+        const total = counting.reduce((sum, r) => sum + BigInt(r.amount), 0n);
+        expect(total <= first.job.price.amountMinor).toBe(true);
+      }
+    });
+
+    test('a report that it was paid, committed after the retry was asked: the new refund is not sent', async () => {
+      const first = await declined();
+      const second = await retried(first);
+      const recorded = deferred();
+      const gate = deferred();
+      const reporting = report(first, 'CONFIRMED', {
+        beforeCommit: async () => {
+          recorded.resolve();
+          await gate.promise;
+        },
+      });
+      await recorded.promise;
+      // the claim waits for the payment the report holds
+      const sending = app.providerCalls.advance(second.ask);
+      await new Promise((done) => setTimeout(done, 150));
+      expect(fake.scripts.refund.callCount).toBe(1);
+      gate.resolve();
+      await reporting;
+      expect(await sending).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+    });
+
+    test('a report racing the retry: whichever is first, nothing is lost and at most one refund is out unseen', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const first = await declined();
+        const { version } = await paymentOf(first.paymentId);
+        const calls = fake.scripts.refund.callCount;
+        const [asked] = await Promise.allSettled([
+          retry(first, { version }),
+          report(first, 'CONFIRMED'),
+        ]);
+        if (asked.status === 'fulfilled') await app.providerCalls.advance(followUpOf(asked.value));
+        expect(fake.scripts.refund.callCount).toBe(calls);
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+        expect(await kindsOf(first.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+      }
+    });
+  });
+
+  describe('the database refuses, whatever the code decided', () => {
+    const constraintOf = async (work: Promise<unknown>): Promise<unknown> => {
+      const error: unknown = await work.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      for (let e = error; e instanceof Error; e = e.cause) {
+        if ('constraint' in e && e.constraint !== undefined) return e.constraint;
+      }
+      return error;
+    };
+
+    test('a failed refund replaced twice, completed in one step, or replaced within another payment', async () => {
+      const first = await declined();
+      await retried(first);
+      const insert = (paymentId: string, replaces: string) =>
+        rows(
+          `INSERT INTO commerce.refunds (payment_id, currency, amount_minor, requested_at, replaces_refund_id)
+           VALUES ($1, 'USD', 1, now(), $2)`,
+          [paymentId, replaces],
+        );
+      expect(await constraintOf(insert(first.paymentId, first.refundId))).toBe(
+        'refunds_replaces_key',
+      );
+      const other = await declined();
+      expect(await constraintOf(insert(first.paymentId, other.refundId))).toBe(
+        'refunds_replaces_fkey',
+      );
+      const set = (sql: string) =>
+        rows(`UPDATE commerce.refunds SET ${sql} WHERE id = $1`, [first.refundId]);
+      expect(
+        await constraintOf(set("status = 'COMPLETED', completed_at = now(), failed_at = NULL")),
+      ).toBe('refunds_failed_fixed');
+      expect(await constraintOf(set("status = 'REQUESTED'"))).toBe('refunds_failure_check');
+      expect(await constraintOf(set('replaces_refund_id = gen_random_uuid()'))).toBe(
+        'refunds_identity_fixed',
+      );
+    });
+  });
+});

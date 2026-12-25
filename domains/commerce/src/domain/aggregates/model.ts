@@ -202,6 +202,10 @@ export interface Refund {
   readonly providerReference: string | null;
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
+  /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
+  readonly failedAt: Date | null;
+  /** The failed refund this one was asked in place of. */
+  readonly replacesRefundId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -211,6 +215,12 @@ export interface NewRefund {
   readonly amount: Money;
   readonly providerReference?: string | null;
   readonly requestedAt: Date;
+  readonly replacesRefundId?: string | null;
+}
+
+export interface RefundFailure {
+  readonly refundId: string;
+  readonly failedAt: Date;
 }
 
 export interface RefundCompletion {
@@ -332,6 +342,20 @@ export interface PaymentRepository {
     paymentId: string,
     expectedVersion: number,
     input: RefundCompletion,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
+  failRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundFailure,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a failed refund that something says was paid is `REQUESTED` again. */
+  reopenRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: { readonly refundId: string },
   ): Promise<UnderVersion<'refund', Refund>>;
   listRefunds(tx: Transaction, paymentId: string): Promise<readonly Refund[]>;
 
@@ -733,6 +757,12 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * FIX-COM-005 (a declined refund may be sent again): whether the provider ever reported the refund
+   * asked under this operation id as anything but declined; applied or not, joined or not, and
+   * whatever became of its item.
+   */
+  hasReportedRefund(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,

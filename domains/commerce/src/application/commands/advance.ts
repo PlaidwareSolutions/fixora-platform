@@ -32,6 +32,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import { replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -996,6 +997,17 @@ export function intentStillOpen(
   };
 }
 
+/**
+ * A refund sent in place of a failed one that must not be sent (FIX-COM-005, plan F-8): since the
+ * staff member asked, something said that an earlier one was paid.
+ */
+export class RefundRetryBlocked extends Error {
+  constructor() {
+    super('advance: the declined refund may no longer be sent again');
+    this.name = 'RefundRetryBlocked';
+  }
+}
+
 const WITHHELD = Object.freeze({ kind: 'IN_PROGRESS' as const });
 
 /** A send withheld by the claim's check answers `WITHHELD`; anything else still throws. */
@@ -1097,9 +1109,34 @@ async function advanceInContext(
   } else if (prepared.kind === 'CALL' && providers !== undefined) {
     const withheld = await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
     if (withheld !== undefined) return withheld;
-    outcome = await callPaymentProvider(database, providers, prepared.request, context, {
-      beforeSend: intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId)),
-    }).catch(answerWithheld);
+    const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
+    const sent = await callPaymentProvider(database, providers, prepared.request, context, {
+      beforeSend: async (tx) => {
+        await stillOpen(tx);
+        if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked();
+        }
+      },
+    }).catch((error: unknown) =>
+      error instanceof RefundRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
+    );
+    if (sent === 'RETRY_BLOCKED') {
+      // nothing was sent: the request is closed and handed to a person. One the provider did not take
+      // keeps its own item (PROVIDER_NOT_APPLIED), which says so too
+      return database.transaction(async (tx) => {
+        const intent = await runtime.intents.lockIntent(tx, operationId);
+        if (intent === undefined) throw new Error('advance: the intent vanished');
+        if (intent.resolution !== null) {
+          return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+        }
+        if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+        return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
+          resolve: true,
+          actor: run.actor,
+        });
+      });
+    }
+    outcome = sent;
     if (isWithheld(outcome)) {
       // FIX-COM-002 P3-7: closed by another advance before this claim; nothing was sent
       return database.transaction(async (tx) => resolutionOf(runtime, tx, operationId));

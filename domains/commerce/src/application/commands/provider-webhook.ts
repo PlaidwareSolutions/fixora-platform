@@ -27,6 +27,7 @@ import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
+import { countFailedRefundAgain } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -253,7 +254,9 @@ export async function onAppliedIntent(
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
- * (PC-9: nothing is applied; a person compares).
+ * (PC-9: nothing is applied; a person compares). A refund reported as anything but declined after the
+ * provider declined it does so at once, and one marked failed counts again (FIX-COM-005): staff may
+ * have sent it again, or be about to.
  */
 export async function onIntentWithPerson(
   runtime: CommerceRuntime,
@@ -267,7 +270,12 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-  if (linked?.status === 'OPEN') return settled('KEPT', linked.id);
+  const refundAfterDecline =
+    intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
+  if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
+  if (linked?.status === 'OPEN' && !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')) {
+    return settled('KEPT', linked.id);
+  }
   // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
   // kept with the resolved item rather than opened as a conflict
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {

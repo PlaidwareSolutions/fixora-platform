@@ -44,6 +44,7 @@ import {
   requestAuthorization,
   requestCapture,
   resolveDispute,
+  retryDeclinedRefund,
 } from './payment-operations.js';
 import {
   confirmPayoutPaid,
@@ -410,6 +411,7 @@ const PLANNED_CHILD_STATES = {
   confirmAuthorizationAdjustment: ['AUTHORIZED'],
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   resolveDispute: ['DISPUTED'],
+  retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
 describe('operations that move no state run only in their states', () => {
@@ -442,6 +444,20 @@ describe('operations that move no state run only in their states', () => {
         disputes: [dispute()],
         disputeId: dispute().id,
         fact: confirmed({ subject: 'DISPUTE' }),
+      }),
+    retryDeclinedRefund: (p) =>
+      retryDeclinedRefund(p, {
+        actor: STAFF,
+        captures: [capture()],
+        refunds: [refund(usd(1_000n))],
+        refundId: refund(usd(1_000n)).id,
+        standing: {
+          declineProven: true,
+          paidReported: false,
+          otherItemOpen: false,
+          conflictClosedByActor: false,
+        },
+        requestedAt: NOW,
       }),
   };
 

@@ -812,6 +812,11 @@ export interface PaymentCallStanding {
   readonly answerExpected: boolean;
   /** When the lease of the latest attempt ends (database clock). */
   readonly leaseEndsAt: Date;
+  /**
+   * How often the call was claimed: 1 after the first claim. More than 1 means that an attempt failed
+   * as unavailable, so the last answer says nothing about that attempt.
+   */
+  readonly attempts: number;
 }
 
 /**
@@ -841,6 +846,7 @@ export async function readPaymentCallStanding(
     // an unknown outcome is what the caller recorded when it gave up: no answer follows it
     answerExpected: ownAnswer === null && state !== 'UNKNOWN' && row.in_lease,
     leaseEndsAt: row.lease_expires_at,
+    attempts: row.attempt,
   });
 }
 

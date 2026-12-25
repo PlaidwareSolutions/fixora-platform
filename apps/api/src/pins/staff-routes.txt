@@ -182,6 +182,7 @@ retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
