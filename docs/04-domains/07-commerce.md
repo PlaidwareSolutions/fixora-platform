@@ -735,6 +735,25 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
 
+# Amendment 2026-12-24: a declined refund may be sent again (OD-COM-003-03; sections 5, 7, 8, 9, 15 and 17)
+
+**Status: in force for test money only. Lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined refund may be sent again". The text above is unchanged; this amendment adds to it.
+
+- **The aim.** The homeowner gets a refund once. When something says that a refund counted as failed was paid, it counts again and a person is told.
+- **Refund status `FAILED`.** The provider declined the refund and another refund replaced it. It no longer counts against what can still be refunded. A declined refund that nobody sent again stays `REQUESTED` and counts. `FAILED` has no event of its own.
+- **Section 7, Command contract.** `RetryDeclinedRefund` (Mutation): a staff member with two factors within 15 minutes and a reason, never the payer and never a member of the company the payment pays, sends a declined refund again. Route `POST /api/v1/manage/payments/{paymentId}/refunds/{refundId}/retry`, permission `payment.refund`. In one transaction the declined refund becomes `FAILED` and a new refund for the same amount, with a new operation id, names it. **No job, consumer or sweep sends one again.** Everything `RefundPayment` checks is checked again. It is refused unless all of these hold; a, b and d are asked of this refund and of every refund it replaced:
+  - a. Nothing ever reported it as anything but declined (`REFUND_REPORTED_PAID`). Closing the alert does not change this. A report that came before the provider answered may name only the provider's reference. It counts too: once the sweep joined it to the refund, and before that when the refund's own answer names the same reference.
+  - b. The provider's own answer was a decline, and the refund was sent exactly once (`DECLINE_NOT_PROVEN`). A report, a status read, a missing answer and a rejection for another reason are not that. When an earlier attempt failed as unavailable, the last answer says nothing about it.
+  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
+  - d. The person did not close an alert about conflicting answers to it (`SECOND_PERSON_NEEDED`).
+- **Just before the call is sent, a and b are checked again.** If one no longer holds, nothing is sent and the new refund's request is closed with an open item.
+- **Section 8.** Staff see the failed refund. Its published status stays `REQUESTED`, because a client built earlier reads a third value as a broken answer, and `failed_at` is set. A payer's payment shows only the refund that replaced it.
+- **Section 9.** The new refund publishes `REFUND_REQUESTED`.
+- **Section 15.** `payment.refund.retry`: the reason, both refund ids, both operation ids, the item closed and the policy version.
+- **Section 17: a late report.** When a refund the provider declined is then reported as paid, or as unclear, a person gets an item of its own, also while the declined one is open. If the refund was `FAILED` it becomes `REQUESTED` and counts again, in the same transaction. Nothing else is applied.
+- **Payouts are unchanged.** Any refund, a failed one too, still blocks the payout.
+- **Not decided.** No command settles a refund that counts again, or a new one that was not sent (G-COM-005-13).
+
 # Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
 
 Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
@@ -806,3 +825,13 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **A report that contradicts a saved answer** of a request still open opens the item and settles the answer with it, so there is one item for one cause.
 - **`AuthorizePayment`, `AdjustAuthorization` and `RefundPayment`** are refused with `EARLIER_ANSWER_IN_CONFLICT` also when the contradiction about the earlier request is saved and the item is not open yet. A person's check of that request counts from the moment its call answered.
 - **`RetryFailedPayout`** is refused (`EARLIER_ANSWER_IN_CONFLICT`) also when the contradicting answer is saved and the item is not open yet. Staff then see no item until the sweep has run. An answer that agrees delays nothing.
+
+# Amendment 2026-12-25: a rejected charge may be tried again, and a stuck request stays in sight (FIX-COM-005 box 4, G-COM-005-12 c; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.** Record: `docs/implementation/FIX-COM-005-plan.md`, section "Box 4". No state, arrow, event or permission changes. It replaces "a rejection for another reason" in condition a of the amendment on a declined charge.
+
+- **`RetryDeclinedCapture`** also accepts an earlier attempt that the provider itself rejected for another reason than the card, when that request was sent exactly once. It took no money. A request the provider was too busy to take, one that was sent more than once, an unclear answer and a report are still not enough (`DECLINE_NOT_PROVEN`). Conditions b to e stay as they are. The person who tries again closes the item about the rejection.
+- **A charge reported for a rejected attempt** opens its own item, as for a declined one, and stops every further try.
+- **`ResolveReconciliationItem`** refuses the last open item about a request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `REQUEST_STUCK`) while its payment has not moved, for: a hold or charge that the provider made for another amount than asked; a charge the provider rejected; a charge that was sent more than once and whose last answer is a decline or a rejection. When a charge of any attempt was reported and is not recorded, the last open item about all attempts to charge the payment is refused too. So the item stays among the open items. **Refunds are not held back:** while an item about a refund is open, nothing more of that payment can be refunded (G-COM-002-14), so its item must stay closable.
+- **A doubt is still closed first.** An item about a rejected charge that was opened for an unclear answer can be closed. Another staff member then tries the charge again (OD-COM-002-05).
+- **Not solved, only kept in sight.** A hold of another amount: the homeowner cannot pay again until the next step is built, in which Fixora reads at the provider that the wrong hold is gone and a staff member confirms it. A charge or refund of another amount, and a charge sent more than once, have no ending of their own (G-COM-005-12, G-COM-005-16). A refund of another amount stays `REQUESTED` and counts in full; once staff have looked at it and closed its item, the rest can be refunded.
