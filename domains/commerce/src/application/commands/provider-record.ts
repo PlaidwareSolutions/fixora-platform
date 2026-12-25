@@ -223,6 +223,21 @@ export async function isShownDoneOnly(
 }
 
 /**
+ * Whether the requests to charge the payment that were sent asked for different platform fees. The hold
+ * shows that it was charged, not by which of them, so the split between Fixora and the contractor would
+ * be a guess. One that was never sent carried no fee to the provider.
+ */
+export async function sentFeesDiffer(
+  runtime: Pick<CommerceRuntime, 'intents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!isCaptureAttempt(intent)) return false;
+  const { sent } = await chargesOf(runtime, tx, intent.paymentId);
+  return new Set(sent.map((charge) => charge.intent.feePolicy?.rate.bps ?? null)).size > 1;
+}
+
+/**
  * Whether later news about a recorded step says exactly what the read did that a person confirmed. Once
  * the step is recorded nobody can ask again, so the latest read is that one.
  */

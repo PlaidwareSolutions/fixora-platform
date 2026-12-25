@@ -357,16 +357,18 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     await expect(confirm(of, third.id)).resolves.toBeDefined();
   });
 
-  test('never the payer, never a member of the company', async () => {
+  test('never the payer, never a member of the company: neither may ask or confirm', async () => {
     const of = await wronglyHeld();
     const read = await look(of, shows(of, 'DECLINED'));
-    expect(await refused(of, () => confirm(of, read.id, { actor: of.job.payerUserId }))).toBe(
-      'COMMERCE_ACTOR_NOT_PERMITTED',
-    );
     world.memberships.set(OTHER_STAFF, [of.job.payeeOrganizationId]);
-    expect(await refused(of, () => confirm(of, read.id, { actor: OTHER_STAFF }))).toBe(
-      'COMMERCE_ACTOR_NOT_PERMITTED',
-    );
+    for (const actor of [of.job.payerUserId, OTHER_STAFF]) {
+      expect(await refused(of, () => reconcile(of, 'READ', { actor }))).toBe(
+        'COMMERCE_ACTOR_NOT_PERMITTED',
+      );
+      expect(await refused(of, () => confirm(of, read.id, { actor }))).toBe(
+        'COMMERCE_ACTOR_NOT_PERMITTED',
+      );
+    }
   });
 
   test.each([

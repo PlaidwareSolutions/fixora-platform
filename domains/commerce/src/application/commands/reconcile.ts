@@ -34,6 +34,7 @@ import {
   itemsAboutRequest,
   providerReadStanding,
   reportDisagreesWithRead,
+  sentFeesDiffer,
   wrongHoldReference,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
@@ -239,6 +240,8 @@ async function confirmRead(
   ) {
     throw notApplicable('REPORT_DISAGREES');
   }
+  // nobody can say which fee the provider took, so nobody records the split: a person keeps the item
+  if (await sentFeesDiffer(runtime, tx, intent)) throw notApplicable('FEES_DIFFER');
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
   const open = [itemId, ...others];
   const applied = await applyFact(runtime, tx, intent, fact, {
@@ -344,6 +347,11 @@ export async function reconcilePaymentCommand(
     );
 
     if (action === 'READ') {
+      // as for the confirmation: a READ may send the request again, and what it shows holds back refunds
+      if (actor.userId === payment.payerUserId) throw notParticipant();
+      if ((await organizationsOf(runtime, actor.userId)).includes(payment.payeeOrganizationId)) {
+        throw notParticipant();
+      }
       await auditPayment(runtime, tx, {
         actor,
         action: 'payment.reconcile.read',

@@ -132,6 +132,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
     5. An open request is closed as applied by the confirmation. A closed one keeps its resolution.
     6. While the hold shows as charged and the charge is not recorded, the card is not asked again.
     7. A hold shown as cancelled is kept as "not charged" and records nothing. What follows then is not decided (register G-COM-005-14).
+    8. (Added 2026-12-25, the recommended option taken under the part-owner's standing instruction.) When the requests that were sent asked for different platform fees, the confirmation is refused. The read shows that the hold was charged, not which request did it, so the fee that was taken is not known (register G-COM-005-21).
 
     **Fourth amendment 2026-12-25 (G-COM-005-15; recorded under the engineering lead's delegated authority; the recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask whether a hold of another amount than asked is gone.** The case: Fixora asked for a hold of one amount and the provider made another. Fixora never uses such a hold, so the payment waited for good and the homeowner could not enter a card. The conditions of the second amendment hold, with these differences:
 
