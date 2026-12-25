@@ -677,3 +677,14 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **`ResolveReconciliationItem`** refuses the item of an open customer-record request.
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
+
+# Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
+
+- **Refused at the request.** `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `RefundPayment` are refused (`COMMERCE_PRECONDITION_NOT_MET`) while an earlier request of the same kind is in the way. A hold is looked for on every payment of the work order, a raise and a refund on their own payment. `details.precondition` is `EARLIER_ANSWER_IN_CONFLICT` while an open `PROVIDER_ANSWER_CONFLICT` item names the earlier request, and `EARLIER_REQUEST_UNDECIDED` otherwise.
+- **When the earlier request is out of the way.** It was never sent; it succeeded and that is applied; the call itself answered, at its only attempt, that it took nothing; or a person closed an item about it after the call could no longer answer, and no item about it is open. A decline that only a report states is not enough: the call may still answer that it succeeded.
+- **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
+- **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
+- **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for a request that was reported declined and never answered for itself, unless an item about it is open already.
+- **Not covered.** A capture and a payout have rules of their own.

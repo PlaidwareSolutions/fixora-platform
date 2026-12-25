@@ -1,8 +1,14 @@
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
-import { type AdvanceOutcome, advancePaymentIntent, openReconciliation } from './advance.js';
+import {
+  type AdvanceOutcome,
+  advancePaymentIntent,
+  openReconciliation,
+  openUnlinkedItem,
+} from './advance.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
+import { requestInTheWay } from './earlier-requests.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 
 /**
@@ -29,6 +35,11 @@ export const RECONCILE_PAYMENTS_SETTINGS = Object.freeze({
   marginMs: 10 * 60 * 1000,
   /** Intents per run. */
   batch: 100,
+  /**
+   * G-COM-002-14: how far back a run looks for requests a report declined whose call never answered.
+   * Each is met on the first run past the margin, so this only has to outlast a stopped worker.
+   */
+  unansweredWindowMs: 7 * 24 * 60 * 60 * 1000,
 });
 
 export type SweepOutcomeKey =
@@ -122,6 +133,16 @@ async function sweep(runtime: CommerceRuntime, run: SweepRun): Promise<SweepSumm
       }
     }
   }
+  if (!interrupted) {
+    try {
+      const told = await handOverUnanswered(runtime, now, margin, run);
+      if (told.items > 0) outcomes.item_unanswered_request = told.items;
+      interrupted = told.interrupted;
+    } catch (error) {
+      count('failed');
+      codes.add(isAppError(error) ? error.code : 'INTERNAL');
+    }
+  }
   if (codes.size > 0) {
     try {
       // review NOTE (D-15): counts and stable codes only, never an id
@@ -135,6 +156,45 @@ async function sweep(runtime: CommerceRuntime, run: SweepRun): Promise<SweepSumm
     }
   }
   return Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+}
+
+/**
+ * G-COM-002-14: a hold, raise or refund a report declined, whose call never answered for itself, holds
+ * back every later request of its kind. One item tells a person, unless one about it is open already.
+ * Nothing is sent or moved; closing the item is what lets a new request through.
+ */
+async function handOverUnanswered(
+  runtime: CommerceRuntime,
+  now: Date,
+  margin: number,
+  run: SweepRun,
+): Promise<{ readonly items: number; readonly interrupted: boolean }> {
+  const database = requireDatabase(runtime);
+  const reported = await database.transaction((tx) =>
+    runtime.intents.listReportedDeclines(tx, {
+      from: new Date(now.getTime() - RECONCILE_PAYMENTS_SETTINGS.unansweredWindowMs),
+      before: new Date(now.getTime() - margin),
+      limit: 1000,
+    }),
+  );
+  let items = 0;
+  for (const { operationId } of reported) {
+    if (run.shouldStop?.() === true) return { items, interrupted: true };
+    const opened = await database.transaction(async (tx) => {
+      const intent = await runtime.intents.lockIntent(tx, operationId);
+      if (intent === undefined) return false;
+      if ((await requestInTheWay(runtime, tx, intent)) !== 'EARLIER_REQUEST_UNDECIDED')
+        return false;
+      const about = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+      if (about.some((item) => item.status === 'OPEN')) return false;
+      await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
+        actor: RECONCILE_PAYMENTS_ACTOR,
+      });
+      return true;
+    });
+    if (opened) items += 1;
+  }
+  return { items, interrupted: false };
 }
 
 /** A `SWEEP_ADVANCE_FAILED` item for an intent the sweep could not advance (review MAJOR-2). */

@@ -576,6 +576,11 @@ export interface ReconciliationRepository {
   ): Promise<void>;
   /** FIX-COM-002 Part 2 (review MINOR-1): the operation an unlinked item was recorded for, if any. */
   operationOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
+  /** G-COM-002-14: every item about the operation, linked to its request or recorded for it. */
+  listItemsOfOperation(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<readonly ReconciliationItem[]>;
   /** The oldest OPEN item of that kind recorded for the operation, if any. */
   findOpenItemOfOperation(
     tx: Transaction,
@@ -741,9 +746,17 @@ export interface ProviderEventRepository {
   recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<ProviderEventFact>;
   /**
    * FIX-COM-004 Part 2 re-review MINOR-2: whether a confirmed webhook fact was applied to the step
-   * Fixora asked under this operation id.
+   * Fixora asked under this operation id, when it was received or later by the provider sweep.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
+   * when it named none), whatever was done with the report.
+   */
+  reportedDeclineReferences(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<readonly (string | null)[]>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -1080,6 +1093,14 @@ export interface IntentRepository {
   listSweepCandidates(
     tx: Transaction,
     input: { readonly askedBefore: Date; readonly limit: number },
+  ): Promise<readonly ProviderCallIntent[]>;
+  /**
+   * G-COM-002-14: holds, raises and refunds resolved within these bounds about which a decline was
+   * reported and no item is open, oldest first; at most `limit` (1 to 1000).
+   */
+  listReportedDeclines(
+    tx: Transaction,
+    input: { readonly from: Date; readonly before: Date; readonly limit: number },
   ): Promise<readonly ProviderCallIntent[]>;
   /**
    * FIX-COM-004 Part 3 (P3-D6): unresolved intents that already hold an item, asked before

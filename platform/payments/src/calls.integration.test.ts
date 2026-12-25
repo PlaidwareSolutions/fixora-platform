@@ -1183,7 +1183,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       const { call } = await inFlightCapture(fake, 1_510n);
       const waiting = await standing(call.input.operationId);
       expect(waiting).toMatchObject({ ownAnswer: null, answerExpected: true });
-      expect(waiting?.leaseEndsAt.getTime()).toBeGreaterThan(Date.now());
+      expect(waiting?.answerPossibleUntil.getTime()).toBeGreaterThan(Date.now());
       await lapse(call.input.operationId);
       expect(await standing(call.input.operationId)).toMatchObject({
         ownAnswer: null,
@@ -1229,8 +1229,50 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
           await resolvePaymentCall(db(), fake.providers, operationId, CONTEXT);
         }
         expect(await row(operationId)).toMatchObject({ state: 'DECLINED', settled_by: how });
-        expect((await standing(operationId))?.ownAnswer).toBeNull();
+        // it ended unknown before: nobody waits for the rest of the lease, and a check made from now on
+        // counts
+        const said = await standing(operationId);
+        expect(said).toMatchObject({ ownAnswer: null, answerExpected: false });
+        expect(said?.answerPossibleUntil.getTime()).toBeLessThan(Date.now() + 60_000);
       }
+    });
+
+    test('a call past its lease that a report settled: its answer was possible to the end of the lease only', async () => {
+      const fake = createScriptedPaymentProvider();
+      const { call } = await inFlightCapture(fake, 1_536n);
+      const { operationId } = call.input;
+      await lapse(operationId);
+      const lapsed = await standing(operationId);
+      await early(`evt_own_lapsed_${operationId}`, operationId, 'DECLINED', 1n);
+      expect(await row(operationId)).toMatchObject({ state: 'DECLINED' });
+      expect(await standing(operationId)).toEqual(lapsed);
+    });
+
+    test('the answer of an earlier attempt never speaks for the latest one', async () => {
+      const event = `evt_own_attempt_${randomUUID().slice(0, 8)}`;
+      const fake = createScriptedPaymentProvider();
+      const { call, claim } = await inFlightCapture(fake, 1_537n);
+      const { operationId } = call.input;
+      // the first attempt's answer is held back while its row says it was not taken
+      fake.scripts.capture.script(money('DECLINED', `ch_${event}`, null));
+      const stray = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+      await adm().rows(
+        "UPDATE platform.payment_provider_calls SET state = 'NOT_APPLIED', failure_code = 'PROVIDER_UNAVAILABLE' WHERE operation_id = $1",
+        [operationId],
+      );
+      const second = await claimInTx(fake, call);
+      if (second.kind !== 'DISPATCH') throw new Error('expected DISPATCH');
+      await early(event, operationId, 'DECLINED', 1_537n);
+      const before = await settledRow(operationId);
+      expect(before).toMatchObject({ attempt: 2, settled_by: 'EARLY_EVENT' });
+      await db().transaction((tx) => completeWithConflict(tx, stray));
+      expect(await settledRow(operationId)).toEqual(before);
+      expect(await standing(operationId)).toMatchObject({ ownAnswer: null, answerExpected: true });
+      // the second attempt's own answer does
+      fake.scripts.capture.script(money('DECLINED', `ch_${event}`, null));
+      const own = await dispatchPaymentCall(fake.providers, second.claim, CONTEXT);
+      await db().transaction((tx) => completeWithConflict(tx, own));
+      expect(await standing(operationId)).toMatchObject({ ownAnswer: 'DECLINED', attempts: 2 });
     });
 
     test('a read settled a lost call, then its late answer agrees: it stays settled by the read, which needs a person', async () => {
@@ -1238,6 +1280,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       const { call, claim } = await inFlightCapture(fake, 1_535n);
       const { operationId } = call.input;
       await lapse(operationId);
+      const lapsed = await standing(operationId);
       fake.scripts.getPaymentStatus.script(
         succeed({
           found: true,
@@ -1251,6 +1294,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       await resolvePaymentCall(db(), fake.providers, operationId, CONTEXT);
       const before = await settledRow(operationId);
       expect(before).toMatchObject({ settled_by: 'READ' });
+      // its answer was possible to the end of its lease, not until somebody asked
+      expect(await standing(operationId)).toEqual(lapsed);
       fake.scripts.capture.script(money('DECLINED', 'ch_own_late', null));
       const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
       const done = await db().transaction((tx) => completeWithConflict(tx, dispatched));

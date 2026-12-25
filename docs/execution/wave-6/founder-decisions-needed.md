@@ -527,10 +527,26 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 **Remedy (owed before any live provider key is composed):**
 
 1. The payments package says whether a call answered for itself (`readPaymentCallStanding`). **Built** in the pull request that adds this entry.
-2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Not built.**
+2. Commerce sends no new hold, raise or refund while an earlier one of the same kind is undecided, was only reported declined, or has an open conflict. It checks at the request and again just before the send. A late answer that contradicts a declined report always opens an item, and a call that never answers reaches a person. **Built** (FIX-COM-002 plan, Part 17), with the limits below.
 3. The same check for a payout retry. **Not built.**
 
+**Limits of item 2:**
+
+- News that arrives between the last check and the send itself is not seen. That window cannot be closed on Fixora's side.
+- A refund Stripe answers with "pending" holds back the next refund of that payment until Stripe reports the first one, or a person closes an item about it.
+- A refund whose own answer was a decline and that is later reported as made opens no conflict item while its decline item is open, so a second refund is not held back by it. The change for a declined refund (OD-COM-003-03) adds that item. **Both must be on `main` before this entry can close.**
+- One person may close the item and then ask for the refund again (OD-COM-002-05, decided, not built). For a hold or a raise the homeowner asks, not the person who closed it.
+- The sweep looks back seven days for a call that never answered. If the worker stood still for longer, no item is opened by itself; the next request is still refused.
+
 **What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
+
+### G-COM-002-15 Staff can see "declined, nothing to confirm" while the call is still out (lead item; raised by the review of pull request #785)
+
+Not a founder decision. Example: staff refund $50. Before Stripe answers, a report says the refund was declined. The payment page then says `DECLINED` with `needs_confirmation: false`, although Stripe may still answer that the refund was made.
+
+- **Why.** `providerAnswerOf` (Commerce's staff reads, FIX-OPSW-008) uses `readPaymentCall`, which reads a call an early report settled as if the call had answered for itself.
+- **Now.** Display only: the server refuses a second hold, raise or refund in that situation (G-COM-002-14). Test money only.
+- **Remedy (before real money).** Decide it from `readPaymentCallStanding`: while `ownAnswer` is null and `answerExpected` is true, the answer is still in progress; after that it says the outcome is only reported. **Not built.** It has an owner.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
