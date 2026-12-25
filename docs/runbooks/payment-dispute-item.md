@@ -22,7 +22,16 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## A refund that waits for the dispute
 
-While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent, and you get a `PROVIDER_CALL_NOT_SENT` item. Look at the provider first. If the dispute is real, do not refund: the bank may give the same money back. If there is no dispute, close the item about it, close the `PROVIDER_CALL_NOT_SENT` item, and ask for the refund again.
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first. If the dispute is real, do not refund: the bank may give the same money back.
+
+If there is no dispute, close the item about it. What comes next depends on the other open item, the one about the refund:
+
+| The refund's item | What it means | What you do |
+| --- | --- | --- |
+| It can be closed (`PROVIDER_CALL_NOT_SENT`) | The refund was never sent, and never will be | Close it and ask for the refund again |
+| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one |
+
+Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
 
 ## A dispute that waits more than 30 days
 
