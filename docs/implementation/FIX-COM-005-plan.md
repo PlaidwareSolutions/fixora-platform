@@ -577,3 +577,5 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | W-5 | In which states | Also `REFUNDED` and `DISPUTED`, where the refund can be left over |
 
 **Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (7): the result and its audit; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
+
+**Broken by hand (12), each restored.** Caught: a sent refund, a reported one, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.
