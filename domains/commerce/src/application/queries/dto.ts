@@ -12,6 +12,7 @@ import type {
   ReconciliationItemSubject,
   Refund,
 } from '../../domain/aggregates/model.js';
+import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import type { HoldRaise } from '../commands/hold-raise.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
@@ -69,6 +70,21 @@ export interface PaymentDto {
   readonly capture: CaptureDto | null;
   readonly refunds: readonly RefundDto[];
   readonly requests: readonly PendingRequestDto[];
+  readonly hold_release: HoldReleaseDto | null;
+}
+
+/** G-COM-004-1 step 3: the hold of an ended job is being freed, or was freed. */
+export type HoldReleaseDto = 'PENDING' | 'RELEASED';
+
+/** The one request to free the hold, as staff see it. No person asked for it. */
+export interface HoldReleaseRequestDto {
+  readonly operation_id: string;
+  readonly amount: MoneyWire;
+  readonly asked_at: string;
+  readonly resolution: string | null;
+  readonly resolved_at: string | null;
+  readonly reconciliation_item_id: string | null;
+  readonly provider_answer: ProviderAnswerDto;
 }
 
 export interface FeeSplitDto {
@@ -128,6 +144,7 @@ export interface PaymentPayoutDto {
 }
 
 export interface StaffPaymentDto extends PaymentDto {
+  readonly hold_release_request: HoldReleaseRequestDto | null;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: readonly FeeSplitDto[];
@@ -148,6 +165,7 @@ export interface PaymentStatusDto {
     readonly state_changed_at: string;
     /** Whether the hold can be raised to the newly approved price, or null: nothing to offer. */
     readonly hold_raise: HoldRaise | null;
+    readonly hold_release: HoldReleaseDto | null;
   } | null;
 }
 
@@ -190,30 +208,54 @@ export const toRefundDto = (refund: Refund): RefundDto =>
     ...(refund.failedAt === null ? {} : { failed_at: iso(refund.failedAt) }),
   });
 
+const holdsOf = (facts: PaymentFacts): readonly AuthorizationDto[] =>
+  Object.freeze(
+    [...facts.authorizations]
+      .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+      .map((a) =>
+        Object.freeze({
+          id: a.id,
+          sequence_number: a.sequenceNumber,
+          scope_version_id: a.scopeVersionId,
+          amount: toWire(a.amount),
+          authorized_at: iso(a.authorizedAt),
+        }),
+      ),
+  );
+
+/**
+ * The published state never gains a value: a client built before it reads an unknown state as a broken
+ * answer (as `toRefundDto`). A payment whose hold is being freed still holds the card (`AUTHORIZED`); once
+ * the hold is gone nothing is held (`CREATED`). `hold_release` says the rest, and the server refuses every
+ * command on both.
+ */
+export function publishedStateOf(state: PaymentState): {
+  readonly state: PaymentState;
+  readonly hold_release: HoldReleaseDto | null;
+} {
+  if (state === 'VOID_PENDING') return { state: 'AUTHORIZED', hold_release: 'PENDING' };
+  if (state === 'VOIDED') return { state: 'CREATED', hold_release: 'RELEASED' };
+  return { state, hold_release: null };
+}
+
+/** A request a person asked for: every one but the release of the hold, which has its own field. */
+type AskedIntent = ProviderCallIntent & { readonly askedByUserId: string };
+const askedByPerson = (intent: ProviderCallIntent): intent is AskedIntent =>
+  intent.askedByUserId !== null;
+
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   const { payment } = facts;
   const capture = facts.captures[0];
   return Object.freeze({
     id: payment.id,
     work_order_id: payment.workOrderId,
-    state: payment.state,
+    ...publishedStateOf(payment.state),
     version: payment.version,
     currency: payment.currency,
     state_changed_at: iso(payment.stateChangedAt),
     created_at: iso(payment.createdAt),
-    authorizations: Object.freeze(
-      [...facts.authorizations]
-        .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-        .map((a) =>
-          Object.freeze({
-            id: a.id,
-            sequence_number: a.sequenceNumber,
-            scope_version_id: a.scopeVersionId,
-            amount: toWire(a.amount),
-            authorized_at: iso(a.authorizedAt),
-          }),
-        ),
-    ),
+    // the payer sees what is held: nothing once the hold is gone
+    authorizations: payment.state === 'VOIDED' ? Object.freeze([]) : holdsOf(facts),
     capture:
       capture === undefined
         ? null
@@ -225,7 +267,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
     // the payer sees the refund that replaced a failed one, not both
     refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
     requests: Object.freeze(
-      facts.intents.map((intent) =>
+      facts.intents.filter(askedByPerson).map((intent) =>
         Object.freeze({
           operation_id: intent.operationId,
           command: intent.command,
@@ -250,8 +292,22 @@ function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItem
 }
 
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
+  const release = facts.intents.find((i) => i.command === 'ReleaseAuthorization');
   return Object.freeze({
     ...toPaymentDto(facts),
+    authorizations: holdsOf(facts),
+    hold_release_request:
+      release === undefined
+        ? null
+        : Object.freeze({
+            operation_id: release.operationId,
+            amount: toWire(release.amount),
+            asked_at: iso(release.askedAt),
+            resolution: release.resolution,
+            resolved_at: isoOrNull(release.resolvedAt),
+            reconciliation_item_id: release.reconciliationItemId,
+            provider_answer: answerTo(facts, release.operationId),
+          }),
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
@@ -270,7 +326,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
       ),
     ),
     intents: Object.freeze(
-      facts.intents.map((i) =>
+      facts.intents.filter(askedByPerson).map((i) =>
         Object.freeze({
           operation_id: i.operationId,
           command: i.command,

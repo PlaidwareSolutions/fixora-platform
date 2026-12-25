@@ -105,6 +105,8 @@ export type Offer =
 export function offerOf(data: ServicePayment): Offer {
   if (data.kind !== 'payment') return 'none';
   if (data.payment === null) return data.scope?.price ? 'start' : 'none';
+  // G-COM-004-1 step 3: the job ended and its hold is being freed or was freed
+  if (data.payment.release !== null) return 'none';
   if (data.payment.state === 'CREATED') return 'authorize';
   if (data.payment.state === 'AUTH_FAILED') return 'retry';
   return 'none';
@@ -169,6 +171,7 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   if (data.kind === 'none') return PAYMENT_POLL.movingMs;
   if (data.kind !== 'payment') return undefined;
   const payment = data.payment;
+  if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
   if (payment.waiting) return PAYMENT_POLL.waitingMs;

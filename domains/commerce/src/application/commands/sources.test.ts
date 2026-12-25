@@ -205,14 +205,15 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     ).toEqual(['createCustomerReference', 'createPaymentEntry']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
-    // G-COM-002-23: only a refund is sent without it, because it gives money back
+    // G-COM-002-23: only a refund is sent without it, because it gives money back; G-COM-004-1: a
+    // release asks the opposite, that the job ended
     expect(advance.text).toMatch(
-      /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+      /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund'\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
     // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then the
     // refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),

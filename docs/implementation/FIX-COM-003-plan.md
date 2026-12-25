@@ -56,8 +56,11 @@ The code tables are `domains/commerce/src/domain/state-machines/transitions.ts`;
 | `CAPTURED` | `completeRefund` | `PARTIALLY_REFUNDED` | `RecordProviderEvent`, `RefundPayment`, `ReconcilePayment` | A confirmed provider fact on a requested refund leaving part of the capture unrefunded (D-9) |
 | `PARTIALLY_REFUNDED` | `completeRefund` | `REFUNDED` | `RecordProviderEvent`, `RefundPayment`, `ReconcilePayment` | A confirmed provider fact on the refund that brings the refunded total to the captured amount (D-9) |
 | `CAPTURED` | `openDispute` | `DISPUTED` | `RecordProviderEvent`, `OpenDispute`, `ReconcilePayment` | The provider's dispute, recorded from a provider fact (D-10) |
+| `AUTHORIZED` | `requestAuthorizationRelease` | `VOID_PENDING` | `ReleaseAuthorization` | Added 2026-12-25 (G-COM-004-1 step 3; ADR-0023 RH-1, RH-5): the job ended before a charge, so the whole hold is freed. Fixora asks by itself, no person |
+| `CAPTURE_PENDING` | `requestAuthorizationRelease` | `VOID_PENDING` | `ReleaseAuthorization` | Added 2026-12-25 (same step): only when the charge was held back before it was sent, or the provider did not take it and none is reported |
+| `VOID_PENDING` | `confirmAuthorizationRelease` | `VOIDED` | `RecordProviderEvent`, `ReleaseAuthorization`, `ReconcilePayment` | Added 2026-12-25 (same step): a confirmed provider fact about the same hold, in full. A hold that had already lapsed ends here too (RH-9) |
 
-Initial `CREATED`. Terminal: `AUTH_FAILED`, `REFUNDED`, `DISPUTED` (the specification gives none of them an exit; section 7, OD-COM-003-03).
+Initial `CREATED`. Terminal: `AUTH_FAILED`, `REFUNDED`, `DISPUTED` (the specification gives none of them an exit; section 7, OD-COM-003-03) and `VOIDED`.
 
 Operations that write a child record without moving the payment (no row; each refuses outside the states named, `COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE`): `prepareAuthorizationAdjustment` and `confirmAuthorizationAdjustment` (`AUTHORIZED`; `AdjustAuthorization`, D-7), `prepareRefund` (`CAPTURED`, `PARTIALLY_REFUNDED`; `RefundPayment`, D-9), `completeRefund` when the refund leaves the payment `PARTIALLY_REFUNDED` (`PARTIALLY_REFUNDED`), `resolveDispute` (`DISPUTED`; `ResolveDispute`, D-10), and since 2026-12-24 `retryDeclinedCapture` (`CAPTURE_PENDING`; `RetryDeclinedCapture`, OD-COM-003-03, FIX-COM-005 plan R-3). `preparePayment` (`CreatePayment`, D-13) creates the payment in `CREATED`.
 

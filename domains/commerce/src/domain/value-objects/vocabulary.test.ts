@@ -46,7 +46,7 @@ const section9 = specification.slice(
 describe('the closed vocabularies (FIX-COM-001 D-4, D-10, D-16)', () => {
   test('the payment states equal the Payment machine of specification section 5, no more and no fewer (outline A-1: the specification wins)', () => {
     const states = section5States('Payment');
-    expect(states).toHaveLength(9);
+    expect(states).toHaveLength(11);
     expect([...PAYMENT_STATES].sort()).toEqual(states.sort());
     for (const planOnly of ['PAYMENT_METHOD_READY', 'SETTLED']) {
       expect(PAYMENT_STATES as readonly string[]).not.toContain(planOnly);

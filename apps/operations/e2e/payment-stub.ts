@@ -90,6 +90,8 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   payer_user_id: PAYER_ID,
   payee_organization_id: COMPANY_ID,
   fee_splits: [],
+  hold_release: null,
+  hold_release_request: null,
   intents: [],
   reconciliation_items: [],
   disputes: [],

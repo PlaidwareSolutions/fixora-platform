@@ -76,6 +76,8 @@ interface PaymentState {
   requests: ('WAITING' | 'RESOLVED')[];
   /** What the server states about raising the hold (H-5); absent: null. */
   raise?: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING' | undefined;
+  /** The hold of a job that ended (G-COM-004-1 step 3); absent: null. */
+  release?: 'PENDING' | 'RELEASED' | undefined;
 }
 
 type Answer = { status: number; code?: string } | 'abort';
@@ -135,6 +137,7 @@ function paymentBody(p: PaymentState) {
     currency: 'USD',
     state_changed_at: AT,
     created_at: AT,
+    hold_release: p.release ?? null,
     authorizations: p.holds.map((minor, i) => ({
       id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${String(i)}`,
       sequence_number: i + 1,
@@ -271,6 +274,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                 version: p.version,
                 state_changed_at: AT,
                 hold_raise: p.raise ?? null,
+                hold_release: p.release ?? null,
               },
       },
     });
@@ -1226,6 +1230,35 @@ test('Part 2 review MINOR-5: a card taken while the device went offline is kept;
   // no card entry was asked for again
   expect(posts(stub, '/payment-entry')).toHaveLength(asked);
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+});
+
+test('G-COM-004-1: while the hold of an ended job is freed, and after, the card is never offered again', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const held = {
+    ...created(PAY),
+    version: 4,
+    holds: [12500],
+    requests: ['RESOLVED' as const],
+  };
+  const stub = await install(page, {
+    payment: { ...held, state: 'AUTHORIZED', release: 'PENDING' },
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await expect(page.getByTestId('payment-raise')).toHaveCount(0);
+  stub.payment = { ...held, version: 5, holds: [], state: 'CREATED', release: 'RELEASED' };
+  await page.reload();
+  await expect(page.locator('main')).toContainText('Fixora holds no authorization from your card');
+  await expect(page.getByTestId('payment-hold-amount')).toHaveCount(0);
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/was charged/);
+  await checkAccessibility();
+  expect(stub.sent).toHaveLength(0);
 });
 
 /** The key of a raise: the payment's id with the version added to its last digits. */

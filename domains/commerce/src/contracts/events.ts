@@ -31,6 +31,8 @@ const identity = (constant: string, version = 1): CommerceEventIdentity =>
 export const PAYMENT_CREATED = identity('PAYMENT_CREATED');
 export const PAYMENT_AUTHORIZED = identity('PAYMENT_AUTHORIZED');
 export const PAYMENT_AUTHORIZATION_FAILED = identity('PAYMENT_AUTHORIZATION_FAILED');
+// G-COM-004-1 step 3 (ADR-0023): the whole hold of an ended job is gone; nothing was charged
+export const PAYMENT_AUTHORIZATION_VOIDED = identity('PAYMENT_AUTHORIZATION_VOIDED');
 export const PAYMENT_CAPTURED = identity('PAYMENT_CAPTURED');
 export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
 export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
@@ -98,6 +100,14 @@ export interface PaymentAuthorizationFailedPayloadV1 {
   readonly payment_id: string;
   readonly work_order_id: string;
   readonly payment_state: 'AUTH_FAILED';
+}
+
+export interface PaymentAuthorizationVoidedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  /** What the card held, raises included. No fee is taken from it. */
+  readonly amount: WireAmount;
+  readonly payment_state: 'VOIDED';
 }
 
 export interface PaymentCapturedPayloadV1 {

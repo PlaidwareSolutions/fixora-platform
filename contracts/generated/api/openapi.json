@@ -57899,7 +57899,8 @@
           "authorizations",
           "capture",
           "refunds",
-          "requests"
+          "requests",
+          "hold_release"
         ],
         "additionalProperties": false,
         "properties": {
@@ -57942,6 +57943,7 @@
             "format": "date-time"
           },
           "authorizations": {
+            "description": "The confirmed holds, oldest first. Empty for the payer once the hold was freed (`hold_release` RELEASED): nothing is held.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PaymentAuthorization"
@@ -57984,6 +57986,18 @@
             "items": {
               "$ref": "#/components/schemas/PaymentRequestStatus"
             }
+          },
+          "hold_release": {
+            "description": "G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "PENDING",
+              "RELEASED",
+              null
+            ]
           }
         }
       },
@@ -58441,7 +58455,8 @@
               "state",
               "version",
               "state_changed_at",
-              "hold_raise"
+              "hold_raise",
+              "hold_release"
             ],
             "additionalProperties": false,
             "properties": {
@@ -58482,6 +58497,18 @@
                   "WAITING",
                   "NOT_RAISED",
                   "CHECKING",
+                  null
+                ]
+              },
+              "hold_release": {
+                "description": "G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "PENDING",
+                  "RELEASED",
                   null
                 ]
               }
@@ -58659,6 +58686,8 @@
           "capture",
           "refunds",
           "requests",
+          "hold_release",
+          "hold_release_request",
           "payer_user_id",
           "payee_organization_id",
           "fee_splits",
@@ -58750,6 +58779,76 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PaymentRequestStatus"
+            }
+          },
+          "hold_release": {
+            "description": "G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "PENDING",
+              "RELEASED",
+              null
+            ]
+          },
+          "hold_release_request": {
+            "description": "The one request to free the whole card hold (G-COM-004-1 step 3): null while there is none. Fixora asks by itself, so it names no person. It is not among `requests` or `intents`.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "operation_id",
+              "amount",
+              "asked_at",
+              "resolution",
+              "resolved_at",
+              "reconciliation_item_id",
+              "provider_answer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "amount": {
+                "$ref": "#/components/schemas/PositiveMoney"
+              },
+              "asked_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "APPLIED",
+                  "RECONCILIATION",
+                  null
+                ]
+              },
+              "resolved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "reconciliation_item_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "provider_answer": {
+                "$ref": "#/components/schemas/ProviderAnswer"
+              }
             }
           },
           "payer_user_id": {

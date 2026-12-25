@@ -373,6 +373,13 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
     [1],
     ['work_order_id', 'payment_id'],
   ),
+  // G-COM-004-1 step 3 (ADR-0023): the card hold of an ended job was freed
+  source(
+    'commerce',
+    'fixora.commerce.payment_authorization_voided',
+    [1],
+    ['work_order_id', 'payment_id'],
+  ),
   source('commerce', 'fixora.commerce.payment_captured', [1], ['work_order_id', 'payment_id']),
   source(
     'commerce',

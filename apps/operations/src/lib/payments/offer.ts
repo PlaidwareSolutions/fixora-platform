@@ -6,15 +6,39 @@ import type { ProviderAnswer, StaffPaymentResponse, StaffPayoutResponse } from '
  * and it alone knows who may release a payout after a dispute (D-9).
  */
 
-export type PaymentState = StaffPaymentResponse['state'];
+/**
+ * The states of Commerce's payment machine. The server never publishes the last two as `state` (a client
+ * built before them reads a new value as a broken answer): `hold_release` says them (G-COM-004-1 step 3).
+ */
+export type PaymentState = StaffPaymentResponse['state'] | 'VOID_PENDING' | 'VOIDED';
 export type PayoutState = StaffPayoutResponse['state'];
-export type PaymentIntent = StaffPaymentResponse['intents'][number];
+export type PaymentCommand =
+  StaffPaymentResponse['intents'][number]['command'] | 'ReleaseAuthorization';
+/** One request to the provider, whoever asked for it. */
+export type PaymentIntent = Omit<
+  StaffPaymentResponse['intents'][number],
+  'command' | 'asked_by_user_id'
+> & { readonly command: PaymentCommand };
 export type PaymentItem = StaffPaymentResponse['reconciliation_items'][number];
 export type ReleaseRequest = StaffPayoutResponse['release_requests'][number];
 
 export type PaymentAction = 'capture' | 'refund';
 export type PayoutAction = 'evaluate' | 'release' | 'retry';
 export type CallAction = 'ask' | 'confirm';
+
+/** What the payment is doing, with a hold that is being freed or was freed. */
+export const stateOf = (payment: StaffPaymentResponse): PaymentState =>
+  payment.hold_release === 'PENDING'
+    ? 'VOID_PENDING'
+    : payment.hold_release === 'RELEASED'
+      ? 'VOIDED'
+      : payment.state;
+
+/** Every request of the payment, with the one to free the hold, which Fixora asks by itself. */
+export const requestsOf = (payment: StaffPaymentResponse): readonly PaymentIntent[] =>
+  payment.hold_release_request
+    ? [...payment.intents, { ...payment.hold_release_request, command: 'ReleaseAuthorization' }]
+    : payment.intents;
 
 const PAYMENT_OFFER: Readonly<Partial<Record<PaymentState, PaymentAction>>> = Object.freeze({
   AUTHORIZED: 'capture',
@@ -136,13 +160,13 @@ export const subjectOf = (
 export const isAboutPayout = (payment: StaffPaymentResponse, item: PaymentItem): boolean => {
   const about = subjectOf(item);
   return about === undefined
-    ? !payment.intents.some((intent) => intent.reconciliation_item_id === item.id)
+    ? !requestsOf(payment).some((intent) => intent.reconciliation_item_id === item.id)
     : about === 'PAYOUT';
 };
 
 /** Whether an item can be closed: open, and no request of this payment behind it is still open. */
 export const canClose = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
   item.status === 'OPEN' &&
-  !payment.intents.some(
+  !requestsOf(payment).some(
     (intent) => intent.reconciliation_item_id === item.id && intent.resolution === null,
   );

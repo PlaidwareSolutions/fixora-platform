@@ -22,6 +22,8 @@ import {
   canClose,
   isAboutPayout,
   paymentOffer,
+  requestsOf,
+  stateOf,
 } from '../../lib/payments/offer';
 import {
   type Asker,
@@ -92,7 +94,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
       <h2 id="payment-title">The payment</h2>
       <dl>
         <dt>State</dt>
-        <dd data-testid="payment-state">{PAYMENT_STATE[payment.state]}</dd>
+        <dd data-testid="payment-state">{PAYMENT_STATE[stateOf(payment)]}</dd>
         <dt>Last changed</dt>
         <dd>{when(payment.state_changed_at)}</dd>
         <dt>Work order</dt>
@@ -160,14 +162,15 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
 }
 
 function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const requests = requestsOf(payment);
   return (
     <section aria-labelledby="requests-title" data-section="requests">
       <h2 id="requests-title">What the provider was asked</h2>
-      {payment.intents.length === 0 ? (
+      {requests.length === 0 ? (
         <p>Nothing.</p>
       ) : (
         <ul>
-          {payment.intents.map((intent) => (
+          {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
@@ -220,10 +223,10 @@ export function PaymentBody({
   const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
-  const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
+  const moneyAction = held === undefined ? paymentOffer(stateOf(payment)) : 'refund';
   const notMade = chargeNotMade(payment);
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
-  const calls = payment.intents.flatMap((intent) => {
+  const calls = requestsOf(payment).flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
   });

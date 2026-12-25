@@ -555,6 +555,11 @@ events:
   owner: commerce
   version: 1
   classification: business_fact
+- constant: PAYMENT_AUTHORIZATION_VOIDED
+  event_type: fixora.commerce.payment_authorization_voided
+  owner: commerce
+  version: 1
+  classification: business_fact
 - constant: PAYMENT_CAPTURED
   event_type: fixora.commerce.payment_captured
   owner: commerce

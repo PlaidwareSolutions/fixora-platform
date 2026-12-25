@@ -590,6 +590,48 @@ test('offline switches every action off, keeps the text and reads again on retur
   noViolations(ps);
 });
 
+test('a hold that is being freed: no charge, the lost answer is asked for; once freed nothing is left to do', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  const { operation_id, amount, asked_at, resolved_at, provider_answer } = stubIntent(1);
+  const hold_release_request = {
+    operation_id,
+    amount,
+    asked_at,
+    resolution: null,
+    resolved_at,
+    reconciliation_item_id: itemId(1),
+    provider_answer,
+  };
+  ps.payments = [
+    stubPayment(1, {
+      hold_release: 'PENDING',
+      hold_release_request,
+      reconciliation_items: [stubItem(1, { kind: 'PROVIDER_OUTCOME_UNKNOWN' })],
+    }),
+    stubPayment(2, { state: 'CREATED', hold_release: 'RELEASED' }),
+  ];
+  await enter(page, ps, paymentPath(1));
+  await expect(page.getByTestId('payment-state')).toHaveText(
+    'The job ended: Fixora asked to free the hold, the outcome is not known yet',
+  );
+  await expect(page.locator('[data-action="payment-capture"]')).toHaveCount(0);
+  await expect(page.locator(`[data-request="${operation_id}"]`)).toContainText(
+    'To free the card hold of $300.00',
+  );
+  await expect(panel(page, `ask-${operation_id}`)).toBeVisible();
+  await axe(page);
+  await page.goto(paymentPath(2));
+  await expect(page.getByTestId('payment-state')).toHaveText(
+    'The hold was freed, nothing was charged',
+  );
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+  await expect(page.getByTestId('charged')).toHaveText('Nothing');
+  expect(posts(ps)).toHaveLength(0);
+  noViolations(ps);
+});
+
 test('a reader sees the record and no action; an unknown payment says so', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = new PaymentStub();

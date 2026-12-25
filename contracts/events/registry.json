@@ -1310,6 +1310,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "PAYMENT_AUTHORIZATION_VOIDED",
+      "event_type": "fixora.commerce.payment_authorization_voided",
+      "owner": "commerce",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "commerce/payment_authorization_voided.v1.schema.json",
+      "examples": "commerce/payment_authorization_voided.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "PAYMENT_CAPTURED",
       "event_type": "fixora.commerce.payment_captured",
       "owner": "commerce",

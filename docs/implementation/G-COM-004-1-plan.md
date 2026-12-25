@@ -1,7 +1,7 @@
 # G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 merged)
 
 **Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
-**Step 1:** merged in pull request #753 (`docs/implementation/G-COM-004-1-step-1-plan.md`). Step 2 is built, not merged (section 3). Steps 3 and 4 are not built.
+**Step 1:** merged in pull request #753 (`docs/implementation/G-COM-004-1-step-1-plan.md`). Step 2: merged in pull request #896. Step 3 is built in two parts, not merged (`docs/implementation/G-COM-004-1-step-3-plan.md`). Step 4 is not built.
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 
@@ -32,7 +32,7 @@ Each step is its own pull request.
 | --- | --- | --- |
 | 1 | Service Execution publishes `WORK_ORDER_CANCELLED`; catalog, registry, schema and examples | One new event contract. No migration expected |
 | 2 | `releaseAuthorization` on the payments port, the scripted provider and its suite, and the Stripe adapter with the `payment_intent.canceled` mapping (**it must tell a release by Fixora from one on the dashboard: ADR-0021, amendment 2026-12-25**) | A package contract change. A migration: the call record allows a fixed list of operations |
-| 3 | Commerce: the states `VOID_PENDING` and `VOIDED`, a release intent, the consumer, the advance, the sweep and the person's confirmation | A migration (state check, transition guard, intents). The published payment status gains two values, and one new event says a hold was released |
+| 3 | Commerce: the states `VOID_PENDING` and `VOIDED`, a release intent, the consumer, the advance, the sweep and the person's confirmation | A migration (state check, transition guard, intents). The published payment answers gain the field `hold_release` (a published list of states may not grow, step 3 plan, section 4), and one new event says a hold was released |
 | 3, same pull request | **Required.** A regular check that finds every payment still `AUTHORIZED` on a cancelled work order and starts its release. It is also the one-time read of old holds | A bounded Commerce job, with its own test. No migration of its own |
 | 4 | Homeowner and staff screens show a released hold | Text waits for OD-W6-12 |
 

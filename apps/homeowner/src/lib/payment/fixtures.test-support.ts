@@ -40,6 +40,7 @@ export function statusBody(
 
 export interface PaymentOptions {
   readonly state?: string;
+  readonly release?: string | null;
   readonly holds?: readonly number[];
   readonly capture?: number | null;
   readonly refunds?: readonly { minor: number; completed: boolean }[];
@@ -54,6 +55,7 @@ export function paymentBody(o: PaymentOptions = {}) {
     id,
     work_order_id: o.workOrderId ?? WO,
     state: o.state ?? 'CREATED',
+    hold_release: o.release ?? null,
     version: 2,
     currency: 'USD',
     state_changed_at: AT,
