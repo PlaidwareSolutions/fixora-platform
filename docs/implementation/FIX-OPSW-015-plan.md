@@ -80,6 +80,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 - **G-OPSW-015-4 (evidence reads).** A refused evidence read is shown with its reference and is not reported (F9). The rule that keeps the reporter out of the evidence components protects the signed links and stands.
 - **G-OPSW-015-5 (home count).** When the AI review count cannot be read, the home reports `review_count_load_failed` and leaves the count out without saying so. No test covers that refusal.
 - **G-OPSW-015-6 (focus after a conflict): fixed 2026-12-24 (section 8).** As raised: when an action panel's command is refused and the record is read again, the focus was lost.
+- **G-OPSW-015-8 (open): a person typing in another panel loses the cursor when the record is read again.** The panels are rebuilt, so the field they are in is replaced: what they typed is kept, but the focus falls to the page. It was so before section 8, which only makes sure that no button takes the focus instead.
 - **G-OPSW-015-7 (favicon): fixed 2026-12-24 (section 8).** As raised: the app had no icon, so full Chrome asked for `/favicon.ico` and logged a 404.
 - **Not sent:** `sla_risk_viewed` (no target is set, OD-W8-05) and `payment_exception_resolved` (its screen is FIX-OPSW-008).
 - **Not covered by a test:** `global-error.tsx`; where the focus goes after an accepted command (the recorded pass); tables at 320 px may scroll sideways, which WCAG 1.4.10 allows.
@@ -160,7 +161,13 @@ Independent review at tier HIGH, with a security pass by hand, at `9aee1bd1f`: s
 
 ## 8. After Part 1: the focus after a conflict, and the icon (2026-12-24)
 
-**G-OPSW-015-6.** The gap named one cause (the button is off while the focus returns) and a one-argument fix. That fixed one page of six. On the other five, a record read again at a new version is a **new set of panels** on purpose, so a confirmation of the old version can never be sent; the button that was owed the focus is gone. `use-confirm-focus.ts` now also hands the owed focus to the panel of the same id that replaces it, in the same commit. A person who has moved elsewhere is left where they are. The rebuilding of the panels is unchanged.
+**G-OPSW-015-6.** The gap named one cause (the button is off while the focus returns) and a one-argument fix. That fixed one page of six. On the other five, a record read again at a new version is a **new set of panels** on purpose, so a confirmation of the old version can never be sent; the button that was owed the focus is gone. `use-confirm-focus.ts` now also hands the owed focus to the panel of the same id that replaces it, in the same commit. The rebuilding of the panels is unchanged.
+
+Review of #775 (2026-12-24) corrected three cases:
+
+- Only the panel whose command was refused is owed the focus. A panel whose step was merely open also handed it on, and the last panel on the page won.
+- A person who moves the focus anywhere, before or after the answer, is owed nothing more, so no button takes the focus from them. If the field they moved to is itself rebuilt, they still lose the cursor: G-OPSW-015-8.
+- When the other change removes the action, no panel replaces it, and the focus goes to the refusal shown on the page.
 
 **G-OPSW-015-7.** `src/app/favicon.ico`, the 48 pixel form of the icon the homeowner app already has. The proxy already treats that path as a static file behind the edge check.
 
@@ -170,7 +177,10 @@ Independent review at tier HIGH, with a security pass by hand, at `9aee1bd1f`: s
 | With the fix, four times over, with the older focus test | 36 of 36 |
 | The one-argument fix alone | 5 of 6 pages still failed |
 | The "has moved on" check removed | caught by "a person who has moved on ..." |
-| Full Operations browser suite; unit tests | 330 of 330; 767 of 767 |
+| The five tests of the review cases on the code before the review | 4 failed; the opposite order of the two panels already passed |
+| With the corrections, three times over, with the older focus tests | every case passed; the last step of one test named a claim the list does not show, was corrected, and then passed |
+| Each part of the helper broken in turn: an open step hands on; the slot is never cleared; moving on is not noticed; nobody asks at the close | each caught by one test of its own |
+| Full Operations browser suite; unit tests | 335 of 335; 767 of 767 |
 
 ### What is left of FIX-OPSW-015
 

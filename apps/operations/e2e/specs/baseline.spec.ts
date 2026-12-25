@@ -647,6 +647,107 @@ test('a person who has moved on while the record is read again keeps their place
   await expect(link).toBeFocused();
 });
 
+/** One open claim whose record somebody else changes just before the first command arrives. */
+async function claimChangedByOther(
+  page: Page,
+  change: { readonly status?: 'REVIEW' },
+): Promise<{ readonly answerSlowly: () => void }> {
+  const row = SCREENS.find((screen) => screen.page === '/ops/claims/[claimId]');
+  if (row === undefined) throw new Error('no claim row');
+  const claims = new ClaimStub();
+  claims.claims = [
+    stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 5, openedBy: 'someone' }),
+    stubClaim(2, { status: 'EVIDENCE_GATHERING', version: 5, openedBy: 'someone' }),
+  ];
+  const real = changedBeforePost(claims.handler, () => {
+    const current = claims.find(claimId(1));
+    if (current === undefined) return;
+    current.version = 6;
+    if (change.status !== undefined) current.status = change.status;
+  });
+  let slow = false;
+  await enter(page, row, (request) => {
+    const answer = real(request);
+    return answer === undefined || !slow ? answer : { ...answer, delayMs: 700 };
+  });
+  await settled(page, '[data-action="claim-review"]');
+  return {
+    answerSlowly: () => {
+      slow = true;
+    },
+  };
+}
+const openStep = (page: Page, action: string) =>
+  page.locator(`[data-action="${action}"]`).getByRole('button', { name: 'Review and confirm' });
+const sendStep = (page: Page, action: string) =>
+  page.locator(`[data-action="${action}"]`).getByRole('button', { name: /^Confirm: / });
+
+for (const [sent, other] of [
+  ['claim-review', 'claim-withdraw'],
+  ['claim-withdraw', 'claim-review'],
+] as const) {
+  test(`${sent} is refused while the step of ${other} is open: the focus returns to ${sent} (G-OPSW-015-6)`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(NETWORK);
+    const { answerSlowly } = await claimChangedByOther(page, {});
+    answerSlowly();
+    await openStep(page, other).click();
+    await openStep(page, sent).click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('main [data-refusal="conflict"]')).toBeVisible();
+    await expect(openStep(page, sent)).toBeEnabled();
+    await expect(openStep(page, sent)).toBeFocused();
+  });
+}
+
+for (const when of ['before the answer', 'while the record is read again'] as const) {
+  test(`a person who types in another panel ${when} is not moved to the button (G-OPSW-015-6)`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(NETWORK);
+    const { answerSlowly } = await claimChangedByOther(page, {});
+    answerSlowly();
+    await openStep(page, 'claim-review').click();
+    await sendStep(page, 'claim-review').click();
+    const refused = page.locator('main [data-refusal="conflict"]');
+    if (when !== 'before the answer') await expect(refused).toBeVisible();
+    await page.locator('#claim-evidence-reference').focus();
+    await page.keyboard.type('abc');
+    await expect(refused).toBeVisible();
+    await expect(openStep(page, 'claim-review')).toBeEnabled();
+    await page.waitForTimeout(200);
+    await expect(openStep(page, 'claim-review')).not.toBeFocused();
+  });
+}
+
+test('when the other change removes the action, the focus goes to the refusal and to no later page (G-OPSW-015-6)', async ({
+  page,
+}) => {
+  expectConsoleErrors(NETWORK);
+  const { answerSlowly } = await claimChangedByOther(page, { status: 'REVIEW' });
+  answerSlowly();
+  await openStep(page, 'claim-review').click();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  const refused = page.locator('main [data-refusal]').first();
+  await expect(refused).toBeVisible();
+  await expect(page.locator('[data-action="claim-review"]')).toHaveCount(0);
+  await expect(refused).toBeFocused();
+
+  // the panel of the same name on another record is not owed that focus
+  await page.getByRole('link', { name: 'Back to the claims' }).click();
+  await page
+    .getByRole('form', { name: 'Open a claim by identifier' })
+    .getByRole('textbox')
+    .fill(claimId(2));
+  await page.getByTestId('open-by-id').click();
+  await expect(openStep(page, 'claim-review')).toBeEnabled();
+  await page.waitForTimeout(200);
+  await expect(openStep(page, 'claim-review')).not.toBeFocused();
+});
+
 test('the app has an icon, so a browser does not ask for one that is missing (G-OPSW-015-7)', async ({
   page,
 }) => {

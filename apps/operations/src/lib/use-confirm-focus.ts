@@ -8,16 +8,29 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
  */
 let handedOn: string | undefined;
 
+const nothingFocused = (): boolean =>
+  document.activeElement === null || document.activeElement === document.body;
+
+/** The panel is gone for good, with its button: the refusal that says why is the nearest place. */
+function focusRefusal(): void {
+  const refusal = document.querySelector<HTMLElement>('main [data-refusal]');
+  if (refusal === null || !nothingFocused()) return;
+  refusal.tabIndex = -1;
+  refusal.focus();
+}
+
 /**
  * Keyboard focus around a confirmation step (FIX-OPSW-015 D-5; WCAG 2.4.3). Opening the step removes
  * the pressed button, and closing it removes the pressed "Go back", so without this the focus falls
  * to the top of the document and the statement is never read out. Opening moves the focus to the
  * step; closing returns it to the button, unless the person has already moved elsewhere. A disabled
- * button takes no focus, so while the button is off (`waiting`) the return waits for it.
+ * button takes no focus, so while the button is off (`waiting`) the return waits for it; a person who
+ * moves anywhere meanwhile is owed nothing more.
  *
- * A record read again at a new version is a new set of panels, so the
- * button that is owed the focus may go. With an `id`, unique on the page, the panel of the same id
- * that replaces it returns the focus instead (G-OPSW-015-6).
+ * A record read again at a new version is a new set of panels, so the button that is owed the focus
+ * may go. With an `id`, unique on the page, the panel of the same id that replaces it returns the
+ * focus instead; when none does, the focus goes to the refusal on the page (G-OPSW-015-6). A step
+ * that is only open is owed nothing: another panel's command may be the one that was refused.
  */
 export function useConfirmFocus<T extends HTMLElement>(
   confirming: boolean,
@@ -32,15 +45,32 @@ export function useConfirmFocus<T extends HTMLElement>(
   // layout effects: the old panel's cleanup and its replacement's effect run in one commit
   useLayoutEffect(() => {
     if (id === undefined) return;
-    if (handedOn === id) owed.current = true;
+    if (handedOn === id) {
+      handedOn = undefined;
+      owed.current = true;
+    }
     return () => {
-      if (!opened.current && !owed.current) return;
+      if (!owed.current) return;
       handedOn = id;
       queueMicrotask(() => {
+        if (handedOn === undefined) return;
         handedOn = undefined;
+        focusRefusal();
       });
     };
   }, [id]);
+
+  // the focus reaching anything is the person moving on: the step and the button take it only once
+  // nothing is owed
+  useLayoutEffect(() => {
+    const moved = (): void => {
+      owed.current = false;
+    };
+    document.addEventListener('focusin', moved);
+    return () => {
+      document.removeEventListener('focusin', moved);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (confirming) {
@@ -50,12 +80,11 @@ export function useConfirmFocus<T extends HTMLElement>(
     }
     if (opened.current) {
       opened.current = false;
-      owed.current = true;
+      owed.current = nothingFocused();
     }
     if (!owed.current || waiting) return;
     owed.current = false;
-    const active = document.activeElement;
-    if (active === null || active === document.body) trigger.current?.focus();
+    if (nothingFocused()) trigger.current?.focus();
   }, [confirming, waiting]);
   return { step, trigger };
 }
