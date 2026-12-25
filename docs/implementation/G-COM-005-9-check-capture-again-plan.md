@@ -31,7 +31,7 @@ A staff member asks Fixora to read Stripe's record once more. **The payout is se
 - **An amount that Stripe never corrects stays with a person for good.** No command settles it. This blocks live keys (register, G-COM-005-9).
 - Once joined with OD-COM-003-03 (#795), a declined refund of such a payment cannot be sent again while this item is open, until Stripe's amount is corrected.
 - Two reads at once: a difference opened after a read began stands, and that read saves nothing; the person asks again. A read that shows the **same** difference as the open item opens no new one, so an equal read of the same moment still sets up the payout.
-- The staff screen has no button and no words for it yet; they follow with the payment screen (#757).
+- The button is on the payment's page: "Read the charge again at the provider" (FIX-OPSW-008, its own pull request).
 - Nothing was run against Stripe. Whether Stripe ever corrects such a record is not known.
 
 ## 4. Acceptance mapped to tests

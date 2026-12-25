@@ -62,7 +62,7 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 | Difference | What happened | What to do |
 | --- | --- | --- |
 | Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
-| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
+| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`, the button "Read the charge again at the provider" on the payment's page): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
 | Not zero, and `CheckCaptureAgain` answers `NOTHING_TO_CHECK` | The fee is larger than the contractor's share | Tell the commerce lead. Staff decide case by case, then close the item |
 | Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
 
