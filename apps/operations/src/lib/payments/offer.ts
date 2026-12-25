@@ -57,16 +57,18 @@ export const payoutOffer = (state: PayoutState): PayoutAction | undefined => PAY
 
 /** The key each action's route states (presentation; `seed.contract.test.ts` ties them). */
 export const ACTION_KEY: Readonly<
-  Record<PaymentAction | PayoutAction | CallAction | 'close', string>
+  Record<PaymentAction | PayoutAction | CallAction | 'start' | 'close' | 'onboard', string>
 > = Object.freeze({
   capture: 'payment.capture',
   refund: 'payment.refund',
   ask: 'payment.reconcile',
   confirm: 'payment.reconcile',
   close: 'payment.reconcile',
+  onboard: 'payee.onboard',
   evaluate: 'payout.evaluate',
   release: 'payout.release',
   retry: 'payout.release',
+  start: 'payout.release',
 });
 
 /**
@@ -94,6 +96,10 @@ const NO_OFFER: ReleaseOffer = Object.freeze({ ask: false, confirm: undefined })
 export const latestRelease = (payout: StaffPayoutResponse): ReleaseRequest | undefined =>
   payout.release_requests.at(-1);
 
+/** Whether the server says that a stuck payout can be read at the provider (section 4d, P-1). */
+export const isReadable = (payout: StaffPayoutResponse): boolean =>
+  payout.stuck_step === 'ASK_PROVIDER' || payout.stuck_step === 'CONFIRM_FOUND';
+
 /** What a payout's newest release request offers: only it can still be settled. */
 export function releaseOffer(payout: StaffPayoutResponse): ReleaseOffer {
   const request = latestRelease(payout);
@@ -107,6 +113,10 @@ export function releaseOffer(payout: StaffPayoutResponse): ReleaseOffer {
     return { ask: true, confirm: found ? 'read' : undefined };
   }
   if (payout.state !== 'RELEASE_PENDING') return NO_OFFER;
+  // G-COM-005-9: the server says that a stuck payout can be read, and that a finding still stands
+  if (payout.stuck_step === 'ASK_PROVIDER') return { ask: true, confirm: undefined };
+  if (payout.stuck_step === 'CONFIRM_FOUND')
+    return { ask: true, confirm: found ? 'read' : undefined };
   const offer = callOffer(resolution, answer);
   if (offer === 'confirm') return { ask: false, confirm: 'answer' };
   if (offer !== 'ask') return NO_OFFER;
@@ -138,21 +148,21 @@ export const isUnmatched = (item: {
 }): boolean =>
   item.payment_id === null && item.payout_id === null && item.kind.startsWith('UNMATCHED_');
 
-const BEFORE_CHARGE: ReadonlySet<PaymentState> = new Set([
-  'AUTHORIZED',
-  'CAPTURE_PENDING',
-  'VOID_PENDING',
-  'VOIDED',
-]);
+/** What the server says an item is about; an API older than this screen leaves the field out. */
+export const subjectOf = (
+  item: Partial<Pick<PaymentItem, 'about'>>,
+): PaymentItem['about'] | undefined => item.about;
 
 /**
- * Whether an item Fixora opened for a step it could not finish is about a payout. The payment's view does
- * not say so: such an item belongs to a request of the payment, or to one of its payouts. Before a charge
- * there is no payout, and it is about the card hold (G-COM-004-1 step 3).
+ * Whether an item is about a payout. Without the server's word, an item that no request of the payment
+ * names is taken for one: the careful side, because its text warns that money may have left.
  */
-export const isAboutPayout = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
-  !BEFORE_CHARGE.has(stateOf(payment)) &&
-  !requestsOf(payment).some((intent) => intent.reconciliation_item_id === item.id);
+export const isAboutPayout = (payment: StaffPaymentResponse, item: PaymentItem): boolean => {
+  const about = subjectOf(item);
+  return about === undefined
+    ? !requestsOf(payment).some((intent) => intent.reconciliation_item_id === item.id)
+    : about === 'PAYOUT';
+};
 
 /** Whether an item can be closed: open, and no request of this payment behind it is still open. */
 export const canClose = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>

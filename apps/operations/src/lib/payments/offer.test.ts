@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { intent, item, payment, payout, release } from './fixtures';
@@ -196,6 +195,31 @@ describe('a payout’s request', () => {
     });
   });
 
+  it('a stuck payout is asked about or confirmed exactly as the server says', () => {
+    const stuck = (
+      stuck_step: ReturnType<typeof payout>['stuck_step'],
+      found: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID',
+      state: PayoutState = 'RELEASE_PENDING',
+    ) =>
+      releaseOffer(
+        payout({
+          state,
+          stuck_step,
+          release_requests: [release({ resolution: 'RECONCILIATION', provider_read: read(found) })],
+        }),
+      );
+    const none = { ask: false, confirm: undefined };
+    expect(stuck('ASK_PROVIDER')).toEqual({ ask: true, confirm: undefined });
+    expect(stuck('CONFIRM_FOUND')).toEqual({ ask: true, confirm: 'read' });
+    expect(stuck('CONFIRM_FOUND', 'FAILED')).toEqual({ ask: true, confirm: 'read' });
+    // an answer that says nothing is never confirmed, whatever the server hints
+    expect(stuck('CONFIRM_FOUND', 'NOTHING')).toEqual({ ask: true, confirm: undefined });
+    expect(stuck('START_NEW')).toEqual(none);
+    // a finding alone offers nothing: the server did not say that it still stands
+    expect(stuck(null)).toEqual(none);
+    expect(stuck('CONFIRM_FOUND', 'PAID', 'FAILED')).toEqual(none);
+  });
+
   it('only the newest request counts, and no other state offers one', () => {
     const old = release({ resolution: 'RECONCILIATION' });
     const open = release({ provider_answer: PENDING });
@@ -314,24 +338,17 @@ it('FIX-COM-004: a step that failed about a payout never says that nothing was s
   expect(itemKind('SWEEP_ADVANCE_FAILED').before).not.toBe(about.before);
   // no other kind changes its words
   expect(itemKind('PROVIDER_DECLINED', true)).toBe(itemKind('PROVIDER_DECLINED'));
-  // an item no request of the payment names is about one of its payouts
-  const failed = item({ kind: 'SWEEP_ADVANCE_FAILED' });
+  // the server says what the item is about
+  expect(isAboutPayout(payment(), item({ about: 'PAYOUT' }))).toBe(true);
+  expect(isAboutPayout(payment(), item({ about: 'PAYMENT' }))).toBe(false);
+  // an older API does not: an item no request of the payment names is taken for one about a payout
+  const older: Partial<ReturnType<typeof item>> = item({ kind: 'SWEEP_ADVANCE_FAILED' });
+  Reflect.deleteProperty(older, 'about');
+  const failed = older as ReturnType<typeof item>;
   const other = intent({ reconciliation_item_id: null });
-  expect(isAboutPayout(payment({ state: 'CAPTURED', intents: [other] }), failed)).toBe(true);
+  expect(isAboutPayout(payment({ intents: [other] }), failed)).toBe(true);
   const own = intent({ reconciliation_item_id: failed.id });
-  expect(isAboutPayout(payment({ state: 'CAPTURED', intents: [own] }), failed)).toBe(false);
-});
-
-it('G-COM-004-1: before a charge there is no payout, so an item no request names is about the hold', () => {
-  const failed = item({ kind: 'SWEEP_ADVANCE_FAILED' });
-  const before: Partial<StaffPaymentResponse>[] = [
-    { state: 'AUTHORIZED' },
-    { state: 'CAPTURE_PENDING' },
-    { state: 'AUTHORIZED', hold_release: 'PENDING' },
-    { state: 'CREATED', hold_release: 'RELEASED' },
-  ];
-  for (const held of before) expect(isAboutPayout(payment(held), failed)).toBe(false);
-  expect(isAboutPayout(payment({ state: 'CAPTURED' }), failed)).toBe(true);
+  expect(isAboutPayout(payment({ intents: [own] }), failed)).toBe(false);
 });
 
 it('closing an item about two answers says that the payout can then be sent again', () => {

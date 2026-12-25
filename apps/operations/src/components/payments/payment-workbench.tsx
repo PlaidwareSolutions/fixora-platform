@@ -14,6 +14,7 @@ import {
   itemKind,
   requestInWords,
 } from '../../lib/payments/labels';
+import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -24,7 +25,12 @@ import {
   requestsOf,
   stateOf,
 } from '../../lib/payments/offer';
-import { type Asker, isUuid } from '../../lib/payments/payment-api';
+import {
+  type Asker,
+  isUuid,
+  paymentScope,
+  recoverCustomerRecord,
+} from '../../lib/payments/payment-api';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
@@ -39,6 +45,7 @@ import {
   RefundAgainForm,
   RefundForm,
 } from './payment-actions';
+import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 
@@ -59,8 +66,10 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul>
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {itemKind(item.kind, isAboutPayout(payment, item)).label} (item {shortRef(item.id)}),
-          opened {when(item.detected_at)}
+          {isLostCustomerRecord(item)
+            ? CUSTOMER_ITEM.label
+            : itemKind(item.kind, isAboutPayout(payment, item)).label}{' '}
+          (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
             <strong>Open.</strong>
@@ -222,17 +231,19 @@ export function PaymentBody({
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
+  const lost = items.filter(isLostCustomerRecord);
   const offered =
     (moneyAction === undefined ? 0 : 1) +
     (notMade === undefined ? 0 : 1) +
     (unsettled === null ? 0 : 1) +
     calls.length +
+    lost.length +
     items.length;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
     (notMade !== undefined && holds('capture') ? 1 : 0) +
     (unsettled !== null && holds('ask') ? 1 : 0) +
-    (holds('ask') ? calls.length + items.length : 0);
+    (holds('ask') ? calls.length + lost.length + items.length : 0);
   return (
     <>
       <Money payment={payment} />
@@ -272,6 +283,28 @@ export function PaymentBody({
             charged={unsettled}
           />
         ) : null}
+        {holds('ask')
+          ? lost.map((item) => (
+              <LostRecord
+                key={`lost:${item.id}`}
+                context={context}
+                subject="customer"
+                id={item.id}
+                scope={`${paymentScope(payment.id)}:lost:${item.id}`}
+                opened={item.detected_at}
+                send={(recovery, reason) =>
+                  recoverCustomerRecord(
+                    context.deps,
+                    payment.id,
+                    item.id,
+                    item.version,
+                    recovery,
+                    reason,
+                  )
+                }
+              />
+            ))
+          : null}
         {holds('close')
           ? items.map((item) => (
               <CloseItemForm
