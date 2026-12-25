@@ -413,6 +413,16 @@ export interface RecipientRepository {
     recipientUserId: string,
     limit: number,
   ): Promise<readonly CampaignRecipient[]>;
+  /**
+   * FIX-VS-011 plan F-2: up to `limit` recipients about this home still `SENT`, in every run, by id
+   * after `after` (`null` for the first page).
+   */
+  listSentRecipientsOfProperty(
+    tx: Transaction,
+    propertyId: string,
+    limit: number,
+    after: string | null,
+  ): Promise<readonly CampaignRecipient[]>;
   countRecipientsByState(
     tx: Transaction,
     campaignRunId: string,

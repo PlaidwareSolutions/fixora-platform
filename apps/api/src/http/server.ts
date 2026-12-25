@@ -9,8 +9,13 @@ export interface ListeningAddress {
 }
 
 export interface ApiServer {
-  /** Binds the port (0 asks for an ephemeral one) and resolves with the bound address. */
-  listen(port: number): Promise<ListeningAddress>;
+  /**
+   * Binds the port (0 asks for an ephemeral one) and resolves with the bound address. Without
+   * `host` it accepts on every address, as the deployed process needs; a test names `127.0.0.1`,
+   * because a port bound on every address can be shared with another local program that holds it on
+   * `127.0.0.1`, and that program then answers the test's requests.
+   */
+  listen(port: number, host?: string): Promise<ListeningAddress>;
   /**
    * Stops accepting connections, closes idle ones, closes each connection as its response finishes,
    * waits up to `graceMs` for the rest, then closes them. Resolves once the server is closed; a
@@ -75,7 +80,7 @@ export function createApiServer(deps: PipelineDependencies): ApiServer {
     get listening() {
       return listening;
     },
-    listen(port: number): Promise<ListeningAddress> {
+    listen(port: number, host?: string): Promise<ListeningAddress> {
       if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
         return Promise.reject(new TypeError('listen: port must be an integer from 0 to 65535'));
       }
@@ -86,7 +91,7 @@ export function createApiServer(deps: PipelineDependencies): ApiServer {
           reject(error);
         };
         server.once('error', onError);
-        server.listen(port, () => {
+        server.listen({ port, ...(host === undefined ? {} : { host }) }, () => {
           server.off('error', onError);
           const bound = server.address();
           if (bound === null || typeof bound === 'string') {

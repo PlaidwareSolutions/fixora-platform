@@ -766,6 +766,14 @@ export interface ProviderEventRepository {
       readonly providerReference: string;
     },
   ): Promise<readonly ProviderEventFact[]>;
+  /**
+   * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
+   * when it named none), as applied when it was received.
+   */
+  appliedPayoutReferences(
+    tx: Transaction,
+    input: { readonly provider: string; readonly operationId: string },
+  ): Promise<readonly (string | null)[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
