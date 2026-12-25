@@ -34,6 +34,7 @@ import {
   type StatusReadScope,
   isMoneyOperation,
   isMutatingOperation,
+  isRecordOperation,
 } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { readBoundStatus } from './reads.js';
@@ -57,6 +58,7 @@ import {
   IN_REPEAT_WINDOW_SQL,
   READ_CALL_STANDING_SQL,
   RECLAIM_SQL,
+  RECLAIM_UNCLEAR_SQL,
   SETTLE_OPEN_CALL_SQL,
 } from './sql.js';
 
@@ -99,6 +101,8 @@ export interface PaymentCallClaim {
   readonly provider: string;
   readonly attempt: number;
   readonly call: PaymentCallRequest;
+  /** An earlier attempt's outcome is unknown, so a "not taken" now does not settle the call. */
+  readonly afterUnclear: boolean;
 }
 
 export type ClaimOutcome =
@@ -124,6 +128,13 @@ export type ClaimOutcome =
  */
 export interface PaymentCallOptions {
   readonly beforeSend?: (tx: Transaction) => Promise<void>;
+  /**
+   * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person asked for this call to be sent
+   * again although its outcome is unknown. Only for a customer or a payee record, which move no money,
+   * under the same id and with the same content, and only while the provider still remembers the id
+   * (`PAYMENT_CALL_REPEAT_WINDOW_SECONDS`): otherwise the answer is `RECONCILE`, as without it.
+   */
+  readonly repeatUnclear?: boolean;
 }
 
 /** A statement `beforeSend` may run: a plain SELECT (a row lock included), never `SELECT ... INTO`. */
@@ -277,13 +288,19 @@ function checkRequest(provider: unknown, call: unknown, where: string): PaymentC
   return call as unknown as PaymentCallRequest;
 }
 
-function mintClaim(row: CallRow, provider: string, call: PaymentCallRequest): PaymentCallClaim {
+function mintClaim(
+  row: CallRow,
+  provider: string,
+  call: PaymentCallRequest,
+  afterUnclear = false,
+): PaymentCallClaim {
   const claim = Object.freeze({
     operationId: row.operation_id,
     operation: call.operation,
     provider,
     attempt: row.attempt,
     call,
+    afterUnclear,
   });
   CLAIMS.add(claim);
   return claim;
@@ -296,11 +313,16 @@ const IN_PROGRESS = Object.freeze({ kind: 'IN_PROGRESS' as const });
  * PC-3 (internal step). Claims an operation id in the given transaction, which must commit before the
  * dispatch. A new id is inserted `IN_FLIGHT` with its lease and the asked amount; an existing id is
  * answered from its row without dispatching, except a `PROVIDER_UNAVAILABLE` row, which is claimed
- * again as the next attempt.
+ * again as the next attempt, and, when `repeatUnclear` asks for it, a customer or payee call whose
+ * outcome is unknown, inside the window.
  */
 export async function claimPaymentCall(
   tx: Transaction,
-  input: { readonly provider: string; readonly call: PaymentCallRequest },
+  input: {
+    readonly provider: string;
+    readonly call: PaymentCallRequest;
+    readonly repeatUnclear?: boolean;
+  },
 ): Promise<ClaimOutcome> {
   assertTransaction(tx, 'claimPaymentCall');
   if (!isRecord(input)) throw new TypeError('claimPaymentCall: input must be an object');
@@ -331,6 +353,21 @@ export async function claimPaymentCall(
   }
   if (row.state === 'IN_FLIGHT' && !row.lease_lapsed) return IN_PROGRESS;
   if (isOpen(row)) {
+    if (input.repeatUnclear === true && isRecordOperation(call.operation)) {
+      const repeated = await tx.query<{ attempt: number }>(RECLAIM_UNCLEAR_SQL, [
+        operationId,
+        row.attempt,
+        PAYMENT_CALL_LEASE_SECONDS,
+        PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
+      ]);
+      const attempt = repeated.rows[0]?.attempt;
+      if (attempt !== undefined) {
+        return Object.freeze({
+          kind: 'DISPATCH',
+          claim: mintClaim({ ...row, attempt }, provider, call, true),
+        });
+      }
+    }
     return Object.freeze({ kind: 'RECONCILE', result: await resultOf(tx, row, null) });
   }
   if (row.state === 'NOT_APPLIED' && row.failure_code === 'PROVIDER_UNAVAILABLE') {
@@ -459,9 +496,12 @@ function settledState(dispatched: DispatchedPaymentCall): {
   if (dispatched.kind === 'FAILURE') {
     const notApplied =
       dispatched.code === 'PROVIDER_UNAVAILABLE' || dispatched.code === 'PROVIDER_REJECTED';
+    // G-COM-002-9: "not taken" is about this attempt only; the earlier one may have made the record,
+    // so the call stays unknown and can never be claimed again without the window
+    const stillUnclear = notApplied && dispatched.claim.afterUnclear;
     return {
-      state: notApplied ? 'NOT_APPLIED' : 'UNKNOWN',
-      code: dispatched.code,
+      state: notApplied && !stillUnclear ? 'NOT_APPLIED' : 'UNKNOWN',
+      code: stillUnclear ? 'PROVIDER_OUTCOME_UNKNOWN' : dispatched.code,
       reference: null,
       occurredAt: null,
       answered: null,
@@ -529,10 +569,15 @@ function answerConflicts(
   row: CallRow,
   answered: Money | null,
 ): boolean {
+  const settled = settledState(dispatched);
+  // G-COM-002-9: a repeat of an unclear call answered first; the earlier attempt's late answer names
+  // another record, so the provider made two
+  if (row.settled_by === 'ANSWER' && row.attempt !== dispatched.claim.attempt) {
+    return settled.reference !== null && settled.reference !== row.provider_reference;
+  }
   if (row.settled_by !== 'READ' && row.settled_by !== 'EVENT' && row.settled_by !== 'EARLY_EVENT') {
     return false;
   }
-  const settled = settledState(dispatched);
   // third review minor 2: an answer that itself is unknown cannot disagree with anything
   if (settled.state === 'UNKNOWN') return false;
   // FIX-COM-002 Part 14 (P14-D4; ADR-0019 PC-9, clarification 2026-12-24): "pending" is no result yet,
@@ -641,7 +686,11 @@ export async function callPaymentProvider(
     throw new TypeError('callPaymentProvider: beforeSend must be a function');
   }
   const claimed = await database.transaction(async (tx) => {
-    const outcome = await claimPaymentCall(tx, { provider: providers.provider, call });
+    const outcome = await claimPaymentCall(tx, {
+      provider: providers.provider,
+      call,
+      repeatUnclear: options.repeatUnclear === true,
+    });
     // advance race (FIX-COM-002 P3-7): the caller's last word before a send, in the claim's own
     // transaction; a throw rolls the claim back, so nothing is recorded and nothing is sent
     if (outcome.kind === 'DISPATCH' && beforeSend !== undefined) {

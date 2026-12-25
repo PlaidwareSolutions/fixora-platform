@@ -1,0 +1,156 @@
+import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
+import { type Database, isInsideTransaction } from '@fixora/platform-database';
+import { isRecord } from '@fixora/shared-types';
+
+import { isProviderReference } from './answers.js';
+import { type PaymentCallRequest, assertDatabase, paymentCallFingerprint } from './calls.js';
+import { type CreatedRecord, type RecordOperation, isRecordOperation } from './ports.js';
+import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
+import { type CallRow, type PaymentCallResult, isOpen, resultOf } from './record.js';
+import { READ_CALL_SQL, SETTLE_OPEN_CALL_SQL } from './sql.js';
+
+/**
+ * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B, rule 1): a customer or a payee account was asked
+ * for and the answer was lost. A person looks for the record that carries the operation id, and
+ * confirms it when there is exactly one. Allowed at any time. Nobody types a reference: the one that is
+ * confirmed is the one the provider lists again at that moment.
+ *
+ * The caller names the whole request, not only its id: the record keeps a fingerprint of it, so a
+ * search on another payee's account is refused.
+ */
+export type RecordCallRequest = Extract<
+  PaymentCallRequest,
+  { readonly operation: RecordOperation }
+>;
+
+export type CreatedRecordSearch =
+  /** Exactly one record carries the operation id: a person may confirm it. */
+  | { readonly kind: 'FOUND'; readonly reference: string; readonly occurredAt: Date }
+  /** None does. Never proof that none was made. */
+  | { readonly kind: 'NONE' }
+  /** More than one does: it stays with a person, and nothing changes. */
+  | { readonly kind: 'SEVERAL' }
+  /** The provider could not be read to the end: nothing is known. */
+  | { readonly kind: 'UNREADABLE' }
+  /** Another request is recorded under this id. */
+  | { readonly kind: 'MISMATCH' }
+  /** The call is settled, or still in flight within its lease: its result. */
+  | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult };
+
+export type ConfirmRecordOutcome =
+  | { readonly kind: 'RECORDED'; readonly result: PaymentCallResult }
+  /** The record looked for is not the one the provider lists now: nothing changed. */
+  | { readonly kind: 'NOT_CONFIRMED'; readonly search: CreatedRecordSearch };
+
+function readRecords(value: unknown): readonly CreatedRecord[] {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item: unknown) =>
+        isRecord(item) &&
+        isProviderReference(item.reference) &&
+        item.occurredAt instanceof Date &&
+        Number.isFinite(item.occurredAt.getTime()),
+    )
+  ) {
+    throw new TypeError('the provider listed something that is not a record');
+  }
+  return value as readonly CreatedRecord[];
+}
+
+/** Looks for the record a lost customer or payee call may have made. Changes nothing. */
+export async function findCreatedRecord(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  call: RecordCallRequest,
+  context: ProviderCallContext,
+): Promise<CreatedRecordSearch> {
+  assertDatabase(database, 'findCreatedRecord');
+  assertRegistered(providers, 'findCreatedRecord');
+  if (!isRecordOperation(call.operation)) {
+    throw new TypeError('findCreatedRecord: only a customer or a payee record can be looked for');
+  }
+  if (isInsideTransaction()) {
+    throw new TypeError("findCreatedRecord: must not run inside a caller's transaction");
+  }
+  const { operationId } = call.input;
+  const row = await database.transaction(
+    async (tx) => (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0],
+  );
+  if (row === undefined) {
+    throw new TypeError('findCreatedRecord: no call is recorded under this id');
+  }
+  if (row.request_fingerprint !== paymentCallFingerprint(providers.provider, call)) {
+    return Object.freeze({ kind: 'MISMATCH' });
+  }
+  if (!isOpen(row)) {
+    return Object.freeze({
+      kind: 'NOT_OPEN',
+      result: await database.transaction((tx) => resultOf(tx, row, null)),
+    });
+  }
+  const query = { operationId, notBefore: row.claimed_at };
+  let records: readonly CreatedRecord[];
+  try {
+    records = readRecords(
+      call.operation === 'createCustomerReference'
+        ? await providers.gateway.findCustomerReferences(
+            { ...query, payeeReference: call.input.payeeReference },
+            context,
+          )
+        : await providers.payouts.findPayees(query, context),
+    );
+  } catch (error) {
+    if (!isProviderFailure(error) && !(error instanceof TypeError)) throw error;
+    return Object.freeze({ kind: 'UNREADABLE' });
+  }
+  const [only] = records;
+  if (only === undefined) return Object.freeze({ kind: 'NONE' });
+  if (records.length > 1) return Object.freeze({ kind: 'SEVERAL' });
+  return Object.freeze({
+    kind: 'FOUND',
+    reference: only.reference,
+    occurredAt: only.occurredAt,
+  });
+}
+
+/**
+ * Records the reference a person confirmed, after looking again: only when the provider still lists
+ * exactly one record and it is that one. By compare-and-set, so an answer that arrived meanwhile stays.
+ */
+export async function confirmCreatedRecord(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  call: RecordCallRequest,
+  reference: string,
+  context: ProviderCallContext,
+): Promise<ConfirmRecordOutcome> {
+  const search = await findCreatedRecord(database, providers, call, context);
+  if (search.kind !== 'FOUND' || search.reference !== reference) {
+    return Object.freeze({ kind: 'NOT_CONFIRMED', search });
+  }
+  const { operationId } = call.input;
+  return database.transaction(async (tx) => {
+    const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
+      operationId,
+      'SUCCEEDED',
+      search.reference,
+      search.occurredAt,
+      'READ',
+      null,
+      null,
+      false,
+    ]);
+    const now = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (now === undefined) throw new Error('confirmCreatedRecord: the row is missing');
+    const result = await resultOf(tx, now, null);
+    return Object.freeze(
+      settled.rowCount === 1
+        ? { kind: 'RECORDED' as const, result }
+        : {
+            kind: 'NOT_CONFIRMED' as const,
+            search: Object.freeze({ kind: 'NOT_OPEN' as const, result }),
+          },
+    );
+  });
+}

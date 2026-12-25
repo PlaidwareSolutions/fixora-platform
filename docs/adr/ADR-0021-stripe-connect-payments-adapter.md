@@ -150,7 +150,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - With an operation id only: PaymentIntents and charges are found with Stripe Search on `metadata['fixora_operation_id']`; refunds and payouts with a list call on the account, filtered by metadata.
   - Search is eventually consistent, so `found: false` is never proof of absence, as ADR-0019 PC-5 already requires.
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
-- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's organization id only, and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
   - `RESTRICTED` when Stripe gives a disabled reason;
@@ -211,7 +211,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - **SC-7, with B.** Two reads are added, for a person's use only: customers of one connected account, and connected accounts of the platform, both listed by creation time and compared with `metadata.fixora_operation_id`. Stripe's lists have no metadata filter, so Fixora reads every page of the time range; a list it could not read to the end counts as unclear. Finding none is still never proof.
 - **SC-8, one tightening with A.** Only a `429`, a connection that failed before the request was written, and a call Fixora cancelled before sending are `PROVIDER_UNAVAILABLE`. `EHOSTUNREACH` and `ENETUNREACH` count only when the failing step was the connect itself; otherwise they are unclear (pull request #787). A `409`, a `5xx` and a timeout stay unclear, and a payout with an unclear outcome is never repeated.
 
-**A correction to make with B's build.** SC-7 says that a new connected account carries "metadata of Fixora's organization id only". The adapter writes the operation id only, as SC-4 says for every object. B depends on what the adapter does; the sentence in SC-7 is corrected to match in that build.
+**Built 2026-12-24 (`docs/implementation/G-COM-002-9-plan.md`): the two reads and the repeat, in the payments package and the adapter. No command uses them yet.** A list that does not end within 50 pages (5,000 objects) counts as unclear. SC-7 said that a new connected account carries the organization id; the adapter writes the operation id only, as SC-4 says for every object, and SC-7 is corrected.
 
 ## Consequences
 
