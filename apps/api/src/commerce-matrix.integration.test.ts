@@ -598,6 +598,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (23 routes x 16 actor ki
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
     },
     {
+      // G-COM-004-9: no payment is known, so the payee check of the row above cannot be made
+      operationId: 'resolveUnmatchedReconciliationItem',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/resolve`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
       operationId: 'evaluatePayoutEligibility',
       permission: 'payout.evaluate',
       staff: true,

@@ -432,7 +432,7 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 
 **Limits.**
 
-- The payout must already exist. A payment whose card fee could not be read, or did not fit, has a `PAYOUT_NOT_CREATED` item instead, disputed or not, and neither this rule nor any command creates the payout later (G-COM-005-9; cause corrected 2026-12-24).
+- The payout must already exist. A payment whose card fee could not be read, or did not fit, has a `PAYOUT_NOT_CREATED` item instead, disputed or not. This rule does not create the payout. Since 2026-12-24 Fixora reads a fee it could not read again, and sets the payout up once it can (rule E); no staff command does it, and a fee or an amount that does not fit stays with staff (G-COM-005-9; cause corrected 2026-12-24).
 - A payout withheld at the last check stays `RELEASE_PENDING`, and no command moves it (G-COM-005-9).
 - The last check runs just before the call. A report that arrives after it cannot stop that call.
 - Whoever closes an item cannot release the payout (G-COM-005-4, next section).
@@ -461,7 +461,7 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 
 | ID | Topic | Decision |
 | --- | --- | --- |
-| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute |
+| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute. An `UNMATCHED_DISPUTE` item, which names no payment, counts when its report is one of the payment's (added with G-COM-004-9) |
 | E-20 | Where | `askRelease`, so a release and a retry; after the eligibility rule and before any write. Eligibility needs every dispute item closed, so a close that races the release is either seen or refuses it. Again just before the call, for the person who released |
 | E-21 | The answer | `COMMERCE_PRECONDITION_NOT_MET`, `details.precondition: SECOND_PERSON_NEEDED`. A code of its own would be an added error code on two published operations; not needed |
 

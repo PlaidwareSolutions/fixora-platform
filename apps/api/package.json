@@ -13,7 +13,8 @@
     "start": "node dist/main.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:contract": "vitest run --config vitest.contract.config.ts"
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "load": "vitest run --config vitest.integration.config.ts load-journeys"
   },
   "dependencies": {
     "@fixora/domain-commerce": "workspace:*",

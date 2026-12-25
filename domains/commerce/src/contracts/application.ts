@@ -62,7 +62,7 @@ import {
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   type PayoutCreationRun,
   type PayoutCreationSummary,
-  createCapturePayoutsSweep,
+  createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
@@ -96,6 +96,11 @@ import {
   reconcilePaymentCommand,
   resolveReconciliationItemCommand,
 } from '../application/commands/reconcile.js';
+import {
+  type ResolveUnmatchedItemData,
+  type ResolveUnmatchedItemInput,
+  resolveUnmatchedItemCommand,
+} from '../application/commands/unmatched-items.js';
 import {
   COMMERCE_SYSTEM_ACTORS,
   PROVIDER_ANSWER_ACTOR,
@@ -362,6 +367,8 @@ export type {
   RefundDto,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
+  ResolveUnmatchedItemData,
+  ResolveUnmatchedItemInput,
   RefundPaymentInput,
   StaffPaymentDto,
 };
@@ -437,6 +444,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
+    readonly resolveUnmatchedReconciliationItem: (
+      tx: Transaction,
+      input: ResolveUnmatchedItemInput,
+    ) => Promise<CommandResult<ResolveUnmatchedItemData>>;
     /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
     readonly evaluatePayoutEligibility: (
       tx: Transaction,
@@ -676,6 +688,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      resolveUnmatchedReconciliationItem: (tx, input) =>
+        resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
@@ -768,8 +782,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
-      createCapturePayouts: (run?: PayoutCreationRun) =>
-        createCapturePayoutsSweep(payoutRuntime, run),
+      createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

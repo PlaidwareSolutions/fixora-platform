@@ -7,7 +7,7 @@ import {
   platformFeePolicy,
   refundPolicy,
 } from '@fixora/domain-commerce/application';
-import { COMMERCE_PUBLISHED_EVENTS } from '@fixora/domain-commerce/events';
+import { COMMERCE_PUBLISHED_EVENTS, RETIRED_COMMERCE_EVENTS } from '@fixora/domain-commerce/events';
 import type { EventEnvelope } from '@fixora/event-types';
 import { type Money, money } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
@@ -51,8 +51,8 @@ import { RECONCILE_PROVIDER_FACTS_JOB, createCommerceWorker } from './commerce-w
  *   later tick publishes nothing again.
  *
  * The list comes from `contracts/events/registry.json`: a Commerce event registered later, or a new
- * version of one, fails here until it has a case, or is named in `NOT_PUBLISHED_YET` while Commerce
- * does not publish it. The provider is the scripted one; the other domains'
+ * version of one, fails here until it has a case, or Commerce names it in `RETIRED_COMMERCE_EVENTS`
+ * (registered for the events already stored, no longer published). The provider is the scripted one; the other domains'
  * reads are stand-ins; test amounts only.
  */
 const databaseUrl = (): string => {
@@ -397,8 +397,18 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       };
     }
 
+    /** The sweep of the provider's reports, once the margin has passed. */
+    const sweepReports = () =>
+      inContext(() =>
+        app.jobs.reconcileProviderFacts({
+          now: new Date(Date.now() + 11 * 60_000),
+          factBatch: 1_000,
+        }),
+      );
+
     return {
       appended,
+      sweepReports,
       fake,
       tag,
       answer,
@@ -420,12 +430,6 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
   type Stage = ReturnType<typeof stage>;
 
   const OPENED_AT = new Date(Date.now() - 60_000);
-
-  /** Registered so that its readers go live first; the change that publishes it moves it to `CASES`. */
-  const NOT_PUBLISHED_YET = [
-    // G-COM-004-9 step 1 registered it; step 2 publishes it (`docs/implementation/G-COM-004-9-plan.md`)
-    'fixora.commerce.reconciliation_exception_created@2',
-  ];
 
   /** What causes each event. The keys must be the events Commerce publishes, no more and no fewer. */
   const CASES: Readonly<Record<string, (s: Stage) => Promise<Change>>> = {
@@ -490,7 +494,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
           occurredAt: new Date(),
         });
     },
-    'fixora.commerce.reconciliation_exception_created@1': async (s) => {
+    'fixora.commerce.reconciliation_exception_created@2': async (s) => {
       const hold = await s.holdAsked();
       s.fake.scripts.authorize.script(fail(new Error('no answer')));
       return hold.advance;
@@ -531,12 +535,12 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     throw new Error('the outbox never drained');
   };
 
-  test('every published event has a case, and every registered one is published or named as not yet', () => {
-    const published = COMMERCE_PUBLISHED_EVENTS.map(
-      (event) => `${event.eventType}@${String(event.version)}`,
-    );
-    expect(Object.keys(CASES).sort()).toEqual(published.sort());
-    expect([...published, ...NOT_PUBLISHED_YET].sort()).toEqual([...REGISTERED].sort());
+  test('every published event has a case, and every registered one is published or retired', () => {
+    const keys = (events: typeof COMMERCE_PUBLISHED_EVENTS) =>
+      events.map((event) => `${event.eventType}@${String(event.version)}`);
+    const published = keys(COMMERCE_PUBLISHED_EVENTS);
+    expect(Object.keys(CASES).sort()).toEqual([...published].sort());
+    expect([...published, ...keys(RETIRED_COMMERCE_EVENTS)].sort()).toEqual([...REGISTERED].sort());
   });
 
   test.each(Object.keys(CASES))(
@@ -572,6 +576,34 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       expect(await drain()).toEqual([]);
     },
   );
+
+  test('G-COM-004-9: a report that matches no payment is published once as version 2, valid, with no payment', async () => {
+    const s = stage();
+    await s.report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: `re_${s.tag}`,
+      amount: usd(5_000n),
+      occurredAt: new Date(),
+    });
+    await drain();
+    const before = s.appended.length;
+    await s.sweepReports();
+    const opened = s.appended.slice(before);
+    expect(opened.map((event) => [keyOf(event), event.payload])).toEqual([
+      [
+        'fixora.commerce.reconciliation_exception_created@2',
+        expect.objectContaining({ payment_id: null, kind: 'UNMATCHED_REFUND' }),
+      ],
+    ]);
+    const published = await drain();
+    expect(idsOf(published)).toEqual(idsOf(opened));
+    for (const event of published) {
+      expect(validateEvent(contracts, event)).toMatchObject({ ok: true });
+    }
+    await s.sweepReports();
+    expect(await drain()).toEqual([]);
+  });
 
   test('FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference', async () => {
     // the scan finds each shape, so an empty result means something
