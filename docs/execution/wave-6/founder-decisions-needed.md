@@ -1122,7 +1122,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 **Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; the engineering lead decided otherwise on the proposal of an independent review, under a part-owner's standing instruction of 2026-12-24 (recommended option taken, not a separate answer). The retry is allowed only when all of these hold:
 
 - **Every attempt has its own kept answer** from Stripe (G-COM-002-13), and none of those answers says that a payout was made. An attempt that never answered, or whose answer was not kept, still refuses.
-- **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (second decision of 2026-12-25, after the second review).
+- **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (second decision of 2026-12-25, after the review of pull request #869).
 - **No report ever said that one of them was paid**, also not one that later failed. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
 - **Every report names its payout.**
 
