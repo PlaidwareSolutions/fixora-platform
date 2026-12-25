@@ -4,6 +4,7 @@ import { type Logger, describeError } from '@fixora/platform-observability';
 import type { Driver, DriverConnection } from '../driver.js';
 import { DATABASE_UNAVAILABLE } from '../errors.js';
 import { elapsedMs, now } from '../timing.js';
+import { DATABASE_COMMIT_UNKNOWN } from '../transaction/errors.js';
 import {
   DATABASE_MIGRATION_DRIFT,
   DATABASE_MIGRATION_FAILED,
@@ -13,8 +14,10 @@ import {
 import type { MigrationFile } from './files.js';
 import { type MigrationFinding, finding, findingToJson, formatVersion } from './findings.js';
 import {
+  CommitReplyLost,
   type LedgerRow,
   bootstrapLedger,
+  commit,
   ledgerExists,
   readLedger,
   recordApplied,
@@ -27,7 +30,9 @@ import { validateMigrationSet } from './validate.js';
  * static validation, one dedicated connection, the advisory lock, the ledger, drift detection,
  * then either the plan (`--plan`, non-mutating) or the application of every pending migration in
  * its own transaction together with its ledger row. Every failure is an `AppError` of this
- * package with the driver error on `cause` only; nothing here retries, waits or times out.
+ * package with the driver error on `cause` only; nothing here retries, waits or times out. A
+ * `COMMIT` whose reply was lost is `DATABASE_COMMIT_UNKNOWN`, never reported as rolled back
+ * (G-DATA-002-1): `--plan` reads the ledger and says which it was.
  * Not exported from the package: the CLI is the surface (S-18).
  */
 export type MigrationRunMode = 'apply' | 'plan';
@@ -61,6 +66,9 @@ export interface RunMigrationsOptions {
   /** The migrations directory; the package's own by default. */
   readonly directory?: string | undefined;
 }
+
+const OUTCOME_UNKNOWN =
+  'database migration outcome unknown: the reply to COMMIT was lost; run pnpm db:migrate -- --plan before anything else';
 
 const summaryOf = (file: MigrationFile): MigrationSummary =>
   Object.freeze({ version: file.version, name: file.name, checksum: file.checksum });
@@ -203,6 +211,20 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<Migr
       try {
         await bootstrapLedger(connection);
       } catch (error) {
+        if (error instanceof CommitReplyLost) {
+          discard = true;
+          const unknown = new AppError(DATABASE_COMMIT_UNKNOWN, {
+            cause: error,
+            details: { phase: 'ledger-bootstrap' },
+          });
+          log.error(OUTCOME_UNKNOWN, {
+            operation: 'database.migrate.run',
+            result: 'commit-unknown',
+            duration_ms: elapsedMs(started),
+            ...describeError(unknown),
+          });
+          throw unknown;
+        }
         const failure = new AppError(DATABASE_MIGRATION_FAILED, {
           cause: error,
           details: { phase: 'ledger-bootstrap' },
@@ -274,8 +296,30 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<Migr
       try {
         await connection.query(file.content);
         await recordApplied(connection, summaryOf(file));
-        await connection.query('COMMIT');
+        await commit(connection);
       } catch (error) {
+        const facts = {
+          operation: 'database.migrate.apply',
+          migration_version: formatVersion(file.version),
+          migration_name: file.name,
+          checksum: file.checksum,
+          duration_ms: elapsedMs(migrationStarted),
+          applied_count: applied.length,
+          applied_versions: applied.map((item) => formatVersion(item.version)),
+        };
+        if (error instanceof CommitReplyLost) {
+          discard = true;
+          const unknown = new AppError(DATABASE_COMMIT_UNKNOWN, {
+            cause: error,
+            details: { version: file.version, name: file.name },
+          });
+          log.error(OUTCOME_UNKNOWN, {
+            ...facts,
+            result: 'commit-unknown',
+            ...describeError(unknown),
+          });
+          throw unknown;
+        }
         try {
           await connection.query('ROLLBACK');
         } catch {
@@ -286,14 +330,8 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<Migr
           details: { version: file.version, name: file.name },
         });
         log.error('database migration failed and was rolled back', {
-          operation: 'database.migrate.apply',
+          ...facts,
           result: 'failed',
-          migration_version: formatVersion(file.version),
-          migration_name: file.name,
-          checksum: file.checksum,
-          duration_ms: elapsedMs(migrationStarted),
-          applied_count: applied.length,
-          applied_versions: applied.map((item) => formatVersion(item.version)),
           ...describeError(failure),
         });
         throw failure;

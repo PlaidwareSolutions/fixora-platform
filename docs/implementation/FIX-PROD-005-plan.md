@@ -1,0 +1,156 @@
+# FIX-PROD-005 Privacy export and deletion drill: plan (Part 1)
+
+Requirement: `docs/requirements/wave-11/FIX-PROD-005.md` (Wave 11, P0, tier HIGH: personal data and destructive operations). Part 1 runs on a developer's machine and in CI only. It touches no hosted environment, no provider and no real person.
+
+## 1. What exists and what is missing
+
+- The export, the ADR-0017 deletion protocol, the hold and each domain's erasure are built and tested one by one (`apps/worker/src/privacy-export`, `identity-deletion`, `deletion-protocol`, `waitlist-deletion` integration tests; the domains' own suites).
+- Nothing takes one person through all of it and then looks everywhere for what is left. G-SVC-DEL-2 asks this requirement to assert completeness: every place that holds the person's data either erased it or is named as still holding it.
+
+## 2. The drill
+
+`apps/worker/src/privacy-drill.integration.test.ts`, a worker integration suite, so CI runs it on every pull request against a real PostgreSQL and a real Redis. Every clock is the test's own, and its days lie in the past: the database checks an erasure's window with its own clock, so an erasure dated in the future is refused there.
+
+1. **Plant.** One synthetic homeowner (who is also a technician, so that Supply is covered) gets one row in every table that can name a person. The rows are generated from the database's own catalogue (section 3).
+2. **Export.** The person asks for a copy through `RequestDataExport`; Home Intelligence, Diagnosis and Engagement write their sections and Identity builds the bundle. The bundle holds the person's data and nothing of a second person. After seven days it expires and its files go.
+3. **Close and wait.** The person closes the account; the deletion becomes due after the decided 14 days.
+4. **Hold.** A legal hold on the person vetoes the deletion everywhere; every planted row and file is still there. The hold is released and the run starts again.
+5. **Erase.** After the 24-hour window every participant's own pass runs.
+6. **Search** every table, every Redis key and every stored file.
+7. **Expire.** Every active retention operation runs as of 400 days later and the search runs again, for what a decision keeps for 30 days or one year only.
+
+Events travel through the real outbox, the real BullMQ publisher and the worker's own consumer router.
+
+## 3. The search
+
+- **What it looks for** (each kind reported separately): the internal account id; the sign-in subject, e-mail address and phone number; the street address; free text. Each is a random value made for the run. Each is also looked for in hexadecimal and Base64, and e-mail, phone and subject by their SHA-256.
+- **Where in PostgreSQL:** every base table of every schema that the database reports, each row read whole as text. The list comes from the database, never from the repository.
+- **Where in Redis:** every key and value of the run's logical database, of every Redis type; an unknown type fails.
+- **Where in storage:** every key and every byte the in-memory bucket holds.
+- **What it reports:** table, kind and count. Never a value.
+
+**It must be able to fail.** Before the erasure the same search must find the person in every table where a row was planted. After it, a leftover is planted on purpose in a table that was clean, in Redis and in storage; the search must report exactly those.
+
+**New tables.** Every table needs a line in the register (section 4). A table without one fails, and so does a line without a table. The rows are generated: every column whose name says it holds a person's id gets the person's id, and every text column that could hold a sentence or an e-mail address gets one, unless the register says why not. So a new column on an old table is planted, found and reported without anyone remembering it.
+
+**The limit of that guard.** It goes by a column's name and type. It does not notice a new column that holds a person's id under another name (`requested_for`, `payer`), an id kept as plain text or inside a list, a text column that is named as program text in the planter, or a new writer that puts the person's id in a column already excused as a staff member's. A reviewer has to catch those; section 11 lists the excused columns.
+
+## 4. The register
+
+`apps/worker/src/test-support/privacy-drill-register.ts` names each table once:
+
+| Answer | Meaning | What the drill demands |
+|---|---|---|
+| `erased` | the run removes the person | planted, found before, nothing after |
+| `expires` | a decision keeps it for a short time | found after the erasure, gone after the expiry |
+| `kept` | a decision allows keeping it | exactly the listed kinds, with the decision |
+| `open` | no period or rule is decided: this blocks real customers | exactly the listed kinds, with the open question |
+| `no person` | it does not name the person directly | never contains one of the person's own values. When its rows still lead to the person through another record's id, the line also names the open question |
+
+The kinds found must equal the kinds listed, both ways: a new leftover fails, and so does a listed one that is gone. A deferred retention class is **not** a decision that allows keeping: it is listed as open under its question. No period or legal rule is set here.
+
+## 5. Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| D-1 | The test composes the Trust & Risk half itself | No deployable composes it (`domains/trust-risk/src/contracts/application.ts`). Switching it on is the owner's step in the runbook, not this change |
+| D-2 | Rows are planted with triggers and foreign keys off for that one transaction, as the test's superuser | Reaching about 200 tables through commands is not practical. CHECK, NOT NULL and unique rules stay on. The erasure itself runs with every guard on |
+| D-3 | References between planted rows follow the real foreign keys | An erasure that deletes through a join has to find its rows |
+| D-4 | A staff member's own ids are out of the drill, column by column, with the reason | The drill is about a homeowner and technician. Erasing a staff account is not asked for here |
+| D-5 | The hold on a related work order (step 4, second half) is recorded as blocking, and the drill shows what happens today | OD-ENG-004-02 is open |
+
+## 6. Also in this change
+
+Two comments said the hold check is not used in production and that the worker wires an "unresolved" port. FIX-ID-006 Part B replaced that: the check is Trust & Risk's own consumer and the port is accepted and ignored. Comments only: `apps/worker/src/retention-holds.ts`, `domains/customer-identity/src/application/ports/retention-holds.ts`.
+
+## 7. Not in Part 1
+
+Stytch, the AI, e-mail and payment providers; logs and the observability sink; backups and what a restore brings back (OD-DATA-006-05); what counsel accepts as proof (OD-W11-14); the run on Staging. All four acceptance boxes stay open and the requirement stays IN PROGRESS.
+
+## 8. Verification
+
+The drill; hand breaks (an erasure statement removed, a register line removed or added, a new table, a new column, a search that skips a schema); the worker's integration suites; `pnpm exec turbo run test`; typecheck, lint, format, architecture and progress checks.
+
+## 9. Rollback
+
+Test code, two comments and documents. Reverting the pull request restores the previous state; no migration, contract, configuration or running behaviour changes.
+
+## 10. What the drill found (synthetic data, this repository's code, no hosted environment)
+
+The run works end to end: the export arrives and expires, a hold stops everything, and after its release every participant erases. Of 239 tables, 145 do not name the person directly and 94 can. **24 of the 94 are clean after the erasure and 70 still hold something** (three of the 70 only for a decided time: sent events, saved answers and solved failures). The account id is anonymous by then, and a table counts as holding free text when it can hold a person's words, not because a real one was seen.
+
+| What is left | Where | Why it may stay |
+|---|---|---|
+| The facts about the home and serial numbers | `home.facts`, `home.equipment_identifiers` | Decided: FD-14 statement 2 |
+| The payment and the claims | `commerce.payments`, `risk.claim*` | That they are kept is decided (FD-14 statement 2). **For how long is open (F-3)** |
+| The internal ids in the audit record | `platform.audit_events` | That they are kept is decided (FD-14 statement 3). **For how long is open (F-3)** |
+| The reason a person typed, in the audit record | `platform.audit_events` | **Open:** G-PROD-005-2 (new). Statement 3 covers internal ids only |
+| The anonymous account row | `identity.users` | Decided: ADR-0011 |
+| Sent events; solved failures | `platform.outbox_events`; `platform.job_failures` | Decided: FD-14 statement 8, 30 days and one year; gone when the retention run is made |
+| The saved answer to **somebody else's** request, for example when closing another account made this person the owner of the household | `platform.idempotency_records` | Decided: FD-14 statement 8, 30 days. The person's own saved requests go at the erasure |
+| **The street address of the home** | `home.property_addresses` | **Open:** G-HOME-RET-1 |
+| What the person typed about warranties and maintenance | `home.warranties`, `home.maintenance_records` | Open: G-HOME-009-3 (they stay with the home; what happens to the typed text is not decided) |
+| Who said a fact about the home | `home.fact_provenance`, `home.fact_disputes` | Open: G-HOME-RET-1 |
+| Consents, terms, memberships, invitations, access and roles, and the records of the request itself | 12 `identity` tables | Open: G-ID-RET-1 |
+| Estimate and scope text, the media-use block | 3 `diagnosis` tables | Open: G-DIAG-RET-1 |
+| Work order text, evidence photos and signatures | 10 `service` tables and the files | Open: OD-W5-11 (kept until counsel names a period) |
+| Requests and reschedules | 2 `fulfillment` tables | Open: OD-FUL-RET-01 |
+| Notes and manual actions | 2 `operations` tables | Open: OD-W8-12 (kept until counsel names a period) |
+| Technician and company records, credential documents | 6 `supply` tables and the files | Open: OD-SUP-RET-01, OD-W3-09 |
+| The link to the payment provider's customer; who asked for an authorisation or a raised hold (the payer) | 3 `commerce` tables, `provider_call_intents` among them | Open: OD-W6-14 |
+| Home history, "do not contact" entries, erasure records | `home`, `engagement` | Open: OD-W7-14 |
+| Erasure records of marketing and analytics | `growth`, `intelligence` | Open: OD-W9-21 |
+| Incidents, complaints, holds and other risk records | 7 `risk` tables | Open: OD-RISK-007-01, OD-RISK-008-03, G-RISK-RET-1 |
+| Finished queue jobs with the account id | Redis | **Decided, not enforced yet:** at most 30 days (a part-owner, 2026-12-24). G-PROD-005-1 stays open until it is built |
+| Records linked through another id (next table) | 71 of the 145 tables | Open under each domain's question |
+
+**Linked through another id.** These tables do not name the person, but their rows name a record that does. The drill does not search for them, so "no person" there never means "nothing about the person".
+
+| Linked through | Tables | Open question |
+|---|---|---|
+| The technician. `supply.technicians` still holds the same account id after the erasure | `background_checks`, `credentials` | OD-W3-09 |
+| The same | `technician_skills`, `training_records`, `service_profiles`, `manual_confirmations`, `eligibility_decisions`, `equipment_expertise`, `availability`, `job_preferences`, `minimum_tickets`, `service_zones` | OD-SUP-RET-01 |
+| The payment and its work order | authorizations, captures, refunds, disputes, fees, payouts and the provider and reconciliation records of `commerce`; 3 `platform.payment_*` tables | OD-W6-14 |
+| The service request | `service.work_orders` and 6 more `service` tables | OD-W5-11 |
+| The same | 8 `fulfillment` tables (offers, assignments, appointments and others) | OD-FUL-RET-01 |
+| The diagnostic case. It loses the account, but `fulfillment.service_requests` names both the case and the account | 7 `diagnosis` tables | G-DIAG-RET-1 |
+| The access grant | `home.properties`, `equipment`, `property_systems`, `part_equipment_fact_records`; `identity.households` | G-ID-RET-1 |
+| The request, work order, technician or payment a staff case or a finding is about | 5 `operations` and 4 `risk` tables | OD-W8-12, G-RISK-RET-1 |
+
+The command-key tables (`*.aggregate_operations`, `diagnosis.case_operations`) also hold the id of the payment, case or work order they belong to.
+
+**Four things matter most:**
+
+1. **The anonymous id still leads to the address.** The access grant names the account and the home, and the home names its street. The drill follows that path after the erasure and finds the address.
+2. **So it does to the technician and the payments.** The drill finds both rows by the account id after the erasure, and the linked tables hang on them.
+3. **A hold on the person's work order does not stop the erasure** (OD-ENG-004-02). The drill records this as today's behaviour, not as approved.
+4. **Nothing erases by itself.** No deployable composes the Trust & Risk half, and no pass is scheduled; both are the owner's "Switching it on" steps in `docs/runbooks/account-erasure.md`.
+
+**What the export holds:** sections from Identity, Home Intelligence, Diagnosis and Engagement only. Whether that is complete against FD-14 is acceptance box 1 and is not claimed here.
+
+## 11. Columns excused as "a staff member", and who writes each
+
+Each was checked against the code that writes it and the role that may call it. **One was wrong:** `commerce.provider_call_intents.asked_by_user_id` holds the payer's own id for `AuthorizePayment` and `AdjustAuthorization` (`payment.authorize` belongs to `homeowner`). It is now planted and listed as open.
+
+| Column | Written by | Who may |
+|---|---|---|
+| `commerce.payee_onboarding_intents.asked_by_user_id` | the payout set-up | `platform_admin` only; no contractor screen is decided (migration 0147) |
+| `commerce.payout_release_intents.asked_by_user_id`, `commerce.reconciliation_items.resolved_by_user_id` | paying out and retrying; closing an item | `platform_admin` |
+| `diagnosis.ai_rollouts` (`proposed_by`, `decided_by`), `diagnosis.human_reviews.reviewer_user_id` | AI rollout and review commands | `platform_admin` |
+| `ecosystem.attention_items.resolved_by`, `ecosystem.partner_entitlements` (granted, revoked) | partner commands | `platform_admin` |
+| `fulfillment.dispatch_attempts.actor_user_id` | manual dispatch, takeover, escalation, withdrawing an offer; empty when the matching job acts | the `dispatch.*` keys, staff only. A homeowner's or a technician's own step writes no attempt with an id |
+| `growth.audience_definitions`, `segments`, `campaign_versions`, `campaigns` (created, validated, approved) | campaign commands | `platform_admin` |
+| `home.service_region_coverage_versions.recorded_by_id` | `UpdateServiceRegionCoverage` | `platform_admin` |
+| `identity.role_change_requests` (`proposed_by`, `decided_by`) | role change commands | `platform_admin`. The person the change is about is in `user_id`, which is planted |
+| `operations.internal_notes`, `manual_actions`, `ops_assignments.assigned_by_user_id`, `ops_escalations` | staff case commands | staff roles |
+| `operations.ops_assignments.assignee_user_id` | the same; **the command takes any id and does not check that it is a staff member's** | staff choose it. A homeowner's id would be stored, by mistake only |
+| `platform.event_redeliveries.requested_by_user_id`, `platform.feature_flag_rollouts` (`proposed_by`, `decided_by`) | redelivery and flag commands | `platform_admin` |
+| `risk.eligibility_blocks`, `manual_overrides`, `policy_versions`, `retention_holds` (created, cleared, approved, placed, released) | risk commands; a block can also come from the program | `platform_admin` |
+| `risk.risk_findings.created_by_actor_id` | the program, or a reviewer (`RecordRiskFinding`). The register said only "the program"; corrected | `platform_admin` |
+| `service.customer_signoffs.recorded_by_user_id` | empty when the homeowner signs; the staff member otherwise | `platform_admin` |
+| `supply.credentials.decided_by_user_id`, `service_profiles.approved_by_user_id`, `manual_confirmations.confirmed_by_user_id` | the reviewer's decisions. A reviewer who belongs to the company is refused | `platform_admin` |
+| `supply.training_records.recorded_by_user_id` | nothing in the running code writes it today, only a test does | - |
+
+The columns excused as "the program that recorded the row" (`recorded_by` in 6 `home` tables, `risk.fraud_signals`, `risk.payment_facts`) are written with a registered program id. The general subject columns (`subject_id` of staff cases, timeline, findings, blocks and overrides) name a request, order, technician, company, case or payment, never an account.
+
+A staff member can also be a customer. Their staff actions keep their id under D-4, which this drill does not test.
