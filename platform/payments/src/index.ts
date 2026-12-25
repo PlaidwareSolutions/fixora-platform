@@ -128,6 +128,7 @@ export type {
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
+  CreatedRecordOptions,
   CreatedRecordSearch,
   RecordCallRequest,
 } from './created-records.js';

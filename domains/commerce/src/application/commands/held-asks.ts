@@ -1,5 +1,6 @@
 import { zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
+import { readPaymentCall } from '@fixora/platform-payments';
 
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
@@ -79,6 +80,38 @@ export async function openHeldItem(
   await handOver(runtime, tx, operation, [], PROVIDER_ANSWER_ACTOR, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
+}
+
+/**
+ * Whether an ask with an open item about its lost answer may end by closing that item: the call record
+ * says since then that the provider took none of its attempts (a repeat of an unclear one never says
+ * that), so nothing was made and the next request may ask anew. Under the ask's lock, which a send
+ * takes too, just before it goes out.
+ */
+export async function wasNeverTaken(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  itemId: string,
+  operationId: string,
+): Promise<boolean> {
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (item?.kind !== 'PROVIDER_OUTCOME_UNKNOWN') return false;
+  return (await readPaymentCall(tx, operationId))?.status === 'NOT_APPLIED';
+}
+
+/**
+ * How an answered reference stands to what Commerce holds, however that was recorded: nothing
+ * (`FREE`), the same reference for the same party (`STORED`), or something it must not touch: another
+ * reference of that party, or this one for another party (`TAKEN`).
+ */
+export type ReferenceStanding = 'FREE' | 'STORED' | 'TAKEN';
+export function standingOf(
+  reference: string,
+  own: string | undefined,
+  heldByAnyone: boolean,
+): ReferenceStanding {
+  if (own !== undefined) return own === reference ? 'STORED' : 'TAKEN';
+  return heldByAnyone ? 'TAKEN' : 'FREE';
 }
 
 export interface CustomerReferenceRuntime extends CommerceRuntime {

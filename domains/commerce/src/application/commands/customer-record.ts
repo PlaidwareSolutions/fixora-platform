@@ -16,7 +16,7 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import { closeItem } from './advance.js';
-import { hasOpenConflict, openHeldItem } from './held-asks.js';
+import { type ReferenceStanding, hasOpenConflict, openHeldItem, standingOf } from './held-asks.js';
 import type { PaymentEntryRuntime } from './payment-entry.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -53,13 +53,16 @@ export const CUSTOMER_RECORD_RESULTS = Object.freeze([
   'NONE',
   /** More than one was found: nothing here settles that. */
   'SEVERAL',
-  /** One was found, but Fixora already recorded it for another request: nothing here settles that. */
+  /** One was found, but Fixora holds it for someone else, or another one for this homeowner. */
   'TAKEN',
   /** The provider's list could not be read to its end. */
   'UNREADABLE',
   /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
   'ANSWERED',
-  /** The request was not taken; the homeowner's next try, or another repeat, may ask again. */
+  /**
+   * The request was not taken, so nothing was made. It may be repeated within the window; or the item
+   * may be closed (`ResolveReconciliationItem`), and the homeowner's next try asks anew.
+   */
   'NOT_TAKEN',
   /** A request is on its way. */
   'IN_PROGRESS',
@@ -180,27 +183,45 @@ async function recordAsk(
   };
 }
 
+/** How the reference stands to what is stored, with or without a provider call. */
+async function standing(
+  runtime: PaymentEntryRuntime,
+  tx: Transaction,
+  { payerUserId, provider, payeeOrganizationId }: CustomerReferenceIntent,
+  reference: string,
+): Promise<ReferenceStanding> {
+  const { profiles } = runtime;
+  const own = await profiles.loadProfileReference(tx, payerUserId, provider, payeeOrganizationId);
+  const holder = await profiles.loadProfileByReference(tx, provider, reference);
+  return standingOf(reference, own?.providerCustomerReference, holder !== undefined);
+}
+
 /** Stores the record once, ends the ask and closes the item under the person who acted. */
 async function store(
   runtime: PaymentEntryRuntime,
   tx: Transaction,
   actor: UserActor,
-  { payment, intent: asked, itemId }: Recovery,
+  recovery: Recovery,
   reference: string,
 ): Promise<CustomerRecordResult> {
-  const intent = await runtime.customerReferences.lockIntent(tx, asked.operationId);
+  const { payment, itemId } = recovery;
+  const intent = await runtime.customerReferences.lockIntent(tx, recovery.intent.operationId);
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
-  // the request's own answer came after the confirmation and named another record
-  if (await hasOpenConflict(runtime, tx, intent.operationId)) {
-    return conflict(runtime, tx, actor, intent, itemId);
+  const now = await standing(runtime, tx, intent, reference);
+  // a stored reference is never replaced nor stored twice. Or the request's own answer came after the
+  // confirmation and named another record
+  if (now === 'TAKEN' || (await hasOpenConflict(runtime, tx, intent.operationId))) {
+    return conflict(runtime, tx, actor, recovery);
   }
   if (intent.resolution === null) {
-    await runtime.profiles.recordProfileReference(tx, {
-      payerUserId: intent.payerUserId,
-      provider: intent.provider,
-      payeeOrganizationId: intent.payeeOrganizationId,
-      providerCustomerReference: reference,
-    });
+    if (now === 'FREE') {
+      await runtime.profiles.recordProfileReference(tx, {
+        payerUserId: intent.payerUserId,
+        provider: intent.provider,
+        payeeOrganizationId: intent.payeeOrganizationId,
+        providerCustomerReference: reference,
+      });
+    }
     await runtime.customerReferences.resolveIntent(
       tx,
       intent.operationId,
@@ -214,17 +235,9 @@ async function store(
       after: payment,
       extra: { operation_id: intent.operationId, reconciliation_item_id: itemId },
     });
-  } else {
-    // the call's own answer, or another person, was first: a stored reference is never replaced
-    const profile = await runtime.profiles.loadProfileReference(
-      tx,
-      intent.payerUserId,
-      intent.provider,
-      intent.payeeOrganizationId,
-    );
-    if (profile?.providerCustomerReference !== reference) {
-      return conflict(runtime, tx, actor, intent, itemId);
-    }
+  } else if (now === 'FREE') {
+    // the ask ended without this record
+    return conflict(runtime, tx, actor, recovery);
   }
   await closeItem(runtime, tx, itemId, actor.userId);
   return 'RECORDED';
@@ -235,11 +248,20 @@ async function conflict(
   runtime: PaymentEntryRuntime,
   tx: Transaction,
   actor: UserActor,
-  intent: CustomerReferenceIntent,
-  itemId: string,
+  { payment, intent, itemId }: Recovery,
 ): Promise<CustomerRecordResult> {
   // the ask's lock, as every path that opens or closes its items
   await runtime.customerReferences.lockIntent(tx, intent.operationId);
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (item?.status === 'OPEN') {
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.customer-reference.conflict',
+      before: payment,
+      after: payment,
+      extra: { operation_id: intent.operationId, reconciliation_item_id: itemId },
+    });
+  }
   await closeItem(runtime, tx, itemId, actor.userId);
   await openHeldItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', NAME);
   return 'CONFLICT';
@@ -347,9 +369,7 @@ export async function recoverCustomerRecordCommand(
           break;
       }
       if (outcome.conflict) {
-        return answered(
-          await database.transaction((tx) => conflict(runtime, tx, actor, intent, itemId)),
-        );
+        return answered(await database.transaction((tx) => conflict(runtime, tx, actor, recovery)));
       }
       if (outcome.result.status === 'UNKNOWN') {
         return answered(
@@ -359,14 +379,25 @@ export async function recoverCustomerRecordCommand(
       return answered(await applySettled(runtime, database, actor, recovery, outcome.result));
     }
 
+    const options = {
+      isHeld: async (tx: Transaction, reference: string) =>
+        (await standing(runtime, tx, intent, reference)) === 'TAKEN',
+    };
     if (seenAt !== null) {
-      const confirmed = await confirmCreatedRecord(database, providers, call, seenAt, context);
+      const confirmed = await confirmCreatedRecord(
+        database,
+        providers,
+        call,
+        seenAt,
+        context,
+        options,
+      );
       if (confirmed.kind === 'RECORDED') {
         return answered(await applySettled(runtime, database, actor, recovery, confirmed.result));
       }
       return seen(confirmed.search, true);
     }
-    return seen(await findCreatedRecord(database, providers, call, context), false);
+    return seen(await findCreatedRecord(database, providers, call, context, options), false);
 
     async function seen(
       search: Awaited<ReturnType<typeof findCreatedRecord>>,
@@ -382,7 +413,7 @@ export async function recoverCustomerRecordCommand(
           if (search.result.status === 'NOT_APPLIED' && !apply) return answered('NOT_TAKEN');
           if (search.conflict) {
             return answered(
-              await database.transaction((tx) => conflict(runtime, tx, actor, intent, itemId)),
+              await database.transaction((tx) => conflict(runtime, tx, actor, recovery)),
             );
           }
           return answered(await applySettled(runtime, database, actor, recovery, search.result));

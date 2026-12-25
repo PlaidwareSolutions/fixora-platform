@@ -321,6 +321,13 @@ async function customerReferenceOf(
       input: { operationId, customerId: payment.payerUserId, payeeReference: asked.payeeReference },
     },
     contextOf(operationId, cancellation),
+    {
+      // a person may have ended the ask since it was read (`wasNeverTaken`): nothing goes out then
+      beforeSend: async (tx) => {
+        const intent = await runtime.customerReferences.lockIntent(tx, operationId);
+        if (intent?.resolution !== null) throw unavailable();
+      },
+    },
   );
   switch (outcome.kind) {
     case 'MISMATCH':
