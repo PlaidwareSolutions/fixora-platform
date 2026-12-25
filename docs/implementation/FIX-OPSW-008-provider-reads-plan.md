@@ -44,6 +44,11 @@ A request that is still open keeps the one question it had ("Ask the provider wh
 | Each request, a refusal of the same person, a read replaced meanwhile, a lost answer with one key, an old sign-in, accessibility | `e2e/specs/provider-reads.spec.ts` |
 | The refund buttons on the shared forms, unchanged tests | `refunds.test.tsx`, `e2e/specs/refunds.spec.ts` |
 
+On the page as first committed: 1,092 unit tests of the Operations app and 62 browser tests (`provider-reads`, `refunds`, `payments`) passed. 12 rules were broken by hand, one at a time, and a named unit test failed each time:
+
+- in `read-offer.ts`: the finding that confirms a charge and the one that confirms a hold; the offer beside another open charge request, for a request that was never sent, for the first request instead of the last, for a hold of the asked amount, for an applied request, for a running call, for an open request that already has an answer, and in any state of the payment;
+- in `payment-workbench.tsx`: the permission ignored, and the new buttons not counted among the page's actions.
+
 ## 5. Not here
 
 - A charge whose hold is gone has no ending yet (G-COM-005-14): the page says to tell the commerce lead.
