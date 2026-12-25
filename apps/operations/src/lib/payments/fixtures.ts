@@ -68,7 +68,9 @@ export const intent = (overrides: Partial<Intent> = {}): Intent => ({
   resolution: null,
   resolved_at: null,
   reconciliation_item_id: null,
+  refund_id: null,
   provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  provider_read: null,
   ...overrides,
 });
 

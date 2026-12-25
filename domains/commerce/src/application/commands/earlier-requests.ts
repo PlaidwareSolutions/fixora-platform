@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  type PaymentCallStanding,
+  readPaymentCallStanding,
+  readUncomparedAnswer,
+} from '@fixora/platform-payments';
 
 import type {
   IntentProviderOperation,
@@ -8,6 +12,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
+import { isShownPaidOnly } from './closed-refund.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -27,7 +32,7 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
 /**
  * Why this request is still in the way, or `undefined` when it is not:
  *
- * - two answers about it disagree and a person has not closed the item;
+ * - two answers about it disagree and a person has not closed the item, or was not told yet;
  * - it is not decided yet;
  * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
@@ -46,6 +51,10 @@ export async function requestInTheWay(
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
   const open = items.filter((item) => item.status === 'OPEN');
   if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
+    return 'EARLIER_ANSWER_IN_CONFLICT';
+  }
+  // G-COM-002-13: a contradiction that is saved and nobody was told about yet
+  if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) {
     return 'EARLIER_ANSWER_IN_CONFLICT';
   }
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
@@ -84,7 +93,8 @@ export function isCheckByPerson(
 /**
  * The first earlier request of the same kind that is in the way. A hold is looked for on every
  * payment of the work order, because a new card means a new payment; a raise and a refund on their
- * own payment. `except` is the request about to be sent.
+ * own payment. `except` is the request about to be sent. A refund the provider's own record shows as
+ * paid, and which nobody recorded yet, is in the way whatever its call answered (G-COM-005-13).
  */
 export async function earlierRequestInTheWay(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
@@ -100,10 +110,18 @@ export async function earlierRequestInTheWay(
         ? []
         : [of.id];
   for (const paymentId of paymentIds) {
+    const refunds = operation === 'refund' ? await runtime.payments.listRefunds(tx, paymentId) : [];
     for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
       if (intent.providerOperation !== operation || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
+      // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
+      // which joined no call says was paid: the money may be gone, so nothing more is refunded
+      const failed = refunds.some((r) => r.id === intent.refundId && r.status === 'FAILED');
+      if (failed && (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId))) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
+      if (await isShownPaidOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }
   return undefined;

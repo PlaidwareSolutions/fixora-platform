@@ -637,6 +637,8 @@ export interface ReconciliationRepository {
     operationId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
+  hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
 }
 
 // provider event --------------------------------------------------------------------------------
@@ -784,6 +786,14 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
+/** One report about a refund, as `listRefundReports` answers it. */
+export interface RefundReport {
+  readonly outcome: ProviderEventFact['outcome'];
+  readonly providerReference: string | null;
+  readonly amount: Money | null;
+  readonly storedAt: Date;
+}
+
 export interface ProviderEventRepository {
   /** The same `(provider, providerEventId)` twice is `COMMERCE_WRITE_CONFLICT` (invariant 3). */
   recordProviderEvent(tx: Transaction, input: NewProviderEvent): Promise<ProviderEvent>;
@@ -851,6 +861,18 @@ export interface ProviderEventRepository {
     providerEventId: string,
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
+  /**
+   * G-COM-005-13: every report recorded about one refund, by the call it joined or named, or by the
+   * refund's provider reference, applied or not. `storedAt` is the database's own time.
+   */
+  listRefundReports(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string;
+    },
+  ): Promise<readonly RefundReport[]>;
   /**
    * G-COM-002-10: the paid and failed reports recorded about a payout call, by the call it joined or
    * by the payout's provider reference (a report not joined yet), that were not applied.
@@ -1358,8 +1380,23 @@ export interface PayoutReleaseIntent {
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
   readonly reconciliationItemId: string | null;
+  /**
+   * G-COM-005-9: the last time a second person asked for this request to be sent again. When there is
+   * one, `resolution`, `resolvedAt` and `reconciliationItemId` are the repeat's: an open repeat makes
+   * the request open again for everything that applies an answer. The request's own row never changes.
+   */
+  readonly repeat: PayoutReleaseRepeat | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/** Who asked for a release request to be sent again, and when. */
+export interface PayoutReleaseRepeat {
+  readonly id: string;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  /** The call's attempts when it was asked; once the call has more, this repeat was sent. */
+  readonly afterAttempt: number;
 }
 
 export interface NewPayoutReleaseIntent {
@@ -1380,6 +1417,20 @@ export interface PayoutReleaseIntentRepository {
   /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
   lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
   listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-9: records that a person asked for an ended request to be sent again. The caller holds
+   * the request's lock. The schema refuses the person who released, a second open repeat and a request
+   * that did not end with a person.
+   */
+  recordReleaseRepeat(
+    tx: Transaction,
+    operationId: string,
+    input: {
+      readonly askedByUserId: string;
+      readonly askedAt: Date;
+      readonly afterAttempt: number;
+    },
+  ): Promise<PayoutReleaseIntent>;
   /**
    * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item
    * asked before the margin, oldest first.

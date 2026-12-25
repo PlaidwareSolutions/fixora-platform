@@ -54,12 +54,14 @@ const MINT = /\bmintPaymentFact\b/;
 const TEST_ONLY =
   /\btestPaymentFact\b|\bcreateScriptedPaymentProvider\b|platform-payments\/testing/;
 const WEBHOOK_READER = /\b(readPaymentWebhook|settleCallFromWebhook)\b/;
-// silent-payouts: a person's status read of a silent payout (G-COM-002-10; PC-7's third source)
+// PC-7's third source, a person's status read: silent-payouts (G-COM-002-10), and closed-calls, a
+// refund whose request was closed (G-COM-005-13)
 const MINTING_MODULES = [
   'facts',
   'record',
   'reads',
   'silent-payouts',
+  'closed-calls',
   'webhook-facts',
   'testing',
 ].map((name) => `platform/payments/src/${name}.ts`);
@@ -129,7 +131,7 @@ describe('the restore of a recorded webhook fact (PC-7 amendment)', () => {
       prefixOf(idempotency, 'WEBHOOK_OPERATION_PREFIX'),
     );
     expect(idempotency).toMatch(
-      /INSERT INTO platform\.idempotency_records \(operation, idempotency_key, request_hash, status\) VALUES \(\$1, \$2, \$3, 'completed'\)/,
+      /INSERT INTO platform\.idempotency_records \(operation, idempotency_key, request_hash, status, expires_at\) VALUES \(\$1, \$2, \$3, 'completed', /,
     );
     expect(ours).toMatch(
       /FROM platform\.idempotency_records WHERE operation = \$1 AND idempotency_key = \$2 AND status = 'completed'/,
@@ -145,7 +147,7 @@ const callersOf = (pattern: RegExp): string[] =>
 const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
 const REGISTER = /\bregisterPaymentProviders\b/;
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readPayeeStatus|readPaymentCall|rejoinPaymentFact|readPaymentCallStanding|isPaymentCallInLease|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|latestSilentPayoutRead)\b/;
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readPayeeStatus|readPaymentCall|rejoinPaymentFact|readPaymentCallStanding|isPaymentCallInLease|isPaymentCallInRepeatWindow|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|latestSilentPayoutRead|readUncomparedAnswer|markAnswerCompared|listUncomparedAnswers|readClosedCall|latestClosedCallRead)\b/;
 const STEPS =
   /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
 const VERIFY = /\bverifyDelivery\b/;

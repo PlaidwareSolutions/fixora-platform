@@ -2950,12 +2950,13 @@ export type WithdrawUnsentRefundRequest = {
   readonly reason: string;
 };
 
-/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
+/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-005-13). */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
+  readonly provider_read_id?: string;
 };
 
 /** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
@@ -3208,6 +3209,12 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly refund_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
@@ -5930,6 +5937,12 @@ export interface OperationTypes {
     readonly data: PayoutCommandResponse;
   };
   readonly releasePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly repeatPayoutRelease: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: ReleasePayoutRequest;

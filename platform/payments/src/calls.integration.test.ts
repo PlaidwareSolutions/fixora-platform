@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 
-import { money } from '@fixora/money';
+import { type Money, money } from '@fixora/money';
 import {
   NEVER_CANCELLED,
   PROVIDER_INVALID_RESPONSE,
@@ -25,24 +26,30 @@ import {
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
 import {
   type PaymentCallRequest,
+  PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   type PaymentCallResult,
   callPaymentProvider,
   claimPaymentCall,
   completePaymentCall,
   completeWithConflict,
   dispatchPaymentCall,
+  isPaymentCallInRepeatWindow,
   readPaymentCall,
   readPaymentCallStanding,
   resolvePaymentCall,
 } from './calls.js';
+import { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
 import { isPaymentProviderFact } from './facts.js';
 import { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
+import { LIST_UNCOMPARED_ANSWERS_SQL } from './sql.js';
 import {
   type ScriptedPaymentProvider,
+  ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
   scriptedFailure,
@@ -450,6 +457,35 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       call.input.operationId,
       call.input.operationId,
     ]);
+  });
+
+  test('G-COM-005-9: the repeat window runs from the first claim, on the database clock, and a second attempt does not restart it', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.createPayout.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'),
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'),
+    );
+    const operationId = randomUUID();
+    const call: PaymentCallRequest = {
+      operation: 'createPayout',
+      input: { operationId, payeeReference: 'acct_1', amount: USD(8_700n) },
+    };
+    const inWindow = (id: string = operationId) =>
+      db().transaction((tx) => isPaymentCallInRepeatWindow(tx, id));
+    const age = (seconds: number) =>
+      db().transaction((tx) => ageTestPaymentCall(tx, operationId, seconds));
+    // never sent: nothing to repeat
+    expect(await inWindow()).toBe(false);
+    await run(fake, call);
+    expect(await inWindow()).toBe(true);
+    // one hour less than the 24 hours the provider promises
+    expect(PAYMENT_CALL_REPEAT_WINDOW_SECONDS).toBe(23 * 3_600);
+    await age(PAYMENT_CALL_REPEAT_WINDOW_SECONDS - 30);
+    expect(await inWindow()).toBe(true);
+    await run(fake, call);
+    await age(PAYMENT_CALL_REPEAT_WINDOW_SECONDS + 1);
+    expect(await inWindow()).toBe(false);
+    await expect(inWindow('not-an-id')).rejects.toThrow(TypeError);
   });
 
   test('a repeated completion is harmless; a completion whose row moved writes nothing (review A6)', async () => {
@@ -1164,11 +1200,15 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       ['not taken', 'DECLINED', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'), true],
     ] as const)(
       'an early report, then an answer that does not say the same (%s): the report still settles it',
-      async (_name, outcome, result, conflict) => {
+      async (name, outcome, result, conflict) => {
         const { operationId, before, done, after } = await reported(outcome, result as never);
         expect(done.conflict).toBe(conflict);
         expect(after).toEqual(before);
-        expect((await standing(operationId))?.ownAnswer).toBeNull();
+        // G-COM-002-13: the kept answer says that the call has answered; an unknown outcome keeps none
+        expect(await standing(operationId)).toMatchObject({
+          ownAnswer: null,
+          answerExpected: name === 'unknown',
+        });
         await lapse(operationId);
         expect(await standing(operationId)).toMatchObject({
           ownAnswer: null,
@@ -1502,6 +1542,453 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         await expect(db().transaction((tx) => tx.query(sql, [operationId]))).rejects.toThrow();
       }
       expect(await latest(operationId)).toMatchObject({ finding: 'PAID' });
+    });
+  });
+
+  describe('G-COM-002-13: the provider\u2019s own answer is kept until the domain compared it', () => {
+    const LATER = () => new Date(Date.now() + 3_600_000);
+    const inTx = <T>(work: (tx: Transaction) => Promise<T>) => db().transaction(work);
+    const answers = (operationId: string) =>
+      adm().rows<{
+        attempt: number;
+        state: string;
+        conflict: boolean;
+        reference: string | null;
+        carried_over: boolean;
+        compared: boolean;
+      }>(
+        'SELECT attempt, state, conflict, provider_reference AS reference, carried_over, compared_at IS NOT NULL AS compared FROM platform.payment_call_answers WHERE operation_id = $1 ORDER BY attempt',
+        [operationId],
+      );
+    /** A capture reported declined, then answered as made. */
+    async function contradicted(amount = 1_200n) {
+      const fake = createScriptedPaymentProvider();
+      const event = `evt_g13_${randomUUID().slice(0, 8)}`;
+      fake.scripts.capture.script(answer(`ch_${event}`, amount));
+      const { call, claim } = await inFlightCapture(fake, amount);
+      const operationId = call.input.operationId;
+      expect((await early(event, operationId, 'DECLINED', amount)).settled).toBe('SETTLED');
+      const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+      return { fake, call, operationId, dispatched, reference: `ch_${event}` };
+    }
+    const asCaptured = async (amount: bigint) => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.capture.script(answer(`ch_${randomUUID().slice(0, 8)}`, amount));
+      const call = capture(USD(amount));
+      return { fake, call, operationId: call.input.operationId, result: await run(fake, call) };
+    };
+
+    test('an answer that contradicts a settled row is kept with the completion, and a replay still shows it until it is marked', async () => {
+      const c = await contradicted();
+      expect((await inTx((tx) => completeWithConflict(tx, c.dispatched))).conflict).toBe(true);
+      // a completion tried again keeps one
+      await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      expect(await answers(c.operationId)).toEqual([
+        {
+          attempt: 1,
+          state: 'SUCCEEDED',
+          conflict: true,
+          reference: c.reference,
+          carried_over: false,
+          compared: false,
+        },
+      ]);
+      const replay = await callPaymentProvider(db(), c.fake.providers, c.call, CONTEXT);
+      expect(replay).toMatchObject({
+        kind: 'RESULT',
+        replayed: true,
+        conflict: true,
+        result: { status: 'DECLINED' },
+      });
+      expect(await inTx((tx) => markAnswerCompared(tx, c.operationId))).toBe('MARKED');
+      expect(await inTx((tx) => markAnswerCompared(tx, c.operationId))).toBe('SEEN');
+      expect(await inTx((tx) => readUncomparedAnswer(tx, c.operationId))).toBeUndefined();
+      expect(await callPaymentProvider(db(), c.fake.providers, c.call, CONTEXT)).toMatchObject({
+        kind: 'RESULT',
+        conflict: false,
+      });
+    });
+
+    test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {
+      const c = await contradicted();
+      await expect(
+        inTx(async (tx) => {
+          await completeWithConflict(tx, c.dispatched);
+          throw new Error('stopped');
+        }),
+      ).rejects.toThrow('stopped');
+      expect(await answers(c.operationId)).toEqual([]);
+
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      const lost = capture(USD(77n));
+      await run(fake, lost);
+      expect(await answers(lost.input.operationId)).toEqual([]);
+    });
+
+    test('a mark names the answer the caller holds: a report\u2019s outcome marks nothing, two marks at once give one', async () => {
+      const c = await contradicted();
+      const done = await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      // the caller holds what the report settled, not the answer
+      expect(
+        await inTx((tx) =>
+          markAnswerCompared(tx, c.operationId, { result: done.result, conflict: false }),
+        ),
+      ).toBe('NONE');
+      const held = { result: done.result, conflict: true };
+      const both = await Promise.all([
+        inTx((tx) => markAnswerCompared(tx, c.operationId, held)),
+        inTx((tx) => markAnswerCompared(tx, c.operationId, held)),
+      ]);
+      expect([...both].sort()).toEqual(['MARKED', 'SEEN']);
+      expect(await inTx((tx) => markAnswerCompared(tx, randomUUID()))).toBe('NONE');
+    });
+
+    test('two answers with the same result and another reference: only the contradiction the caller holds is marked', async () => {
+      const event = `evt_g13_${randomUUID().slice(0, 8)}`;
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.capture.script(answer('ch_g13_other', 640n));
+      const { call, claim } = await inFlightCapture(fake, 640n);
+      const id = call.input.operationId;
+      await early(event, id, 'CONFIRMED', 640n);
+      const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+      const { result, conflict } = await inTx((tx) => completeWithConflict(tx, dispatched));
+      expect([result.status, conflict]).toEqual(['SUCCEEDED', true]);
+      const mark = (held: boolean) =>
+        inTx((tx) => markAnswerCompared(tx, id, { result, conflict: held }));
+      expect(await mark(false)).toBe('NONE');
+      expect(await mark(true)).toBe('MARKED');
+    });
+
+    test('a call tried again: the latest answer counts, the earlier one is history', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.capture.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'),
+        answer('ch_g13_again', 90n),
+      );
+      const call = capture(USD(90n));
+      await run(fake, call);
+      await run(fake, call);
+      const id = call.input.operationId;
+      expect((await answers(id)).map((a) => [a.attempt, a.state])).toEqual([
+        [1, 'NOT_APPLIED'],
+        [2, 'SUCCEEDED'],
+      ]);
+      await inTx((tx) => markAnswerCompared(tx, id));
+      expect((await answers(id)).map((a) => a.compared)).toEqual([false, true]);
+      const page = await inTx((tx) =>
+        listUncomparedAnswers(tx, { operations: ['capture'], savedBefore: LATER(), limit: 1000 }),
+      );
+      expect(page.answers.map((a) => a.operationId)).not.toContain(id);
+    });
+
+    test('the list pages through every answer once, oldest first, by kind and by age, on its own index', async () => {
+      const mine: string[] = [];
+      for (let i = 0; i < 5; i += 1) mine.push((await asCaptured(BigInt(500 + i))).operationId);
+      const list = async (limit: number, savedBefore = LATER()) => {
+        const seen: string[] = [];
+        let after: string | null = null;
+        do {
+          const from: string | null = after;
+          const page: Awaited<ReturnType<typeof listUncomparedAnswers>> = await inTx((tx) =>
+            listUncomparedAnswers(tx, {
+              operations: ['capture'],
+              savedBefore,
+              limit,
+              after: from,
+            }),
+          );
+          expect(page.answers.length).toBeLessThanOrEqual(limit);
+          // a cursor that does not move on fails here instead of reading for ever
+          expect(new Set(seen).size).toBe(seen.length);
+          seen.push(...page.answers.map((a) => a.operationId));
+          after = page.next;
+        } while (after !== null);
+        return seen;
+      };
+      const paged = await list(2);
+      expect(new Set(paged).size).toBe(paged.length);
+      expect(paged.filter((id) => mine.includes(id))).toEqual(mine);
+      expect(await list(1000)).toEqual(paged);
+      expect(await list(1000, new Date(0))).toEqual([]);
+      const payouts = await inTx((tx) =>
+        listUncomparedAnswers(tx, {
+          operations: ['createPayout'],
+          savedBefore: LATER(),
+          limit: 1000,
+        }),
+      );
+      expect(payouts.answers.map((a) => a.operationId)).not.toContain(mine[0]);
+
+      // many compared answers beside a few that are not: the plan reads the partial index only
+      const plan = await inTx(async (tx) => {
+        await tx.query('SET LOCAL enable_seqscan = off');
+        const { rows } = await tx.query<{ 'QUERY PLAN': string }>(
+          `EXPLAIN ${LIST_UNCOMPARED_ANSWERS_SQL}`,
+          [['capture'], LATER(), null, null, 100],
+        );
+        return rows.map((r) => r['QUERY PLAN']).join('\n');
+      });
+      expect(plan).toContain('payment_call_answers_uncompared_idx');
+    });
+
+    test('the table keeps every answer: only the mark is set, once', async () => {
+      const { operationId } = await asCaptured(610n);
+      for (const sql of [
+        'UPDATE platform.payment_call_answers SET conflict = true WHERE operation_id = $1',
+        'UPDATE platform.payment_call_answers SET conflict = true, compared_at = now() WHERE operation_id = $1',
+        'DELETE FROM platform.payment_call_answers WHERE operation_id = $1',
+      ]) {
+        await expect(inTx((tx) => tx.query(sql, [operationId]))).rejects.toThrow();
+      }
+      await inTx((tx) => markAnswerCompared(tx, operationId));
+      for (const value of ['NULL', 'now()']) {
+        await expect(
+          inTx((tx) =>
+            tx.query(
+              `UPDATE platform.payment_call_answers SET compared_at = ${value} WHERE operation_id = $1`,
+              [operationId],
+            ),
+          ),
+        ).rejects.toThrow();
+      }
+      await expect(
+        inTx((tx) => tx.query('TRUNCATE platform.payment_call_answers')),
+      ).rejects.toThrow();
+      expect((await answers(operationId))[0]).toMatchObject({ conflict: false, compared: true });
+    });
+
+    test('the migration copies the answers from before the table, and only answers', async () => {
+      const answered = (await asCaptured(710n)).operationId;
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      const refused = capture(USD(711n));
+      await run(fake, refused);
+      const c = await contradicted(712n);
+      await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      const lost = capture(USD(713n));
+      await run(fake, lost);
+
+      // the number is settled at merge, so the file is found by its name
+      const folder = new URL('../../database/migrations/', import.meta.url);
+      const file = readdirSync(folder).find((name) =>
+        name.endsWith('_platform-payment-call-answers.sql'),
+      );
+      const copy = /^INSERT INTO platform\.payment_call_answers[^;]*;/m.exec(
+        readFileSync(new URL(file ?? '', folder), 'utf8'),
+      )?.[0];
+      if (copy === undefined) throw new Error('the migration has no copy statement');
+      const ids = [answered, refused.input.operationId, c.operationId, lost.input.operationId];
+      const copied = await inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query('DELETE FROM platform.payment_call_answers');
+        await tx.query('SET LOCAL session_replication_role = origin');
+        await tx.query(copy);
+        const { rows } = await tx.query(
+          'SELECT a.operation_id::text AS id, a.state, a.conflict, a.carried_over, a.compared_at, a.saved_at = c.answered_at AS same FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c USING (operation_id) WHERE operation_id = ANY($1::uuid[])',
+          [ids],
+        );
+        return new Map(rows.map((r) => [r.id, r]));
+      });
+      const old = { conflict: false, carried_over: true, compared_at: null };
+      expect(copied.get(answered)).toMatchObject({
+        ...old,
+        state: 'SUCCEEDED',
+        same: true,
+      });
+      expect(copied.get(refused.input.operationId)).toMatchObject({
+        ...old,
+        state: 'NOT_APPLIED',
+      });
+      // settled by a report: its own answer was never stored, so there is nothing to copy
+      expect(copied.has(c.operationId)).toBe(false);
+      expect(copied.has(lost.input.operationId)).toBe(false);
+    });
+
+    test('malformed input is refused before any read', async () => {
+      await expect(inTx((tx) => readUncomparedAnswer(tx, 'nope'))).rejects.toThrow(TypeError);
+      await expect(inTx((tx) => markAnswerCompared(tx, 'nope'))).rejects.toThrow(TypeError);
+      await expect(readUncomparedAnswer(db() as never, randomUUID())).rejects.toThrow(TypeError);
+      for (const bad of [
+        { operations: [], limit: 1 },
+        { operations: ['getPayoutStatus'], limit: 1 },
+        { operations: ['capture'], limit: 0 },
+      ]) {
+        await expect(
+          inTx((tx) => listUncomparedAnswers(tx, { ...bad, savedBefore: LATER() } as never)),
+        ).rejects.toThrow(TypeError);
+      }
+    });
+  });
+
+  describe('G-COM-005-13: a person asks about a refund whose request was closed (ADR-0019 PC-5, second amendment of 2026-12-24)', () => {
+    const ASKED = 5_000n;
+    const SCOPE = { accountReference: 'acct_1', paymentReference: 'pi_paid' };
+    const declinedAnswer = (reference: string | null) =>
+      succeed({
+        status: 'DECLINED',
+        providerReference: reference,
+        amount: null,
+        occurredAt: PROVIDER_TIME,
+      });
+    /** A refund the provider declined, holding `reference` when the answer named one. */
+    async function declinedRefund(fake: ScriptedPaymentProvider, reference: string | null) {
+      const operationId = randomUUID();
+      fake.scripts.refund.script(declinedAnswer(reference));
+      await run(fake, {
+        operation: 'refund',
+        input: { operationId, captureReference: 'pi_paid', amount: USD(ASKED) },
+      });
+      return operationId;
+    }
+    const shows = (
+      status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
+      providerReference: string,
+      amount: Money | null = USD(ASKED),
+      subject: 'REFUND' | 'CAPTURE' = 'REFUND',
+    ) =>
+      succeed({
+        found: true,
+        subject,
+        status,
+        providerReference,
+        amount,
+        occurredAt: PROVIDER_TIME,
+      });
+    const ask = (fake: ScriptedPaymentProvider, operationId: string) =>
+      readClosedCall(db(), fake.providers, operationId, CONTEXT, SCOPE);
+    const latest = (operationId: string) =>
+      db().transaction((tx) => latestClosedCallRead(tx, operationId));
+
+    test.each([
+      ['paid', 'SUCCEEDED', 'CONFIRMED'],
+      ['not paid', 'DECLINED', 'DECLINED'],
+    ] as const)(
+      'a refund the provider shows %s is kept as a finding for a person; the first answer stays',
+      async (_name, status, outcome) => {
+        const fake = createScriptedPaymentProvider();
+        const reference = `re_${randomUUID().slice(0, 8)}`;
+        const operationId = await declinedRefund(fake, reference);
+        const before = await row(operationId);
+        expect(await latest(operationId)).toBeUndefined();
+        fake.scripts.getPaymentStatus.script(shows(status, reference));
+        const asked = await ask(fake, operationId);
+        expect(asked).toMatchObject({ kind: 'READ', finding: status, failureCode: null });
+        const read = await latest(operationId);
+        expect(read?.id).toBe(asked.kind === 'READ' ? asked.readId : undefined);
+        expect(isPaymentProviderFact(read?.fact)).toBe(true);
+        expect(read?.fact).toMatchObject({
+          subject: 'REFUND',
+          outcome,
+          providerReference: reference,
+          amount: USD(ASKED),
+          ask: { kind: 'RECORDED', operationId, amount: USD(ASKED) },
+          origin: { kind: 'PROVIDER_READ', operationId },
+          needsConfirmation: true,
+        });
+        expect(await row(operationId)).toEqual(before);
+        expect(fake.sentOperationIds('refund')).toEqual([operationId]);
+      },
+    );
+
+    test('bound to the recorded reference; without one, to its id on the same account and payment since the call', async () => {
+      const fake = createScriptedPaymentProvider();
+      const known = await declinedRefund(fake, 're_known');
+      fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_known'));
+      await ask(fake, known);
+      const unknown = await declinedRefund(fake, null);
+      fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_found'));
+      expect(await ask(fake, unknown)).toMatchObject({ finding: 'SUCCEEDED' });
+      expect(fake.sentInputs('getPaymentStatus')).toEqual([
+        { providerReference: 're_known', subject: 'REFUND' },
+        {
+          operationId: unknown,
+          ...SCOPE,
+          notBefore: expect.any(Date) as unknown,
+          subject: 'REFUND',
+        },
+      ]);
+      expect((await latest(unknown))?.fact).toMatchObject({ providerReference: 're_found' });
+    });
+
+    test('an answer that is not exactly that refund counts for nothing, and replaces an earlier finding', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, 're_mine');
+      for (const answered of [
+        shows('PENDING', 're_mine'),
+        shows('SUCCEEDED', 're_mine', null),
+        shows('SUCCEEDED', 're_mine', USD(ASKED + 1n)),
+        shows('SUCCEEDED', 're_mine', USD(ASKED - 1n)),
+        shows('DECLINED', 're_mine', USD(ASKED - 1n)),
+        shows('SUCCEEDED', 're_other'),
+        shows('SUCCEEDED', 're_mine', USD(ASKED), 'CAPTURE'),
+        succeed({ found: false as const }),
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+      ]) {
+        fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_mine'), answered);
+        expect(await ask(fake, operationId)).toMatchObject({ finding: 'SUCCEEDED' });
+        expect(await ask(fake, operationId)).toMatchObject({ kind: 'READ', finding: 'NOTHING' });
+        expect(await latest(operationId)).toMatchObject({ finding: 'NOTHING', fact: null });
+      }
+    });
+
+    test('the read that started last is the latest, even when an older one is written after it', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, 're_mine');
+      fake.scripts.getPaymentStatus.script(shows('DECLINED', 're_mine'));
+      await ask(fake, operationId);
+      await db().transaction((tx) =>
+        tx.query(
+          `INSERT INTO platform.payment_closed_call_reads
+             (operation_id, finding, provider_reference, provider_occurred_at, started_at)
+           VALUES ($1, 'SUCCEEDED', 're_mine', now(), now() - interval '1 minute')`,
+          [operationId],
+        ),
+      );
+      expect(await latest(operationId)).toMatchObject({ finding: 'DECLINED' });
+    });
+
+    test('what the provider last showed outlives a read that found nothing, not one that says otherwise', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, 're_mine');
+      const lastShown = () => db().transaction((tx) => closedCallLastShown(tx, operationId));
+      const nothing = succeed({ found: false as const });
+      const steps = [
+        [nothing, null],
+        [shows('SUCCEEDED', 're_mine'), 'SUCCEEDED'],
+        [nothing, 'SUCCEEDED'],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'SUCCEEDED'],
+        [shows('DECLINED', 're_mine'), 'DECLINED'],
+        [nothing, 'DECLINED'],
+      ] as const;
+      expect(await lastShown()).toBeNull();
+      for (const [answered, expected] of steps) {
+        fake.scripts.getPaymentStatus.script(answered);
+        await ask(fake, operationId);
+        expect(await lastShown()).toBe(expected);
+      }
+    });
+
+    test('only a recorded refund is read, outside any transaction, and the reads are append only', async () => {
+      const fake = createScriptedPaymentProvider();
+      expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_RECORDED' });
+      const charge = capture();
+      fake.scripts.capture.script(declinedAnswer(null));
+      await run(fake, charge);
+      expect(await ask(fake, charge.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
+      expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+      const operationId = await declinedRefund(fake, 're_mine');
+      await expect(db().transaction(() => ask(fake, operationId))).rejects.toThrow(/transaction/);
+      fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_mine'));
+      await ask(fake, operationId);
+      for (const sql of [
+        "UPDATE platform.payment_closed_call_reads SET finding = 'DECLINED' WHERE operation_id = $1",
+        'DELETE FROM platform.payment_closed_call_reads WHERE operation_id = $1',
+      ]) {
+        await expect(db().transaction((tx) => tx.query(sql, [operationId]))).rejects.toThrow();
+      }
+      expect(await latest(operationId)).toMatchObject({ finding: 'SUCCEEDED' });
     });
   });
 });

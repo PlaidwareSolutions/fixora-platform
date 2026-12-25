@@ -6,6 +6,7 @@ import {
   type PaymentWebhookFact,
   heldOperationIdOf,
   isPaymentProviderFact,
+  markAnswerCompared,
   readPaymentCall,
 } from '@fixora/platform-payments';
 import { isRecord } from '@fixora/shared-types';
@@ -25,6 +26,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import { isStepRecorded } from './closed-refund.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
@@ -181,6 +183,9 @@ export async function onOpenIntent(
     );
   }
   if (await contradictsRecordedAnswer(tx, fact)) {
+    // G-COM-002-13: the item is about this report and the call's saved answer, so the answer is dealt
+    // with here. Left unmarked, the sweep would open a second item after a person closed this one
+    await markAnswerCompared(tx, intent.operationId);
     if (intent.reconciliationItemId !== null) {
       // re-review MINOR-2: the intent's item is about another cause (an unknown outcome, a call not
       // applied) and keeps its kind (G-COM-004-5); the intent is handed to that person (resolved,
@@ -414,10 +419,10 @@ async function record(
     // a dispute whose charge no capture holds, or a call Commerce never asked for (no intent under
     // its operation id)
     outcome = settled('KEPT');
+  } else if (await isStepRecorded(runtime, tx, intent)) {
+    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else if (intent.resolution === 'RECONCILIATION') {
     outcome = await onIntentWithPerson(runtime, tx, intent, fact, event.id);
-  } else if (intent.resolution === 'APPLIED') {
-    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else {
     outcome = await onOpenIntent(runtime, tx, intent, fact, source, event.id);
   }

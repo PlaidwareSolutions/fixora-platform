@@ -91,6 +91,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       [
         'webhook-receipt-marker',
+        'active',
+        '@fixora/platform-idempotency',
+        'platform.idempotency_records',
+        'INTERNAL',
+      ],
+      [
+        'other-webhook-receipt-marker',
         'deferred',
         '@fixora/platform-idempotency',
         'platform.idempotency_records',
@@ -413,6 +420,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payout-release-repeat',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_repeats',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-customer-reference-intent',
         'deferred',
         '@fixora/domain-commerce',
@@ -604,6 +618,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/platform-payments',
         'platform.payment_payout_reads',
+        'CONFIDENTIAL',
+      ],
+      // G-COM-002-13: the provider's own answers, with the call record
+      [
+        'payment-call-answer',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_call_answers',
+        'CONFIDENTIAL',
+      ],
+      [
+        'payment-closed-call-read',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_reads',
         'CONFIDENTIAL',
       ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
@@ -1267,6 +1296,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'FULFILLMENT_AGGREGATE_OPERATION_RETENTION',
       ],
+      // G-COM-006-2: payment receipts only
+      ['webhook-receipt-marker', { days: 30 }, 'FD-14 statement 8', 'WEBHOOK_RECEIPT_RETENTION'],
       // FIX-ID-006 Part C: the one window statement 8 does not set; founder round 15 does
       [
         'identity-privacy-export',
@@ -1330,10 +1361,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     expect(statement8).toContain('**supersedes**');
   });
 
-  test('the webhook markers stay deferred with a reason and the decision that blocks them (consumer markers active since FIX-ID-004)', () => {
+  test('the email and partner webhook markers stay deferred with a reason and what blocks them (payment markers active since G-COM-006-2)', () => {
     const deferred = RETENTION_CLASSES.filter((entry) => entry.status === 'deferred');
     expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
-      ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
+      ['other-webhook-receipt-marker', expect.stringContaining('stated redelivery horizon')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
       // FIX-SVC-001 D-14: the work-order records wait for OD-W5-11's period (the key class is active since FIX-SVC-004)
@@ -1384,6 +1415,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact-sweep-failure',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
@@ -1424,6 +1456,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
       ['payment-payout-read', expect.stringContaining('OD-W6-14')],
+      ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named
@@ -1573,7 +1606,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                     ? /OD-W5-11/
                     : entry.id.startsWith('commerce-') ||
                         entry.id.startsWith('payment-provider-call') ||
-                        entry.id === 'payment-payout-read'
+                        entry.id === 'payment-payout-read' ||
+                        entry.id === 'payment-call-answer'
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/

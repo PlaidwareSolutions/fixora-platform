@@ -39,7 +39,7 @@ const isProvenDecline = (
   intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1;
 
 /** The items about one of these attempts: the one it names, and those recorded for it later. */
-async function itemsAbout(
+export async function itemsAbout(
   runtime: CommerceRuntime,
   tx: Transaction,
   attempts: readonly ProviderCallIntent[],

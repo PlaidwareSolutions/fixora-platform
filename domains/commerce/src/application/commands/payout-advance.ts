@@ -10,8 +10,10 @@ import {
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
   callPaymentProvider,
+  markAnswerCompared,
   readPaymentCall,
   readSilentPayout,
+  readUncomparedAnswer,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -44,7 +46,14 @@ import {
   eligibilityFactsOf,
   releaseRuleOf,
 } from './payout-commands.js';
+import {
+  isLaterAttemptTurnedDown,
+  isRepeatSent,
+  isRepeatsOwnAttempt,
+  repeatRefusal,
+} from './payout-repeat.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
+import { closeRepeatedItem, resolveApplied } from './payout-stuck.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -93,6 +102,19 @@ export function differenceOf(intent: PayoutReleaseIntent, fact: PaymentProviderF
   return subtract(reported, intent.amount);
 }
 
+/** What a repeat may end with while the item it was asked from still tells the truth (G-COM-005-9). */
+const REPEAT_KEEPS_ITEM: ReadonlySet<ReconciliationKind> = new Set([
+  'PROVIDER_NOT_APPLIED',
+  'PROVIDER_CALL_NOT_SENT',
+]);
+/** What says that the provider may know the payout now: "not taken" is over. */
+const REPLACES_REPEATED_ITEM: ReadonlySet<ReconciliationKind> = new Set([
+  'PROVIDER_OUTCOME_UNKNOWN',
+  'PROVIDER_ANSWER_CONFLICT',
+  'PROVIDER_FACT_REFUSED',
+  'CONFIRMATION_REQUIRED',
+]);
+
 /** One item per intent (Part 1 D-5): an intent already holding one keeps it. */
 export async function openItem(
   runtime: PayoutRuntime,
@@ -110,6 +132,18 @@ export async function openItem(
 ): Promise<AdvanceOutcome> {
   let itemId = intent.reconciliationItemId;
   const facts: CommerceFact[] = [];
+  if (itemId === null && intent.repeat !== null && REPEAT_KEEPS_ITEM.has(kind)) {
+    // G-COM-005-9: nothing new is known about the payout, so the item it was repeated from stays
+    const open = await runtime.reconciliation.findOpenItemOfOperation(
+      tx,
+      intent.operationId,
+      'PROVIDER_NOT_APPLIED',
+    );
+    if (open !== undefined) {
+      await runtime.releaseIntents.linkReleaseItem(tx, intent.operationId, open);
+      itemId = open;
+    }
+  }
   if (itemId === null) {
     const item = await runtime.reconciliation.createReconciliationItem(tx, {
       id: runtime.newId(),
@@ -130,6 +164,8 @@ export async function openItem(
     await runtime.reconciliation.recordItemOperation(tx, item.id, intent.operationId);
     itemId = item.id;
     facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
+    // G-COM-005-9: the new item takes over from "not taken", which no longer holds
+    if (REPLACES_REPEATED_ITEM.has(kind)) await closeRepeatedItem(runtime, tx, intent);
   }
   if (options.resolve) {
     await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {
@@ -191,7 +227,25 @@ async function answerOnResolvedRelease(
   outcome: CallOutcome,
   actor: CommerceEventActor,
 ): Promise<void> {
-  if (outcome.kind !== 'RESULT') return;
+  // G-COM-002-13: marked with what is done about it, and never compared twice
+  if (
+    outcome.kind === 'RESULT' &&
+    (await markAnswerCompared(tx, intent.operationId, outcome)) === 'SEEN'
+  ) {
+    return;
+  }
+  await compareOnResolvedRelease(runtime, tx, intent, outcome, actor);
+}
+
+/** The comparison itself; the caller holds the release's lock and has marked the answer. True when an item tells a person. */
+export async function compareOnResolvedRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  actor: CommerceEventActor,
+): Promise<boolean> {
+  if (outcome.kind !== 'RESULT') return false;
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout advance: the intent names no payout');
   const release = { intent, payout };
@@ -199,19 +253,20 @@ async function answerOnResolvedRelease(
     outcome.conflict ||
     (intent.resolution === 'APPLIED' &&
       (await answerDisagrees(runtime, tx, release, outcome.result)));
-  if (!disagrees) return;
+  if (!disagrees) return false;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   // one item, whoever compared first (the caller holds the release's lock)
   const open = await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
-  if (open !== undefined) return;
+  if (open !== undefined) return true;
   await openItemForRelease(runtime, tx, release, kind, {
     actor,
     fact: 'fact' in outcome.result ? outcome.result.fact : null,
   });
+  return true;
 }
 
 /** Whether the call's own answer disagrees with what an applied release recorded. */
-async function answerDisagrees(
+export async function answerDisagrees(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: { readonly intent: PayoutReleaseIntent; readonly payout: Payout },
@@ -259,21 +314,60 @@ async function answerDisagrees(
   }
 }
 
-async function applyPayoutOutcome(
+/**
+ * G-COM-005-9: "not taken" is the one answer a call may be sent again after, so the one that can be
+ * out of date when it is applied. Under the request's lock, which the claim of every send takes too,
+ * the call record is read again: what it says now counts. `undefined`, and nothing is changed, when
+ * - the call was sent again since: that attempt's answer is still to come, or has its own advance; or
+ * - a person asked for a repeat that did not go out yet, and "not taken" is still the earlier
+ *   attempt's answer. Only the sweep (`recordOnly`), after its margin, ends such a repeat.
+ */
+async function notTakenNow(
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  recordOnly: boolean,
+): Promise<CallOutcome | undefined> {
+  if (outcome.kind !== 'RESULT' || outcome.conflict || outcome.result.status !== 'NOT_APPLIED') {
+    return outcome;
+  }
+  const { operationId, repeat, resolution } = intent;
+  const now = await readPaymentCall(tx, operationId);
+  if (now?.status !== 'NOT_APPLIED') return undefined;
+  if (
+    !recordOnly &&
+    resolution === null &&
+    repeat !== null &&
+    !(await isRepeatSent(tx, repeat, operationId))
+  ) {
+    return undefined;
+  }
+  return Object.freeze({ ...outcome, result: now });
+}
+
+export async function applyPayoutOutcome(
   runtime: PayoutRuntime,
   tx: Transaction,
   operationId: string,
-  outcome: CallOutcome,
+  settled: CallOutcome,
   actor: CommerceEventActor,
   recordOnly = false,
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
   if (intent === undefined) throw new Error('payout advance: the intent vanished');
+  const outcome = await notTakenNow(tx, intent, settled, recordOnly);
+  if (outcome === undefined) {
+    return intent.resolution === null
+      ? IN_PROGRESS_ELSEWHERE
+      : Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
+  }
   // a later answer about a resolved intent reaches a person only (G-COM-002-8; Part 14)
   if (intent.resolution !== null) {
     await answerOnResolvedRelease(runtime, tx, intent, outcome, actor);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
+  // G-COM-002-13: marked in the transaction that applies the answer or hands it to a person
+  if (outcome.kind === 'RESULT') await markAnswerCompared(tx, operationId, outcome);
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout advance: the intent names no payout');
   const item = (kind: ReconciliationKind, resolve: boolean, fact?: PaymentProviderFact | null) =>
@@ -290,6 +384,10 @@ async function applyPayoutOutcome(
   }
   if (outcome.conflict) return item('PROVIDER_ANSWER_CONFLICT', true);
   const result = outcome.result;
+  // G-COM-005-9: an earlier attempt's outcome is still unknown: the request stays open for a report
+  if (await isLaterAttemptTurnedDown(tx, operationId, result)) {
+    return item('PROVIDER_NOT_APPLIED', false);
+  }
   switch (result.status) {
     case 'PENDING':
       // the sweep: nothing settled the pending call within the margin; a person looks
@@ -329,10 +427,7 @@ async function applyPayoutOutcome(
     if (asksReconciliation(error)) return item('PROVIDER_FACT_REFUSED', true, fact);
     throw error;
   }
-  await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
-    resolution: 'APPLIED',
-    resolvedAt: runtime.clock(),
-  });
+  await resolveApplied(runtime, tx, intent);
   if (applied.outcome === 'ALREADY_APPLIED') return Object.freeze({ kind: 'ALREADY_APPLIED' });
   const saved = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, 'ReleasePayout', applied.transitions, actor);
@@ -417,7 +512,7 @@ async function withholdIfNotEligible(
       // the rule is read for the person whose release asked, as the release itself read it
       const rule = await releaseRuleOf(runtime, payout, {
         type: 'user',
-        userId: intent.askedByUserId,
+        userId: intent.repeat?.askedByUserId ?? intent.askedByUserId,
       });
       const facts = await eligibilityFactsOf(runtime, tx, payout);
       const { eligible, reasons } = evaluatePayoutEligibility(payout, facts, rule, runtime.clock());
@@ -429,6 +524,9 @@ async function withholdIfNotEligible(
       // question does not keep the request waiting
       const { reconciliation } = runtime;
       if (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId)) {
+        return 'NOT_ELIGIBLE';
+      }
+      if (intent.repeat !== null && (await repeatRefusal(runtime, tx, intent, payout)) !== null) {
         return 'NOT_ELIGIBLE';
       }
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
@@ -453,7 +551,8 @@ async function withholdIfNotEligible(
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
     return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
-      resolve: state === 'NOT_ELIGIBLE',
+      // a repeat never waits and goes out later by itself: a person asks again (G-COM-005-9)
+      resolve: state === 'NOT_ELIGIBLE' || intent.repeat !== null,
       actor,
     });
   });
@@ -555,6 +654,17 @@ async function advanceInContext(
         const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
           throw new SendWithheld();
+        }
+        // G-COM-005-9: the window and every other condition of a repeat, on Fixora's own records
+        if (intent !== undefined && intent.repeat !== null) {
+          const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+          if (
+            payout === undefined ||
+            !(await isRepeatsOwnAttempt(tx, intent.repeat, operationId)) ||
+            (await repeatRefusal(runtime, tx, intent, payout)) !== null
+          ) {
+            throw new SendWithheld();
+          }
         }
       },
     }).catch(answerWithheld);
@@ -673,11 +783,12 @@ async function readUnknownRelease(
     return recorded;
   }
   if (resolved.kind !== 'RESOLVED' && resolved.kind !== 'NOT_OPEN') return recorded;
+  const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
   return Object.freeze({
     kind: 'RESULT',
     result: resolved.result,
     replayed: true,
-    conflict: false,
+    conflict: saved?.conflict === true,
   });
 }
 

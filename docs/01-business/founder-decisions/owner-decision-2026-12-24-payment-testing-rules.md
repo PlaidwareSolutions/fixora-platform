@@ -174,3 +174,11 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 **Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. OD-COM-002-04: its register entry. The unmatched dispute is recorded only here for now; its register entry (G-COM-005-7) changes on the branch that holds it (pull request #772).
 
 **Consequences (engineering reading).** Nothing is built by this, and nothing that blocks live keys is lifted.
+
+## Addition 2026-12-24: recording a refund that was paid after all (standing instruction, not a separate answer)
+
+**The recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-13.
+
+1. When a refund's request was closed without a result and the payment company shows that it was paid, a staff member may record it as paid. Staff record only what the payment company shows.
+2. One staff member may confirm. Whoever closed an alert about conflicting answers on that refund may not. The payer and members of the company being paid never may.
+3. Fixora keeps who asked, what the payment company's record said, and who confirmed.

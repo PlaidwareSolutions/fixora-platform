@@ -1,4 +1,4 @@
--- 0152_commerce-declined-refund.sql (FIX-COM-005, OD-COM-003-03)
+-- 0154_commerce-declined-refund.sql (FIX-COM-005, OD-COM-003-03)
 -- owner: commerce
 --
 -- A staff member may send a declined refund again (docs/implementation/FIX-COM-005-plan.md, "A declined

@@ -794,6 +794,15 @@ export function completeRefund(
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
     }
+    // one refund at the provider is one refund here: another one of the payment already holds this one
+    if (
+      fact.providerReference !== null &&
+      input.refunds.some(
+        (r) => r.id !== refund.id && r.providerReference === fact.providerReference,
+      )
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
     const completedAfter = add(
       refundTotal(
         payment,

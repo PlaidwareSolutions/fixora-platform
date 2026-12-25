@@ -649,12 +649,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           'operation_id',
           'action',
           'reason',
+          'provider_read_id',
         ]);
         const result = await commands.reconcilePayment(transactionOf(request), {
           ...onPayment(request),
           operationId: body.operation_id,
           action: body.action,
           reason: body.reason,
+          ...(body.provider_read_id === undefined ? {} : { providerReadId: body.provider_read_id }),
         });
         afterCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);
@@ -774,6 +776,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) => {
         const body = readBody(request.body, ['expected_version', 'reason']);
         const result = await commands.retryFailedPayout(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again for
+      // a payout the provider did not take, under the same operation id and inside its window
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/repeat',
+      operationId: 'repeatPayoutRelease',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.repeatPayoutRelease(transactionOf(request), {
           ...onPayout(request),
           reason: body.reason,
         });

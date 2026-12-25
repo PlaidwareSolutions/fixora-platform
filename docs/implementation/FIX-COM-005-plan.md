@@ -42,7 +42,7 @@ FIX-COM-005 is **not** marked DONE by Part 1. The requirement is IN PROGRESS.
 | D-3 | Inventory | The matrix rows equal `commerceRoutes(stub)` exactly: operation id, permission key, method, and `/manage/` for staff rows. A 15th route without a row, or a row for a vanished route, fails | A count only |
 | D-4 | Nothing written | A fingerprint of the fixture's own records, equal before and after each row's deny sweep: the work order's payments (state, version), their authorizations, captures, refunds, fee splits, intents, reconciliation items and `aggregate_operations`, the audit rows and outbox events naming the payment, and the provider call count of the scripted fake | Table-wide counts |
 | D-5 | Enumeration resistance | Within a row every 403 is one answer byte for byte (status, error block, content type, cache policy, replay header), equal to a stranger's answer on an unknown payment; on payer rows an unknown payment or work order answers the same. Staff are told `..._NOT_FOUND` for an unknown id (FIX-COM-002 D-20), so the unknown-id comparison is skipped on staff rows | Status-only checks |
-| D-6 | Allowed answers over HTTP | The harness composes the scripted provider and the real Trust & Risk with the Commerce policies declared and **no active version** (as every environment today), so an allowed call is either a success (create 201, reads 200, authorize and adjust 202, staff reads 200) or the **specified refusal after authorization passed** (capture and refund 409 `COMMERCE_POLICY_NOT_CONFIGURED`; evaluate and release 404 `COMMERCE_PAYOUT_NOT_FOUND`, because no payout can exist over HTTP while nothing creates one, G-COM-002-6; reconcile and resolve the command's own answer on the fixture). The money paths with active test versions and seeded payouts are proved at the domain level (D-8 to D-11) | Activating fixture versions in the HTTP harness (a second copy of what the domain suites prove, through four Trust & Risk lifecycle steps per policy) |
+| D-6 | Allowed answers over HTTP | The harness composes the scripted provider and the real Trust & Risk with the Commerce policies declared and **no active version** (as every environment today), so an allowed call is either a success (create 201, reads 200, authorize and adjust 202, staff reads 200) or the **specified refusal after authorization passed** (capture and refund 409 `COMMERCE_POLICY_NOT_CONFIGURED`; evaluate and release 404 `COMMERCE_PAYOUT_NOT_FOUND`, because no payout can exist over HTTP while nothing creates one, G-COM-002-6; reconcile and resolve the command's own answer on the fixture). The money paths with active test versions and seeded payouts are proved at the domain level (D-8 to D-11) | Activating fixture versions in the HTTP harness (a second copy of what the domain suites prove, through four Trust & Risk lifecycle steps per policy). **Changed 2026-12-24 for the payout rows only:** a payout that does not exist answered 404 to every member of staff, which hid who is refused. Those rows now run last, activate test versions of the fee and the release rule, and use a real payout made by Commerce's own consumer and job |
 | D-7 | Staff power actions (ADR-0014; OD-W6-08) | Every staff POST row refuses staff one factor (401 `AUTH_MULTI_FACTOR_REQUIRED`), staff too old (401 `AUTH_SESSION_TOO_OLD`) and staff stale (401 `AUTH_RECENT_SIGN_IN_REQUIRED`) before anything is written; the two staff reads accept staff stale. `authorizePayment` and `adjustAuthorization` refuse payer stale the same way; the payer's reads and `createPayment` accept it. Staff payee member: `resolveReconciliationItem` refuses with the non-participant answer (FIX-COM-002 Part 2); capture and refund pass authorization (OD-COM-002-03 placeholder B: no payee check on capture or refund) | Checking only the route declaration (the matrix proves the pipeline behaviour) |
 | D-8 | Provider failures at each mutating step (section 17; ADR-0019 PC-5) | One table-driven battery over **five steps** (`AuthorizePayment`, `AdjustAuthorization`, `CapturePayment`, `RefundPayment`, `ReleasePayout`) and **four failure codes** (`PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_INVALID_RESPONSE`). Each cell: the provider is called once; nothing reaches its success state; no success fact is handed over (no `PAYMENT_AUTHORIZED`, `PAYMENT_CAPTURED`, `REFUND_COMPLETED` or `PAYOUT_RELEASED`); exactly one reconciliation item of the expected kind (`PROVIDER_NOT_APPLIED` for unavailable and rejected, `PROVIDER_OUTCOME_UNKNOWN` for unknown and invalid); a second advance on the replay path (`afterReplay`, `noResend`) calls nothing and opens no second item; a default advance may re-send a call the provider did not take under the same operation id (O-1). **Cells already proved elsewhere are not run again** (coverage table, section 4) | Running all 20 cells (duplicates five existing tests) |
 | D-9 | Concurrency (section 13) | Two `CapturePayment` at one version: one intent, one call, the other a version conflict with nothing written. Two `RefundPayment` at one version: one refund row, one call. Two `ReleasePayout` at one version: one release intent, one call. Two advances of one capture intent at once: one call, one capture row | Locks asserted by reading SQL (behaviour is what matters) |
@@ -68,8 +68,10 @@ Every actor kind meets every route. The row names who is allowed and what an all
 | `capturePayment`, `refundPayment` | `payment.capture`, `payment.refund` (power) | staff, staff payee member | 409 `COMMERCE_POLICY_NOT_CONFIGURED` |
 | `reconcilePayment` | `payment.reconcile` (power) | staff, staff payee member | 202 (a `READ` of an unknown authorization; the payee check guards `CONFIRM`, proved in the D-11 journey) |
 | `resolveReconciliationItem` | `payment.reconcile` (power) | staff | 404 `COMMERCE_RECONCILIATION_ITEM_NOT_FOUND` (unknown item) |
-| `evaluatePayoutEligibility`, `releasePayout` | `payout.evaluate`, `payout.release` (power) | staff, staff payee member | 404 `COMMERCE_PAYOUT_NOT_FOUND` |
-| `getPaymentAsStaff`, `getPayoutAsStaff` | `payment.staff-read` | staff, staff stale, staff payee member | 200 / 404 `COMMERCE_PAYOUT_NOT_FOUND` |
+| `evaluatePayoutEligibility` | `payout.evaluate` (power) | staff, staff payee member | 200, on a real payout |
+| `releasePayout`, `retryFailedPayout` | `payout.release` (power) | staff; never a member of the payee company | 202, on a real payout |
+| `reconcilePayout` | `payment.reconcile` (power) | staff; never a member of the payee company, not even to `READ` | 202, on a real payout whose answer was lost |
+| `getPaymentAsStaff`, `getPayoutAsStaff` | `payment.staff-read` | staff, staff stale, staff payee member | 200, the payout a real one |
 
 Observed on the first run and fixed in the suite: every cell of the table holds (section 9). A stale sign-in on a recent-sign-in row is refused before authorization (401 `AUTH_RECENT_SIGN_IN_REQUIRED`) whoever the caller is.
 
@@ -98,7 +100,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | Out-of-order webhook | PW "a webhook ahead of its call is HELD"; PS "a fact held at receipt joins once its call answered"; PW "PC-9: an answer disagreeing with an early webhook already applied reaches a person"; PW "review MAJOR-1" (three orders); PS "the oldest fact first" |
 | Malformed or mismatched webhook | WH "a verified but malformed payload is WEBHOOK_PAYLOAD_INVALID"; PW "a hand-built or mismatched delivery is refused before any write" |
 | Duplicate event delivery | CN "duplicate deliveries change nothing"; CN "a close before its open holds nothing"; CN "a conflicting copy ... throws for an operator" |
-| Replayed command (same key) | AR "authorizePayment ... once per key"; C "review round 2, A: a replay never re-sends"; P "a replayed key whose first advance stopped ... never re-sends it" |
+| Replayed command (same key) | AR "authorizePayment ... once per key"; AR "capture, refund, release and retry: the same key replayed over HTTP ..."; C "review round 2, A: a replay never re-sends"; P "a replayed key whose first advance stopped ... never re-sends it" |
 | Concurrent create, authorize, advance | CC (three tests) |
 | Concurrent capture, refund, payout release, capture advance | PF new (D-9) |
 | Concurrent staff READs | R "review M2: two staff READs at once open exactly one item" |
@@ -120,7 +122,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | Confirmer is never the payer or a payee member | R "the payer and a member of the payee company may not confirm"; PW "Part 2: the payer and a member of the payee company may not confirm a webhook-settled fact"; P "a member of the payee company cannot release its own payout"; C "the payer may not press charge" |
 | Staff, two factors, recent sign-in on every money action | M new (D-7) |
 | Every route against every actor | M new |
-| No card number, credential or provider secret in logs, events or audit | M new (D-12); AR asserts the payment answers and events carry no reference |
+| No card number, credential or provider secret in logs, events or audit | M new (D-12); the worker's payment jobs, run with the scripted provider, in `apps/worker/src/commerce-events.integration.test.ts` "FIX-COM-005 D-12"; AR asserts the payment answers and events carry no reference |
 | Jobs: terminal failure and escalation | S "review MAJOR-2: an intent the sweep cannot advance is handed to a person"; PS "review m-6: a write conflict is decided once more, then handed to a person"; PS "a read the provider cannot answer is recorded and spaced"; PS "a fact still held waits within the margin, then is handed to a person" |
 
 ## 5. Acceptance criteria mapped to tests
@@ -131,7 +133,7 @@ Observed on the first run and fixed in the suite: every cell of the table holds 
 | No retry, replay or concurrent request creates a second authorization, capture, refund or payout | CC, PF concurrency (D-9), the replay rows of 4.2, the replay-path advance of every D-8 cell, which calls nothing (O-1) |
 | An unknown outcome is never reported as success in the API, the event stream or the audit | PF D-8 cells (no success fact, no success state, the advance's kind is never `APPLIED`); M fallback journey (the answer stays pending until the person confirms) |
 | Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; disputes in Part 2b (section P2b-2) |
-| No log line, event or audit row contains a card number, payment credential or provider secret | M secret scan |
+| No log line, event or audit row contains a card number, payment credential or provider secret | M secret scan (payments and payouts); the scan of the worker's payment jobs run with the scripted provider (`commerce-events.integration.test.ts`) |
 | Hand-off FIX-COM-003: who captures, refunds and releases is staff with the money-action sign-in | M (D-7) |
 | Hand-off FIX-COM-006: the confirmer is staff with a recent step-up, never the payer or a payee member | M (D-7, reconcile and resolve rows); R and PW tests cited |
 
@@ -566,6 +568,39 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 
 **Broken by hand, each caught and restored (19).** Sent more than once; any answer as proof; reports not read, or read only when joined; the chain; open items; the same person after a conflict; no check before the call; the payment not locked there; a paid report that does not count again, is kept under the declined item, or opens an item each time; a failed refund that still counts; the company; the declined item left open; the version not read again; the payer sees both; the new status published; the old refund not named. **Not caught, on their own (3).** In the chain, reading the reports and reading the status each cover for the other; without both, two tests fail. The refusal while a reported dispute waits has no test here: the first refund is already refused then, so the case cannot be set up in order.
 
+## A refund that was paid although its request was closed (G-COM-005-13, 2026-12-24, its own pull request)
+
+**The case.** Staff refund $50. Stripe declines, so Fixora closes the request and a person gets an item. Later Stripe's own record shows the $50 as paid. Before this change nothing could record it: the refund stayed `REQUESTED` for good.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| C-1 | `ReconcilePayment` serves it, with the same route, permission and actions as every other lost answer | A new command and route |
+| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0155), append only | Changing the call's row: it keeps the provider's first answer |
+| C-3 | `CONFIRM` names the read; the newest one counts | Confirming "whatever is latest": a colleague's newer read would be confirmed unseen |
+| C-4 | The request keeps `RECONCILIATION`; the completed refund itself says that the step is recorded (`isStepRecorded`), so later news is compared, not applied | Reopening a request: its resolution is written once |
+| C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
+| C-6 | The confirmation closes every open item about the request | Leaving an alert open that the confirmation answered |
+| C-7 | A finding "not paid" cannot be confirmed: there is nothing to record | A new state for it; that is the declined-refund rule |
+| C-8 | A refund shown as paid holds back every other refund of the payment until it is recorded: one check (`earlierRequestInTheWay`, G-COM-002-14), used when staff ask and in the claim | Judging by open alerts: a person can close those |
+| C-9 | It holds until a read shows the refund as not paid. A failed read or "nothing" does not lift it | The latest read alone: one failed read would allow a second refund |
+| C-10 | A read that shows it paid opens its own alert, and the last one cannot be closed by hand | Counting on the "declined" alert: it does not say the refund was paid |
+| C-11 | Another refund that holds the same reference is refused in the refund's own transition, so answers and reports are covered too | A database constraint: every recording takes the payment's version, so two cannot pass at once, and a constraint would fail the transaction that saves the provider's answer instead of telling a person |
+
+**Acceptance mapped to tests.**
+
+- `closed-refund.integration.test.ts` (Commerce): the read moves nothing; the confirmation records and publishes once; the binding to account, payment, amount and currency; everything that does not count; each change between the read and the confirmation; who may confirm; late reports in both directions; two confirmations at once; a confirmation and a contrary report at once; what is refused while the refund waits to be recorded; one provider refund for two refunds; the call's own late answer; the sweep joining a report kept since before the call.
+- `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
+- `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
+
+**Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
+
+**With the declined-refund change** (sending a declined refund again):
+
+- A refund whose record shows it as paid is not sent again (`REFUND_REPORTED_PAID`), when staff ask and in the claim, also if a later read finds nothing.
+- If it was replaced already, the read makes it count again (`FAILED` to `REQUESTED`) in the transaction that opens its alert. The new refund is then not sent. If that one was paid too, both are recorded, because both were paid.
+
+**With the kept answers** (G-COM-002-13): a call's own late "succeeded" that was saved and not compared is compared by the next sweep with the refund a person recorded. One that agrees opens nothing; another refund reaches a person once.
+
 ## A refund that was never sent may be withdrawn (G-COM-005-13, 2026-12-24, its own pull request)
 
 | ID | Topic | Decision |
@@ -575,7 +610,8 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | W-3 | What it becomes | `FAILED`, as a refund that was replaced. No migration, no new state |
 | W-4 | Locks | The request, then the payment. The claim writes its call record before it locks the request, and is undone when the request is closed |
 | W-5 | In which states | Also `REFUNDED` and `DISPUTED`, where the refund can be left over |
+| W-6 | A report that joined no call (it names our request and another reference) | It is news about money all the same: it stops the withdrawal of the refund that took its place, and every further refund of the payment |
 
-**Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (7): the result and its audit; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
+**Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (9): the result and its audit; a refund it replaced, reported as paid under another reference; a report about a withdrawn refund; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
 
-**Broken by hand (12), each restored.** Caught: a sent refund, a reported one, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.
+**Broken by hand (14), each restored.** Caught: a sent refund, a reported one, one that replaced a reported one, a further refund while a refund that does not count is reported as paid, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.
