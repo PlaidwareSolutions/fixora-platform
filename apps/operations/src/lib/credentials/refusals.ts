@@ -56,6 +56,8 @@ export interface CredentialRefusal {
   readonly reference: string;
   /** Closed reason codes the server named (`details.reason_codes`), shown as they are. */
   readonly reasonCodes?: readonly string[];
+  /** The account lacks exactly the route's permission (see the review screens' `Refusal`). */
+  readonly permissionMissing?: true;
 }
 
 interface Mapped {
@@ -140,7 +142,7 @@ export function credentialRefusalOf(failure: ApiFailure): CredentialRefusal {
 /** Plain functional text. No legal, licensing or reason wording is written here. */
 const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Object.freeze({
   self_approval: {
-    title: 'Someone independent of this company must decide this',
+    title: 'Someone independent of this company must do this',
     body: 'The server refused because you belong to the technician’s company or are the technician. Ask a staff member independent of the company. Nothing was changed.',
   },
   decider_unknown: {

@@ -24,7 +24,7 @@ import {
   credential,
   technician,
 } from './fixtures';
-import { readWorkbench } from './use-credential-data';
+import { readCompanyPage, readWorkbench } from './use-credential-data';
 
 /**
  * The credential review calls through the real `@fixora/api-client` and the real session controller
@@ -235,6 +235,54 @@ describe('the reads (D-3, D-6)', () => {
         `/api/v1/manage/manual-overrides?subject_type=contractor&subject_id=${CONTRACTOR_ID}`,
       ].sort(),
     );
+  });
+
+  describe('the company page (G-OPSW-007-7)', () => {
+    const rest = () => [
+      ok({ contractor_id: CONTRACTOR_ID, credentials: [] }),
+      ok({ blocks: [] }),
+      ok({ overrides: [] }),
+    ];
+
+    it('a company this account may not read is said so, and the rest is read by the identifier', async () => {
+      const { deps, seen } = await setup([problem(403, 'AUTH_FORBIDDEN'), ...rest()]);
+      const result = await readCompanyPage(deps, CONTRACTOR_ID, true);
+      expect(result).toMatchObject({
+        ok: true,
+        data: { contractorId: CONTRACTOR_ID, company: 'not_permitted', credentials: [] },
+      });
+      expect(seen).toHaveLength(4);
+    });
+
+    it('without the key the company is never asked for', async () => {
+      const { deps, seen } = await setup(rest());
+      const result = await readCompanyPage(deps, CONTRACTOR_ID, false);
+      expect(result.ok ? result.data.company : 'refused').toBe('not_permitted');
+      expect(seen).toHaveLength(3);
+    });
+
+    it.each([
+      ['an unknown company', 404, 'SUPPLY_CONTRACTOR_NOT_FOUND', 'contractor_not_found'],
+      ['any other 403', 403, 'API_CORS_ORIGIN_NOT_ALLOWED', undefined],
+      ['the second factor', 403, 'AUTH_MFA_REQUIRED', undefined],
+    ])('%s still closes the page and reads nothing else', async (_name, status, code, id) => {
+      const { deps, seen } = await setup([problem(status, code), ...rest()]);
+      const result = await readCompanyPage(deps, CONTRACTOR_ID, true);
+      expect(result.ok).toBe(false);
+      if (id !== undefined) expect(result.ok ? 'ok' : result.refusal.id).toBe(id);
+      expect(seen).toHaveLength(1);
+    });
+
+    it('a refusal of any other read still closes the page', async () => {
+      const company = () => ok({ id: CONTRACTOR_ID, legal_name: 'FIXTURE COMPANY', version: 1 });
+      for (const at of [0, 1, 2]) {
+        const answers = rest();
+        answers[at] = problem(403, 'AUTH_FORBIDDEN');
+        const { deps } = await setup([company(), ...answers]);
+        const result = await readCompanyPage(deps, CONTRACTOR_ID, true);
+        expect(result.ok ? 'ok' : result.refusal.id).toBe('forbidden');
+      }
+    });
   });
 
   it('an unknown technician reads nothing else', async () => {
