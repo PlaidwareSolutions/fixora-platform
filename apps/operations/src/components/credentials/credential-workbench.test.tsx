@@ -6,6 +6,7 @@ import type { CredentialEvidenceReadResponse } from '@fixora/api-client';
 import type { CredentialDeps } from '../../lib/credentials/credential-api';
 import {
   BLOCK_ID,
+  CONTRACTOR_ID,
   CREDENTIAL_ID,
   EVIDENCE,
   ME,
@@ -21,6 +22,10 @@ import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/te
 import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
 import { DocumentList, TypedDetail, evidenceRead } from './credential-evidence';
 import { CredentialNotice } from './credential-notice';
+import { CreateCompany, DUPLICATE_WARNING } from './company-create';
+import { CompanyBody, CompanyPage } from './company-page';
+import type { DecisionContext } from './decision-forms';
+import { LinkPanel } from './invitation-panel';
 import { TechnicianWorkbench, WorkbenchBody } from './technician-workbench';
 
 /**
@@ -37,6 +42,7 @@ function body(
     stale?: boolean;
     reading?: boolean;
     notice?: CredentialRefusal;
+    permissions?: readonly string[];
   } = {},
 ): string {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
@@ -46,6 +52,7 @@ function body(
     <ShellContext.Provider
       value={{
         userId: ME,
+        permissions: options.permissions ?? [],
         degraded: options.degraded === true ? 'unavailable' : undefined,
         staleLists: options.stale,
         readingAgain: options.reading,
@@ -272,13 +279,11 @@ describe('fail closed (D-3, D-12, D-13)', () => {
     for (const button of buttons) expect(button[1], button[0]).toBe(' disabled=""');
   });
 
-  it('the case link is unavailable and offers no control', () => {
-    const markup = body(workbench());
-    expect(markup).toContain('data-testid="case-link-unavailable"');
-    expect(markup).toContain('FIX-OPS-002');
-    const section = markup.slice(markup.indexOf('data-section="case-link"'));
-    expect(section).not.toContain('<button');
-    expect(section).not.toContain('<a ');
+  it('the case link is offered only with its key', () => {
+    const without = body(workbench());
+    expect(has(without, 'open-case')).toBe(false);
+    expect(without).toContain('data-testid="case-link-not-permitted"');
+    expect(has(body(workbench(), { permissions: ['ops-case.create'] }), 'open-case')).toBe(true);
   });
 
   it('the server’s refusal is shown with its own text and the reasons it named (AC-2)', () => {
@@ -357,5 +362,105 @@ describe('rule R-1 on the workbench (review round item 4)', () => {
     );
     expect(markup).toContain('data-testid="r1-notice"');
     expect(markup).toContain('do not use this with real data');
+  });
+});
+
+describe('the onboarding legs around the review (Part 2)', () => {
+  const contextOf = (services: ReturnType<typeof testServices>['services']): DecisionContext => ({
+    deps: { drafts: services.drafts } as unknown as CredentialDeps,
+    scope: 'credentials-test',
+    onDone: noop,
+    onRefetch: noop,
+    onBlock: noop,
+    onNotice: noop,
+  });
+  const company = (permissions: readonly string[]): string => {
+    const { services } = testServices();
+    return render(
+      services,
+      <ShellContext.Provider value={{ userId: ME, permissions }}>
+        <CreateCompany context={contextOf(services)} />
+        <CompanyBody
+          data={{
+            company: { id: CONTRACTOR_ID, legal_name: 'FIXTURE COMPANY', version: 1 },
+            credentials: [],
+            blocks: [],
+            history: [],
+          }}
+          context={contextOf(services)}
+          userId={ME}
+          onBlock={noop}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+  };
+
+  it.each([
+    ['contractor.create', 'create-company'],
+    ['organization-invitation.create', 'invite-administrator'],
+    ['risk.eligibility-block.create', 'place-block-company'],
+    ['ops-case.create', 'open-case'],
+  ])('%s shows its control and no other', (key, action) => {
+    const controls = ['create-company', 'invite-administrator', 'place-block-company', 'open-case'];
+    const markup = company([key]);
+    for (const control of controls) {
+      expect(has(markup, control), control).toBe(control === action);
+    }
+  });
+
+  it('the skills need both the revision key and the key of the list, and a status that allows it', () => {
+    const keys = ['technician.skills.revise', 'trade.manage'];
+    const shown = (permissions: readonly string[], status = 'REVIEW' as const): boolean =>
+      body(workbench({ technician: technician({ status }) }), { permissions }).includes(
+        'data-section="skills"',
+      );
+    expect(shown(keys)).toBe(true);
+    expect(shown(keys.slice(0, 1))).toBe(false);
+    expect(shown(keys.slice(1))).toBe(false);
+    const early = body(workbench({ technician: technician({ status: 'PAYMENT_PENDING' }) }), {
+      permissions: keys,
+    });
+    expect(early).not.toContain('data-section="skills"');
+  });
+
+  it('warns before every creation, a first try after a reload included, that the company may exist', () => {
+    const markup = company(['contractor.create']);
+    expect(markup).toContain('data-testid="company-may-exist"');
+    expect(markup).toContain('before this page was reloaded, the company may already exist');
+    expect(DUPLICATE_WARNING).toContain('before you create it again');
+  });
+
+  it('the link panel shows the whole address with the origin, and otherwise the path and where to open it', () => {
+    const path = `/organization-invitations/accept#token=${'A'.repeat(43)}`;
+    const view = {
+      kind: 'shown',
+      path,
+      invitationId: BLOCK_ID,
+      expiresAt: '2027-01-08T10:00:00.000Z',
+    };
+    const panel = (origin: string | undefined): string =>
+      render(
+        testServices().services,
+        <LinkPanel
+          view={view as Parameters<typeof LinkPanel>[0]['view']}
+          contractorAppOrigin={origin}
+          onDone={noop}
+        />,
+      );
+    const whole = panel('https://contractor.example.test');
+    expect(whole).toContain(`value="https://contractor.example.test${path}"`);
+    expect(whole).not.toContain('data-testid="invitation-path-only"');
+    const alone = panel(undefined);
+    expect(alone).toContain(`value="${path}"`);
+    expect(alone).toContain('must be opened on the contractor app');
+    expect(alone).not.toContain('http');
+    // never a link the page itself could follow, prefetch or leave in the history
+    for (const markup of [whole, alone]) expect(markup).not.toContain('href');
+  });
+
+  it('the company page shows the not-for-real-data notice', () => {
+    const markup = render(testServices().services, <CompanyPage contractorId={CONTRACTOR_ID} />);
+    expect(markup).toContain('data-testid="r1-notice"');
   });
 });

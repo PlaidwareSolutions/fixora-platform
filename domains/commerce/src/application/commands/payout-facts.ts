@@ -163,6 +163,20 @@ export async function applyPayoutFact(
       if (fact.subject === 'PAYOUT_RELEASE' && fact.outcome === 'DECLINED') {
         return settled('ALREADY_APPLIED');
       }
+      // G-COM-002-19: the failure that let staff retry, reported once more, is no news. Only the same
+      // report about the same payout counts; any other one holds the retry until a person has looked
+      if (
+        fact.subject === 'PAYOUT_PAID' &&
+        fact.outcome === 'DECLINED' &&
+        fact.providerReference !== null &&
+        (await runtime.providerEvents.hasAppliedPayoutFailure(tx, {
+          provider: intent.provider,
+          operationId: intent.operationId,
+          providerReference: fact.providerReference,
+        }))
+      ) {
+        return settled('ALREADY_APPLIED');
+      }
       return unlinked('PROVIDER_ANSWER_CONFLICT');
     }
     if (await conflictsWithKept()) {

@@ -352,6 +352,9 @@ function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
                 {request.provider_read === null
                   ? ''
                   : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}
+                {request.reconciliation_item_id === null
+                  ? ''
+                  : ` Handed to a person: item ${shortRef(request.reconciliation_item_id)}.`}
               </li>
             ))}
           </ol>

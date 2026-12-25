@@ -28,7 +28,7 @@ The two cases look the same in `getPayoutAsStaff`. Both are `RELEASE_PENDING` wi
 
 - **One rule, not a copy.** `way_out` comes from the same function that each command asks, so the page cannot promise what the server refuses. A test compares the two over every state.
 - **Only a hint.** It speaks about the payout, not about the person reading it. The command checks everything again.
-- **Null also when the general retry guard would refuse** (its own pull request, not merged yet).
+- **Null also when the general retry guard would refuse** (#837, now on `main`).
 - **`asked_by_user_id` only for people who may already read it,** as a payment's requests show it. Without it, the page says "somebody else must do this" and names nobody.
 - The contract, the Commerce amendment and the generated client change in the same pull request.
 
@@ -80,6 +80,7 @@ If both are on `main` first, this is one pull request.
 
 - `mayRepeat` in `payout-repeat.ts` is the one rule for the command and for `way_out`.
 - `way_out` leaves out the release checks (amount, disputes, claims, risk, the rule). The page can therefore offer the button and the command still refuse, with each condition in words. The integration test compares the two in every case and allows only this difference and the second-person rule.
+- The general payout-retry guard (`earlierPayoutInTheWay`, G-COM-002-19) is asked in `mayRepeat` too. Every send asks it already. Asked here as well, a repeat that could not go out is refused at once and not recorded.
 - `START_NEW` is not in the published list of values until its command is.
 - The payout's version does not move, so the page's key for "send the same" belongs to the time when the request last ended.
 

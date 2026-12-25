@@ -729,6 +729,17 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       errors: [REQUEST_INVALID],
       handle: async () => ok({ exceptions: await queries.listOpenDispatchExceptions() }),
     }),
+    // FIX-OPSW-006: one request in any state, for the workbench (G-OPSW-006-2)
+    route({
+      method: 'GET',
+      path: '/manage/service-requests/:requestId',
+      operationId: 'getDispatchRequest',
+      permission: DISPATCH_EXCEPTION_READ,
+      staff: true,
+      errors: [REQUEST_INVALID, NOT_FOUND],
+      handle: async (request) =>
+        ok(await queries.getDispatchRequest(pathId(request, 'requestId', 'request_id'))),
+    }),
     route({
       method: 'GET',
       path: '/manage/service-requests/:requestId/candidates',

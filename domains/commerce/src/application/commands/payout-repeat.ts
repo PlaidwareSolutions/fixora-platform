@@ -24,6 +24,7 @@ import {
   releaseRuleOf,
   toPayoutDto,
 } from './payout-commands.js';
+import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -47,12 +48,15 @@ import {
 /**
  * Why the request may not be sent again, from Fixora's own payment records only, or `null`. Asked by
  * the command and once more inside the claim, the last moment before the send; it runs plain reads.
+ * `repeatedByUserId` is who asks for the repeat: the person at the button, then the one it records; or
+ * nobody yet, when the staff view asks (`mayRepeat`).
  */
 export async function repeatRefusal(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
   payout: Payout,
+  repeatedByUserId: string | undefined,
 ): Promise<Precondition | null> {
   const { operationId } = release;
   // the item says so until a person or a report says otherwise
@@ -70,11 +74,16 @@ export async function repeatRefusal(
     if (await runtime.providerEvents.hasReportOfCall(tx, asked)) return 'PROVIDER_REPORTED';
   }
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
-  // G-COM-005-4, for both people: the one who released and the one who repeats
-  for (const userId of [release.askedByUserId, release.repeat?.askedByUserId]) {
+  const { askedByUserId: releasedByUserId } = release;
+  // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
+  // neither closed a dispute's item or a conflict about this payout. `earlierPayoutInTheWay`, which
+  // every send asks too, looks at the releaser only, and only when there is an earlier request
+  const { reconciliation } = runtime;
+  for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
       userId !== undefined &&
-      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId))
+      ((await reconciliation.closedDisputeItem(tx, payout.paymentId, userId)) ||
+        (await reconciliation.closedPayoutConflict(tx, payout.id, userId)))
     ) {
       return 'SECOND_PERSON_NEEDED';
     }
@@ -151,15 +160,16 @@ export async function mayRepeat(
     return refused('REPEAT_NOT_APPLICABLE');
   }
   // the owner's rule: whoever released does not also repeat (the schema refuses it too)
-  if (
-    userId !== undefined &&
-    (release.askedByUserId === userId ||
-      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId)))
-  ) {
-    return refused('SECOND_PERSON_NEEDED');
-  }
-  const refusal = await repeatRefusal(runtime, tx, release, payout);
-  return refusal === null ? Object.freeze({ attempts: standing.attempts }) : refused(refusal);
+  if (release.askedByUserId === userId) return refused('SECOND_PERSON_NEEDED');
+  // the last question is asked by every send; asked here, a repeat that could not go out is not recorded
+  const refusal =
+    (await repeatRefusal(runtime, tx, release, payout, userId)) ??
+    (await earlierPayoutInTheWay(runtime, tx, {
+      payoutId: payout.id,
+      userId: release.askedByUserId,
+      except: release.operationId,
+    }));
+  return refusal === undefined ? Object.freeze({ attempts: standing.attempts }) : refused(refusal);
 }
 
 export async function repeatPayoutReleaseCommand(
