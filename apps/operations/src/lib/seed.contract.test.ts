@@ -268,11 +268,12 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     },
   );
 
-  it('the nine operations exist in the contract with the paths and methods the screens call', () => {
+  it('the ten operations exist in the contract with the paths and methods the screens call', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const base = '/api/v1/manage';
     const expected: [string, string, string][] = [
       ['listOpenDispatchExceptions', 'get', `${base}/dispatch-exceptions:`],
+      ['getDispatchRequest', 'get', `${base}/service-requests/{requestId}:`],
       ['getMatchCandidates', 'get', `${base}/service-requests/{requestId}/candidates:`],
       [
         'listWorkOrdersForServiceRequestAsStaff',
@@ -304,6 +305,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       return /Permission ([a-z][a-z.-]*[a-z])/.exec(description)?.[1];
     };
     expect(permissionOf('listOpenDispatchExceptions')).toBe('dispatch.exception.read');
+    expect(permissionOf('getDispatchRequest')).toBe('dispatch.exception.read');
     expect(permissionOf('getMatchCandidates')).toBe('dispatch.exception.read');
     expect(permissionOf('startMatching')).toBe('dispatch.match');
     expect(permissionOf('generateMatchCandidates')).toBe('dispatch.match');
@@ -688,6 +690,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['refundPayment', 'post', PAYMENT_ACTION_KEY.refund],
     ['reconcilePayment', 'post', PAYMENT_ACTION_KEY.ask],
     ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
+    ['resolveUnmatchedReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
     ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
     ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],

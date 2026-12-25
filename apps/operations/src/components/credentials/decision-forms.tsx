@@ -49,6 +49,13 @@ export const DECISION_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/credentials',
 });
 
+/** The steps around the review (Part 2) are no credential decision, so they never count as one. */
+export const ONBOARDING_REPORTS: ActionReportNames = Object.freeze({
+  ok: 'credential_action',
+  failed: 'credential_action',
+  route: '/ops/credentials',
+});
+
 export interface DecisionContext {
   readonly deps: CredentialDeps;
   /** The draft scope of this workbench (`workbenchScope`). */
@@ -82,10 +89,11 @@ export function useRefusalHandler(context: DecisionContext): (refusal: Credentia
 }
 
 /** One confirmed command: the panel, the statement and the fields. */
-function Decision<T>({
+export function Decision<T>({
   context,
   id,
   reportAs,
+  reports = DECISION_REPORTS,
   title,
   statement,
   valid = true,
@@ -97,14 +105,16 @@ function Decision<T>({
   readonly id: string;
   /** The closed action name reported (D-11); never an id. */
   readonly reportAs: string;
+  readonly reports?: ActionReportNames;
   readonly title: string;
   readonly statement: string;
   readonly valid?: boolean;
   readonly send: () => Promise<CredentialResult<T>>;
+  /** What the page says once it is done; the page reads its record again. */
   readonly done: (data: T) => string;
   readonly children?: ReactNode;
 }) {
-  const action = useAction<CredentialRefusal>(DECISION_REPORTS);
+  const action = useAction<CredentialRefusal>(reports);
   const onRefusal = useRefusalHandler(context);
   return (
     <ActionPanel

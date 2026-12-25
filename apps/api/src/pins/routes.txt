@@ -34,6 +34,7 @@ cancelServiceRequest
 capturePayment
 capturePaymentV2
 changeOrganizationMemberRoles
+checkCaptureAgain
 checkCaseSafety
 checkServiceability
 closeClaim
@@ -131,6 +132,7 @@ getCurrentUserContext
 getCustomerApprovalStatus
 getDiagnosticCase
 getDiagnosticEvidence
+getDispatchRequest
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
@@ -331,6 +333,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload

@@ -38,7 +38,6 @@ function body(
     stale?: boolean;
     reading?: boolean;
     notice?: DispatchRefusal;
-    answered?: { state: string; version: number };
     permissions?: readonly string[];
     caseLink?: DispatchCaseLink;
   } = {},
@@ -70,7 +69,6 @@ function body(
           onCaseLink: noop,
         }}
         notice={options.notice}
-        answered={options.answered}
       />
     </ShellContext.Provider>,
   );
@@ -109,62 +107,28 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     ['CANCELLED', []],
     ['UNFULFILLED', []],
   ] as const)('%s offers %j and nothing else', (state, offered) => {
-    const markup = body(dispatchWorkbench({ entry: exception({ state }) }));
+    const markup = body(dispatchWorkbench({ request: exception({ state }) }));
     for (const action of ACTIONS) {
       expect(has(markup, action), action).toBe((offered as readonly string[]).includes(action));
     }
     expect(markup.includes('data-testid="no-action"')).toBe(offered.length === 0);
   });
 
-  it('AC-4: a request the server does not list offers no action and shows no state of its own', () => {
-    const markup = body(dispatchWorkbench({ entry: undefined }));
-    for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
-    expect(markup).toContain('data-testid="not-listed"');
-    expect(markup).not.toContain('data-testid="request-state"');
-  });
-});
-
-describe('the server’s answer to this screen’s last command (D-3)', () => {
-  it('stands in for the list only while the list does not hold the request: a MATCHING request (never listed) offers generate and escalate', () => {
-    const markup = body(dispatchWorkbench({ entry: undefined }), {
-      answered: { state: 'MATCHING', version: 6 },
-    });
-    expect(markup).toContain('data-testid="from-answer"');
+  it('G-OPSW-006-2: the state, version and offers are the server’s read of this request, whatever the state', () => {
+    const markup = body(
+      dispatchWorkbench({ request: exception({ state: 'SCHEDULED', version: 7 }) }),
+    );
+    expect(markup).toContain('data-testid="request-version">7<');
+    expect(has(markup, 'take-over')).toBe(true);
     expect(markup).not.toContain('data-testid="not-listed"');
-    expect(has(markup, 'generate-candidates')).toBe(true);
-    expect(has(markup, 'escalate')).toBe(true);
-    expect(has(markup, 'start-matching')).toBe(false);
-  });
-
-  it('review I-2: an answer never offers the takeover; after an assignment the screen shows the result and no action', () => {
-    for (const state of ['ASSIGNED', 'SCHEDULED']) {
-      const markup = body(dispatchWorkbench({ entry: undefined }), {
-        answered: { state, version: 9 },
-      });
-      expect(markup, state).toContain('data-testid="from-answer"');
-      expect(has(markup, 'take-over'), state).toBe(false);
-      expect(markup, state).toContain('data-testid="no-action"');
-    }
-    // the same state from the list does offer it
-    expect(
-      has(body(dispatchWorkbench({ entry: exception({ state: 'ASSIGNED' }) })), 'take-over'),
-    ).toBe(true);
-  });
-
-  it('the list’s entry wins over an answer', () => {
-    const markup = body(dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) }), {
-      answered: { state: 'MATCHING', version: 6 },
-    });
     expect(markup).not.toContain('data-testid="from-answer"');
-    expect(has(markup, 'assign')).toBe(true);
-    expect(has(markup, 'generate-candidates')).toBe(false);
   });
 });
 
 describe('the takeover (D-8; AC-2)', () => {
   it('states every effect, the fresh sign-in, the visit-under-way refusal and that it cannot be undone, before anything is sent', () => {
     const markup = body(
-      dispatchWorkbench({ entry: exception({ state: 'SCHEDULED', version: 7 }) }),
+      dispatchWorkbench({ request: exception({ state: 'SCHEDULED', version: 7 }) }),
     );
     expect(has(markup, 'take-over')).toBe(true);
     // the statement is shown only after "Review and confirm"; the form offers the approved list
@@ -185,7 +149,7 @@ describe('reason codes (founder round 34 item 4)', () => {
       services,
       <ShellContext.Provider value={{ userId: ME }}>
         <DispatchWorkbenchBody
-          data={dispatchWorkbench({ entry: exception({ state: 'MATCHING' }) })}
+          data={dispatchWorkbench({ request: exception({ state: 'MATCHING' }) })}
           context={{
             deps,
             scope: 'dispatch-test',
@@ -218,7 +182,7 @@ describe('assign (D-9)', () => {
   it('offers the non-withdrawn candidates as the server listed them, and another technician by identifier', () => {
     const markup = body(
       dispatchWorkbench({
-        entry: exception({ state: 'MANUAL_DISPATCH' }),
+        request: exception({ state: 'MANUAL_DISPATCH' }),
         candidates: [
           candidate(),
           candidate({
@@ -246,7 +210,7 @@ describe('assign (D-9)', () => {
       services,
       <ShellContext.Provider value={{ userId: ME }}>
         <DispatchWorkbenchBody
-          data={dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) })}
+          data={dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH' }) })}
           context={{
             deps,
             scope: 'dispatch-test',
@@ -266,7 +230,7 @@ describe('assign (D-9)', () => {
 
   it('with no candidate, the identifier field is asked for and nothing can be confirmed until it is a uuid', () => {
     const markup = body(
-      dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }), candidates: [] }),
+      dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH' }), candidates: [] }),
     );
     expect(markup).toContain('id="assign-technician-id"');
     expect(markup).toContain('data-testid="candidates-none"');
@@ -281,13 +245,14 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     ['a read in flight', { reading: true }],
   ] as const)('every action is switched off when %s', (_name, options) => {
     for (const state of ['CREATED', 'MATCHING', 'OFFERING', 'MANUAL_DISPATCH']) {
-      const markup = body(dispatchWorkbench({ entry: exception({ state }) }), options);
+      const markup = body(dispatchWorkbench({ request: exception({ state }) }), options);
       expect(enabledConfirms(markup), state).toBe(0);
     }
   });
 
   it('the case section offers the one case command to a holder of ops-case.create, whatever the request', () => {
-    for (const data of [dispatchWorkbench(), dispatchWorkbench({ entry: undefined })]) {
+    for (const state of ['MANUAL_DISPATCH', 'CANCELLED']) {
+      const data = dispatchWorkbench({ request: exception({ state }) });
       const markup = caseSection(body(data, { permissions: CASE_KEYS }));
       expect(markup).toContain('data-action="open-case"');
       expect(markup).toContain('Open or find the case');
@@ -310,7 +275,7 @@ describe('fail closed (D-3, D-11, D-12)', () => {
   it.each(['ASSIGNED', 'SCHEDULED'])(
     'G-OPSW-006-5: with a case linked, the takeover of a %s request is withdrawn and the screen points to the case',
     (state) => {
-      const data = dispatchWorkbench({ entry: exception({ state }) });
+      const data = dispatchWorkbench({ request: exception({ state }) });
       const direct = body(data, { permissions: CASE_KEYS });
       expect(has(direct, 'take-over')).toBe(true);
       expect(direct).not.toContain('data-testid="take-over-through-case"');
@@ -326,7 +291,7 @@ describe('fail closed (D-3, D-11, D-12)', () => {
   );
 
   it('a linked case withdraws nothing but the takeover', () => {
-    const data = dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) });
+    const data = dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH' }) });
     const linked = body(data, { caseLink: { how: 'opened', caseId: CASE_ID } });
     expect(has(linked, 'assign')).toBe(true);
     expect(linked).not.toContain('data-testid="take-over-through-case"');
@@ -375,6 +340,19 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     );
     expect(markup).toContain('data-testid="case-reference"');
     expect(markup).not.toContain('href=');
+  });
+
+  it('an account that may not see the work orders is told so, and keeps the request and its actions (G-OPSW-006-6)', () => {
+    const markup = body(
+      dispatchWorkbench({ request: exception({ state: 'ASSIGNED' }), workOrders: 'not_permitted' }),
+    );
+    expect(markup).toContain('data-testid="work-orders-not-permitted"');
+    // hidden is not "none": the screen never says that no work order exists
+    expect(markup).not.toContain('data-testid="work-orders-none"');
+    expect(has(markup, 'take-over')).toBe(true);
+    expect(enabledConfirms(markup)).toBe(
+      enabledConfirms(body(dispatchWorkbench({ request: exception({ state: 'ASSIGNED' }) }))),
+    );
   });
 
   it('the work orders are listed as the server read them', () => {

@@ -164,7 +164,7 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
   COMMERCE_RECONCILIATION_ITEM_NOT_FOUND: entry(
     'refetch',
     'That open item was not found',
-    `This payment holds no such item. ${READ_AGAIN}`,
+    `Nothing was closed. ${READ_AGAIN}`,
   ),
   COMMERCE_WRITE_CONFLICT: entry(
     'refetch',
@@ -236,12 +236,27 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You closed an item of this payment about a dispute, or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who closed no such item. Nothing was sent.',
+        'You asked for this payout first, or you closed an item of this payment about a dispute or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who did not ask for this payout and closed no such item. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
         'The provider gave two different answers about an earlier request',
         'The money may already have been sent, so this payout or refund cannot be asked for yet. A person must look at the earlier one at the provider first, then close the open item on the payment’s page. Nothing was sent.',
+      ),
+      REPEAT_NOT_APPLICABLE: entry(
+        'refetch',
+        'This payout cannot be sent again',
+        `That is possible only while the provider was too busy or could not be reached, and nobody is already sending it again. ${READ_AGAIN} Nothing was sent.`,
+      ),
+      REPEAT_WINDOW_OVER: entry(
+        'refetch',
+        'It is too late to send this payout again',
+        'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise the first one, and the company could be paid twice. Tell the commerce lead. Nothing was sent.',
+      ),
+      PROVIDER_REPORTED: entry(
+        'refetch',
+        'The provider reported something about this payout',
+        'The money may already have been sent, so the payout cannot be sent again. A person must look it up in the provider’s own records first. Nothing was sent.',
       ),
       EARLIER_REQUEST_UNDECIDED: entry(
         'refetch',
@@ -335,6 +350,11 @@ const BY_DETAIL: Readonly<
     field: 'reason',
     of: Object.freeze({
       RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      NOT_UNMATCHED: entry(
+        'refetch',
+        'This item belongs to a payment or a payout',
+        `It can only be closed on that payment’s page. ${NOTHING}`,
+      ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',
         'There is no provider answer to confirm',
@@ -364,6 +384,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
+      AMOUNT_DIFFERS: entry(
+        'refetch',
+        'The provider shows another amount for this charge',
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',

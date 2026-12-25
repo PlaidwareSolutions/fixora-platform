@@ -51,8 +51,9 @@ const panel = (page: Page, id: string): Locator => page.locator(`[data-action="$
 const refusal = (page: Page): Locator => page.locator('[data-section="actions"] [data-refusal]');
 const workbench = (n: number): string => `/ops/dispatch/${requestId(n)}`;
 const posts = (ds: DispatchStub) => ds.requests.filter((r) => r.method === 'POST');
-const listReads = (ds: DispatchStub): number =>
-  ds.requestsTo(/^GET \/api\/v1\/manage\/dispatch-exceptions$/).length;
+/** Reads of one request: the workbench's only source of its state and version. */
+const requestReads = (ds: DispatchStub): number =>
+  ds.requestsTo(/^GET \/api\/v1\/manage\/service-requests\/[0-9a-f-]{36}$/).length;
 
 async function confirm(page: Page, id: string): Promise<void> {
   const scope = panel(page, id);
@@ -145,8 +146,8 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
 
   await confirm(page, 'start-matching');
   await decided(page, 'Matching started');
-  // a matching request is in no list: the screen goes on from the server's answer (D-3)
-  await expect(page.getByTestId('from-answer')).toBeVisible();
+  // a matching request is in no list: the workbench reads the request itself (G-OPSW-006-2)
+  await expect(page.getByTestId('request-state')).toHaveText('Matching');
   await confirm(page, 'generate-candidates');
   await decided(page, 'Candidates generated');
   await decided(page, '2 admitted');
@@ -166,12 +167,13 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
     .selectOption(technicianId(2));
   await confirm(page, 'assign');
   await decided(page, `Technician ${technicianId(2).slice(0, 8)} is assigned`);
-  // review I-2 (changed on purpose, plan section 9.7): the assigned request is in no list, so the
-  // screen shows the server's answer and offers no takeover (it needs the listed version)
-  await expect(page.getByTestId('from-answer')).toBeVisible();
+  // the assigned request is in no list, and the workbench reads its new state and version: the
+  // takeover a person may decide on is offered (G-OPSW-006-2)
   await expect(page.getByTestId('request-state')).toHaveText('Assigned');
-  await expect(panel(page, 'take-over')).toHaveCount(0);
-  await expect(page.getByTestId('no-action')).toBeVisible();
+  await expect(page.getByTestId('request-version')).toHaveText(
+    String(ds.find(requestId(1))?.version),
+  );
+  await expect(panel(page, 'take-over')).toBeVisible();
   await axe(page);
 
   expect(posts(ds).map((r) => r.path.replace(/[0-9a-f-]{36}/g, ':id'))).toEqual([
@@ -291,11 +293,11 @@ test('a version conflict (AC-3): the request is read again and its current state
   // another person changed the request after this screen read it
   const record = ds.find(requestId(1));
   if (record !== undefined) record.version = 8;
-  const reads = listReads(ds);
+  const reads = requestReads(ds);
   await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
-  await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
+  await expect.poll(() => requestReads(ds)).toBeGreaterThan(reads);
   await expect(page.getByTestId('request-version')).toHaveText('8');
   expect(record?.state).toBe('SCHEDULED');
   // nothing was sent again by itself
@@ -397,27 +399,129 @@ test('offline: actions are switched off, and coming back online reads again befo
   await context.setOffline(true);
   await expect(page.getByTestId('offline')).toBeVisible();
   await expect(button).toBeDisabled();
-  const reads = listReads(ds);
+  const reads = requestReads(ds);
   await context.setOffline(false);
   await expect(page.getByTestId('offline')).toHaveCount(0);
-  await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
+  await expect.poll(() => requestReads(ds)).toBeGreaterThan(reads);
   await expect(button).toBeEnabled();
   expect(posts(ds)).toHaveLength(0);
 });
 
-test('a request the server does not know, one it does not list, and an address that is not an identifier', async ({
+/** The same person without one key. */
+const without = (key: string): MeAnswer => {
+  const me = structuredClone(DISPATCHER_ME) as { body: { data: { permissions: string[] } } };
+  me.body.data.permissions = me.body.data.permissions.filter((held) => held !== key);
+  return me as unknown as MeAnswer;
+};
+
+test('without the work order key the work orders are never asked for, and the page says they are hidden (G-OPSW-006-6)', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, `/ops/dispatch/${requestId(1)}`, without('work-order.staff-read'));
+  await expect(page.getByTestId('work-orders-not-permitted')).toContainText('may not see');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(ds.requestsTo(/work-orders/)).toHaveLength(0);
+});
+
+test('an account that may not see the work orders still dispatches: that section says so, and the takeover says what cannot be seen (G-OPSW-006-6)', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ds = new DispatchStub();
-  // an assigned request whose technician is still active: in no list, so no action (G-OPSW-006-2)
-  ds.serviceRequests = [serviceRequest(2, { state: 'ASSIGNED' })];
+  ds.workOrdersAllowed = false;
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'ASSIGNED',
+      candidates: [stubCandidate(1)],
+      assignment: {
+        id: '00000990-0000-4000-8000-000000000000',
+        technician_id: technicianId(1),
+        candidate_id: stubCandidate(1).id,
+      },
+    }),
+  ];
+  await enter(page, ds, `/ops/dispatch/${requestId(1)}`);
+  await expect(page.getByTestId('request-state')).toHaveText('Assigned');
+  await expect(page.getByTestId('work-orders-not-permitted')).toContainText('may not see');
+  await expect(page.getByTestId('work-orders-none')).toHaveCount(0);
+  await expect(page.locator('main [data-refusal]')).toHaveCount(0);
+  await axe(page);
+  const takeover = panel(page, 'take-over');
+  await takeover.getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await takeover.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('take-over-statement')).toContainText(
+    'cannot say whether a visit is under way',
+  );
+  await takeover.getByRole('button', { name: /^Confirm: / }).click();
+  await decided(page, 'taken over');
+  await expect(page.getByTestId('request-state')).toContainText('manual dispatch');
+});
+
+test('the takeover a person decides on (AC-1): a request the list does not hold is opened by its identifier, taken over at the version read, then assigned', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  // scheduled with an active technician: in no list
+  ds.serviceRequests = [
+    serviceRequest(1),
+    serviceRequest(2, {
+      state: 'SCHEDULED',
+      reason: null,
+      version: 4,
+      candidates: [stubCandidate(1), stubCandidate(2, { rank: 2 })],
+      assignment: {
+        id: '00000990-0000-4000-8000-000000000000',
+        technician_id: technicianId(1),
+        candidate_id: stubCandidate(1).id,
+      },
+      visits: ['00001190-0000-4000-8000-000000000000'],
+    }),
+  ];
+  await enter(page, ds, '/ops/dispatch');
+  await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toHaveCount(1);
+  const field = page.getByLabel(/^Request identifier/);
+  await field.fill('not-an-id');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('open-by-id')).toHaveCount(0);
+  await field.fill(`  ${requestId(2).toUpperCase()} `);
+  await axe(page);
+  await page.getByTestId('open-by-id').click();
+  await expect(page.getByTestId('request-state')).toHaveText('Scheduled');
+  await expect(page.getByTestId('request-version')).toHaveText('4');
+  // what the screen cannot know is said before the takeover (G-OPSW-006-3)
+  await expect(page.getByTestId('assignment-not-shown')).toContainText('can be older');
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await confirm(page, 'take-over');
+  await decided(page, 'taken over');
+  await expect(page.getByTestId('assignment-not-shown')).toHaveCount(0);
+  await panel(page, 'assign')
+    .getByLabel('Technician', { exact: true })
+    .selectOption(technicianId(2));
+  await confirm(page, 'assign');
+  await decided(page, 'is assigned');
+  expect(posts(ds).map((r) => r.body)).toEqual([
+    { expected_version: 4, reason_code: 'CUSTOMER_REQUEST' },
+    { assignee_technician_id: technicianId(2) },
+  ]);
+  expect(ds.find(requestId(2))?.assignment?.technician_id).toBe(technicianId(2));
+  noViolations(ds);
+});
+
+test('a request the server does not know, a closed one, and an address that is not an identifier', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(2, { state: 'CANCELLED' })];
   await enter(page, ds, workbench(9));
   await expect(page.locator('[data-refusal="request_not_found"]')).toBeVisible();
+  await expect(page.locator('[data-section="request"]')).toHaveCount(0);
   await page.goto(workbench(2));
-  await expect(page.getByTestId('not-listed')).toBeVisible();
   await expect(page.getByTestId('no-action')).toBeVisible();
-  await expect(panel(page, 'take-over')).toHaveCount(0);
+  await expect(page.locator('[data-section="actions"] [data-action]')).toHaveCount(0);
   await page.goto('/ops/dispatch/not-an-id');
   await expect(page.getByTestId('not-found')).toBeVisible();
   expect(ds.requestsTo(/not-an-id/)).toHaveLength(0);
@@ -436,7 +540,7 @@ test('a failed re-read keeps what is shown, says so and switches actions off unt
   const button = panel(page, 'assign').getByRole('button', { name: 'Review and confirm' });
   await expect(button).toBeEnabled();
   ds.failNext = {
-    match: /^\/api\/v1\/manage\/dispatch-exceptions$/,
+    match: /^\/api\/v1\/manage\/service-requests\/[0-9a-f-]{36}$/,
     answer: {
       status: 503,
       body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
@@ -455,46 +559,63 @@ test('a failed re-read keeps what is shown, says so and switches actions off unt
   noViolations(ds);
 });
 
-test('review I-1: a later read that contradicts the server’s answer drops it; one that cannot show the request keeps it', async ({
+test('review I-1: after a command only the server’s newest read counts: what another person did since replaces it', async ({
   page,
 }) => {
   const ds = new DispatchStub();
-  ds.pool = [technicianId(1)];
-  ds.serviceRequests = [serviceRequest(1, { state: 'OFFERING', reason: null, version: 2 })];
-  ds.serviceRequests[0]?.candidates.push(stubCandidate(1));
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'OFFERING',
+      reason: null,
+      version: 2,
+      candidates: [stubCandidate(1)],
+    }),
+  ];
   await enter(page, ds, workbench(1));
-  // an offer goes out: the request leaves the list (a live offer), the answer stands in
   await confirm(page, 'offer');
   await decided(page, 'An offer was sent');
-  await expect(page.getByTestId('from-answer')).toBeVisible();
-  await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect.poll(() => listReads(ds)).toBeGreaterThan(2);
-  // OFFERING with a live offer is a state the list may not show: the answer still stands
-  await expect(page.getByTestId('from-answer')).toBeVisible();
-  await expect(panel(page, 'escalate')).toBeVisible();
-
-  // escalate: MANUAL_DISPATCH, listed; then another person assigns it elsewhere
   await panel(page, 'escalate').getByLabel('Reason').selectOption('NO_ELIGIBLE_TECHNICIAN');
   await confirm(page, 'escalate');
   await decided(page, 'manual dispatch');
   await expect(panel(page, 'assign')).toBeVisible();
+  // another person assigns it elsewhere: the next read shows that, and assign is gone
   const record = ds.find(requestId(1));
   if (record !== undefined) {
     record.state = 'ASSIGNED';
     record.version += 1;
   }
-  const reads = listReads(ds);
-  await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
-  // the read no longer lists it: no old answer, no assign
-  await expect(page.getByTestId('not-listed')).toBeVisible();
-  await expect(page.getByTestId('from-answer')).toHaveCount(0);
-  await expect(panel(page, 'assign')).toHaveCount(0);
-  await expect(page.getByTestId('no-action')).toBeVisible();
-  // the tab becoming visible again reads under the same rule: still nothing
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('request-state')).toHaveText('Assigned');
+  await expect(page.getByTestId('request-version')).toHaveText(String(record?.version));
   await expect(panel(page, 'assign')).toHaveCount(0);
+  await expect(panel(page, 'take-over')).toBeVisible();
   noViolations(ds);
+});
+
+test('a command whose re-read fails: its result is said, the old state is marked stale and nothing can be sent from it', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'MATCHING', reason: null, version: 2 })];
+  await enter(page, ds, workbench(1));
+  await panel(page, 'escalate').getByLabel('Reason').selectOption('NO_ELIGIBLE_TECHNICIAN');
+  ds.failNext = {
+    match: /^\/api\/v1\/manage\/service-requests\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'escalate');
+  await decided(page, 'manual dispatch');
+  await expect(page.locator('[data-refusal="unavailable"]')).toBeVisible();
+  for (const button of await page.getByRole('button', { name: 'Review and confirm' }).all()) {
+    await expect(button).toBeDisabled();
+  }
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page, 'assign')).toBeVisible();
+  expect(posts(ds)).toHaveLength(1);
 });
 
 test('review N-2: an open confirmation closes when the version it names changes', async ({
@@ -526,7 +647,7 @@ test('review N-3: actions are off while a read is in flight and come back when i
   await enter(page, ds, workbench(1));
   const button = panel(page, 'assign').getByRole('button', { name: 'Review and confirm' });
   await expect(button).toBeEnabled();
-  ds.listDelayMs = 3_000;
+  ds.readDelayMs = 3_000;
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(button).toBeDisabled();
   await expect(button).toBeEnabled({ timeout: 10_000 });
@@ -542,11 +663,11 @@ test('review N-B: only the latest read is shown; an earlier slow read that answe
   ];
   await enter(page, ds, workbench(1));
   await expect(page.getByTestId('request-version')).toHaveText('5');
-  const reads = listReads(ds);
+  const reads = requestReads(ds);
   // read A: slow, computed while the request is still at version 5
-  ds.listDelays = [4_000];
+  ds.readDelays = [4_000];
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
+  await expect.poll(() => requestReads(ds)).toBeGreaterThan(reads);
   // the request changes; read B starts later and answers first
   const record = ds.find(requestId(1));
   if (record !== undefined) {
@@ -565,18 +686,15 @@ test('review N-B: only the latest read is shown; an earlier slow read that answe
   expect(posts(ds)).toHaveLength(0);
 });
 
-test('review M7: a refusal that re-reads drops the server’s earlier answer', async ({ page }) => {
+test('review M7: a refusal that says the state changed re-reads: the current state is shown and nothing is resent', async ({
+  page,
+}) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ds = new DispatchStub();
-  ds.pool = [technicianId(1)];
-  ds.serviceRequests = [
-    serviceRequest(1, { state: 'CREATED', jobFailed: true, reason: 'JOB_FAILED', version: 1 }),
-  ];
+  ds.serviceRequests = [serviceRequest(1, { state: 'MATCHING', reason: null, version: 2 })];
   await enter(page, ds, workbench(1));
-  await confirm(page, 'start-matching');
-  await decided(page, 'Matching started');
-  await expect(page.getByTestId('from-answer')).toBeVisible();
-  // the matching job moved it on meanwhile; the next command is refused and the screen re-reads
+  await expect(panel(page, 'generate-candidates')).toBeVisible();
+  // the matching job moved it on meanwhile
   const record = ds.find(requestId(1));
   if (record !== undefined) {
     record.state = 'OFFERING';
@@ -585,10 +703,10 @@ test('review M7: a refusal that re-reads drops the server’s earlier answer', a
   }
   await confirm(page, 'generate-candidates');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'state_changed');
-  // the answer is no longer evidence: nothing is offered from it, and the list cannot show the request
-  await expect(page.getByTestId('from-answer')).toHaveCount(0);
-  await expect(page.getByTestId('not-listed')).toBeVisible();
+  await expect(page.getByTestId('request-state')).toHaveText('Offering');
+  await expect(page.getByTestId('request-version')).toHaveText('3');
   await expect(panel(page, 'generate-candidates')).toHaveCount(0);
+  expect(posts(ds)).toHaveLength(1);
   noViolations(ds);
 });
 
