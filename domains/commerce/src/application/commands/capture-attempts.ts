@@ -1,5 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentCallResult, readPaymentCall } from '@fixora/platform-payments';
+import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type {
   Payment,
@@ -22,18 +22,18 @@ export const isCaptureAttempt = (intent: ProviderCallIntent): boolean =>
   intent.providerOperation === 'capture';
 
 /**
- * True only for the call's own answer that this capture took no money. A decline learned from a
- * status read, or from a report that settled a lost answer, needs a person and proves no refusal of
- * the card: at the chosen provider it means that the hold was cancelled.
+ * True only for the call's own answer that this capture took no money (`ownAnswer`). By who settled
+ * the call's record:
+ * - its own answer, also one that agrees with an earlier report: proof. The provider spoke about this
+ *   very request, and the call is over;
+ * - a report ahead of the answer: no. The call is still out and may yet answer that it charged;
+ * - a report or a status read after the answer was lost: no. What the request did is still unknown,
+ *   and at the chosen provider a declined read means that the hold was cancelled.
  */
 const isProvenDecline = (
   intent: ProviderCallIntent,
-  call: PaymentCallResult | undefined,
-): boolean =>
-  intent.resolution === 'RECONCILIATION' &&
-  call?.status === 'DECLINED' &&
-  call.fact.origin.kind === 'PROVIDER_RESPONSE' &&
-  !call.fact.needsConfirmation;
+  call: PaymentCallStanding | undefined,
+): boolean => intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED';
 
 /** Whether an answer of one of these attempts disagreed with its record, now or before (PC-9). */
 async function hasConflictingAnswer(
@@ -62,7 +62,7 @@ export async function readCaptureStanding(
 ): Promise<CaptureStanding> {
   let everyDeclineProven = attempts.length > 0;
   for (const attempt of attempts) {
-    const call = await readPaymentCall(tx, attempt.operationId);
+    const call = await readPaymentCallStanding(tx, attempt.operationId);
     if (!isProvenDecline(attempt, call)) everyDeclineProven = false;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);

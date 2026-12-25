@@ -617,6 +617,122 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   });
 
+  /**
+   * The review's double charge: a report says "declined" while the first charge is still out. The
+   * report proves nothing about the call, which may yet answer that it worked. Whatever it answers,
+   * no second charge is sent.
+   */
+  describe('a report says declined while the first charge is still on its way', () => {
+    async function declinedAhead(settled: boolean, late: (p: Held) => ReturnType<typeof answer>) {
+      const p = await held();
+      const first = await captureAsked(p);
+      fake.scripts.capture.script(late(p));
+      const sending = deferred();
+      const gate = deferred();
+      const sender = composeFor(db(), world, pausedCaptures(sending.resolve, gate.promise), {
+        outbox,
+      });
+      const sent = sender.providerCalls.advance(first);
+      await sending.promise;
+      const early = await report(p, {
+        operationId: first.operationId,
+        outcome: 'DECLINED',
+        amount: null,
+      });
+      // the report's own step after its commit; it can be late or lost
+      if (settled) expect(await settleCallFromWebhook(db(), early.delivery)).toBe('SETTLED');
+      const answers = async () => {
+        gate.resolve();
+        await sent;
+      };
+      return { p, first, answers };
+    }
+    const otherReference = () => `pi_${randomUUID().slice(0, 12)}`;
+    /** What the first charge answers in the end; its amount is the test price. */
+    const LATE = {
+      charged: (p: Held) => answer('SUCCEEDED', p.hold, p.job.price),
+      'charged, under another reference': (p: Held) =>
+        answer('SUCCEEDED', otherReference(), p.job.price),
+      pending: (p: Held) => answer('PENDING', p.hold, null),
+      'pending, under another reference': () => answer('PENDING', otherReference(), null),
+      unknown: () => scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'),
+    } as const;
+    const cases = (Object.keys(LATE) as (keyof typeof LATE)[]).flatMap((late) =>
+      [true, false].map((settled) => ({ late, settled })),
+    );
+
+    test.each(cases)(
+      'no second try, before the answer or after it: $late (record settled by the report: $settled)',
+      async ({ late, settled }) => {
+        const { p, first, answers } = await declinedAhead(settled, LATE[late]);
+        expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_DECLINED:OPEN']);
+        expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+        await closeItems(p.paymentId);
+        expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+        await answers();
+        expect(fake.scripts.capture.callCount).toBe(1);
+        await closeItems(p.paymentId);
+        expect(await refused(p.paymentId)).toMatchObject({
+          code: 'COMMERCE_PRECONDITION_NOT_MET',
+        });
+        expect(await app.providerCalls.advance(first)).toMatchObject({ kind: 'RESOLVED' });
+        expect(fake.scripts.capture.callCount).toBe(1);
+      },
+    );
+
+    test.each([true, false])(
+      'the call then answers declined as well: only now a second try (record settled by the report: %s)',
+      async (settled) => {
+        const { p, answers } = await declinedAhead(settled, ({ hold }) =>
+          answer('DECLINED', hold, null),
+        );
+        expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+        await answers();
+        const second = await retried(p.paymentId);
+        fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
+        expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });
+        expect(await capturesOf(p.paymentId)).toBe('1');
+      },
+    );
+
+    test('checked again at the send: an earlier decline that is only a report sends nothing', async () => {
+      const p = await declined();
+      const second = await retried(p.paymentId);
+      // no command leads here now that the press refuses it; the send must not rely on the press
+      await rows(
+        `UPDATE platform.payment_provider_calls SET settled_by = 'EARLY_EVENT',
+           settled_event_source = 'payments.' || provider, settled_event_id = 'evt_ahead'
+          WHERE operation_id = $1`,
+        [p.first.operationId],
+      );
+      expect(await app.providerCalls.advance(second)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.capture.callCount).toBe(1);
+      expect(await inTx((tx) => readPaymentCall(tx, second.operationId))).toBeUndefined();
+    });
+
+    test('a declined report after the answer was lost, confirmed by a person, proves nothing either', async () => {
+      const p = await held();
+      const first = await captureAsked(p);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      await app.providerCalls.advance(first);
+      const late = await report(p, {
+        operationId: first.operationId,
+        outcome: 'DECLINED',
+        amount: null,
+      });
+      expect(await settleCallFromWebhook(db(), late.delivery)).toBe('SETTLED');
+      await reconcile(p.paymentId, first.operationId, 'CONFIRM');
+      await closeItems(p.paymentId);
+      expect(await inTx((tx) => readPaymentCall(tx, first.operationId))).toMatchObject({
+        status: 'DECLINED',
+      });
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+  });
+
   describe('a charge reported for an attempt that was declined', () => {
     const forms = [
       ['naming the attempt', (p: Declined) => ({ operationId: p.first.operationId })],

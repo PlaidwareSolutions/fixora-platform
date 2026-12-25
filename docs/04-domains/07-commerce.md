@@ -660,7 +660,7 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - **The invariant.** A payment has at most one successful capture, whatever order the answers and the reports arrive in. An unknown answer to any attempt blocks every further attempt.
 - **Section 5.** No state and no arrow is added. A declined capture stays `CAPTURE_PENDING`, and so does the payment while it is tried again.
 - **Section 7: `RetryDeclinedCapture` (Mutation).** A staff member with two factors within 15 minutes, never the payer, asks for the same charge again with a reason. Route `POST /api/v1/manage/payments/{paymentId}/capture/retry`, permission `payment.capture`. **No job, consumer or sweep tries again.** Everything `CapturePayment` checks is checked again. It is the same hold and exactly the held amount, under a new operation id; earlier attempts keep their own records. It is refused unless all of these hold:
-  - a. The provider's own answer to every earlier attempt was a decline (`DECLINE_NOT_PROVEN`). An unclear or missing answer, a rejection for another reason, and a decline learned only from a status read are not that.
+  - a. The provider's own answer to every earlier attempt was a decline (`DECLINE_NOT_PROVEN`). An unclear or missing answer, a rejection for another reason, and a decline learned only from a status read are not that. Neither is a report that says "declined" while the attempt is still on its way: it counts only once the attempt itself has answered the same.
   - b. Nothing ever said that an attempt charged the card (`CHARGE_REPORTED`). Closing the alert does not change this.
   - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
   - d. The hold is still the approved price (`HOLD_NOT_CURRENT`) and was made less than 7 days ago (`HOLD_LAPSED`). Seven days is how long the chosen provider keeps a hold (ADR-0021), not a business rule.
@@ -671,3 +671,10 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - **Section 17.** A charge reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, also while the declined one is open. Nothing is applied. This needs a report that names its attempt. After a second try, a report that names only the hold matches no single attempt: it is kept `HELD`, stops every further try, and opens no item (G-COM-004-9).
 - **Words for people.** "The charge did not go through". Nothing says that the bank declined it unless the provider's code says so.
 - **Not decided.** Another card, what follows when the second try fails too, and what the homeowner is told. No command yet records a charge that worked although its attempt reads declined (G-COM-005-12).
+
+# Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
+
+Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
+
+- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says nothing clear, opens none. "Pending" is no result, so it opens none when it names the same payout; when it names another payout, that payout may still pay, and a person gets the item.
+- **`RetryFailedPayout` waits for that person.** While such an item is open for any release request of the payout, a retry is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`): the first payout may have been made. The check is repeated just before the provider is called; when it fails there, nothing is sent and the new request is closed with an item. That payout stays `RELEASE_PENDING`.

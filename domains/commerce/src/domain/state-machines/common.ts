@@ -196,6 +196,8 @@ export const PRECONDITIONS = Object.freeze([
   'DECLINE_NOT_PROVEN',
   'RECONCILIATION_ITEM_OPEN',
   'HOLD_LAPSED',
+  // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
+  'EARLIER_ANSWER_IN_CONFLICT',
   // review m3: the provider names another payout object than the one recorded
   'PROVIDER_REFERENCE_MISMATCH',
 ] as const);
