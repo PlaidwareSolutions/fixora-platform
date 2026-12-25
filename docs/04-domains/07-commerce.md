@@ -717,7 +717,7 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 
 **Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the company's account still has none.
 
-- **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation), by the rules below.
+- **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation): a staff member settles the open item of a customer record whose answer was lost, by the rules below.
 - **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
 - **Finding nothing proves nothing.** `NONE`, `SEVERAL` and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
 - **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.

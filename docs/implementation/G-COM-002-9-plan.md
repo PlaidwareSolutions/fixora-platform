@@ -58,6 +58,6 @@ One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconcili
 | B-15 | Two different answers close the item and open a `PROVIDER_ANSWER_CONFLICT` item, also when one of them is already stored | The provider made two records. The stored one is never replaced |
 | B-16 | It does not apply to a conflict or to an id used for another request (`NOT_RECOVERABLE`) | Looking again does not settle which is right |
 
-**Limits.** No staff screen uses the operation yet. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
+**Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
 
 **Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two different answers; an answer that arrived meanwhile; every refusal. The API's route test and role matrix cover the route.
