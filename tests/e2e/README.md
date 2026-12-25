@@ -150,8 +150,9 @@ its own specs.
   redelivery requests, in place of the worker's `event-redelivery` job).
 - `harness/home-learning-fixtures.ts`: `setHomeConsumers`, `runHomeRedeliveries`.
 - `specs/vs-008-twin-learning.spec.ts`: the homeowner books, the technician records a finding and a
-  part fitted to the furnace and completes, the homeowner reads the service history and the equipment
-  page on a desktop and a phone; a forced projection failure is repaired by a platform administrator.
+  part fitted to the furnace and completes, the homeowner signs the work off and reads the service
+  history and the equipment page on a desktop and a phone; a second technician's different serial
+  number is not learned; a forced projection failure is repaired by a platform administrator.
   Nothing mocked (plan section 11). It runs in `chromium` and leaves the fixtures as it found them.
 
 ## Service workers (FIX-HO-018)
