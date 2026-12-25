@@ -102,6 +102,13 @@ describe('FIX-ID-007 organization routes through the API', () => {
           emailVerified: true,
           sessionStartedAt: new Date().toISOString(),
         },
+        // signed in 20 minutes ago, with both factors
+        'twenty-minutes': {
+          authenticatedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+          factors: ['email_code', 'totp'],
+          emailVerified: false,
+          sessionStartedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+        },
       },
     });
     a().authorizer.useReal();
@@ -223,6 +230,39 @@ describe('FIX-ID-007 organization routes through the API', () => {
     const replay = await accept(asPerson, token, key);
     expect(replay.status).toBe(200);
     expect(replay.headers.get('idempotency-replayed')).toBe('true');
+  });
+
+  test('G-OPSW-007-6: inviting an administrator needs a sign-in within 15 minutes, for staff and for the company; a technician does not', async () => {
+    const mine = await company();
+    const stored = async () =>
+      (
+        await sql<{ n: string }>(
+          `SELECT (SELECT count(*) FROM identity.organization_invitations)
+                + (SELECT count(*) FROM platform.idempotency_records) AS n`,
+        )
+      )[0]?.n;
+    for (const who of [mine.staff, mine.administrator]) {
+      const earlier: Account = { ...who, principal: sessionAs(who.principal, 'twenty-minutes') };
+      const before = await stored();
+      for (const roles of [['contractor_admin'], ['technician', 'contractor_admin']]) {
+        // the same answer for a company nobody knows: nothing was looked at
+        for (const organizationId of [mine.organizationId, randomUUID()]) {
+          const refused = await invite(earlier, organizationId, roles);
+          expect([refused.status, refused.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+        }
+      }
+      expect(await stored()).toEqual(before);
+      expect((await invite(earlier, mine.organizationId, ['technician'])).status).toBe(201);
+      // signed in again, the same key goes through, and its stored answer is not shown to an old session
+      const key = randomUUID();
+      expect((await invite(earlier, mine.organizationId, ['contractor_admin'], key)).code).toBe(
+        'AUTH_RECENT_SIGN_IN_REQUIRED',
+      );
+      expect((await invite(who, mine.organizationId, ['contractor_admin'], key)).status).toBe(201);
+      expect((await invite(earlier, mine.organizationId, ['contractor_admin'], key)).code).toBe(
+        'AUTH_RECENT_SIGN_IN_REQUIRED',
+      );
+    }
   });
 
   test('the journey: invite, copy the link, accept, act inside the company, be refused in another, be removed', async () => {
