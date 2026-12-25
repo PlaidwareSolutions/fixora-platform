@@ -702,7 +702,15 @@ test('the keyboard alone charges a payment: every control is reached, with a vis
   await page.keyboard.type(REASON);
   await tabTo((f) => f.text === 'Review and confirm');
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('payment-capture-statement')).toBeVisible();
+  // the confirmation takes the focus with its amount and effect, and going back returns it
+  const step = panel(page, 'payment-capture').getByRole('group', { name: /^Confirm: / });
+  await expect(step).toBeFocused();
+  await expect(step).toHaveAccessibleDescription(/charge the customer’s card \$300\.00/);
+  await tabTo((f) => f.text === 'Go back');
+  await page.keyboard.press('Enter');
+  await expect(review(page, 'payment-capture')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(step).toBeFocused();
   await tabTo((f) => f.text.startsWith('Confirm: Charge $300.00'));
   await page.keyboard.press('Enter');
   await expect(done(page)).toBeVisible();

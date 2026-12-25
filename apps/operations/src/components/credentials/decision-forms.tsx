@@ -31,6 +31,7 @@ import {
 } from '../../lib/reason-codes';
 import { ReasonSelect } from '../reason-select';
 import { ActionPanel } from '../review/action-panel';
+import { CheckedField } from '../checked-field';
 import { STEP_LABEL } from './labels';
 
 /**
@@ -341,29 +342,21 @@ export function BackgroundCheckDecision({
       send={() => recordBackgroundCheck(deps, scope, technicianId, providerKey, reference)}
       done={(data) => `The background check is recorded (outcome ${data.outcome_code}).`}
     >
-      <label htmlFor="background-provider">
-        Provider key (lower-case letters, digits, dot, dash)
-      </label>
-      <input
+      <CheckedField
         id="background-provider"
+        label="Provider key (lower-case letters, digits, dot, dash)"
         value={providerKey}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={providerKey !== '' && !PROVIDER_KEY_PATTERN.test(providerKey)}
-        onChange={(event) => {
-          setProviderKey(event.target.value);
-        }}
+        invalid={providerKey !== '' && !PROVIDER_KEY_PATTERN.test(providerKey)}
+        error="Start with a lower-case letter, then lower-case letters, digits, dot, dash or underscore."
+        onChange={setProviderKey}
       />
-      <label htmlFor="background-reference">The provider’s reference of the check</label>
-      <input
+      <CheckedField
         id="background-reference"
+        label="The provider’s reference of the check"
         value={reference}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={reference !== '' && !providerReferenceValid(reference)}
-        onChange={(event) => {
-          setReference(event.target.value);
-        }}
+        invalid={reference !== '' && !providerReferenceValid(reference)}
+        error="Use at most 256 characters, with no line break or other control character."
+        onChange={setReference}
       />
     </Decision>
   );

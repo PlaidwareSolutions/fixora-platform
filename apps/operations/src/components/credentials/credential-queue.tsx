@@ -11,6 +11,7 @@ import { QUEUE_STATUSES, type QueueStatus } from '../../lib/credentials/credenti
 import { useQueue } from '../../lib/credentials/use-credential-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
+import { OfflineNotice } from '../offline-notice';
 import { NotForRealData } from '../review/not-for-real-data';
 import { CredentialNotice } from './credential-notice';
 import { TECHNICIAN_STATUS } from './labels';
@@ -90,7 +91,7 @@ function OpenById() {
 
 export function CredentialQueue() {
   const [status, setStatus] = useState<QueueStatus | undefined>(undefined);
-  const { state, refresh, busy, more, moreBusy, moreRefusal } = useQueue(status);
+  const { state, refresh, busy, offline, more, moreBusy, moreRefusal } = useQueue(status);
   const shell = useShell();
   const { reporter } = useServices();
 
@@ -122,6 +123,9 @@ export function CredentialQueue() {
           Refresh
         </button>
       </p>
+      {offline ? (
+        <OfflineNotice>The queue is read again when you are back online.</OfflineNotice>
+      ) : null}
       <label htmlFor="queue-status">Show technicians in</label>
       <select
         id="queue-status"
@@ -172,7 +176,7 @@ export function CredentialQueue() {
           )}
           {state.data.nextAfter === null ? null : (
             <p>
-              <button type="button" onClick={more} disabled={moreBusy || busy}>
+              <button type="button" onClick={more} disabled={moreBusy || busy || offline}>
                 Show more
               </button>
             </p>

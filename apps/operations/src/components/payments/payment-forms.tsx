@@ -130,55 +130,6 @@ export function PaymentCommand<T>({
   );
 }
 
-/** A text field that says in text, tied to the field, why what is typed cannot be used. */
-export function PaymentField({
-  id,
-  label,
-  value,
-  error,
-  hint,
-  onChange,
-}: {
-  readonly id: string;
-  readonly label: string;
-  readonly value: string;
-  /** Set only while the value cannot be used. */
-  readonly error: string | undefined;
-  readonly hint?: string;
-  readonly onChange: (value: string) => void;
-}) {
-  const described = [
-    ...(hint === undefined ? [] : [`${id}-hint`]),
-    ...(error === undefined ? [] : [`${id}-error`]),
-  ].join(' ');
-  return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={error !== undefined}
-        aria-describedby={described === '' ? undefined : described}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      />
-      {hint === undefined ? null : (
-        <p id={`${id}-hint`} className="hint">
-          {hint}
-        </p>
-      )}
-      {error === undefined ? null : (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
-
 /** A typed reason in the in-memory draft store, and what is sent for it. */
 export function useReason(scope: string): {
   readonly typed: string;

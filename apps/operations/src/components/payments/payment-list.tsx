@@ -12,10 +12,10 @@ import { isUuid } from '../../lib/payments/payment-api';
 import { useOpenItems, usePaymentCases } from '../../lib/payments/use-payment-data';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { useShell } from '../../lib/shell-context';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { QueueNotice } from '../queues/queue-notice';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
-import { PaymentField } from './payment-forms';
 import { SecondFactorNeeded } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
 
@@ -89,15 +89,12 @@ function OpenById({ noun }: { readonly noun: 'payment' | 'payout' }) {
         event.preventDefault();
       }}
     >
-      <PaymentField
+      <CheckedField
         id={`open-${noun}-id`}
         label={noun === 'payment' ? 'Payment identifier' : 'Payout identifier'}
         value={value}
-        error={
-          value !== '' && !valid
-            ? 'This is not a full identifier. Paste it exactly as a screen shows it.'
-            : undefined
-        }
+        invalid={value !== '' && !valid}
+        error={NOT_AN_IDENTIFIER}
         onChange={setValue}
       />
       {valid ? (

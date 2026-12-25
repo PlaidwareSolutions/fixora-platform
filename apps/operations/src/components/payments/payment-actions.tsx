@@ -13,6 +13,7 @@ import {
   refundPayment,
 } from '../../lib/payments/payment-api';
 import { useDraft } from '../../lib/review/use-draft';
+import { CheckedField } from '../checked-field';
 import { when } from '../review/labels';
 import {
   ASKED,
@@ -20,7 +21,6 @@ import {
   NEEDS_SIGN_IN,
   PaymentCommand,
   type PaymentContext,
-  PaymentField,
   ReasonField,
   confirmed,
   useExceptionReport,
@@ -107,15 +107,12 @@ export function RefundForm({ context, payment }: FormProps) {
         return ASKED;
       }}
     >
-      <PaymentField
+      <CheckedField
         id="payment-refund-amount"
         label={`Amount to refund (${payment.currency})`}
         value={typed}
-        error={
-          typed !== '' && amount === undefined
-            ? 'Write an amount above zero with digits and one point, for example 50.00. No comma and no currency sign.'
-            : undefined
-        }
+        invalid={typed !== '' && amount === undefined}
+        error="Write an amount above zero with digits and one point, for example 50.00. No comma and no currency sign."
         hint={shown === undefined ? 'For example 50.00' : `You are asking to refund ${shown}.`}
         onChange={setTyped}
       />

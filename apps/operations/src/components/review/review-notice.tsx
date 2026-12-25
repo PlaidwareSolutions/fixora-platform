@@ -5,7 +5,7 @@ export function ReviewNotice({ refusal }: { readonly refusal: Refusal }) {
   const copy = REFUSAL_COPY[refusal.id];
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
-      <h3>{copy.title}</h3>
+      <p className="notice-title">{copy.title}</p>
       <p>{copy.body}</p>
       <p>
         Support reference: <code data-testid="support-reference">{refusal.reference}</code>
