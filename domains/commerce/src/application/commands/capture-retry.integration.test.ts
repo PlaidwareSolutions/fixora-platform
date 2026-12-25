@@ -65,6 +65,7 @@ import {
 const ANSWERED = new Date('2026-11-27T09:59:58.000Z');
 const REPORTED = new Date('2026-11-27T09:59:59.000Z');
 const ROUNDS = 12;
+const OTHER_STAFF = randomUUID();
 
 const answer = (
   status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
@@ -255,12 +256,12 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   }
 
-  async function closeItems(paymentId: string): Promise<void> {
+  async function closeItems(paymentId: string, actor = STAFF): Promise<void> {
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
         app.commands.resolveReconciliationItem(tx, {
-          actor: person(STAFF),
+          actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
           reason: 'looked at it',
@@ -586,7 +587,8 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       });
     });
 
-    test('while the alert about an unclear answer is open, although the late answer was a decline', async () => {
+    /** A charge that was unclear for a while (its alert is open) and then answered with a decline. */
+    async function unclearThenDeclined(): Promise<Declined> {
       const p = await held();
       const first = await captureAsked(p);
       fake.scripts.capture.script(answer('DECLINED', p.hold, null));
@@ -610,8 +612,38 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         status: 'DECLINED',
       });
       expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+      return { ...p, first };
+    }
+
+    test('while the alert about an unclear answer is open, although the late answer was a decline', async () => {
+      const p = await unclearThenDeclined();
       expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
-      // once a person looked at it, the proven decline may be tried again
+      // once a person looked at it, another one may try the proven decline again
+      await closeItems(p.paymentId);
+      await expect(retry(p.paymentId, { actor: OTHER_STAFF })).resolves.toBeDefined();
+    });
+
+    test('OD-COM-002-05: for whoever closed an alert that an earlier charge was in doubt, at every later try', async () => {
+      const p = await unclearThenDeclined();
+      await closeItems(p.paymentId);
+      expect(await refused(p.paymentId)).toEqual(precondition('SECOND_PERSON_NEEDED'));
+      const second = followUpOf(await retry(p.paymentId, { actor: OTHER_STAFF }));
+      fake.scripts.capture.script(answer('DECLINED', p.hold, null));
+      await app.providerCalls.advance(second);
+      // the alert was about the first charge; the plain declined one does not matter
+      expect(await refused(p.paymentId)).toEqual(precondition('SECOND_PERSON_NEEDED'));
+      await closeItems(p.paymentId, OTHER_STAFF);
+      await expect(retry(p.paymentId, { actor: OTHER_STAFF })).resolves.toBeDefined();
+    });
+
+    test('OD-COM-002-05: not for an alert about something other than an earlier charge', async () => {
+      const p = await declined();
+      await rows(
+        `INSERT INTO commerce.reconciliation_items
+           (id, kind, payment_id, currency, difference_minor, detected_at)
+         VALUES ($1, 'PROVIDER_FACT_REFUSED', $2, 'USD', 0, $3)`,
+        [randomUUID(), p.paymentId, world.now],
+      );
       await closeItems(p.paymentId);
       await expect(retried(p.paymentId)).resolves.toBeDefined();
     });

@@ -506,7 +506,14 @@ export async function retryDeclinedCaptureCommand(
       authorizations,
       currentApprovedPrice: price,
       amount: held?.amount ?? price.amount,
-      standing: await readCaptureStanding(runtime, tx, payment, authorizations, attempts),
+      standing: await readCaptureStanding(
+        runtime,
+        tx,
+        payment,
+        authorizations,
+        attempts,
+        actor.userId,
+      ),
       now: runtime.clock(),
     });
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
