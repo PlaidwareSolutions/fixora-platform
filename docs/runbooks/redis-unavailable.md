@@ -50,6 +50,12 @@ was not yet published: every event stays in `platform.outbox_events` in PostgreS
 3. **Redis must be recreated or flushed:** **[owner]** (`postgresql-restore.md`, "Redis: rebuilt,
    never restored"). Redis is never restored from a backup.
 
+**Restarting or deploying a worker during the outage** is safe: `fixora-worker` and `fixora-ai-worker`
+end by themselves also when Redis does not answer (G-PROD-004-6). It does not bring Redis back, so do
+not restart them as a cure. The AI worker needs Redis to start and exits when it cannot reach it;
+`fixora-worker` starts and waits. A job that was finished but could not be reported to Redis runs again
+later; a consumer that already applied it ignores the repeat.
+
 ## Verification
 
 - The worker's `/health/ready` reports `redis` at `pass`; `outbox dispatch` lines resume.

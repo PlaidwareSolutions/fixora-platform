@@ -76,7 +76,7 @@ expired version apply.
 The dispatcher and the scheduler run side by side and the bootstrap waits for both: a failure of one
 is logged, marks the private liveness probe stopped and does not stop the other. On `SIGTERM` the
 dispatcher ends its tick, a retention run in progress finishes its current batch, records
-`interrupted` and releases its lease, and only then are the handles closed. The windows (FD-14
+`interrupted` and releases its lease, and only then are the handles closed. The stop never waits for a Redis that is away (G-PROD-004-6): see `endOnStop` in `platform/queues/README.md`. The windows (FD-14
 statement 8) live only in the registry; no variable can disable a class or change a window.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL`, the six
