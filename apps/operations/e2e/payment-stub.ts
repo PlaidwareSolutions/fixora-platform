@@ -104,6 +104,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   state_changed_at: AT,
   created_at: AT,
   release_requests: [],
+  unmatched_dispute_open: false,
   ...overrides,
 });
 

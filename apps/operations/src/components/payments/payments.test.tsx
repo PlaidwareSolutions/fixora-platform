@@ -90,6 +90,13 @@ function payoutPage(data: StaffPayoutResponse, options: Options = {}): string {
   );
 }
 
+const HELD: HeldRelease = {
+  kind: 'release',
+  key: '55555555-5555-4555-8555-555555555555',
+  version: 3,
+  reason: 'Checked the work',
+};
+
 const actions = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
 
@@ -196,12 +203,6 @@ describe('what a payout’s page offers (D-4, D-15)', () => {
     expect(actions(payoutPage(payout({ state })))).toEqual([...offered]);
   });
 
-  const HELD: HeldRelease = {
-    kind: 'release',
-    key: '55555555-5555-4555-8555-555555555555',
-    version: 3,
-    reason: 'Checked the work',
-  };
   const pending = payout({
     state: 'RELEASE_PENDING',
     version: 4,
@@ -276,6 +277,43 @@ describe('unknown is never success (D-6)', () => {
     expect(markup).toContain('Asked, and nobody knows the outcome');
     expect(markup).toContain('Not settled.');
     expect(markup).toContain('Asked to charge, the outcome is not known yet');
+  });
+});
+
+describe('a dispute that matches no payment (G-COM-005-7)', () => {
+  const warned = (state: StaffPayoutResponse['state'], options?: Options): string =>
+    payoutPage(payout({ state, unmatched_dispute_open: true }), options);
+
+  it.each(['NOT_ELIGIBLE', 'HOLD', 'FAILED'] as const)(
+    '%s: the page warns before the payout is sent, and takes no action away',
+    (state) => {
+      const markup = warned(state);
+      expect(markup).toContain('data-testid="unmatched-dispute"');
+      expect(actions(markup)).toEqual(actions(payoutPage(payout({ state }))));
+    },
+  );
+
+  it.each(['ELIGIBLE', 'RELEASE_PENDING', 'RELEASED', 'PAID'] as const)(
+    '%s: the page offers no way to send it, so the page does not warn',
+    (state) => {
+      expect(warned(state)).not.toContain('unmatched-dispute');
+    },
+  );
+
+  it('asking again to send it is warned about too', () => {
+    const pending = payout({
+      state: 'RELEASE_PENDING',
+      version: 4,
+      release_requests: [release()],
+      unmatched_dispute_open: true,
+    });
+    const markup = payoutPage(pending, { held: HELD });
+    expect(actions(markup)).toEqual(['payout-ask-again']);
+    expect(markup).toContain('unmatched-dispute');
+  });
+
+  it('no such dispute, no warning', () => {
+    expect(payoutPage(payout({ state: 'HOLD' }))).not.toContain('unmatched-dispute');
   });
 });
 
