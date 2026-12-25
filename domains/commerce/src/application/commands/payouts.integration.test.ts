@@ -2292,7 +2292,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
         });
 
-        test('its "it was made" is saved and the process stops, then a failure is reported: one item, and none after a person closed it', async () => {
+        test('its "it was made" is saved and the process stops, then a failure is reported: one item, which stays', async () => {
           const failing = failingDatabase(db(), 'STOP');
           const call = await inFlight(failing.database);
           failing.arm();
@@ -2300,10 +2300,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await failedReport(call, true);
           const items = await itemsOf(call.s.payout.id);
           expect(items.map((row) => row.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
-          await closeItem(call.s, items[0]?.id ?? '');
+          // the payout is stuck (G-COM-005-9): this item is all that shows it, so nobody can close it
+          await expect(closeItem(call.s, items[0]?.id ?? '')).rejects.toMatchObject({
+            details: { reason: 'PAYOUT_STUCK' },
+          });
           await sweepAnswers();
           await sweepAnswers();
-          expect((await itemsOf(call.s.payout.id)).map((row) => row.status)).toEqual(['RESOLVED']);
+          expect(await itemsOf(call.s.payout.id)).toEqual(items);
         });
 
         test('a server clock an hour behind: a payout that was made and failed later is no contradiction, and its retry is not refused', async () => {
