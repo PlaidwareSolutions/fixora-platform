@@ -473,6 +473,74 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 
 **Leftovers of the reviews of #739 and #740, built here.** The failure count (E-9), the card number rule (E-11a), and one item instead of two when the sweep joins contradicting reports that all came before the capture: only reports already dealt with are compared, so the second of the two tells a person. **Broken by hand, each caught and restored (5):** reports not joined yet count; only the last failure is compared; the old separators; runs of spaces; digits against the first group.
 
+# A declined charge may be tried again (2026-12-24, its own pull request)
+
+Tier HIGH. Test money only. Part of OD-COM-003-03. Owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`.
+
+**Facts read first (`origin/main` at `0d91290a9`).**
+
+- A declined capture stays `CAPTURE_PENDING` with a `PROVIDER_DECLINED` item. No command leaves that state.
+- The chosen provider's adapter answers a card refused on capture as `PROVIDER_REJECTED`, the same as a wrong key or a bad request. So a card refusal cannot be told apart from Fixora's own mistake.
+- The provider's public documentation does not say what a refused capture does to the hold, or whether the same hold can be charged again. The command must be safe either way.
+- A status read of a capture without a provider reference finds nothing at the chosen provider (ADR-0021 SC-7), so a staff `READ` cannot settle an unknown capture there.
+- The Operations case intake keeps one case per payment while it is open. Trust & Risk records one fraud signal for every `PAYMENT_CAPTURE_FAILED` event, and never removes one.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| R-1 | The adapter (its own commit) | A capture answers `DECLINED` only for HTTP 402 with `card_error` whose error names the PaymentIntent being captured. Every other error keeps its answer. ADR-0021 SC-8 row, adopted by the lead for test money |
+| R-2 | The command | `RetryDeclinedCapture`, `POST /api/v1/manage/payments/{paymentId}/capture/retry`, body `expected_version` and `reason`. Permission and sign-in of `CapturePayment`. Staff of the contractor company may use it for now, as they may charge (part-owner, 2026-12-24, OD-COM-002-03); never the payer. No job retries |
+| R-3 | The state | The payment stays `CAPTURE_PENDING` (`retryDeclinedCapture`), by dated amendment. No arrow is drawn: the machines allow no arrow from a state to itself, and list such an operation with the states it runs in, as for a raise. Not back to `AUTHORIZED`: a raise could then change a hold that may be gone |
+| R-4 | A proven decline | Every earlier capture attempt of the payment is resolved and its call record holds the call's own answer `DECLINED`. A decline learned from a status read does not count: it means the hold was cancelled. Otherwise `DECLINE_NOT_PROVEN`. **Corrected after the review of 2026-12-24:** the call's own answer is read with `readPaymentCallStanding` (G-COM-002-14), not from the fact's origin; see below. **Added on the lead's ruling of 2026-12-24:** each attempt was sent exactly once (`attempts` is 1) |
+| R-5 | A reported success | Any capture report that is not a decline blocks a retry for good, matched by attempt, by payment or by the hold's reference, joined or not, its item open or closed: `CHARGE_REPORTED` |
+| R-6 | Open items | Any open item of the payment that is not a `PROVIDER_DECLINED` one refuses: `RECONCILIATION_ITEM_OPEN` |
+| R-7 | The hold | Exactly the held amount on the latest hold, which must still be the approved price. Refused 7 days after the hold was first made (`HOLD_LAPSED`): the provider's validity (ADR-0021; a raise does not extend it), not a business rule. A hold the provider ended earlier answers "unexpected state", which stays unknown and goes to a person |
+| R-8 | Locks | The earlier attempts, then the payment, then the new attempt. The version is compared under the payment's lock |
+| R-9 | The last check | R-4, R-5 and the age of R-7 run again in the transaction that claims the call. If one fails, nothing is sent, the attempt is closed and a person has its open item. The age was added after the independent review: a staff `READ` or a replayed request could send the call days after the press |
+| R-10 | The declined item | The staff member who retries closes the open declined item, with their reason in the audit. A declined retry opens a new one |
+| R-11 | Events | `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only. Otherwise each press would add a fraud signal against the homeowner. A declined retry is seen as its open item. If staff closed the Operations case before, no new case opens |
+| R-12 | A late success | A success reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, even while the declined item is open (before: kept silently with it) |
+| R-13 | Database | Migration 0151 adds a rule, it does not only widen: a unique index, at most one open capture request per payment. Existing data cannot break it: until now a payment left `AUTHORIZED` on its only capture request and nothing led back, so none has two; and no deployable composes a payment provider. A violation answers 409 `COMMERCE_WRITE_CONFLICT` |
+| R-14 | Text | "The charge did not go through". Nothing says that the bank declined it |
+
+**Invariant.** At most one successful capture for each payment, whatever order the answers and reports arrive in. An unknown answer to any attempt blocks every further attempt.
+
+**A second charge was possible (found by an independent probe, 2026-12-24; corrected).** A report "declined" that named the first attempt arrived while that charge was still out. It settled the call's record, and the old check took the record for the call's own answer. Staff could then send a second charge, and the first could still answer "charged". Who settled the record now decides:
+
+| Settled by | Proof of a decline? | Why |
+| --- | --- | --- |
+| The call's own answer (`ANSWER`), also when it agrees with an earlier report | Yes | The provider spoke about this very request, and the call is over |
+| A report ahead of the answer (`EARLY_EVENT`) | No | The call is still out and may yet answer that it charged |
+| A report after the answer was lost (`EVENT`), confirmed by a person or not | No | What the request did is still unknown |
+| A staff `READ` (`READ`), confirmed or not | No | As above, and at the chosen provider a declined read means that the hold was cancelled |
+
+At the chosen provider no webhook reports a declined capture (`verifier.ts` maps none), so this order could not happen there today. The rule does not rely on that.
+
+**Not solved here (register).** G-COM-005-12: a success reported for an attempt recorded as declined, and an unknown second attempt at the chosen provider, have no command that finishes the case. G-COM-005-11: the sandbox proof.
+
+**Tests.** `capture-retry.integration` (49 tests, real PostgreSQL, scripted provider) unless named otherwise. Each rule was broken by hand once, caught and restored.
+
+| Rule | Broken by hand | Caught by |
+| --- | --- | --- |
+| R-1 | The hold not compared; a rejection always; the error type ignored; the HTTP status ignored | `adapter.test` (examples written by hand from the error format, not seen from the provider) |
+| R-2 | The payer allowed; the reason not read | "to the payer, without a reason, ..." |
+| R-3 | Any payment state | "before any charge was asked, and after it worked" and five more |
+| R-4 | No proof asked; a decline from a status read counts | "after an unknown answer" and five more; "after a decline that only a status read showed" |
+| R-4, corrected | The first rule again (the fact's origin), at the press and in the claim; any recorded decline counts; the check left out of the claim only | "a report says declined while the first charge is still on its way" (12 cases); "checked again at the send: an earlier decline that is only a report"; "a declined report after the answer was lost" |
+| R-4, sent once | `attempts` not read | "a charge that was sent more than once and then declined" (two cases) |
+| R-5 | A reported charge ignored; the hold's reference not matched; another provider's reference counts; a conflicting answer not read | "stops every further try for good" (four forms); "a hold of the same reference at another payment provider"; "the attempt's own answer said charged" |
+| R-6 | Another open item ignored | "while the alert about an unclear answer is open" |
+| R-7 | Age ignored; the boundary moved by one; the approved price not compared | "once the hold is seven days old"; "... or its approved price changed" |
+| R-8 | The version not compared under the lock | "two staff members press at once" |
+| R-9 | No check at the send; no payment lock at the send; the age not checked at the send | "between the press and the send"; "being recorded at the moment of the send"; "the age of the hold is checked again" (both cases) |
+| R-10 | The declined item left open; the audit names the first attempt instead of the last | "declined again: one open item, ..." |
+| R-11 | The event for every attempt | the same |
+| R-12 | The late charge kept with the declined item | "opens an alert of its own" |
+| R-13 | An index that is not unique | "the database refuses a second open charge request" |
+
+Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
+
+**Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.
+
 ## Disputes that the reports cannot settle (G-COM-005-5, G-COM-005-8, 2026-12-24, its own pull request)
 
 Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `docs/04-domains/07-commerce.md` with this name. Three rules in it are lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, not a separate answer; they are looked at again before live keys: the provider's current record may outrank older or same-second reports, only through a staff check (E-24, E-25); whoever asked is refused the release (E-26); test money only.
@@ -498,4 +566,28 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 - Not run against the Stripe sandbox. Both register entries stay open for that and block live keys.
 - The button on the staff payment screen is not built; it follows FIX-OPSW-008.
 
-@@PROOF@@
+**Tests.** `dispute-facts.integration` ("G-COM-005-5: a second dispute, and the staff check of every dispute", real PostgreSQL, scripted provider) unless named otherwise.
+
+| Asked for | Test |
+| --- | --- |
+| A second dispute: recorded, and all must be won | "a second dispute is recorded beside the first ..."; "a second dispute that was lost ..."; "an update of an open second dispute ..." |
+| A changed outcome, or an update at the second of the win, ends through the check | "a changed outcome ends through the check ..."; "... ends through the check" (three forms) |
+| A report while the provider is being read | "a report received while the provider is being read" (four forms) |
+| A report between the check and the release | "a report between the check and the release" (three forms); "a report received before the check and saved after it ..." |
+| Asked again just before the payout is sent | "... between the release and the call to the provider: nothing is sent" (three forms) |
+| Two checks at once | "two checks at once: the one that started last decides ..." |
+| Never paid twice | "one payout is sent after a check, and a second release is refused" |
+| A list with more than one page, one that changes, one that fails | `payments-stripe/adapter.test`, "listDisputes" |
+| A dispute Fixora does not know | the findings other than `ALL_WON`, each refused and shown to staff; `payout-eligibility.test`, "disputeCheckFinding" |
+| No provider reference shown | "no provider reference in the staff view, the audit row or the log" |
+| Who may ask | "who may ask ..."; `apps/api` `commerce-matrix.integration` |
+| The route asks only after its commit, and nobody can send a finding | `apps/api` `routes/commerce.test`, "G-COM-005-5" |
+
+**Broken by hand (36), one at a time, each restored.** 34 were caught at once.
+
+- In the rule: a second dispute refused; one win enough; another dispute's reports counted; any finding stands; a report the check did not see; a later report not judged, of an uncovered dispute, of any stage, or not recorded; the same instant counted as before; the check ignored; an open item ignored; an unknown dispute, a missing one, an empty list, an unread list or a loss ignored.
+- In the command: the payer or a member of the paid company may ask; the version not compared; any payment state; no audit row; a failed read keeps the older answer; a part of a list used; whoever asked may release; the first check decides instead of the last.
+- In the reports: one that names only its dispute not joined; a late one after a check, or a second closing, silent; another dispute's reports compared.
+- In the adapter: a long list read once; a dispute listed twice accepted; only the first page read; any inquiry status taken as closed; a list that never ends accepted; the status of an update dropped.
+
+Two were not caught at first: another dispute's reports compared, and any inquiry status taken as closed. A test was added for each, and the same break is caught now.
