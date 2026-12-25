@@ -2027,21 +2027,66 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       });
     });
 
-    test('only a recorded refund or charge is read, outside any transaction, and the reads are append only', async () => {
+    test('G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact', async () => {
       const fake = createScriptedPaymentProvider();
-      expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_RECORDED' });
-      const hold: PaymentCallRequest = {
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.authorize.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 'pi_wrong',
+          amount: USD(ASKED + 1n),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await run(fake, {
         operation: 'authorize',
         input: {
-          operationId: randomUUID(),
+          operationId,
           customerReference: 'cus_1',
           paymentMethodReference: 'pm_1',
+          amount,
+        },
+      });
+      const askHold = (holdReference?: string) =>
+        readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          ...(holdReference === undefined ? {} : { holdReference }),
+        });
+      await expect(askHold()).rejects.toThrow(/reference of its hold/);
+      const none = succeed({ found: false as const });
+      for (const [answered, finding] of [
+        [shows('SUCCEEDED', 'pi_wrong', amount, 'CAPTURE'), 'NOTHING'],
+        [shows('SUCCEEDED', 'pi_wrong', USD(ASKED + 1n), 'CAPTURE'), 'NOTHING'],
+        [shows('PENDING', 'pi_wrong', null, 'CAPTURE'), 'NOTHING'],
+        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
+        [none, 'NOTHING'],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'NOTHING'],
+        [shows('DECLINED', 'pi_wrong', null, 'CAPTURE'), 'DECLINED'],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        expect(await askHold('pi_wrong')).toMatchObject({ finding });
+        expect(await latest(operationId)).toMatchObject({ finding, fact: null });
+      }
+      expect(fake.sentInputs('getPaymentStatus')[0]).toEqual({
+        providerReference: 'pi_wrong',
+        subject: 'CAPTURE',
+      });
+    });
+
+    test('only a recorded refund, charge or hold is read, outside any transaction, and the reads are append only', async () => {
+      const fake = createScriptedPaymentProvider();
+      expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_RECORDED' });
+      const raise: PaymentCallRequest = {
+        operation: 'adjustAuthorization',
+        input: {
+          operationId: randomUUID(),
+          authorizationReference: 'pi_1',
           amount: USD(ASKED),
         },
       };
-      fake.scripts.authorize.script(declinedAnswer(null));
-      await run(fake, hold);
-      expect(await ask(fake, hold.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
+      fake.scripts.adjustAuthorization.script(declinedAnswer(null));
+      await run(fake, raise);
+      expect(await ask(fake, raise.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
       expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
       const operationId = await declinedRefund(fake, 're_mine');
       await expect(db().transaction(() => ask(fake, operationId))).rejects.toThrow(/transaction/);
