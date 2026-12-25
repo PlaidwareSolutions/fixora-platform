@@ -10,11 +10,12 @@ export interface QueueConnection {
   /** The client BullMQ is given; never used for the store's commands. */
   readonly client: Redis;
   /**
-   * From the abort of `signal` on, nothing waits for a Redis that is away (G-PROD-004-6): a lost
-   * connection gets one more attempt, and when Redis has not answered for `STOP_ANSWER_MS` this
-   * connection and the copies BullMQ made of it are ended, so whatever waits on them fails and the
-   * process can close. While Redis answers, nothing changes: jobs in flight finish and are
-   * acknowledged. A job that could not be acknowledged is delivered again after the next start.
+   * From the abort of `signal` on, nothing waits for a Redis that is away (G-PROD-004-6): when Redis
+   * has left `STOP_CHECKS` checks in a row without an answer (about 2 seconds), this connection and
+   * the copies BullMQ made of it are ended, so whatever waits on them fails and the process can close.
+   * Until then a lost connection is tried again, and while Redis answers nothing changes: jobs in
+   * flight finish and are acknowledged. A job that could not be acknowledged is delivered again after
+   * the next start.
    */
   endOnStop(signal: AbortSignal): void;
   close(): Promise<void>;
@@ -27,9 +28,13 @@ export interface CreateQueueConnectionOptions {
 
 /** How long a graceful QUIT may take before the hard close; an implementation bound, not a setting. */
 const QUIT_BOUND_MS = 1_000;
-/** How long Redis may leave a stopping process without an answer; an implementation bound too. */
-const STOP_ANSWER_MS = 2_000;
+/**
+ * How many checks in a row Redis may leave a stopping process without an answer; an implementation
+ * bound too. Checks and not clock time: a process that was busy itself has not read the answer yet.
+ */
+const STOP_CHECKS = 8;
 const STOP_CHECK_MS = 250;
+const STOP_RETRY_MS = 100;
 
 function isLogger(value: unknown): value is Logger {
   return isRecord(value) && typeof value.warn === 'function' && typeof value.error === 'function';
@@ -75,24 +80,36 @@ export function createQueueConnection(options: CreateQueueConnectionOptions): Qu
   let checking: ReturnType<typeof setInterval> | undefined;
   const endWhenSilent = (): void => {
     if (closed || checking !== undefined) return;
-    let answered = Date.now();
+    let missed = 0;
     let asking = false;
+    let ending = false;
+    const retryStrategy = () => (missed < STOP_CHECKS ? STOP_RETRY_MS : null);
     const check = (): void => {
       // an ended client rejects what waits on it, so a lost connection must not be tried for ever
-      for (const each of clients) each.options.retryStrategy = () => null;
+      for (const each of clients) each.options.retryStrategy = retryStrategy;
       if (client.status === 'ready' && !asking) {
         asking = true;
         client
           .ping()
           .then(() => {
-            answered = Date.now();
+            missed = 0;
           })
           .catch(() => undefined)
           .finally(() => {
             asking = false;
           });
       }
-      if (Date.now() - answered < STOP_ANSWER_MS) return;
+      if (missed < STOP_CHECKS) {
+        missed += 1;
+        return;
+      }
+      if (!ending) {
+        ending = true;
+        logger.warn(
+          'redis did not answer during the stop; its connections are ended',
+          describeError(new AppError(REDIS_UNAVAILABLE)),
+        );
+      }
       for (const each of clients) {
         // between two attempts there is no socket to end, and a `disconnect` there (BullMQ makes one)
         // cancels the next attempt and leaves the client waiting for ever: one more attempt ends it

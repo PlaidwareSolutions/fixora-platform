@@ -37,15 +37,20 @@ async function until(check: () => boolean | Promise<boolean>): Promise<void> {
   }
 }
 
+const sink = createMemorySink();
 const logger = createLogger({
   identity: { service_name: 'fixora-worker', service_version: 'test', environment: 'development' },
-  sink: createMemorySink(),
+  sink,
 });
+/** The warnings that the connections were ended because Redis did not answer. */
+const endings = (): number =>
+  sink.records.filter((r) => r.message.startsWith('redis did not answer during the stop')).length;
 
 describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
   const cleanups: (() => Promise<void>)[] = [];
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+    sink.clear();
   });
 
   async function consumer(process: (job: EventJob) => Promise<void>, first: TestRedisState) {
@@ -124,6 +129,7 @@ describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
       running.abort();
       expect(await running.ended()).toBe('stopped');
       await until(() => running.connection.client.status === 'end');
+      expect(endings()).toBe(1);
     },
     30_000,
   );
@@ -156,26 +162,53 @@ describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
     expect(await running.ended()).toBe('stopped');
   }, 30_000);
 
-  test('while Redis answers, a job longer than the silence limit still finishes and is acknowledged once', async () => {
-    let runs = 0;
-    let finished = 0;
-    const running = await consumer(async () => {
-      runs += 1;
-      await pause(3_500);
-      finished += 1;
-    }, 'up');
-    await running.publish();
-    await until(() => runs === 1);
-    running.abort();
-    expect(await running.ended()).toBe('stopped');
-    expect([runs, finished]).toEqual([1, 1]);
-    expect(await running.harness.counts('core-jobs')).toMatchObject({
-      waiting: 0,
-      active: 0,
-      delayed: 0,
-      failed: 0,
-    });
-  }, 30_000);
+  test.each([
+    { name: 'while Redis answers, a job longer than the limit', work: () => pause(3_500) },
+    {
+      name: 'the process itself is busy for longer than the limit while Redis answers: the job',
+      work: async () => {
+        await pause(700);
+        const from = performance.now();
+        while (performance.now() - from < 2_600);
+        await pause(600);
+      },
+    },
+    {
+      name: 'Redis is away for a moment during the stop: a job in progress',
+      work: () => pause(3_500),
+      away: 300,
+    },
+  ])(
+    '$name still finishes and is acknowledged once',
+    async ({ work, away }) => {
+      let runs = 0;
+      let finished = 0;
+      const running = await consumer(async () => {
+        runs += 1;
+        await work();
+        finished += 1;
+      }, 'up');
+      await running.publish();
+      await until(() => runs === 1);
+      running.abort();
+      if (away !== undefined) {
+        await pause(500);
+        await running.proxy.become('down');
+        await pause(away);
+        await running.proxy.become('up');
+      }
+      expect(await running.ended()).toBe('stopped');
+      expect(endings()).toBe(0);
+      expect([runs, finished]).toEqual([1, 1]);
+      expect(await running.harness.counts('core-jobs')).toMatchObject({
+        waiting: 0,
+        active: 0,
+        delayed: 0,
+        failed: 0,
+      });
+    },
+    30_000,
+  );
 
   test('what waits on a copy of a lost connection fails after the stop signal, before anybody closes it', async () => {
     const proxy = await createTestRedisProxy(redisUrl());
@@ -204,7 +237,9 @@ describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
     controller.abort();
     expect(await Promise.race([waiting, pause(NEVER_MS).then(() => 'waiting')])).toBe('failed');
     await until(() => copy.status === 'end');
-    // the attempt under way was the last one: an ended copy does not come back
-    expect(planned).toBe(0);
+    // an ended copy does not come back, and the log says once why it was ended
+    planned = 0;
+    await pause(1_500);
+    expect([copy.status, planned, endings()]).toEqual(['end', 0, 1]);
   }, 30_000);
 });

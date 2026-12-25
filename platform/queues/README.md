@@ -176,10 +176,11 @@ and for a bounded time, and always ends with a hard disconnect, so a shutdown ne
 queue that cannot be reached (the store's connection closes the same way); after a hard disconnect of a
 reconnecting client the Node.js process may take up to about two seconds to exit while the client
 winds down. `endOnStop(signal)` (G-PROD-004-6) makes the same true for the consumers: BullMQ waits for its
-own copies of the connection, and for ever when Redis is away. From the abort on, the connection and
-the copies are no longer reconnected without end, and once Redis has not answered for 2 seconds they are
-ended, so everything that waits on them fails and the process closes. While Redis answers, nothing changes:
-jobs in flight finish and are acknowledged. A process that runs a consumer calls it right after creating the
+own copies of the connection, and for ever when Redis is away. From the abort on Redis is asked
+every quarter of a second. After eight checks in a row without an answer (about 2 seconds) the connection and
+the copies are ended with one warning in the log, so everything that waits on them fails and the process
+closes. Until then a lost connection is tried again, and while Redis answers nothing changes: jobs in flight
+finish and are acknowledged. A process that runs a consumer calls it right after creating the
 connection. BullMQ's own queue errors are reported through the structured logger as
 `QUEUE_PUBLISH_FAILED` (never printed raw), and `isAvailable()` tells the dispatcher to skip a tick
 while the connection is reconnecting, so an outage never burns a row's attempts. `createEventJobWorker(...)` (FIX-ID-004 D8) is the production consumer runner's BullMQ half and the only
