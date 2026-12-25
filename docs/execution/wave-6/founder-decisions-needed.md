@@ -1248,7 +1248,7 @@ The provider answered that it paid or charged one amount, and its record later s
 
 ### G-COM-005-22 The staff timeline does not show that a refund was withdrawn (lead item; raised by the review of #836, 2026-12-25)
 
-Staff refund $50, Fixora stops it before it is sent, and staff withdraw it. The timeline then shows "refund requested" and no end, because it is built from events and a withdrawal publishes none. The payment page and the audit record do show it, and no amount is wrong. A declined refund that was sent again leaves its first request open in the same way. None of the eight published events says it: `REFUND_COMPLETED` would be false. **Remedy, not built:** a new event for a refund that ended without being paid, with its own contract and a line in the timeline (Commerce section 9). Owner: the lead.
+Staff refund $50, Fixora stops it before it is sent, and staff withdraw it. The timeline then shows "refund requested" and no end, because it is built from events and a withdrawal publishes none. The payment page and the audit record do show it, and no amount is wrong. A declined refund that was sent again leaves its first request open in the same way. None of Commerce's 15 event types says it: `REFUND_COMPLETED` would be false. **Remedy, not built:** a new event for a refund that ended without being paid, with its own contract and a line in the timeline (Commerce section 9). Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
