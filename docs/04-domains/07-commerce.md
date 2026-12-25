@@ -690,6 +690,15 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
 - **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
+# Amendment 2026-12-24: a person reads a stuck payout at the provider (G-COM-005-9; section 7)
+
+Approved by the engineering lead, for test money only. Record: `docs/implementation/G-COM-005-9-read-stuck-plan.md`. It changes "No command moves it" in the amendment above for the cases below only. No state, arrow, event or permission changes.
+
+- **`ReconcilePayout`** also serves a stuck payout when the provider named a payout for its last request. `READ` asks the provider about every payout named by the call or by a report. The finding is `PAID` when exactly one is paid with the asked amount and every other one failed, `FAILED` when every one failed, and otherwise `NOTHING`.
+- **`CONFIRM`** applies the finding the person names: `RELEASED` then `PAID`, or `FAILED`. It closes every open item of the request. It is refused (`REPORT_SINCE_READ`) when a report or a payout was added since the read.
+- **`RetryFailedPayout`** after such a `FAILED` refuses the person who confirmed it (`SECOND_PERSON_NEEDED`). It also refuses (`EARLIER_ANSWER_IN_CONFLICT`) once a later report does not say "failed", also after a person closed that report's item.
+- **Still without a command:** another amount was paid, two payouts are paid, or a reported payout cannot be found.
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.

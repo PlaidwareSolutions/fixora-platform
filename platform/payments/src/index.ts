@@ -119,8 +119,9 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
+export { latestSilentPayoutRead, readSilentPayout, readStuckPayout } from './silent-payouts.js';
 export type {
+  PayoutReadBasis,
   SilentPayoutFinding,
   SilentPayoutRead,
   SilentPayoutReadOutcome,

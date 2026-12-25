@@ -38,7 +38,7 @@ import {
   resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
-import { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
+import { latestSilentPayoutRead, readSilentPayout, readStuckPayout } from './silent-payouts.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
 import {
@@ -1457,6 +1457,62 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         await expect(db().transaction((tx) => tx.query(sql, [operationId]))).rejects.toThrow();
       }
       expect(await latest(operationId)).toMatchObject({ finding: 'PAID' });
+    });
+
+    test('a stuck payout (G-COM-005-9): every reference is asked about and kept with the finding; one without references, inside a transaction or of another call is refused', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_REJECTED, 'createPayout'));
+      const operationId = randomUUID();
+      await run(fake, {
+        operation: 'createPayout',
+        input: { operationId, payeeReference: 'acct_1', amount: USD(ASKED) },
+      });
+      const before = await row(operationId);
+      const stuck = (references: readonly string[], id = operationId) =>
+        readStuckPayout(
+          db(),
+          fake.providers,
+          id,
+          { references, reports: 2, undeclined: 1 },
+          CONTEXT,
+        );
+      fake.scripts.getPayoutStatus.script(
+        shows('DECLINED', 'po_a', ASKED),
+        shows('SUCCEEDED', 'po_b', ASKED),
+      );
+      expect(await stuck(['po_a', 'po_b', 'po_a'])).toEqual({
+        kind: 'READ',
+        finding: 'PAID',
+        failureCode: null,
+      });
+      const read = await latest(operationId);
+      expect(read).toMatchObject({
+        finding: 'PAID',
+        basis: { references: ['po_a', 'po_b'], reports: 2, undeclined: 1 },
+        fact: { providerReference: 'po_b', outcome: 'CONFIRMED', needsConfirmation: true },
+      });
+      fake.scripts.getPayoutStatus.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayoutStatus'));
+      expect(await stuck(['po_a'])).toMatchObject({
+        finding: 'NOTHING',
+        failureCode: 'PROVIDER_UNAVAILABLE',
+      });
+      expect(await latest(operationId)).toMatchObject({ finding: 'NOTHING', fact: null });
+      expect(await row(operationId)).toEqual(before);
+
+      await expect(stuck([])).rejects.toThrow(TypeError);
+      await expect(db().transaction(() => stuck(['po_a']))).rejects.toThrow(/transaction/);
+      expect(await stuck(['po_a'], randomUUID())).toEqual({ kind: 'NOT_ACCEPTED' });
+      // the table refuses a finding about a payout that was not asked about
+      await expect(
+        db().transaction((tx) =>
+          tx.query(
+            `INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at,
+               started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference)
+             VALUES ($1, 'PAID', now(), now(), '{po_a}', 0, 0, 'po_z')`,
+            [operationId],
+          ),
+        ),
+      ).rejects.toMatchObject({ code: 'DATABASE_CONSTRAINT_VIOLATION' });
     });
   });
 });

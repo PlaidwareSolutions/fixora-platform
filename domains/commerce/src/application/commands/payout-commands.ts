@@ -33,6 +33,7 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { payoutFailureInDoubt } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -321,7 +322,11 @@ export async function earlierAnswerInConflict(
   tx: Transaction,
   payoutId: string,
 ): Promise<boolean> {
-  for (const { operationId } of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+  for (const release of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+    const { operationId } = release;
+    // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
+    // item is closed: the payout may have been paid
+    if (await payoutFailureInDoubt(runtime, tx, release)) return true;
     const open = await runtime.reconciliation.findOpenItemOfOperation(
       tx,
       operationId,
@@ -554,6 +559,15 @@ async function askRelease(
     // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
     if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
+    }
+    // G-COM-005-9: whoever confirmed that a stuck request failed does not also send the payout again
+    for (const { operationId: before, resolution } of earlier) {
+      if (
+        resolution === 'RECONCILIATION' &&
+        (await runtime.reconciliation.closedItemOfOperation(tx, before, actor.userId))
+      ) {
+        throw precondition('SECOND_PERSON_NEEDED');
+      }
     }
     // Part 14 (P14-D3): the provider may have made the payout it also reported failed
     if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {

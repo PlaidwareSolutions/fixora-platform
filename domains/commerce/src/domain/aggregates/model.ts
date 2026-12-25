@@ -569,6 +569,8 @@ export interface ReconciliationRepository {
    * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
+  closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -811,6 +813,18 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly operationId: string },
   ): Promise<readonly (string | null)[]>;
+  /**
+   * G-COM-005-9: the provider payout each report about this release call named (`null` when it named
+   * none), one entry for each report, joined to the call, still held, or about the call's own payout.
+   */
+  payoutReportsOfCall(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string | null;
+    },
+  ): Promise<readonly { readonly providerReference: string | null; readonly declined: boolean }[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**

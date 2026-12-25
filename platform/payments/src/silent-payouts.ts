@@ -2,6 +2,7 @@ import type { Money } from '@fixora/money';
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
+import { isProviderReference } from './answers.js';
 import { assertDatabase, assertTransaction } from './calls.js';
 import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
 import type { StatusAnswer } from './ports.js';
@@ -10,6 +11,7 @@ import { readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
 import {
   INSERT_PAYOUT_READ_SQL,
+  INSERT_STUCK_PAYOUT_READ_SQL,
   LATEST_PAYOUT_READ_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
@@ -127,6 +129,101 @@ export async function readSilentPayout(
   return Object.freeze({ kind: 'READ', finding, failureCode });
 }
 
+/** What a read of a stuck payout asked about, and what was known then (G-COM-005-9). */
+export interface PayoutReadBasis {
+  /** Every provider reference Fixora holds for the request: the call's own and those of reports. */
+  readonly references: readonly string[];
+  /** How many provider reports about the request were recorded. */
+  readonly reports: number;
+  /** How many of those did not say that the payout failed. */
+  readonly undeclined: number;
+}
+
+/**
+ * Reads the provider's record of every payout Fixora holds a reference of for one stuck request
+ * (G-COM-005-9) and keeps one finding for a person. Sends nothing that moves money. Outside any
+ * transaction (PC-4). `PAID`: exactly one is paid, with the asked amount, and every other one failed.
+ * `FAILED`: every one failed. Anything else is `NOTHING`: one that is pending, not found or paid with
+ * another amount, two that are paid, or a read the provider did not answer.
+ */
+export async function readStuckPayout(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  operationId: string,
+  basis: PayoutReadBasis,
+  context: ProviderCallContext,
+): Promise<SilentPayoutReadOutcome> {
+  const where = 'readStuckPayout';
+  assertDatabase(database, where);
+  assertRegistered(providers, where);
+  assertOperationId(operationId, where);
+  const references = [...new Set(basis.references)];
+  if (references.length === 0 || !references.every(isProviderReference)) {
+    throw new TypeError(`${where}: a read needs the provider references of the request`);
+  }
+  if (isInsideTransaction()) {
+    throw new TypeError(`${where}: must not run inside a caller's transaction`);
+  }
+  const begun = await database.transaction(async (tx) => {
+    const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (row?.operation !== 'createPayout') return undefined;
+    const asked = (await amountsOf(tx, operationId)).asked;
+    if (asked === null) throw new Error(`${where}: a payout call has no recorded ask`);
+    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+    if (started === undefined) throw new Error(`${where}: no database time`);
+    return { provider: row.provider, asked, startedAt: started.started_at };
+  });
+  if (begun === undefined) return NOT_ACCEPTED;
+  if (begun.provider !== providers.provider) {
+    throw new TypeError(`${where}: the providers are not those of the call`);
+  }
+  const paid: Shown[] = [];
+  const failed: Shown[] = [];
+  let failureCode: string | null = null;
+  for (const reference of references) {
+    let answer: StatusAnswer;
+    try {
+      answer = await readBoundStatus(
+        providers,
+        'PAYOUT_RELEASE',
+        { providerReference: reference },
+        context,
+      );
+    } catch (error) {
+      if (!isProviderFailure(error)) throw error;
+      failureCode = error.code;
+      break;
+    }
+    if (!answer.found || answer.providerReference !== reference) break;
+    const shown = { reference, occurredAt: answer.occurredAt };
+    if (answer.status === 'DECLINED') failed.push(shown);
+    else if (answer.status === 'SUCCEEDED' && sameMoney(answer.amount, begun.asked)) {
+      paid.push(shown);
+    } else break;
+  }
+  const complete = paid.length + failed.length === references.length && paid.length <= 1;
+  const shown = complete ? (paid[0] ?? failed[0]) : undefined;
+  const finding = shown === undefined ? 'NOTHING' : paid.length === 1 ? 'PAID' : 'FAILED';
+  await database.transaction((tx) =>
+    tx.query(INSERT_STUCK_PAYOUT_READ_SQL, [
+      operationId,
+      finding,
+      shown?.occurredAt ?? null,
+      begun.startedAt,
+      references,
+      basis.reports,
+      basis.undeclined,
+      shown?.reference ?? null,
+    ]),
+  );
+  return Object.freeze({ kind: 'READ', finding, failureCode });
+}
+
+interface Shown {
+  readonly reference: string;
+  readonly occurredAt: Date;
+}
+
 export interface SilentPayoutRead {
   /** The read's own id: what a person confirms names it (review M3). */
   readonly id: string;
@@ -138,6 +235,8 @@ export interface SilentPayoutRead {
    * option B: a read is never applied without one); `null` when it established nothing.
    */
   readonly fact: PaymentProviderFact | null;
+  /** What a read of a stuck payout rested on; `null` for a read of the call's one reference. */
+  readonly basis: PayoutReadBasis | null;
 }
 
 interface ReadRow {
@@ -145,13 +244,18 @@ interface ReadRow {
   readonly finding: SilentPayoutFinding;
   readonly provider_occurred_at: Date | null;
   readonly started_at: Date;
+  readonly asked_references: readonly string[] | null;
+  readonly reports_seen: number | null;
+  readonly undeclined_reports_seen: number | null;
+  readonly provider_reference: string | null;
   readonly [column: string]: unknown;
 }
 
 /**
  * The latest kept read of an accepted payout call, on the caller's transaction; `undefined` when nobody
  * asked. The fact is rebuilt from Fixora's own rows (as PC-8 replays an answer): the reference and
- * the asked amount are the call's, which a finding only ever equals.
+ * the asked amount are the call's, which a finding only ever equals; the reference of a stuck payout's
+ * read is the one kept with it.
  */
 export async function latestSilentPayoutRead(
   tx: Transaction,
@@ -164,21 +268,34 @@ export async function latestSilentPayoutRead(
   if (read === undefined) return undefined;
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   const asked = (await amountsOf(tx, operationId)).asked;
-  if (!isAcceptedPayout(row) || asked === null) {
+  const basis =
+    read.asked_references === null ||
+    read.reports_seen === null ||
+    read.undeclined_reports_seen === null
+      ? null
+      : Object.freeze({
+          references: Object.freeze([...read.asked_references]),
+          reports: read.reports_seen,
+          undeclined: read.undeclined_reports_seen,
+        });
+  if (asked === null || (basis === null && !isAcceptedPayout(row))) {
     throw new Error(`${where}: the call of a kept read is not an accepted payout`);
   }
   return Object.freeze({
     id: read.read_id,
     finding: read.finding,
     readAt: read.started_at,
+    basis,
     fact:
       read.finding === 'NOTHING'
         ? null
         : mintPaymentFact({
             subject: 'PAYOUT_PAID',
             outcome: read.finding === 'PAID' ? 'CONFIRMED' : 'DECLINED',
-            providerReference: row.provider_reference,
-            amount: asked,
+            providerReference:
+              basis === null ? (row?.provider_reference ?? null) : read.provider_reference,
+            // a failed payout may have been made with another amount; that it failed is what counts
+            amount: basis !== null && read.finding === 'FAILED' ? null : asked,
             ask: { kind: 'RECORDED', operationId, amount: asked },
             occurredAt: read.provider_occurred_at,
             origin: { kind: 'PROVIDER_READ', operationId },
