@@ -37,7 +37,11 @@ import {
   createQueueConnection,
   redisSection,
 } from '@fixora/platform-queues';
-import { createTestQueueHarness, type TestQueueHarness } from '@fixora/platform-queues/testing';
+import {
+  type TestQueueHarness,
+  createTestQueueHarness,
+  createTestRedisProxy,
+} from '@fixora/platform-queues/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -465,6 +469,68 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
         ),
       )
     ).rows[0]?.status;
+
+  test.each(['down', 'silent', 'back'] as const)(
+    'G-PROD-004-6: with the media jobs on, a stop ends the process when Redis is gone (%s)',
+    async (mode) => {
+      const proxy = await createTestRedisProxy(required('REDIS_URL'));
+      const controller = new AbortController();
+      const store = createMemoryObjectStore({ ttlSeconds: 900 });
+      let started = false;
+      try {
+        const running = startAiWorker({
+          source: {
+            APP_ENV: 'development',
+            NODE_ENV: 'test',
+            SERVICE_NAME: 'fixora-ai-worker',
+            SERVICE_VERSION: 'test',
+            DATABASE_URL: required('DATABASE_URL'),
+            REDIS_URL: proxy.url,
+          },
+          signal: controller.signal,
+          sink: createMemorySink(),
+          onStarted: () => {
+            started = true;
+          },
+          media: {
+            store,
+            toolkit: createFakeToolkit(),
+            writer: createFakeWriter(store),
+            governance: {
+              settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+              mediaLimits: LIMITS,
+            },
+            pipeline: { stepTimeoutMs: 1_000, readLinkSeconds: 60 },
+            worker: {
+              concurrency: 1,
+              maxAttempts: 3,
+              backoffBaseMs: 50,
+              backoffMaxMs: 100,
+              jobTimeoutMs: 5_000,
+              jobRetentionMs: 60_000,
+            },
+            queue: 'ai-media',
+            queuePrefix: must(harness).prefix,
+          },
+        }).then(() => 'stopped');
+        await until(() => started);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await proxy.become(mode === 'silent' ? 'silent' : 'down');
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        controller.abort();
+        if (mode === 'back') {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          await proxy.become('up');
+        }
+        // the limit only tells "stops" from "never stops"; it is not a measurement
+        const late = new Promise((resolve) => setTimeout(resolve, 15_000, 'still running'));
+        expect(await Promise.race([running, late])).toBe('stopped');
+      } finally {
+        await proxy.close();
+      }
+    },
+    30_000,
+  );
 
   test('FIX-DIAG-007: with the orchestrator composed, a dispatched DIAGNOSTIC_CASE_SUBMITTED reaches a reviewer through the real queue; the provider is not called', async () => {
     const c = await submittedNoPolicyCase();

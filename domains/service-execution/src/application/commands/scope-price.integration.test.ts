@@ -152,6 +152,7 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     expect(lookup).toMatchObject({
       workOrderId: id,
       serviceRequestId: party.requestId,
+      assignmentId: party.assignmentId,
       changePending: false,
       current: { versionNumber: 1 },
     });
