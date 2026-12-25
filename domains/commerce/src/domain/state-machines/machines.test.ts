@@ -37,6 +37,7 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmCapture,
+  endUntakenAuthorization,
   failAuthorization,
   openDispute,
   prepareAuthorizationAdjustment,
@@ -149,8 +150,10 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
       const table = (machine as MachineDefinition<string, string>).transitions.map(
         (t) => `${t.from}>${t.to}`,
       );
-      expect(new Set(table).size).toBe(table.length);
-      expect([...table].sort()).toEqual([...edges].sort());
+      // two operations use one arrow, each for its own reason (G-COM-002-2); no other arrow repeats
+      const shared =
+        machine === (PAYMENT_MACHINE as unknown) ? ['AUTHORIZATION_PENDING>AUTH_FAILED'] : [];
+      expect([...table].sort()).toEqual([...edges, ...shared].sort());
       const states = new Set(edges.flatMap((e) => e.split('>')));
       expect([...machine.states].sort()).toEqual([...states].sort());
     },
@@ -250,6 +253,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       askedUnder: OPERATION_ID,
       fact: declined({ subject: 'AUTHORIZATION' }),
     }),
+  endUntakenAuthorization: (p) => endUntakenAuthorization(p, { basis: 'NOT_TAKEN' }),
   requestCapture: (p) =>
     requestCapture(p, {
       actor: STAFF,
