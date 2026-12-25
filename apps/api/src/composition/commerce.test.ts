@@ -3,7 +3,11 @@ import { WORK_ORDER_STATES } from '@fixora/domain-service-execution';
 import { money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
-import { createApprovedScopeAdapter, createWorkOrderClaimsAdapter } from './commerce.js';
+import {
+  createApprovedScopeAdapter,
+  createPaymentPartiesAdapter,
+  createWorkOrderClaimsAdapter,
+} from './commerce.js';
 
 /**
  * FIX-COM-004 review MAJOR-1: the approved-scope adapter carries Service Execution's work-order state
@@ -13,6 +17,7 @@ describe('createApprovedScopeAdapter', () => {
   const view = (workOrderState: string) => ({
     workOrderId: '11111111-1111-4111-8111-111111111111',
     serviceRequestId: '22222222-2222-4222-8222-222222222222',
+    assignmentId: '44444444-4444-4444-8444-444444444444',
     workOrderState,
     current: {
       scopeVersionId: '33333333-3333-4333-8333-333333333333',
@@ -28,6 +33,7 @@ describe('createApprovedScopeAdapter', () => {
     });
     const read = await adapter.approvedScope('11111111-1111-4111-8111-111111111111');
     expect(read?.workOrderState).toBe(state);
+    expect(read?.assignmentId).toBe('44444444-4444-4444-8444-444444444444');
     expect(read?.current?.total).toEqual(money(12_550n, 'USD'));
   });
 
@@ -36,6 +42,67 @@ describe('createApprovedScopeAdapter', () => {
       getApprovedScopeVersion: () => Promise.resolve(undefined),
     });
     expect(await adapter.approvedScope('x')).toBeUndefined();
+  });
+});
+
+/** G-COM-002-21: whose company is paid, from the work order's own assignment. */
+describe('createPaymentPartiesAdapter', () => {
+  const ended = new Date('2026-12-25T10:00:00.000Z');
+  const partiesWith = (
+    endedAt: Date | null,
+    endReason: string | null,
+    serviceRequestId = 'request',
+  ) => {
+    const asked: string[] = [];
+    const adapter = createPaymentPartiesAdapter({
+      requestFacts: () => Promise.resolve({ requesterUserId: 'payer' }),
+      assignmentContext: (id) => {
+        asked.push(id);
+        return Promise.resolve({ serviceRequestId, technicianId: 'tech', endedAt, endReason });
+      },
+      supply: {
+        technicianAffiliation: (id) =>
+          Promise.resolve(id === 'tech' ? { contractorId: 'company', userId: null } : null),
+      },
+    });
+    return { asked, read: () => adapter.partiesOfRequest('request', 'assignment') };
+  };
+
+  test.each([
+    ['a live assignment', null, null],
+    ['one ended by the completion', ended, 'WORK_COMPLETED'],
+  ])('%s names its company', async (_, endedAt, reason) => {
+    const { asked, read } = partiesWith(endedAt, reason);
+    expect(await read()).toEqual({
+      serviceRequestId: 'request',
+      payerUserId: 'payer',
+      payeeOrganizationId: 'company',
+    });
+    expect(asked).toEqual(['assignment']);
+  });
+
+  test.each(['STAFF_TAKEOVER', 'REQUEST_CANCELLED', 'UNRECORDED', null])(
+    'one ended by %s names nobody, and the payer is still known',
+    async (reason) => {
+      expect(await partiesWith(ended, reason).read()).toMatchObject({
+        payerUserId: 'payer',
+        payeeOrganizationId: null,
+      });
+    },
+  );
+
+  test('an assignment of another request, and an unknown one, name nobody', async () => {
+    expect(await partiesWith(null, null, 'another').read()).toMatchObject({
+      payeeOrganizationId: null,
+    });
+    const unknown = createPaymentPartiesAdapter({
+      requestFacts: () => Promise.resolve({ requesterUserId: 'payer' }),
+      assignmentContext: () => Promise.resolve(undefined),
+      supply: { technicianAffiliation: () => Promise.reject(new Error('never asked')) },
+    });
+    expect(await unknown.partiesOfRequest('request', 'gone')).toMatchObject({
+      payeeOrganizationId: null,
+    });
   });
 });
 
