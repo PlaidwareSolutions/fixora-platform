@@ -656,7 +656,7 @@ Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implemen
 - **Closing an item never settles a report.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge. A live dispute therefore still refuses the payout after its item is closed.
 - **Closing the last item can free a payout whose dispute has ended.** An `UNMATCHED_DISPUTE` item that is open holds the payout like the payment's own items, because its report belongs to a dispute of the payment. Whoever closed it may not release that payout (the next amendment, item 1).
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
-- **Decided for test money, not built:** while an `UNMATCHED_DISPUTE` item is open, staff see a warning before they release any payout; it does not block (G-COM-005-7). Today nothing warns them, and the gap still blocks live keys.
+- **Decided and built for test money:** from the moment a dispute that matches no payment is recorded, staff see a warning before they release any payout; it does not block (G-COM-005-7). It does not wait for the `UNMATCHED_DISPUTE` item, which can open a day later. It ends when a person closes that item or when a payment gets the dispute. The staff payout view answers `unmatched_dispute_open`, and the payout's page and its confirmation show it. It is decided again before live keys.
 
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
@@ -760,6 +760,15 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: a payout evaluation that keeps failing reaches a person (FIX-COM-004; section 14)
+
+Recorded under the delegated authority of the engineering lead. Implementation record: `docs/implementation/FIX-COM-004-evaluation-alert-plan.md`. The text above is unchanged; this amendment adds to it.
+
+- **`EvaluatePayouts` now has an escalation.** When a payout cannot be evaluated five counted times in a row, at least 30 minutes apart, a person gets one open `SWEEP_ADVANCE_FAILED` item that names the payment and the payout.
+- **A look fails** when the evaluation throws, or when the only thing missing is an answer from Trust & Risk about a claim or a risk hold. A payout that waits for a known reason opens nothing.
+- **The item changes no payout.** It never releases, holds or sends money. The job keeps trying, and a later good evaluation leaves the item open for a person to close.
+- **Limit: the count is kept in the memory of one worker.** A restart counts again from none, and each worker counts for itself. A worker that restarts more often than every two hours never opens the item; a run in which an evaluation throws is then only reported as `partial`. Accepted by the engineering lead on 2026-12-24.
 
 # Amendment 2026-12-24: an answer nobody compared is found again (G-COM-002-13; sections 7 and 16)
 

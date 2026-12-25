@@ -565,6 +565,12 @@ export interface ReconciliationRepository {
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /**
+   * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
+   * does not count, also while its item is open: it refuses that payment's payout alone.
+   */
+  hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
+  /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
    */
