@@ -371,6 +371,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     const property = await createPropertyCall(a(), owner.principal, owner.householdId);
     propertyId = String(property.data.property_id);
     await grantHousehold(a(), propertyId, owner.householdId);
+    // the homeowner's customer on the first company's account, which a card entry would have made
     await sql(
       `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, payee_organization_id, provider_customer_reference)
        VALUES ($1, $2, $3, 'cus_fixture')`,

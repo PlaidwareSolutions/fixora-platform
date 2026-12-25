@@ -202,6 +202,10 @@ export interface Refund {
   readonly providerReference: string | null;
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
+  /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
+  readonly failedAt: Date | null;
+  /** The failed refund this one was asked in place of. */
+  readonly replacesRefundId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -211,6 +215,12 @@ export interface NewRefund {
   readonly amount: Money;
   readonly providerReference?: string | null;
   readonly requestedAt: Date;
+  readonly replacesRefundId?: string | null;
+}
+
+export interface RefundFailure {
+  readonly refundId: string;
+  readonly failedAt: Date;
 }
 
 export interface RefundCompletion {
@@ -341,6 +351,20 @@ export interface PaymentRepository {
     paymentId: string,
     expectedVersion: number,
     input: RefundCompletion,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
+  failRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundFailure,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** FIX-COM-005: a failed refund that something says was paid is `REQUESTED` again. */
+  reopenRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: { readonly refundId: string },
   ): Promise<UnderVersion<'refund', Refund>>;
   listRefunds(tx: Transaction, paymentId: string): Promise<readonly Refund[]>;
 
@@ -799,6 +823,17 @@ export interface ProviderEventRepository {
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
   /**
+   * FIX-COM-005 (a declined refund may be sent again): whether the provider ever reported the refund
+   * asked under this operation id as anything but declined; applied or not, joined or not, and
+   * whatever became of its item. A report that came before the call answered may name only the
+   * provider's reference: it counts once the sweep joined it to this operation, and before that when
+   * it names one of `references`, the provider objects the call itself named.
+   */
+  hasReportedRefund(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<boolean>;
+  /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
    */
@@ -858,12 +893,20 @@ export interface ProviderEventRepository {
   ): Promise<readonly ProviderEventFact[]>;
   /**
    * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
-   * the provider says they happened, then in the order they were received.
+   * the provider says they happened, then in the order they were received. A report that names none of
+   * its requests is about the request for which `named`, or a report that names it, holds the same
+   * provider payout (G-COM-002-20): the provider's own "paid" and "failed" reports carry no request.
    */
   listPayoutRequestReports(
     tx: Transaction,
     payoutId: string,
+    named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
+  findPayoutRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
   /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.

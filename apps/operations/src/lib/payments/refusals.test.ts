@@ -132,7 +132,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(10);
+    expect(applicable).toHaveLength(11);
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {
@@ -153,7 +153,9 @@ describe('payment refusals (D-8)', () => {
     expect(refusal.effect).toBe('keep');
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
-    expect(paymentCopy(refusal.id).body).toMatch(/payout, or charge the card again/);
+    expect(paymentCopy(refusal.id).body).toMatch(
+      /payout, charge the card again, or send the refund again/,
+    );
     expect(paymentCopy(refusal.id).body).toContain('closed no such item');
   });
 
