@@ -765,6 +765,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toEventFact));
     },
 
+    async appliedPayoutReferences(tx: Transaction, input) {
+      const operation = 'appliedPayoutReferences';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly reference: string | null } & QueryRow>(
+        `SELECT DISTINCT e.provider_object_reference AS reference
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND f.ask_operation_id = $2 AND f.disposition = 'APPLIED'`,
+        [input.provider, input.operationId],
+      );
+      return Object.freeze(rows.map((row) => row.reference));
+    },
+
     async countUnjoinedDisputes(tx: Transaction, input) {
       const operation = 'countUnjoinedDisputes';
       assertTransaction(tx, operation);

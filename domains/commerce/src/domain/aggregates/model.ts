@@ -766,6 +766,14 @@ export interface ProviderEventRepository {
       readonly providerReference: string;
     },
   ): Promise<readonly ProviderEventFact[]>;
+  /**
+   * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
+   * when it named none), as applied when it was received.
+   */
+  appliedPayoutReferences(
+    tx: Transaction,
+    input: { readonly provider: string; readonly operationId: string },
+  ): Promise<readonly (string | null)[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
@@ -881,6 +889,13 @@ export interface CustomerReferenceIntentRepository {
     provider: string,
     payeeOrganizationId: string,
   ): Promise<CustomerReferenceIntent | undefined>;
+  /** The newest ask of a payer, provider and payee, open or resolved, if any. */
+  loadLastIntent(
+    tx: Transaction,
+    payerUserId: string,
+    provider: string,
+    payeeOrganizationId: string,
+  ): Promise<CustomerReferenceIntent | undefined>;
   /** One ask by its operation id, locked for the caller's transaction. */
   lockIntent(tx: Transaction, operationId: string): Promise<CustomerReferenceIntent | undefined>;
   /** Writes the resolution once; a resolved ask is refused by the schema. */
@@ -922,6 +937,12 @@ export interface PayeeOnboardingIntentRepository {
   ): Promise<PayeeOnboardingIntent>;
   /** The open ask of a payee and provider, if any. */
   loadOpenOnboardingIntent(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    provider: string,
+  ): Promise<PayeeOnboardingIntent | undefined>;
+  /** The newest ask of a payee and provider, open or resolved, if any. */
+  loadLastOnboardingIntent(
     tx: Transaction,
     payeeOrganizationId: string,
     provider: string,
