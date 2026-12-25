@@ -521,6 +521,7 @@ export async function retryDeclinedCaptureCommand(
       ),
       now: runtime.clock(),
     });
+    // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
     const closed = items.filter((i) => i.status === 'OPEN');
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);

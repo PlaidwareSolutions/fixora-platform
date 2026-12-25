@@ -40,7 +40,11 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
-import { providerEventRepository } from '../../infrastructure/repositories/records-repositories.js';
+import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import {
+  providerEventRepository,
+  reconciliationRepository,
+} from '../../infrastructure/repositories/records-repositories.js';
 import { translateWriteFailure } from '../../infrastructure/repositories/sql.js';
 import {
   type Job,
@@ -1059,6 +1063,32 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         expect((failed?.reason as { code?: string }).code).toBe('VERSION_CONFLICT');
         expect((await paymentOf(p.paymentId)).intents).toHaveLength(3);
       }
+    });
+
+    test('no alert about a payment is saved while a press holds the payment: the ones checked are the ones closed', async () => {
+      const p = await declined();
+      const waits = { saving: Promise.resolve() };
+      await inTx(async (tx) => {
+        await paymentRepository.lockPayment(tx, p.paymentId);
+        let saved = false;
+        waits.saving = inTx((other) =>
+          reconciliationRepository.createReconciliationItem(other, {
+            kind: 'PROVIDER_ANSWER_CONFLICT',
+            paymentId: p.paymentId,
+            difference: usd(0n),
+            detectedAt: world.now,
+          }),
+        ).then(() => {
+          saved = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(saved).toBe(false);
+        expect(
+          await reconciliationRepository.listReconciliationItemsForPayment(tx, p.paymentId),
+        ).toHaveLength(1);
+      });
+      await waits.saving;
+      expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
     });
 
     test('a press and its send race a report that the first charge worked: never refused, never charged after the report', async () => {
