@@ -70,6 +70,8 @@ const POWER_ACTIONS = [
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
+  // G-COM-005-9: as reconcilePayment
+  'checkCaptureAgain',
   // FIX-RISK-009 review MINOR-6, decided by the owner in founder round 25 (2026-11-28,
   // OD-RISK-009-03 (3)): deciding and closing a claim (closing releases its payout hold, FIX-COM-004)
   // need a sign-in within 15 minutes in every environment
@@ -171,6 +173,8 @@ const POWER_ACTIONS = [
   'retireWebhookEndpoint',
   // FIX-COM-005 (owner's answer of 2026-12-24): a declined charge tried again, as capturePayment
   'retryDeclinedCapture',
+  // FIX-COM-005 (OD-COM-003-03): a declined refund sent again, as refundPayment
+  'retryDeclinedRefund',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
   'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit

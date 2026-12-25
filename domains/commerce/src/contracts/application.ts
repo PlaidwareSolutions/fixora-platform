@@ -39,6 +39,10 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type RetryDeclinedRefundInput,
+  retryDeclinedRefundCommand,
+} from '../application/commands/refund-retry.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -75,6 +79,14 @@ import {
   type PayoutCreationSummary,
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
+import {
+  type CaptureCheck,
+  type CaptureCheckOutcome,
+  type CheckCaptureAgainInput,
+  type CheckCaptureAgainResult,
+  checkCaptureAgainCommand,
+  runCaptureCheck,
+} from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
@@ -459,12 +471,19 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
+    readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-005-9: a staff member asks for one more read of a capture whose amount differs. */
+    readonly checkCaptureAgain: (
+      tx: Transaction,
+      input: CheckCaptureAgainInput,
+    ) => Promise<CheckCaptureAgainResult>;
     /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
     readonly resolveUnmatchedReconciliationItem: (
       tx: Transaction,
@@ -557,6 +576,10 @@ export interface CommerceApplication {
       followUp: FollowUp,
       options?: { readonly resolverUserId?: string; readonly noResend?: boolean },
     ) => Promise<AdvanceOutcome>;
+  };
+  /** G-COM-005-9: the read a `CheckCaptureAgain` asked for, after its commit, under that person. */
+  readonly captureChecks: {
+    readonly run: (check: CaptureCheck, userId: string) => Promise<CaptureCheckOutcome>;
   };
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
@@ -741,9 +764,11 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(onboardingRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
@@ -772,6 +797,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
               // P3-D13: what the after-commit step writes is the system actor's
               actor: PROVIDER_ANSWER_ACTOR,
             }),
+    }),
+    captureChecks: Object.freeze({
+      run: (check: CaptureCheck, userId: string) => runCaptureCheck(payoutRuntime, check, userId),
     }),
     providerCalls: Object.freeze({
       advance: (

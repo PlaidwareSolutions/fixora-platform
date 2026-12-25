@@ -58,6 +58,10 @@ operations:
     - RetryDeclinedCapture
     # Amendment 2026-12-24 (G-COM-005-9; owner decision, test money only)
     - RepeatPayoutRelease
+    # Amendment 2026-12-24 (FIX-COM-005, OD-COM-003-03)
+    - RetryDeclinedRefund
+    # Amendment 2026-12-25 (FIX-COM-002, G-COM-005-9)
+    - CheckCaptureAgain
     # Amendment 2026-12-24 (G-COM-002-9; ADR-0019 part B, test money only)
     - RecoverCustomerRecord
     # Amendment 2026-12-24 (G-COM-002-11 b; ADR-0019 part B, test money only)

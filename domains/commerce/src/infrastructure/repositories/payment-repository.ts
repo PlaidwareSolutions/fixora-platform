@@ -76,7 +76,8 @@ const PAYEE_COLUMNS = `id, payment_id, currency, payee_organization_id, payment_
   platform_fee_id, basis_minor::text AS basis_minor,
   platform_fee_minor::text AS platform_fee_minor, amount_minor::text AS amount_minor, created_at`;
 const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, status,
-  provider_reference, requested_at, completed_at, created_at, updated_at`;
+  provider_reference, requested_at, completed_at, failed_at, replaces_refund_id, created_at,
+  updated_at`;
 const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
   amount_minor::text AS amount_minor, provider_reference, recorded_at, created_at`;
 const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, provider,
@@ -168,6 +169,8 @@ interface RefundRow extends QueryRow {
   readonly provider_reference: string | null;
   readonly requested_at: Date;
   readonly completed_at: Date | null;
+  readonly failed_at: Date | null;
+  readonly replaces_refund_id: string | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -274,6 +277,8 @@ const toRefund = (row: RefundRow): Refund =>
     providerReference: row.provider_reference,
     requestedAt: row.requested_at,
     completedAt: row.completed_at,
+    failedAt: row.failed_at,
+    replacesRefundId: row.replaces_refund_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
@@ -754,19 +759,28 @@ export function createPaymentRepository(): PaymentRepository {
         'a provider reference',
       );
       assertThat(isDate(input.requestedAt), operation, 'requestedAt', 'a valid Date');
+      const replaces = input.replacesRefundId ?? null;
+      assertThat(
+        replaces === null || isUuid(replaces),
+        operation,
+        'replacesRefundId',
+        'a lowercase uuid',
+      );
       const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
       const row = await insertOne<RefundRow>(
         tx,
         operation,
         `INSERT INTO commerce.refunds
-           (id, payment_id, amount_minor, currency, provider_reference, requested_at)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${REFUND_COLUMNS}`,
+           (id, payment_id, amount_minor, currency, provider_reference, requested_at,
+            replaces_refund_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${REFUND_COLUMNS}`,
         [
           id,
           paymentId,
           ...amountParams(input.amount),
           input.providerReference ?? null,
           input.requestedAt,
+          replaces,
         ],
       );
       return Object.freeze({ refund: toRefund(row), rootVersion });
@@ -792,6 +806,43 @@ export function createPaymentRepository(): PaymentRepository {
              provider_reference = coalesce($4, provider_reference), updated_at = now()
            WHERE id = $1 AND payment_id = $2 RETURNING ${REFUND_COLUMNS}`,
           [input.refundId, paymentId, input.completedAt, input.providerReference ?? null],
+        )
+      ).rows[0];
+      if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+      return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
+    async failRefund(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'failRefund';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.refundId), operation, 'refundId', 'a lowercase uuid');
+      assertThat(isDate(input.failedAt), operation, 'failedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = (
+        await write<RefundRow>(
+          tx,
+          `UPDATE commerce.refunds SET status = 'FAILED', failed_at = $3, updated_at = now()
+           WHERE id = $1 AND payment_id = $2 RETURNING ${REFUND_COLUMNS}`,
+          [input.refundId, paymentId, input.failedAt],
+        )
+      ).rows[0];
+      if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+      return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
+    async reopenRefund(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'reopenRefund';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.refundId), operation, 'refundId', 'a lowercase uuid');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = (
+        await write<RefundRow>(
+          tx,
+          `UPDATE commerce.refunds SET status = 'REQUESTED', failed_at = NULL, updated_at = now()
+           WHERE id = $1 AND payment_id = $2 RETURNING ${REFUND_COLUMNS}`,
+          [input.refundId, paymentId],
         )
       ).rows[0];
       if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);

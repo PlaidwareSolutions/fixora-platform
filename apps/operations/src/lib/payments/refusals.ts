@@ -236,7 +236,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You asked for this payout first, or you closed an item of this payment about a dispute or about a charge whose outcome was in doubt. So the server does not let you send its payout, or charge the card again, yourself. Ask a staff member who did not ask for this payout and closed no such item. Nothing was sent.',
+        'You asked for this payout first, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did not ask for this payout and closed no such item. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -268,15 +268,20 @@ const BY_DETAIL: Readonly<
         'The provider reported that this charge was made',
         `The card may already have been charged, so the charge cannot be tried again. ${STAYS_WITH_STAFF}`,
       ),
+      REFUND_REPORTED_PAID: entry(
+        'refetch',
+        'The provider reported that this refund was paid',
+        `The customer may already have the money, so the refund cannot be sent again. ${STAYS_WITH_STAFF}`,
+      ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
-        'It is not certain that the earlier charge was declined',
-        `It was sent more than once, or its answer does not settle it, so the card may have been charged. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+        'It is not certain that the earlier charge or refund was declined',
+        `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
         'refetch',
         'Another open item about this payment comes first',
-        `Look at that item and close it on the payment’s page. Then the charge can be tried again, if it is still needed. ${NOTHING}`,
+        `Look at that item and close it on the payment’s page. Then the charge or refund can be tried again, if it is still needed. ${NOTHING}`,
       ),
       HOLD_LAPSED: entry(
         'refetch',
@@ -379,6 +384,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+      ),
+      AMOUNT_DIFFERS: entry(
+        'refetch',
+        'The provider shows another amount for this charge',
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',

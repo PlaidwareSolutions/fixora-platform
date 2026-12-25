@@ -13,6 +13,7 @@ assignTechnician
 authorizeOpsManualAction
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 closeClaim
 closeComplaint
 closeOpsCase
@@ -189,6 +190,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

@@ -34,6 +34,7 @@ cancelServiceRequest
 capturePayment
 capturePaymentV2
 changeOrganizationMemberRoles
+checkCaptureAgain
 checkCaseSafety
 checkServiceability
 closeClaim
@@ -356,6 +357,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

@@ -7,6 +7,7 @@ approveRoleChange
 assignRole
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 closeClaim
 closeUserAccount
 configureIntegration
@@ -56,6 +57,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

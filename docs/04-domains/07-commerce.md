@@ -735,6 +735,25 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
 
+# Amendment 2026-12-24: a declined refund may be sent again (OD-COM-003-03; sections 5, 7, 8, 9, 15 and 17)
+
+**Status: in force for test money only. Lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined refund may be sent again". The text above is unchanged; this amendment adds to it.
+
+- **The aim.** The homeowner gets a refund once. When something says that a refund counted as failed was paid, it counts again and a person is told.
+- **Refund status `FAILED`.** The provider declined the refund and another refund replaced it. It no longer counts against what can still be refunded. A declined refund that nobody sent again stays `REQUESTED` and counts. `FAILED` has no event of its own.
+- **Section 7, Command contract.** `RetryDeclinedRefund` (Mutation): a staff member with two factors within 15 minutes and a reason, never the payer and never a member of the company the payment pays, sends a declined refund again. Route `POST /api/v1/manage/payments/{paymentId}/refunds/{refundId}/retry`, permission `payment.refund`. In one transaction the declined refund becomes `FAILED` and a new refund for the same amount, with a new operation id, names it. **No job, consumer or sweep sends one again.** Everything `RefundPayment` checks is checked again. It is refused unless all of these hold; a, b and d are asked of this refund and of every refund it replaced:
+  - a. Nothing ever reported it as anything but declined (`REFUND_REPORTED_PAID`). Closing the alert does not change this.
+  - b. The provider's own answer was a decline, and the refund was sent exactly once (`DECLINE_NOT_PROVEN`). A report, a status read, a missing answer and a rejection for another reason are not that. When an earlier attempt failed as unavailable, the last answer says nothing about it.
+  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
+  - d. The person did not close an alert about conflicting answers to it (`SECOND_PERSON_NEEDED`).
+- **Just before the call is sent, a and b are checked again.** If one no longer holds, nothing is sent and the new refund's request is closed with an open item.
+- **Section 8.** Staff see the failed refund. Its published status stays `REQUESTED`, because a client built earlier reads a third value as a broken answer, and `failed_at` is set. A payer's payment shows only the refund that replaced it.
+- **Section 9.** The new refund publishes `REFUND_REQUESTED`.
+- **Section 15.** `payment.refund.retry`: the reason, both refund ids, both operation ids, the item closed and the policy version.
+- **Section 17: a late report.** When a refund the provider declined is then reported as paid, or as unclear, a person gets an item of its own, also while the declined one is open. If the refund was `FAILED` it becomes `REQUESTED` and counts again, in the same transaction. Nothing else is applied.
+- **Payouts are unchanged.** Any refund, a failed one too, still blocks the payout.
+- **Not decided.** No command settles a refund that counts again, or a new one that was not sent (G-COM-005-13).
+
 # Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
 
 Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
@@ -765,6 +784,14 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 - **Another amount, or a fee as large as the payee share, still ends it.** An item with the difference is opened and nothing is read again.
 - **The item is closed by a staff member only.** One closed while the fee is still unreadable is opened again by the next read that fails.
 - The payment is locked before the job decides, so two runs at once set up one payout.
+
+# Amendment 2026-12-25: a charge whose amount differs is read again on request (G-COM-005-9; section 7)
+
+Approved by the engineering lead: a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer from them. Test money only. Record: `docs/implementation/G-COM-005-9-check-capture-again-plan.md`. It changes "nothing is read again" in the amendment above, for a staff member's request only.
+
+- **Section 7, Command contract.** `CheckCaptureAgain` (Mutation), staff, `payment.reconcile`: the provider's record of a capture that showed another amount is read once more, after the commit. The payout is set up as `NOT_ELIGIBLE` only when the amounts are equal, and the open `PAYOUT_NOT_CREATED` items are then closed under that person.
+- **`ResolveReconciliationItem`** refuses an item that shows such a difference (`AMOUNT_DIFFERS`) while no fee is recorded for the capture.
+- No state, arrow, event or permission changes.
 
 # Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
 
