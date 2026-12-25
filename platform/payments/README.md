@@ -67,7 +67,7 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `markAnswerCompared(tx, operationId, outcome)` in its own transaction, under its request's lock, when
   it deals with the answer; `listUncomparedAnswers` gives its sweep the answers without a mark, and
   `readUncomparedAnswer` tells whether one is waiting. `listOwnAnswers` gives every kept answer of a
-  call with the reference and, since 0155, the amount it named, compared or not (G-COM-002-19), and
+  call with the reference and, since 0156, the amount it named, compared or not (G-COM-002-19), and
   `findCallOfAnswer` the call that named a provider object (G-COM-002-20). The time it was saved also ends the wait that
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
 
