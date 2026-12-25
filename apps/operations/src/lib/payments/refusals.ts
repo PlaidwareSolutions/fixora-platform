@@ -234,7 +234,7 @@ const BY_DETAIL: Readonly<
       REFUND_REQUEST_OPEN: entry(
         'refetch',
         'This refund may still be sent',
-        `It is waiting to go to the provider. Look again in a few minutes. ${NOTHING}`,
+        `It is waiting to go to the provider. Look again in a few minutes. If this does not change, check the refund with the provider. ${NOTHING}`,
       ),
       FULL_REFUND_FROM_CAPTURED: entry(
         'keep',
@@ -250,7 +250,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who closed no such item. Nothing was sent.',
+        'You asked for this payout first, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did not ask for this payout and closed no such item. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -261,6 +261,21 @@ const BY_DETAIL: Readonly<
         'refetch',
         'It is not certain what became of an earlier request',
         `An earlier request of the same kind may still go through, so asking again could hold the card twice or refund twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
+      ),
+      REPEAT_NOT_APPLICABLE: entry(
+        'refetch',
+        'This payout cannot be sent again',
+        `That is possible only while the provider was too busy or could not be reached, and nobody is already sending it again. ${READ_AGAIN} Nothing was sent.`,
+      ),
+      REPEAT_WINDOW_OVER: entry(
+        'refetch',
+        'It is too late to send this payout again',
+        'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise the first one, and the company could be paid twice. Tell the commerce lead. Nothing was sent.',
+      ),
+      PROVIDER_REPORTED: entry(
+        'refetch',
+        'The provider reported something about this payout',
+        'The money may already have been sent, so the payout cannot be sent again. A person must look it up in the provider’s own records first. Nothing was sent.',
       ),
       CHARGE_REPORTED: entry(
         'refetch',

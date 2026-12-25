@@ -6,6 +6,7 @@ import {
   type PaymentWebhookFact,
   heldOperationIdOf,
   isPaymentProviderFact,
+  markAnswerCompared,
   readPaymentCall,
 } from '@fixora/platform-payments';
 import { isRecord } from '@fixora/shared-types';
@@ -181,6 +182,9 @@ export async function onOpenIntent(
     );
   }
   if (await contradictsRecordedAnswer(tx, fact)) {
+    // G-COM-002-13: the item is about this report and the call's saved answer, so the answer is dealt
+    // with here. Left unmarked, the sweep would open a second item after a person closed this one
+    await markAnswerCompared(tx, intent.operationId);
     if (intent.reconciliationItemId !== null) {
       // re-review MINOR-2: the intent's item is about another cause (an unknown outcome, a call not
       // applied) and keeps its kind (G-COM-004-5); the intent is handed to that person (resolved,

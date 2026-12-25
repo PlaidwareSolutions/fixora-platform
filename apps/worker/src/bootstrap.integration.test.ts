@@ -489,6 +489,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker', // FIX-ID-004 D13
         'supply-aggregate-operation', // FIX-SUP-004 D-12
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
+        'webhook-receipt-marker', // G-COM-006-2
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
         'commerce-aggregate-operation', // FIX-COM-004 Part 4
@@ -497,7 +498,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'growth-aggregate-operation', // FIX-GROW-004 D-14
       ],
       deferred_classes: [
-        'webhook-receipt-marker',
+        'other-webhook-receipt-marker',
         'diagnosis-raw-media',
         // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class active since FIX-SVC-004)
         'service-work-order',
@@ -552,6 +553,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        // G-COM-005-9 (migration 0153)
+        'commerce-payout-release-repeat',
         // G-COM-002-1 (migration 0127)
         'commerce-customer-reference-intent',
         // FIX-COM-002 Part 11 (migration 0146)
@@ -589,6 +592,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-provider-call',
         'payment-provider-call-amount',
         'payment-payout-read', // G-COM-002-10
+        'payment-call-answer', // G-COM-002-13
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
@@ -727,7 +731,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 12, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
+      batches: 13, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; G-COM-006-2: + webhook-receipt-marker; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -736,6 +740,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker',
         'supply-aggregate-operation',
         'fulfillment-aggregate-operation',
+        'webhook-receipt-marker', // G-COM-006-2
         'identity-privacy-export',
         'service-aggregate-operation',
         'commerce-aggregate-operation',
@@ -1229,6 +1234,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'consumer-dedupe-marker',
           'supply-aggregate-operation',
           'fulfillment-aggregate-operation',
+          'webhook-receipt-marker', // G-COM-006-2
           'identity-privacy-export',
           'service-aggregate-operation',
           'commerce-aggregate-operation',

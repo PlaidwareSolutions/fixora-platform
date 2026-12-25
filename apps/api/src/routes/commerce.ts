@@ -782,6 +782,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again for
+      // a payout the provider did not take, under the same operation id and inside its window
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/repeat',
+      operationId: 'repeatPayoutRelease',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.repeatPayoutRelease(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
       // FIX-COM-002 Part 11 (owner decision 2026-12-02, G-COM-002-7): a staff member starts one
       // contractor company's hosted onboarding at the provider. The command calls the provider
       // itself, outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms

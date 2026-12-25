@@ -11,6 +11,7 @@ import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
@@ -159,8 +160,8 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     return { ...paid, refundId: String(asked.data.refund_id), ask: followUpOf(asked) };
   }
 
-  async function decline(asked: Asked): Promise<Asked> {
-    fake.scripts.refund.script(answer('DECLINED', null, null));
+  async function decline(asked: Asked, reference: string | null = null): Promise<Asked> {
+    fake.scripts.refund.script(answer('DECLINED', reference, null));
     expect(await app.providerCalls.advance(asked.ask)).toMatchObject({
       reconciliationKind: 'PROVIDER_DECLINED',
       resolved: true,
@@ -208,8 +209,9 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     outcome: 'CONFIRMED' | 'DECLINED',
     input: { readonly operationId?: string; readonly beforeCommit?: () => Promise<void> } = {},
   ) {
+    const eventId = `evt_${randomUUID().slice(0, 12)}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID().slice(0, 12)}`,
+      eventId,
       paymentWebhookData({
         subject: 'REFUND',
         outcome,
@@ -220,6 +222,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       }),
     );
     return inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       const recorded = await app.providerWebhooks.record(
         tx,
         await readPaymentWebhook(tx, verified, fake.providers.provider),
@@ -640,6 +643,11 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       const { first, second } = await stopped();
       const before = await paymentOf(second.paymentId);
       const calls = fake.scripts.refund.callCount;
+      // the page finds the request of each refund by it
+      expect(before.intents.find((i) => i.refund_id === second.refundId)).toMatchObject({
+        operation_id: second.ask.operationId,
+        provider_answer: { status: 'NOT_ASKED' },
+      });
       const { followUp, data } = await withdraw(second);
       expect(followUp).toBeUndefined();
       expect(data.refund_id).toBe(second.refundId);
@@ -716,6 +724,53 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
           code: 'COMMERCE_REFUND_NOT_FOUND',
         });
       }
+    });
+
+    test('nor one that replaced a refund reported as paid under another reference; no other refund goes out', async () => {
+      const first = await decline(
+        await askRefund(await captured()),
+        `re_${randomUUID().slice(0, 12)}`,
+      );
+      const second = await retried(first);
+      // it names our request and another refund than the declined one, so it joins no call
+      expect(await report(first, 'CONFIRMED')).toMatchObject({ disposition: 'HELD' });
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      const calls = fake.scripts.refund.callCount;
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+      expect(await notWithdrawn(second)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      await closeItems(second.paymentId, OTHER_STAFF);
+      expect(await notWithdrawn(second)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      expect((await appRejection(askRefund(first))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      expect(fake.scripts.refund.callCount).toBe(calls);
+    });
+
+    test('a withdrawn refund reported as paid afterwards: nothing more is refunded, and a person is told', async () => {
+      const { first, second } = await stopped();
+      await closeItems(first.paymentId, OTHER_STAFF);
+      await withdraw(second);
+      expect(await report(second, 'CONFIRMED')).toMatchObject({ disposition: 'HELD' });
+      expect((await appRejection(askRefund(second, usd(1_000n)))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      expect(await statusOf(second.paymentId, second.refundId)).toBe('FAILED');
+      const swept = await app.jobs.reconcileProviderFacts({
+        now: new Date(world.now.getTime() + 60 * 60_000),
+        factBatch: 1_000,
+        intentBatch: 1_000,
+      });
+      expect(Object.keys(swept.outcomes)).toContain('fact_awaiting_still_held');
+      const told = await rows<{ status: string }>(
+        `SELECT i.status FROM commerce.reconciliation_items i
+           JOIN commerce.provider_events e ON e.id = i.provider_event_id
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+          WHERE f.echoed_operation_id = $1`,
+        [second.ask.operationId],
+      );
+      expect(told.map((item) => item.status)).toEqual(['OPEN']);
     });
 
     test('never by the payer or a member of the company, never without a reason or on an old version', async () => {

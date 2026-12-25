@@ -3,7 +3,10 @@ import { AppError } from '@fixora/platform-errors';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
-import { withdrawUnsentRefund } from '../../domain/state-machines/payment-operations.js';
+import {
+  replacedRefunds,
+  withdrawUnsentRefund,
+} from '../../domain/state-machines/payment-operations.js';
 import { closeItem } from './advance.js';
 import { type PaymentCommandData, type PaymentCommandInput, respond } from './payment-commands.js';
 import { reasonText } from './reason-text.js';
@@ -63,14 +66,23 @@ export async function withdrawUnsentRefundCommand(
       throw new Error(`${name}: the payment or its request vanished`);
     }
     requireExpectedVersion(payment.version, input.expectedVersion);
+    const refunds = await runtime.payments.listRefunds(tx, paymentId);
+    // it holds the amount of the refunds it replaced: one that is reported as paid and does not count
+    // (the report named another reference, so it joined no call) must not lose that hold
+    let paidReported = await runtime.providerEvents.hasReportedRefund(tx, operationId);
+    for (const replaced of replacedRefunds(refunds, refundId)) {
+      if (replaced.status !== 'FAILED') continue;
+      const { operationId: earlier } = await intentOfRefund(runtime, tx, paymentId, replaced.id);
+      if (await runtime.providerEvents.hasReportedRefund(tx, earlier)) paidReported = true;
+    }
     const { change, failure } = withdrawUnsentRefund(payment, {
       actor: personOf(actor),
-      refunds: await runtime.payments.listRefunds(tx, paymentId),
+      refunds,
       refundId,
       standing: {
         requestOpen: intent.resolution === null,
         sent: (await readPaymentCallStanding(tx, operationId)) !== undefined,
-        paidReported: await runtime.providerEvents.hasReportedRefund(tx, operationId),
+        paidReported,
       },
       withdrawnAt: runtime.clock(),
     });

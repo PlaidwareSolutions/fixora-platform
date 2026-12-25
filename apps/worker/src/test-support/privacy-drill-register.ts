@@ -141,6 +141,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.payout_adjustments': linked(PAYMENT, COMMERCE),
   'commerce.payout_claim_holds': linked(PAYMENT, COMMERCE),
   'commerce.payout_release_intents': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
+  'commerce.payout_release_repeats': linked(PAYMENT, COMMERCE, {
+    released_by_user_id: STAFF,
+    asked_by_user_id: STAFF,
+  }),
   'commerce.payouts': linked(PAYMENT, COMMERCE),
   'commerce.platform_fees': linked(PAYMENT, COMMERCE),
   'commerce.processing_fees': linked(PAYMENT, COMMERCE),
@@ -434,6 +438,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     },
   }),
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
+  'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_calls': linked(PAYMENT, COMMERCE),

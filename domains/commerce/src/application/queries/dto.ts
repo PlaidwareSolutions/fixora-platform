@@ -89,6 +89,8 @@ export interface IntentDto {
   readonly resolution: string | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  /** The refund this request is for; `null` for every other request. */
+  readonly refund_id: string | null;
   readonly provider_answer: ProviderAnswerDto;
 }
 
@@ -266,6 +268,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           resolution: i.resolution,
           resolved_at: isoOrNull(i.resolvedAt),
           reconciliation_item_id: i.reconciliationItemId,
+          refund_id: i.refundId,
           provider_answer: answerTo(facts, i.operationId),
         }),
       ),

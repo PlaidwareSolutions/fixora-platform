@@ -25,6 +25,7 @@ import {
   readPayeeOnboardingAnswer,
   readPaymentEntry,
 } from './answers.js';
+import { keepOwnAnswer, readUncomparedAnswer } from './call-answers.js';
 import {
   MONEY_OPERATION_SUBJECT,
   type MoneyCallAnswer,
@@ -54,6 +55,7 @@ import {
   INSERT_CLAIM_SQL,
   LOCK_CALL_SQL,
   READ_CALL_SQL,
+  IN_REPEAT_WINDOW_SQL,
   READ_CALL_STANDING_SQL,
   RECLAIM_SQL,
   SETTLE_OPEN_CALL_SQL,
@@ -575,6 +577,8 @@ export async function completeWithConflict(
   const conflict =
     updated.rowCount !== 1 &&
     answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
+  // G-COM-002-13: kept with the completion, so nothing that fails after it can lose the answer
+  await keepOwnAnswer(tx, claim, settled, conflict);
   if (updated.rowCount !== 1 && !conflict) {
     // G-COM-002-14: the answer says what the early webhook said, so the call has answered for itself.
     // The statement compares the state: an unknown or a pending answer says no such thing
@@ -651,14 +655,17 @@ export async function callPaymentProvider(
         narrowed.seal();
       }
     }
-    return outcome;
+    if (outcome.kind !== 'RECORDED') return outcome;
+    // G-COM-002-13: a contradiction saved by an advance that stopped before anyone compared it
+    const saved = await readUncomparedAnswer(tx, outcome.result.operationId);
+    return Object.freeze({ ...outcome, conflict: saved?.conflict === true });
   });
   if (claimed.kind === 'RECORDED') {
     return Object.freeze({
       kind: 'RESULT',
       result: claimed.result,
       replayed: true,
-      conflict: false,
+      conflict: claimed.conflict,
     });
   }
   if (claimed.kind !== 'DISPATCH') return claimed;
@@ -811,7 +818,8 @@ export interface PaymentCallStanding {
   /**
    * The call may still answer: it is in flight, or only an early webhook settled it, and its caller is
    * within the lease. `false` once the caller answered or recorded an unknown outcome, also when a
-   * later webhook or a read then settled the call. One case errs on the side of waiting, to the end of
+   * later webhook or a read then settled the call, and once an answer that says something else than
+   * the early webhook is kept (G-COM-002-13). One case errs on the side of waiting, to the end of
    * the lease: a webhook recorded while the call ran, which settled it only after the caller gave up.
    */
   readonly answerExpected: boolean;
@@ -876,4 +884,30 @@ export async function isPaymentCallInLease(tx: Transaction, operationId: string)
   }
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   return row?.state === 'IN_FLIGHT' && !row.lease_lapsed;
+}
+
+/**
+ * G-COM-005-9 (ADR-0019, amendment 2026-12-24, part A): how long after the FIRST claim of an operation
+ * id the same request may be sent again when nobody knows more than that the provider did not take it.
+ * The provider remembers the id for at least 24 hours; ending one hour earlier is engineering's choice.
+ */
+export const PAYMENT_CALL_REPEAT_WINDOW_SECONDS = 23 * 60 * 60;
+
+/**
+ * True while a recorded call is inside that window, on the database clock. A repeat does not restart it.
+ * A read (it may run in `beforeSend`, the last moment before the send); it changes nothing.
+ */
+export async function isPaymentCallInRepeatWindow(
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  assertTransaction(tx, 'isPaymentCallInRepeatWindow');
+  if (typeof operationId !== 'string' || !UUID.test(operationId)) {
+    throw new TypeError('isPaymentCallInRepeatWindow: operationId must be a lower-case uuid');
+  }
+  const { rows } = await tx.query<{ in_window: boolean } & QueryRow>(IN_REPEAT_WINDOW_SQL, [
+    operationId,
+    PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
+  ]);
+  return rows[0]?.in_window === true;
 }

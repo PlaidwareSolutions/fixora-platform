@@ -3208,6 +3208,7 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly refund_id: string | null;
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
@@ -5930,6 +5931,12 @@ export interface OperationTypes {
     readonly data: PayoutCommandResponse;
   };
   readonly releasePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly repeatPayoutRelease: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: ReleasePayoutRequest;
