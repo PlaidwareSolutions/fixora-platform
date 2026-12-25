@@ -95,6 +95,12 @@ describe('payment refusals (D-8)', () => {
       ),
     ),
   ];
+  const unmatched = [
+    ...source('application/commands/unmatched-items.ts').matchAll(/refused\('([A-Z_]+)'\)/g),
+  ].map((m) => m[1] ?? '');
+  it('the refusals of closing an unmatched report are read from the command', () => {
+    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED']);
+  });
   it.each([
     ...listOf(COMMON, 'PRECONDITIONS').map(
       (v) => ['COMMERCE_PRECONDITION_NOT_MET', 'precondition', v] as const,
@@ -102,7 +108,9 @@ describe('payment refusals (D-8)', () => {
     ...listOf(COMMON, 'AMOUNT_RULES').map(
       (v) => ['COMMERCE_AMOUNT_NOT_ALLOWED', 'rule', v] as const,
     ),
-    ...applicable.map((v) => ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', v] as const),
+    ...[...new Set([...applicable, ...unmatched])].map(
+      (v) => ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', v] as const,
+    ),
     ...[
       'WORK_ORDER_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
@@ -110,6 +118,8 @@ describe('payment refusals (D-8)', () => {
       'CHANGE_PENDING',
       'CURRENCY_MISMATCH',
     ].map((v) => ['COMMERCE_APPROVED_PRICE_UNAVAILABLE', 'reason', v] as const),
+    // `CheckCaptureAgain` names its one reason itself (G-COM-005-9)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
@@ -120,7 +130,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(12);
+    expect(applicable).toHaveLength(13);
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {

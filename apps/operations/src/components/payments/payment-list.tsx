@@ -6,23 +6,34 @@ import { useEffect, useState } from 'react';
 
 import { OPS_QUEUE_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
-import { itemKind } from '../../lib/payments/labels';
+import { UNMATCHED_DISPUTE_CLOSE_EFFECT, beforeClosing, itemKind } from '../../lib/payments/labels';
 import { amountText, isNoAmount } from '../../lib/payments/money';
-import { isUuid } from '../../lib/payments/payment-api';
-import { useOpenItems, usePaymentCases } from '../../lib/payments/use-payment-data';
+import { ACTION_KEY, isUnmatched } from '../../lib/payments/offer';
+import { closeUnmatchedItem, isUuid, unmatchedScope } from '../../lib/payments/payment-api';
+import { useOpenItems, usePaymentCases, usePaymentDeps } from '../../lib/payments/use-payment-data';
 import { caseStateLabel } from '../../lib/queues/filters';
-import { useShell } from '../../lib/shell-context';
+import { ShellContext, useShell } from '../../lib/shell-context';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { QueueNotice } from '../queues/queue-notice';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
-import { SecondFactorNeeded } from './payment-frame';
+import {
+  MOVES_NO_MONEY,
+  NEEDS_SIGN_IN,
+  PaymentCommand,
+  type PaymentContext,
+  ReasonField,
+  useExceptionReport,
+  useReason,
+} from './payment-forms';
+import { SecondFactorNeeded, useAnswers } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
 
 /**
  * The payment exceptions (FIX-OPSW-008 D-1): the open items Commerce holds for a person, the cases of
  * the payments queue, and a payment or payout by its identifier. It lists what the server lists, oldest
- * first; no priority or age is worked out.
+ * first; no priority or age is worked out. The one command here closes a report that matches no payment
+ * (G-COM-004-9): there is no payment page it could be closed on.
  */
 
 const paymentHref = (id: string): string => `/ops/payments/${encodeURIComponent(id)}`;
@@ -30,7 +41,24 @@ const payoutHref = (id: string): string => `/ops/payments/payouts/${encodeURICom
 
 type OpenItem = ReconciliationItemListResponse['items'][number];
 
-export function ItemTable({ data }: { readonly data: ReconciliationItemListResponse }) {
+const NO_PAYMENT = 'Tied to no payment.';
+
+/** What to do with an item that names neither a payment nor a payout. */
+function withoutPayment(item: OpenItem, mayClose: boolean): string {
+  if (!isUnmatched(item))
+    return `${NO_PAYMENT} It cannot be handled here yet: tell the commerce lead.`;
+  return mayClose
+    ? `${NO_PAYMENT} Close it below, under “Reports that match no payment”.`
+    : `${NO_PAYMENT} Your account can see it, but not close it.`;
+}
+
+export function ItemTable({
+  data,
+  mayClose = false,
+}: {
+  readonly data: ReconciliationItemListResponse;
+  readonly mayClose?: boolean;
+}) {
   if (data.items.length === 0) return <p data-testid="open-items-empty">No item is open.</p>;
   return (
     <>
@@ -62,7 +90,7 @@ export function ItemTable({ data }: { readonly data: ReconciliationItemListRespo
                   </Link>
                 )}
                 {item.payment_id === null && item.payout_id === null
-                  ? 'Tied to no payment. It cannot be handled here yet: tell the commerce lead.'
+                  ? withoutPayment(item, mayClose)
                   : null}
               </td>
             </tr>
@@ -75,6 +103,63 @@ export function ItemTable({ data }: { readonly data: ReconciliationItemListRespo
         </p>
       ) : null}
     </>
+  );
+}
+
+export function CloseUnmatchedForm({
+  context,
+  item,
+}: {
+  readonly context: PaymentContext;
+  readonly item: OpenItem;
+}) {
+  const id = `close-${item.id}`;
+  const reason = useReason(unmatchedScope(item.id));
+  const settled = useExceptionReport();
+  const text = itemKind(item.kind);
+  const before = beforeClosing(item);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="close_item"
+      title={`Close the item: ${text.label}, opened ${when(item.detected_at)}`}
+      statement={`${before} ${text.dispute ? `${UNMATCHED_DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes no payment, no payout and nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() => closeUnmatchedItem(context.deps, item.id, item.version, reason.toSend)}
+      onOk={() => {
+        reason.set('');
+        settled();
+        return 'The item is closed.';
+      }}
+    >
+      <p>
+        {before} Write in the reason what you looked at and what you found.
+        {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
+      </p>
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+/** One item, folded away unless it was the only one when it came: a later item never folds it. */
+function UnmatchedItem({
+  item,
+  only,
+  context,
+}: {
+  readonly item: OpenItem;
+  readonly only: boolean;
+  readonly context: PaymentContext;
+}) {
+  const [open] = useState(only);
+  return (
+    <details open={open} data-unmatched={item.id}>
+      <summary>
+        {itemKind(item.kind).label}, opened {when(item.detected_at)}
+      </summary>
+      <CloseUnmatchedForm context={context} item={item} />
+    </details>
   );
 }
 
@@ -149,10 +234,13 @@ function Cases({ cases }: { readonly cases: ReturnType<typeof usePaymentCases> }
 }
 
 export function PaymentList() {
-  const { permissions = [] } = useShell();
+  const shell = useShell();
+  const { permissions = [] } = shell;
   const queues = holdsAny(permissions, OPS_QUEUE_PERMISSION);
   const items = useOpenItems();
   const cases = usePaymentCases(queues);
+  const deps = usePaymentDeps();
+  const { blocked, done, notice, handlers } = useAnswers(items.refresh);
   const { reporter } = useServices();
 
   useEffect(() => {
@@ -162,10 +250,13 @@ export function PaymentList() {
   const refusals = [items.state, cases.state].map((state) =>
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined,
   );
-  const secondFactor = refusals.find((refusal) => refusal?.effect === 'second_factor');
+  const secondFactor = blocked ?? refusals.find((refusal) => refusal?.effect === 'second_factor');
   if (secondFactor !== undefined) return <SecondFactorNeeded reference={secondFactor.reference} />;
 
   const { state } = items;
+  const mayClose = permissions.includes(ACTION_KEY.close);
+  const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
+  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
   return (
     <>
       <h1>Payments</h1>
@@ -198,10 +289,37 @@ export function PaymentList() {
         {state.phase === 'ready' ? (
           <>
             {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
-            <ItemTable data={state.data} />
+            <ItemTable data={state.data} mayClose={mayClose} />
           </>
         ) : null}
       </section>
+      {unmatched.length === 0 && done === null && notice === null ? null : (
+        <section aria-labelledby="unmatched-title" data-section="actions">
+          <h2 id="unmatched-title">Reports that match no payment</h2>
+          {done}
+          {notice}
+          {unmatched.length > 0 ? (
+            <p>
+              The provider reported money that Fixora cannot tie to a payment. Look it up at the
+              provider first.
+            </p>
+          ) : null}
+          {deps === undefined ? null : (
+            <ShellContext.Provider
+              value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
+            >
+              {unmatched.map((item) => (
+                <UnmatchedItem
+                  key={item.id}
+                  item={item}
+                  only={unmatched.length === 1}
+                  context={{ ...handlers, deps }}
+                />
+              ))}
+            </ShellContext.Provider>
+          )}
+        </section>
+      )}
       <section aria-labelledby="payment-cases-title" data-section="payment-cases">
         <h2 id="payment-cases-title">Cases about failed charges and payouts</h2>
         {queues ? (

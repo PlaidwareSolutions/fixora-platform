@@ -124,6 +124,7 @@ export type {
 export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
 export type { ClosedCallFinding, ClosedCallRead, ClosedCallReadOutcome } from './closed-calls.js';
 export {
+  findCallOfAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,

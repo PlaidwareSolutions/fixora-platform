@@ -3,12 +3,19 @@ import { AppError } from '@fixora/platform-errors';
 import type { ObjectStore } from '@fixora/platform-storage';
 
 import { toCredentialDto } from '../../domain/aggregates/dto.js';
-import type { CredentialAggregate, EvidenceObject } from '../../domain/aggregates/model.js';
+import type {
+  Credential,
+  CredentialAggregate,
+  EvidenceObject,
+} from '../../domain/aggregates/model.js';
 import {
   SUPPLY_CREDENTIAL_NOT_FOUND,
   SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW,
+  SUPPLY_SELF_APPROVAL_REFUSED,
   SUPPLY_STORAGE_UNAVAILABLE,
+  SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
+import { requireIndependentDecider } from '../../domain/state-machines/guards.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { CredentialStatus, TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
 import { reviewRepository } from '../../infrastructure/repositories/review-repository.js';
@@ -17,6 +24,7 @@ import {
   type UserActor,
   assertUserActor,
   auditActor,
+  deciderFor,
 } from '../commands/runtime.js';
 import type {
   CredentialEvidenceItem,
@@ -114,6 +122,37 @@ function shownFieldNames(detail: CredentialTypedDetail): string[] {
     .sort();
 }
 
+/**
+ * Invariant 4 for the reader of the evidence, as for the person who decides on it: no member of the
+ * company, not the technician the credential is about, no technician of the company; an unknown scope
+ * is refused.
+ */
+async function requireIndependentReader(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  credential: Credential,
+): Promise<void> {
+  const holder =
+    credential.technicianId === null
+      ? undefined
+      : await runtime.technicians.loadTechnician(tx, credential.technicianId);
+  if (credential.technicianId !== null && holder === undefined) {
+    throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+  }
+  requireIndependentDecider(
+    await deciderFor(runtime, actor),
+    {
+      contractorId: credential.contractorId,
+      technicianUserId: holder?.technician.userId ?? null,
+    },
+    'getCredentialEvidence',
+  );
+  if (await runtime.technicians.isTechnicianOf(tx, credential.contractorId, actor.userId)) {
+    throw new AppError(SUPPLY_SELF_APPROVAL_REFUSED);
+  }
+}
+
 export interface ReviewerReads {
   getCredentialEvidence(input: {
     readonly credentialId: string;
@@ -148,6 +187,9 @@ export function createReviewerReads(
           ? await runtime.credentials.loadCredential(tx, input.credentialId)
           : undefined;
         if (found === undefined) throw new AppError(SUPPLY_CREDENTIAL_NOT_FOUND);
+        // G-OPSW-007-5: a person of the company does not read its papers as the reviewer; before the
+        // audit row and before any link
+        await requireIndependentReader(runtime, tx, actor, found.credential);
         const store = runtime.store;
         if (store === undefined) throw new AppError(SUPPLY_STORAGE_UNAVAILABLE);
         if (!CREDENTIAL_REVIEW_STATUSES.includes(found.credential.status)) {

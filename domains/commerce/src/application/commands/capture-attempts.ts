@@ -1,5 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
+import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type {
   Payment,
@@ -22,25 +22,33 @@ export const isCaptureAttempt = (intent: ProviderCallIntent): boolean =>
   intent.providerOperation === 'capture';
 
 /**
- * True only for the call's own answer that this capture took no money (`ownAnswer`). By who settled
- * the call's record:
+ * What the call's own answer proves about the money: `DECLINED` or `REJECTED` when this capture took
+ * none, `null` when that is not proven (`ownAnswer`). By who settled the call's record:
  * - its own answer, also one that agrees with an earlier report: proof. The provider spoke about this
- *   very request, and the call is over;
+ *   very request, and the call is over. It declined the card, or it rejected the request for another
+ *   reason (G-COM-005-12 c). "Unavailable" is neither: that request may be sent again as it is;
  * - a report ahead of the answer: no. The call is still out and may yet answer that it charged;
  * - a report or a status read after the answer was lost: no. What the request did is still unknown,
  *   and at the chosen provider a declined read means that the hold was cancelled;
  * - its own answer to a request that was sent more than once: no. An earlier send failed as
  *   unavailable and may have reached the provider, and the last answer says nothing about it.
  */
-const isProvenDecline = (
+export async function tookNothing(
+  tx: Transaction,
   intent: ProviderCallIntent,
-  call: PaymentCallStanding | undefined,
-): boolean =>
-  intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1;
+): Promise<'DECLINED' | 'REJECTED' | null> {
+  if (intent.resolution !== 'RECONCILIATION') return null;
+  const standing = await readPaymentCallStanding(tx, intent.operationId);
+  if (standing?.attempts !== 1) return null;
+  if (standing.ownAnswer === 'DECLINED') return 'DECLINED';
+  if (standing.ownAnswer !== 'NOT_APPLIED') return null;
+  const call = await readPaymentCall(tx, intent.operationId);
+  return call?.status === 'NOT_APPLIED' && call.code === 'PROVIDER_REJECTED' ? 'REJECTED' : null;
+}
 
 /** The items about one of these attempts: the one it names, and those recorded for it later. */
 export async function itemsAbout(
-  runtime: CommerceRuntime,
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
   tx: Transaction,
   attempts: readonly ProviderCallIntent[],
   items: readonly ReconciliationItem[],
@@ -55,6 +63,29 @@ export async function itemsAbout(
   return about;
 }
 
+/** Whether anything ever said that one of `attempts` charged the card. `about`: every item about them. */
+export async function isChargeReported(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  authorizations: readonly PaymentAuthorization[],
+  attempts: readonly ProviderCallIntent[],
+  about: readonly ReconciliationItem[],
+): Promise<boolean> {
+  return (
+    (await runtime.providerEvents.hasReportedCharge(tx, {
+      paymentId: payment.id,
+      provider: payment.provider,
+      operationIds: attempts.map((a) => a.operationId),
+      holdReferences: authorizations.flatMap((a) =>
+        a.providerReference === null ? [] : [a.providerReference],
+      ),
+    })) ||
+    // an answer of an attempt disagreed with its record, now or before (PC-9)
+    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT')
+  );
+}
+
 /** The standing of `attempts`, the payment's capture asks without the one being sent. */
 export async function readCaptureStanding(
   runtime: CommerceRuntime,
@@ -66,31 +97,34 @@ export async function readCaptureStanding(
   userId?: string,
 ): Promise<CaptureStanding> {
   let everyDeclineProven = attempts.length > 0;
+  /** The items that only say what is proven: the charge took nothing. */
+  const settled = new Set<string>();
   for (const attempt of attempts) {
-    const call = await readPaymentCallStanding(tx, attempt.operationId);
-    if (!isProvenDecline(attempt, call)) everyDeclineProven = false;
+    const proven = await tookNothing(tx, attempt);
+    if (proven === null) everyDeclineProven = false;
+    if (proven === 'REJECTED' && attempt.reconciliationItemId !== null) {
+      settled.add(attempt.reconciliationItemId);
+    }
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  const chargeReported =
-    (await runtime.providerEvents.hasReportedCharge(tx, {
-      paymentId: payment.id,
-      provider: payment.provider,
-      operationIds: attempts.map((a) => a.operationId),
-      holdReferences: authorizations.flatMap((a) =>
-        a.providerReference === null ? [] : [a.providerReference],
-      ),
-    })) ||
-    // an answer of an attempt disagreed with its record, now or before (PC-9)
-    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT');
+  const raisesNoDoubt = (i: ReconciliationItem): boolean =>
+    i.kind === 'PROVIDER_DECLINED' || (i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id));
+  const chargeReported = await isChargeReported(
+    runtime,
+    tx,
+    payment,
+    authorizations,
+    attempts,
+    about,
+  );
   return Object.freeze({
     everyDeclineProven,
     chargeReported,
-    otherItemOpen: items.some((i) => i.status === 'OPEN' && i.kind !== 'PROVIDER_DECLINED'),
-    // OD-COM-002-05: whoever judged a doubt about a charge does not also charge again. The declined
-    // item itself raises none: its answer is proven, and the retry closes it
+    otherItemOpen: items.some((i) => i.status === 'OPEN' && !raisesNoDoubt(i)),
+    // OD-COM-002-05: whoever judged a doubt about a charge does not also charge again. The declined or
+    // rejected item itself raises none: its answer is proven, and the retry closes it
     doubtClosedByActor:
-      userId !== undefined &&
-      about.some((i) => i.kind !== 'PROVIDER_DECLINED' && i.resolvedByUserId === userId),
+      userId !== undefined && about.some((i) => !raisesNoDoubt(i) && i.resolvedByUserId === userId),
   });
 }
