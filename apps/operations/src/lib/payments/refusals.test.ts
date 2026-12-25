@@ -184,6 +184,16 @@ describe('payment refusals (D-8)', () => {
   });
 });
 
+it('an earlier request that may never be answered: staff are not told to wait or to try again (G-COM-005-26)', () => {
+  const refusal = paymentRefusalOf(
+    api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'EARLIER_REQUEST_UNDECIDED' }),
+  );
+  const { body } = paymentCopy(refusal.id);
+  expect(body).toContain('may never answer it; pressing again does not change that');
+  expect(body).toContain('tell the commerce lead');
+  expect(body).not.toMatch(/wait for|try again/i);
+});
+
 describe('a refusal about a lost record (section 4c)', () => {
   const SUBJECTS = ['customer', 'company'] as const;
   const bodyOf = (refusal: PaymentRefusal): string => paymentCopy(refusal.id).body;

@@ -52,7 +52,8 @@ function everyPayoutFailed(reports: readonly PayoutRequestReport[]): boolean {
  * - one its own call declined, or did not take at the last of several attempts: every payout that a
  *   report names must have failed, by the last report about that payout, and none may ever have been
  *   reported paid (G-COM-005-19). A report that names no payout speaks against that, and so does an
- *   own answer to any attempt that a payout was made;
+ *   own answer to any attempt that a payout was made. After several attempts such a failure must have
+ *   been reported; one that was declined at its only attempt needs none;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -72,7 +73,9 @@ async function statementsAllow(
     if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);
   }
   if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED') {
-    return made.size === 0 && everyPayoutFailed(reports);
+    if (made.size > 0) return false;
+    if (call.attempts === 1 && reports.every(({ outcome }) => outcome === 'DECLINED')) return true;
+    return reports.length > 0 && everyPayoutFailed(reports);
   }
   const failed = new Set<string>();
   // read at the provider and confirmed by a person, or reported: the record names what failed

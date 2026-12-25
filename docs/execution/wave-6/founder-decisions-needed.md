@@ -1124,9 +1124,9 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 - Stripe clearly refused the payout's last request, **and that request had exactly one attempt**. Example of why: a $400 release is recorded as "could not be reached", although Stripe received it. A second person repeats it, and Stripe refuses the repeat with `401`. The last result now reads "refused", but the first attempt may still pay. A new payout has a new id, so Stripe would pay twice.
 - Every earlier request of the payout is settled too: refused or declined at its only attempt, or a payout that Stripe made and then reported as failed. A repeat that was declined does not count: it says nothing about the first attempt.
-  - **Added 2026-12-25 (G-COM-005-19).** Two more kinds of earlier request count as settled. The last request still needs exactly one attempt.
-    - Sent more than once: Stripe answered every attempt, and the payout then ended as failed. Decided by a part-owner on 2026-12-25 (option A), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`.
-    - Sent once and never answered: no answer can come any more, and Stripe reported the payout as failed. The ordinary retry already accepts this one (G-COM-002-19). **Not part of that answer:** proposed by the lead, and it waits for the owner's decision.
+  - **Added 2026-12-25 (G-COM-005-19).** One more kind of earlier request counts as settled. The last request still needs exactly one attempt.
+    - Sent more than once: Stripe answered every attempt, and reported the payout as failed. Decided by a part-owner on 2026-12-25 (option A), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`.
+    - A request that Stripe never answered does **not** count, also when Stripe reported its payout as failed. That answer does not cover it. It is an open gap (G-COM-005-26).
 - No provider report about the payout is recorded. **The one exception** is the reports of an earlier payout that Stripe made and that ended as failed.
 - No `PROVIDER_ANSWER_CONFLICT` item is open, and the person is not the one who closed such an item about this payout (OD-COM-002-04).
 - Every check runs again.
@@ -1217,12 +1217,11 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 - **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (added after the review of pull request #869).
 - **No report ever said that one of them was paid**, also not one that later failed. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
 - **Every report names its payout.**
-
-**One more case is allowed with it:** Stripe was too busy, and declined the repeat with an answer that names a payout. The payout is then `FAILED` from that answer, without a report. The same request number gives the same payout, so nothing else can have been made.
+- **Stripe reported at least one of them as failed.** An answer to the repeat that says "declined" and names a payout is not that report: the payout is then `FAILED`, and retry refuses until the report comes.
 
 **A request sent once and refused is judged as before:** any report about it refuses a new one, also one that says "failed", because the two statements contradict each other.
 
-**When the allowed retry is refused or withheld too**, staff may start the payout again (`StartPayoutAgain`). For the requests whose payout failed it now asks the same rule as the retry, not a stricter copy. That includes a request sent once and never answered, once no answer can come and Stripe reported its payout as failed (not part of the part-owner's answer: proposed by the lead, and it waits for the owner's decision). It allows no new way to pay twice: the retry before it went out under the same rule, and the rule is asked again.
+**When the allowed retry is refused or withheld too**, staff may start the payout again (`StartPayoutAgain`). It accepts a request that was sent more than once under the same conditions as the retry. It stays stricter in one point: a request that Stripe never answered refuses, also when its payout was reported failed (G-COM-005-26).
 
 **Payouts that still get stuck, and what frees them:**
 
@@ -1234,6 +1233,8 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 | The payout was reported paid, then failed | Nothing | No command exists |
 | "Made" is dated after "failed", or at the same moment and received after it | Nothing | A later "failed" report about that payout |
 | An attempt without its own kept answer; an own answer that says a payout was made; a report that names no payout | Nothing | No command exists |
+| Stripe declined the repeat with an answer that names a payout, and no report says that it failed | Nothing. Retry refuses (`EARLIER_REQUEST_UNDECIDED`) | Stripe's "failed" report about that payout |
+| Stripe never answered a request, its payout was reported failed, and the retry was then refused, withheld or too busy | Nothing | No command exists: G-COM-005-26 |
 
 **Remedy (owed before live keys):** one command for these payouts, that reads every payout named for the request at Stripe and lets a person confirm it, also when the payout is `FAILED` or `RELEASED`; and one for a retry that was too busy after a reported failure. **Owner:** the lead.
 
@@ -1241,6 +1242,18 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 - Stripe answered wrongly "refused" to the repeat, made a second payout, and never reported it, **or reported it with nothing Fixora can recognise**: no request key, none of our numbers in the payout's own data (or an edited one), and a payout Fixora does not know. Such a "paid" report is only kept, and the retry goes out (G-COM-002-20, part 3, not built). One that names our request in the payout's own data now stops it (part 2). The same request number is the guard against the second payout: Stripe answers a repeated number with the first result (its documentation, not our proof).
 - A "paid" report that is still being saved while the retry is claimed now makes that send wait, and stops it (G-COM-002-20). Two cases stay: a report Fixora cannot recognise, also the second of two such reports saved at the same moment; and one that Stripe delivers after the send was claimed.
+
+### G-COM-005-26 A payout with a request that Stripe never answered cannot be started again (lead item; raised by the review of #869, 2026-12-25). **Blocks live keys.**
+
+Ana releases $400 and no answer ever comes back. Stripe then reports that payout as failed. Ben retries, which is allowed, and Stripe refuses the retry because something in the setup is wrong. The setup is fixed. **Nobody can pay the $400:** "start again", retry and "send again" all refuse.
+
+**Why it refuses.** Without an answer Fixora cannot know that the reported payout is the only one that request made. A part-owner decided on 2026-12-25 (option A) that staff may pay again once Stripe has answered every attempt **and** reported the payout as failed. A request without an answer is not covered, so Fixora fails closed. No money moves twice; the contractor waits.
+
+**What staff see.** The payout's page offers no button and says to tell the commerce lead. If the refusal shows (`EARLIER_REQUEST_UNDECIDED`), it says that Stripe may never answer the earlier request and that pressing again does not help.
+
+**What is not stricter.** The ordinary retry, while every request of the payout moved it: it accepts a request sent once, once no answer can come any more and Stripe reported the failure (G-COM-002-19, P18-D2). That was so before and is unchanged. Once a request of the payout was refused or withheld, the retry asks the stricter rule too.
+
+**Remedy (owed before live keys):** the command named under G-COM-005-19, which reads every payout named for the request at Stripe and lets a second person confirm it. It must also settle a request that a later one replaced: the read of today works only on the last one. **Owner:** the lead. Not a question to the owner.
 
 ### G-COM-002-30 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 
