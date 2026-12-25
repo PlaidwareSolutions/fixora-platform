@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
+import { RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
 /**
  * FIX-COM-004 plan D-2, D-5: Commerce's actor constants are entries of the system-actor registry
@@ -40,6 +41,14 @@ describe('FIX-COM-004 D-5: the Commerce system actors', () => {
         owner: owners[key] ?? 'FIX-COM-004',
       });
     }
+  });
+
+  test('FIX-COM-004 Part 4: the one actor the key expiry accepts is the registry entry retention-expiry', () => {
+    expect(registry.entries.find((e) => e.key === 'retention-expiry')).toMatchObject({
+      actor_id: RETENTION_EXPIRY_ACTOR_ID,
+      kind: 'job',
+      owner: 'FIX-DATA-007',
+    });
   });
 
   test('no other registry entry names a commerce key', () => {

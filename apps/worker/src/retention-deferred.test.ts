@@ -40,9 +40,10 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
     const { assertWorkerRetention } = await import('./retention.js');
     const { DEFAULT_WORKER_RETENTION } = await import('./bootstrap.js');
     expect(() => {
-      assertWorkerRetention(DEFAULT_WORKER_RETENTION, 10);
+      assertWorkerRetention(DEFAULT_WORKER_RETENTION, 11);
     }).not.toThrow();
     expect(Object.keys(DEFAULT_WORKER_RETENTION.bindings).sort()).toEqual([
+      'commerce-aggregate-operation', // FIX-COM-004 Part 4
       'consumer-dedupe-marker',
       'delivered-outbox-event',
       'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
