@@ -322,8 +322,14 @@ export interface OnboardPayeeInput {
 export interface PayeeOnboardingAnswer {
   readonly payeeReference: ProviderReference;
   /** The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. */
-  readonly onboarding: { readonly url: string; readonly expiresAt: Date } | null;
+  readonly onboarding: OnboardingAddress | null;
   readonly occurredAt: Date;
+}
+
+/** Where a person goes on with the provider's hosted onboarding; short-lived and CONFIDENTIAL. */
+export interface OnboardingAddress {
+  readonly url: string;
+  readonly expiresAt: Date;
 }
 
 export const PAYEE_STATUSES = Object.freeze(['PENDING', 'ACTIVE', 'RESTRICTED'] as const);
@@ -347,6 +353,15 @@ export interface MarketplacePayoutProvider {
     input: OnboardPayeeInput,
     context: ProviderCallContext,
   ): Promise<PayeeOnboardingAnswer>;
+  /**
+   * G-COM-002-11 (a): another hosted onboarding address for an account that exists. It creates
+   * nothing that lasts and moves no money, so it carries no operation id and is not a recorded call
+   * (ADR-0019 PC-1, note of 2026-12-25): each request answers a new address.
+   */
+  createOnboardingAddress(
+    input: { readonly payeeReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<OnboardingAddress>;
   getPayeeStatus(
     input: { readonly payeeReference: ProviderReference },
     context: ProviderCallContext,
@@ -379,6 +394,7 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([
   'onboardPayee',
+  'createOnboardingAddress',
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
@@ -389,7 +405,8 @@ export type PayoutProviderMethod = (typeof PAYOUT_PROVIDER_METHODS)[number];
 
 /**
  * The methods that may change state at the provider: each carries an `operationId` and runs through
- * the provider-call record (ADR-0019 PC-1 to PC-4). Reads do not.
+ * the provider-call record (ADR-0019 PC-1 to PC-4). Reads do not, nor does
+ * `createOnboardingAddress`, which leaves nothing behind.
  */
 export const MUTATING_OPERATIONS = Object.freeze([
   'createCustomerReference',

@@ -1201,6 +1201,50 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     });
   });
 
+  test('another onboarding link for an account that exists: one request, no Fixora key, no new account', async () => {
+    const p = ports([ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
+    expect(await p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)).toEqual({
+      url: 'https://connect.stripe.com/setup/e/acct_Fx0000000001/Fx0000000001',
+      expiresAt: new Date(1764583500 * 1000),
+    });
+    expect(only(p.sent)).toMatchObject({
+      method: 'POST',
+      path: '/v1/account_links',
+      account: null,
+      form: {
+        account: ACCOUNT,
+        type: 'account_onboarding',
+        refresh_url: ONBOARDING.refreshUrl,
+        return_url: ONBOARDING.returnUrl,
+      },
+    });
+    expect(p.sent[0]?.idempotencyKey ?? '').not.toContain('fixora');
+  });
+
+  test('another onboarding link is refused before any send while onboarding is withheld, or for no account', async () => {
+    const withheld = ports([ok(object('account_link'))]);
+    const decided = ports([ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
+    for (const [p, payeeReference] of [
+      [withheld, ACCOUNT],
+      [decided, 'cus_Fx0000000001'],
+      [decided, `${ACCOUNT}/cus_Fx0000000001`],
+    ] as const) {
+      expect(
+        await failureCode(p.payouts.createOnboardingAddress({ payeeReference }, CONTEXT)),
+      ).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
+  });
+
+  test('a link without an address or a time is no answer', async () => {
+    for (const changes of [{ url: 7 }, { expires_at: null }, { expires_at: 1.5 }]) {
+      const p = ports([ok(object('account_link', changes))], { payeeOnboarding: ONBOARDING });
+      expect(
+        await failureCode(p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+    }
+  });
+
   test('payee status: active, pending with requirements due, restricted when disabled', async () => {
     const cases: readonly [Record<string, unknown>, string][] = [
       [{}, 'ACTIVE'],
