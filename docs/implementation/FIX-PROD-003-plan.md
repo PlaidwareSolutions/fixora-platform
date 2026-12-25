@@ -14,7 +14,7 @@ thresholds, providers replaced by doubles) stand at the options the lead adopted
 | Part | What | State |
 | --- | --- | --- |
 | 1 | The journeys as load scenarios over provider doubles, run locally and in CI at a tiny volume | merged |
-| 1b | Payment, refund, payout and provider reports in the same run, and a check that no money rule was broken (D-7 to D-9) | this change |
+| 1b | Payment, refund, payout and provider reports in the same run, and a check that no money rule was broken (D-7 to D-9) | merged (#861) |
 | 2 | The baseline record per journey, measured on Staging | blocked (section 6) |
 | 3 | Findings: a bottleneck that would fail the stated volume, with an owner | blocked by Part 2 and OD-W11-10 |
 
@@ -156,6 +156,8 @@ the scenarios work and nothing else.
 | The provider's refund report never arrives | the run fails: "a provider report was not recorded exactly once" |
 | A payout sent to another company (found by the review of #861) | the run fails: "a payout went to another company" |
 | 4 jobs at once, twelve runs in a row | all passed, after the first card entries of two jobs were allowed to meet (see below) |
+| Again on `main` after the merge (`0903bd1d7`): 4 jobs, 2 at once | all passed: 18 reports, each delivered again, 18 recorded |
+| The provider's book made to charge and pay out twice, by hand | the run fails: "the provider did not charge the approved price once", "the provider paid out other amounts than Fixora recorded" |
 | Each rule of `moneyProblems`, and the provider's book | 27 cases and 1 test in `payments.test.ts` |
 
 - **Found by this run, a real fault: G-COM-004-11.** Trust & Risk refused the worker's payout
