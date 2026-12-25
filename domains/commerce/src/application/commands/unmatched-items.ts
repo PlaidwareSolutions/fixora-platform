@@ -2,17 +2,21 @@ import { money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { SweepFact } from '../../domain/aggregates/model.js';
+import type { PayeeOnboardingIntentRepository, SweepFact } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { ReconciliationKind } from './advance.js';
+import { mayEndUntaken } from './held-asks.js';
+import { auditOnboarding } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
   type CommerceRuntime,
   handOver,
+  notParticipant,
   observed,
+  organizationsOf,
   readId,
   requireExpectedVersion,
   userActor,
@@ -95,9 +99,14 @@ export interface ResolveUnmatchedItemData {
  * payment is known, so "not the payer" and "not of the company being paid" cannot be checked; the
  * audit row names the person. Closing says what a person found: it never settles the report, so a
  * dispute that a later capture joins still stops its payout (plan D-4).
+ *
+ * It also closes the item of a company's onboarding request that has ended, or that the provider never
+ * took, which then ends too (G-COM-002-11 (b)): that item
+ * names no payment either, and while it is open the company cannot be onboarded again. Here the company
+ * is known, so its own members are refused.
  */
 export async function resolveUnmatchedItemCommand(
-  runtime: CommerceRuntime,
+  runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
   tx: Transaction,
   input: ResolveUnmatchedItemInput,
 ): Promise<CommandResult<ResolveUnmatchedItemData>> {
@@ -110,11 +119,41 @@ export async function resolveUnmatchedItemCommand(
       new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason: why } });
     const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
     if (item === undefined) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
-    if (item.paymentId !== null || item.payoutId !== null || !UNMATCHED.has(item.kind)) {
-      throw refused('NOT_UNMATCHED');
+    const operationId = await runtime.reconciliation.operationOfItem(tx, item.id);
+    const onboarding =
+      operationId === undefined
+        ? undefined
+        : await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+    const unmatched = item.paymentId === null && item.payoutId === null && UNMATCHED.has(item.kind);
+    if (!unmatched && onboarding === undefined) throw refused('NOT_UNMATCHED');
+    if (
+      onboarding !== undefined &&
+      (await organizationsOf(runtime, actor.userId)).includes(onboarding.payeeOrganizationId)
+    ) {
+      throw notParticipant();
     }
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw refused('RESOLVED');
+    if (onboarding?.resolution === null) {
+      // the company would stay refused with nothing showing it
+      if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
+        throw refused('INTENT_OPEN');
+      }
+      // the provider never made the account: the request ends with its item
+      const resolution = 'NOT_APPLIED';
+      await runtime.onboardingIntents.resolveOnboardingIntent(
+        tx,
+        onboarding.operationId,
+        resolution,
+        runtime.clock(),
+      );
+      await auditOnboarding(runtime, tx, {
+        actor,
+        action: 'payee.onboarding.close',
+        intent: onboarding,
+        resolution,
+      });
+    }
     const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
       id: item.id,
       version: item.version,
@@ -132,6 +171,7 @@ export async function resolveUnmatchedItemCommand(
         version: resolved.version,
         reconciliation_kind: item.kind,
         provider_event_id: item.providerEventId,
+        ...(onboarding === undefined ? {} : { operation_id: onboarding.operationId }),
       },
     });
     return Object.freeze({

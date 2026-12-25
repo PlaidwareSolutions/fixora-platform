@@ -221,7 +221,7 @@ describe('source scans', () => {
     const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
       (operation) => `lib/incidents/incident-api.ts:${operation}`,
     );
-    // FIX-OPSW-008: three reads and twelve commands of Commerce, one literal call each (the retired
+    // FIX-OPSW-008: three reads and sixteen commands of Commerce, one literal call each (the retired
     // `capturePayment` is not among them)
     const payments = [
       'capturePaymentV2',
@@ -236,8 +236,11 @@ describe('source scans', () => {
       'refundPayment',
       'releasePayout',
       'repeatPayoutRelease',
+      'startPayoutAgain',
       'resolveReconciliationItem',
       'resolveUnmatchedReconciliationItem',
+      'recoverCustomerRecord',
+      'recoverPayeeAccount',
       'retryDeclinedCapture',
       'retryFailedPayout',
     ].map((operation) => `lib/payments/payment-api.ts:${operation}`);
@@ -317,6 +320,29 @@ describe('source scans', () => {
       expect(text, holder).not.toBe('');
       expect(
         /reporter|report\(|history\.|location\b|Storage|useDraft|drafts\b|<a |href/.test(text),
+        holder,
+      ).toBe(false);
+    }
+  });
+
+  it('keeps a company’s one-time setup address in the module that reads it and the panel that shows it (FIX-OPSW-008 L-6)', () => {
+    expect(hits(/onboarding\.url|valid_until: |\{ onboarding/)).toEqual([
+      'lib/payments/setup-address.ts',
+    ]);
+    expect(hits(/setupAddressOf/).sort()).toEqual([
+      'components/payments/setup-address.tsx',
+      'lib/payments/setup-address.ts',
+    ]);
+    for (const holder of [
+      'components/payments/setup-address.tsx',
+      'lib/payments/setup-address.ts',
+    ]) {
+      const text = SOURCES.find(({ path }) => path === holder)?.text ?? '';
+      expect(text, holder).not.toBe('');
+      expect(
+        /reporter|report\(|history\.|location\b|Storage|useDraft|drafts\b|<a |<Link|href/.test(
+          text,
+        ),
         holder,
       ).toBe(false);
     }

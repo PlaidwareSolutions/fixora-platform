@@ -1,12 +1,12 @@
 import type { Transaction } from '@fixora/platform-database';
 import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
 
-import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
 import { RECONCILIATION_KINDS } from './advance.js';
 import { earlierPayoutInTheWay } from './earlier-payouts.js';
-import type { PayoutRuntime } from './payout-commands.js';
-import { payoutFailureConfirmed } from './payout-stuck.js';
+import { type PayoutRuntime, earlierAnswerInConflict } from './payout-commands.js';
+import { isStuck, payoutFailureConfirmed } from './payout-stuck.js';
 
 /**
  * G-COM-005-9, rules C and D (test money only): when a payout that is still `RELEASE_PENDING` may be
@@ -42,7 +42,7 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
 /**
  * Why a new request of this payout may not be asked for or sent, or `undefined`. Asked at the press,
  * and again before the send and inside its claim, because news can arrive in between. `except` is the
- * request about to be sent; `userId` the person who asked for it.
+ * request about to be sent; `userId` the person who asked for it, or undefined when the staff view asks.
  *
  * `earlierPayoutInTheWay` has the rules of every new request: what was reported, the calls' own
  * answers, and who closed a conflict. It also lets a request pass that the provider was too busy to
@@ -55,7 +55,11 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
 export async function earlierRequestsRefuse(
   runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
-  input: { readonly payoutId: string; readonly userId: string; readonly except?: string },
+  input: {
+    readonly payoutId: string;
+    readonly userId: string | undefined;
+    readonly except?: string;
+  },
 ): Promise<Precondition | undefined> {
   const requests = (await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId)).filter(
     (request) => request.operationId !== input.except,
@@ -68,6 +72,45 @@ export async function earlierRequestsRefuse(
     }
   }
   return earlierPayoutInTheWay(runtime, tx, input);
+}
+
+/**
+ * Why no new request of this payout may be asked for, from Fixora's own records only, or `undefined`:
+ * the one rule of a release, a retry and a start again. `last` is the payout's last request, undefined
+ * for a first release; `userId` the person who presses, undefined when the staff view asks. The release
+ * conditions are not part of it.
+ */
+export async function newRequestRefusal(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  last: PayoutReleaseIntent | undefined,
+  userId: string | undefined,
+): Promise<Precondition | undefined> {
+  // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
+  if (
+    userId !== undefined &&
+    (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId))
+  ) {
+    return 'SECOND_PERSON_NEEDED';
+  }
+  // Part 14 (P14-D3): the provider may have made the payout it also reported failed
+  if (last !== undefined && (await earlierAnswerInConflict(runtime, tx, payout.id))) {
+    return 'EARLIER_ANSWER_IN_CONFLICT';
+  }
+  // G-COM-002-19, G-COM-005-9 (C, D): an earlier request may still turn out to have paid
+  return earlierRequestsRefuse(runtime, tx, { payoutId: payout.id, userId });
+}
+
+/** Whether the staff view offers `StartPayoutAgain` (`stuck_step`): the command's rules, without a person. */
+export async function mayStartAgain(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  last: PayoutReleaseIntent | undefined,
+): Promise<boolean> {
+  if (last === undefined || !(await isStuck(runtime, tx, payout, last))) return false;
+  return (await newRequestRefusal(runtime, tx, payout, last, undefined)) === undefined;
 }
 
 /**

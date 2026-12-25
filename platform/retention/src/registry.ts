@@ -732,7 +732,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Each failed attempt of the provider sweep to apply one kept dispute: ids, a stable code and instants only (append only).',
   ),
-  // G-COM-005-5 (migration 0159): what a staff check of a payment's disputes found
+  // G-COM-005-5 (migration 0161): what a staff check of a payment's disputes found
   commerceRecord(
     'commerce-dispute-check',
     'commerce.dispute_checks',

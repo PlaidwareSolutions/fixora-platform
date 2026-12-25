@@ -30,7 +30,7 @@ If the charge is recorded within 30 days of the report, Fixora applies the dispu
 
 Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. Whoever asked for a check of the disputes (below) is refused in the same way. If several people each did one of these, each of them is refused. **So let one person ask for the check and close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
-**If you already released this payout, do not close a new dispute item on the payment, and do not ask for a check.** When the payout has not gone out yet, either one stops it, and you cannot start it again: another person must (`StartPayoutAgain`). Let someone else do it.
+**If you already released this payout, do not close a new dispute item on the payment, and do not ask for a check.** When the payout has not gone out yet, either one stops it, and you cannot send it any more. Another person can often start it again (`StartPayoutAgain`), but not always. If the provider was too busy or could not be reached, "send the same again" is then refused for everybody (`SECOND_PERSON_NEEDED`), and "start again" is refused while that request is unclear (`EARLIER_REQUEST_UNDECIDED`): tell the commerce lead (G-COM-005-23). Let someone else close the item or ask for the check.
 
 ## The payout after a recorded dispute has ended
 

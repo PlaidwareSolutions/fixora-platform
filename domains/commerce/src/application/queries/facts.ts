@@ -40,6 +40,7 @@ export async function readStaffPaymentFacts(
   const facts = await readPaymentFacts(runtime, tx, paymentId);
   const splits = await runtime.payments.listFeeSplits(tx, paymentId);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  const itemSubjects = await runtime.reconciliation.listItemSubjectsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
   const latest = await runtime.providerEvents.latestDisputeCheck(tx, paymentId);
   const disputeCheck =
@@ -73,6 +74,7 @@ export async function readStaffPaymentFacts(
     ...facts,
     splits,
     items,
+    itemSubjects,
     disputes,
     disputeCheck,
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
