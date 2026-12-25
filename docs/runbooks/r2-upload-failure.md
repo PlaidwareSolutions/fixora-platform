@@ -2,7 +2,9 @@
 
 **Owner:** recovery (FIX-DATA-006), by hand-off from FIX-DEP-005 (OD-DEP-005-07).
 **Record:** `docs/implementation/FIX-DATA-006-plan.md` (D9). **Code:** `@fixora/platform-storage`
-(`platform/storage/README.md`), `scripts/cloudflare/r2.mjs`.
+(`platform/storage/README.md`), `scripts/cloudflare/r2.mjs`. **Last drilled:** never (FIX-PROD-004).
+**Rehearsed:** locally and in CI with a stand-in for the bucket (drills 5 to 7 of
+`docs/implementation/FIX-PROD-004-plan.md`).
 
 An upload goes in three steps: the API authorises the caller and signs a short-lived upload link;
 the client sends the file straight to R2 with that link and its headers; the server runs
@@ -16,6 +18,7 @@ metadata row unverified (`verified_at` null); nothing downstream may treat the f
 | `verifyUpload` returns `missing`                                | The object is not in the bucket: the client never uploaded, or its upload failed.                                                                                                               | The client requests a new link and uploads again. Do not mark the row verified.                                                                                          |
 | `verifyUpload` returns `mismatch` (with the differing fields)   | The stored object's size or type differs from the metadata.                                                                                                                                     | Keep the row unverified or reject it in the owning domain's vocabulary. The object cannot be replaced through the same key (see 412 below): issue a new key if retrying. |
 | `PROVIDER_UNAVAILABLE` (provider `r2`)                          | R2 did not answer (network, timeout, 5xx).                                                                                                                                                      | Retry later; check the Cloudflare status page (R2). Never verified.                                                                                                      |
+| `API_REQUEST_TIMEOUT` when an upload is confirmed | R2 took the question and did not answer before the request's time limit. | Retry later, as for `PROVIDER_UNAVAILABLE`. The request ends and keeps no database connection (#798). Never verified. |
 | `PROVIDER_REJECTED` (provider `r2`)                             | R2 refused the signed `HEAD` (credentials, signature, permission).                                                                                                                              | Check the environment's `R2_*` settings and the token's bucket scope; run `node scripts/cloudflare/r2.mjs verify --environment <name>`. Never verified.                  |
 | `PROVIDER_INVALID_RESPONSE` (provider `r2`)                     | R2 answered with something the adapter cannot read.                                                                                                                                             | Retry; if it persists, compare with `r2.mjs prove`. Never verified.                                                                                                      |
 | The client's `PUT` gets **412 Precondition Failed**             | An object already exists at that key: the link carries `if-none-match: *`, so R2 refuses an overwrite (proven live by `r2.mjs prove`).                                                         | Expected for a second upload to one key. Verify the existing object, or issue a new key.                                                                                 |
