@@ -963,7 +963,7 @@ paths:
     post:
       operationId: resolveUnmatchedReconciliationItem
       summary: 'Resolve the reconciliation item of an unmatched provider report (staff)'
-      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended (G-COM-002-11 b), never by a member of that company; while the request is unclear it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
+      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too (G-COM-002-11 b), never by a member of that company; while the request is unclear it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -40840,7 +40840,7 @@ components:
             ]
         provider_created_at: { type: [string, 'null'], format: date-time }
     RecoverPayeeAccountRequest:
-      description: 'RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it.'
+      description: 'RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it.'
       type: object
       required: [expected_version, action, reason]
       additionalProperties: false
@@ -40850,7 +40850,7 @@ components:
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_created_at: { type: string, format: date-time }
     RecoverPayeeAccountResponse:
-      description: 'What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference.'
+      description: 'What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference.'
       type: object
       required:
         [payee_organization_id, reconciliation_item_id, result, provider_created_at, onboarding]

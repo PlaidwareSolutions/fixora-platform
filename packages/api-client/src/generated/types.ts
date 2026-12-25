@@ -2995,7 +2995,7 @@ export type RecoverCustomerRecordResponse = {
   readonly provider_created_at: string | null;
 };
 
-/** RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it. */
+/** RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it. */
 export type RecoverPayeeAccountRequest = {
   readonly expected_version: number;
   readonly action: "LOOK" | "CONFIRM" | "REPEAT";
@@ -3003,7 +3003,7 @@ export type RecoverPayeeAccountRequest = {
   readonly provider_created_at?: string;
 };
 
-/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
+/** What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference. */
 export type RecoverPayeeAccountResponse = {
   readonly payee_organization_id: string;
   readonly reconciliation_item_id: string;
