@@ -2180,5 +2180,25 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       }
       expect(await latest(operationId)).toMatchObject({ finding: 'SUCCEEDED' });
     });
+
+    test('a kept reference can hold neither a sentence nor an e-mail address', async () => {
+      const operationId = await declinedRefund(createScriptedPaymentProvider(), 're_mine');
+      const keep = (reference: string) =>
+        db().transaction((tx) =>
+          tx.query(
+            `INSERT INTO platform.payment_closed_call_reads
+               (operation_id, finding, provider_reference, provider_occurred_at, started_at)
+             VALUES ($1, 'DECLINED', $2, now(), now())`,
+            [operationId, reference],
+          ),
+        );
+      for (const refused of ['', 'two words', 'person@example.test', 'r'.repeat(256)]) {
+        await expect(keep(refused)).rejects.toMatchObject({
+          code: 'DATABASE_CONSTRAINT_VIOLATION',
+        });
+      }
+      await keep('re_mine');
+      expect(await latest(operationId)).toMatchObject({ finding: 'DECLINED' });
+    });
   });
 });
