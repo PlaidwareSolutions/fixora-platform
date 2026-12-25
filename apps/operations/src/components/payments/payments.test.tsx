@@ -137,6 +137,66 @@ describe('what a payment’s page offers (D-4)', () => {
     );
   });
 
+  it('a declined charge can be tried again: the amount of the newest hold, and what the request does', () => {
+    const declined = payment({
+      state: 'CAPTURE_PENDING',
+      intents: [
+        intent({
+          resolution: 'RECONCILIATION',
+          provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+        }),
+      ],
+    });
+    const markup = paymentPage(declined);
+    expect(actions(markup)).toEqual(['payment-charge-again']);
+    expect(markup).toContain('Charge $300.00 again</h3>');
+    expect(markup).toContain('The provider declined the charge of');
+    expect(markup).not.toContain('data-testid="no-action"');
+    const reader = paymentPage(declined, { permissions: ['payment.staff-read', 'payment.refund'] });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+    const hold = declined.authorizations[0];
+    if (hold === undefined) throw new Error('fixture');
+    const unreadable = paymentPage({
+      ...declined,
+      authorizations: [{ ...hold, amount: { amount_minor: 1.5, currency: 'USD' } }],
+    });
+    expect(actions(unreadable)).toEqual([]);
+    expect(unreadable).toContain('data-testid="charge-again-unreadable"');
+  });
+
+  it('a payout missing because the amounts differ: the charge can be read again, and the item closed', () => {
+    const differs = payment({
+      state: 'CAPTURED',
+      capture: { id: ITEM_ID, amount: usd(30000), captured_at: '2026-12-20T11:00:00.000Z' },
+      reconciliation_items: [item({ kind: 'PAYOUT_NOT_CREATED', difference: usd(-500) })],
+    });
+    const markup = paymentPage(differs);
+    expect(actions(markup)).toEqual(['payment-check-charge', `close-${ITEM_ID}`, 'payment-refund']);
+    expect(markup).toContain('this helps only once it shows $300.00');
+    const refunder = paymentPage(differs, {
+      permissions: ['payment.staff-read', 'payment.refund'],
+    });
+    expect(actions(refunder)).toEqual(['payment-refund']);
+    expect(refunder).toContain('data-testid="not-your-action"');
+  });
+
+  it('counts the read of a charge among the actions an account may lack', () => {
+    const closed = payment({
+      state: 'REFUNDED',
+      capture: { id: ITEM_ID, amount: usd(30000), captured_at: '2026-12-20T11:00:00.000Z' },
+      reconciliation_items: [
+        item({ kind: 'PAYOUT_NOT_CREATED', difference: usd(-500), status: 'RESOLVED' }),
+      ],
+    });
+    expect(actions(paymentPage(closed))).toEqual(['payment-check-charge']);
+    expect(paymentPage(closed)).not.toContain('data-testid="not-your-action"');
+    const reader = paymentPage(closed, { permissions: ['payment.staff-read'] });
+    expect(actions(reader)).toEqual([]);
+    expect(reader).toContain('data-testid="not-your-action"');
+    expect(reader).not.toContain('data-testid="no-action"');
+  });
+
   it('an item is closed only when no request behind it is open', () => {
     const open = [item()];
     expect(

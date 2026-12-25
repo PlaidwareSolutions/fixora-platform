@@ -5910,7 +5910,7 @@
       "post": {
         "operationId": "changeOrganizationMemberRoles",
         "summary": "Change the roles of an organization member",
-        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Setting the roles the member already holds answers 200 and changes nothing. Permission organization-member.roles.change.",
+        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Setting the roles the member already holds answers 200 and changes nothing. A set that names contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks, also when the member already holds it. Permission organization-member.roles.change.",
         "security": [
           {
             "bearerAuth": []
@@ -6018,6 +6018,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "DATABASE_COMMIT_UNKNOWN",
