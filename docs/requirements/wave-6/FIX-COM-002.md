@@ -1,6 +1,6 @@
 # FIX-COM-002 - Commerce: command/query application layer
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 05 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Likely two parts (payment side; payout and reconciliation side); the plan decides.
 **Priority:** P0
@@ -136,12 +136,12 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 - [x] Before calling, the command records its intent, the operation id it will send, in its own transaction (`commerce.aggregate_operations`, FIX-COM-001 D-16), and uses that same id as the provider call's operation id (ADR-0019 PC-1, PC-4); every confirmation passes it as `askedUnder` (second review Maj2), so a fact whose recorded ask names another operation is refused (`RECORDED_ASK_MISMATCH`).
 - [x] The command applies the call's fact in its own later transaction; after a crash between the completion and that transaction, `readPaymentCall` returns the same result (PC-8).
 - [x] A fact with `needsConfirmation` (a read or a webhook that settled a lost answer; PC-5a option B) is applied only with an operator passed as the operation's `confirmer`; it otherwise opens a reconciliation item.
-- [ ] `MISMATCH`, `IN_PROGRESS`, `RECONCILE`, a `conflict` result, `UNRESOLVED`, `NOT_RESOLVABLE` and a `HELD` fact each map to a stable code and, where the provider may have acted, a reconciliation item; nothing is retried blindly.
+- [x] `MISMATCH`, `IN_PROGRESS`, `RECONCILE`, a `conflict` result, `UNRESOLVED`, `NOT_RESOLVABLE` and a `HELD` fact each map to a stable code and, where the provider may have acted, a reconciliation item; nothing is retried blindly.
 - [x] **Who may confirm (ADR-0019 PC-5a option B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are this requirement's (with FIX-COM-005's matrix). The persisted audit row and transition record store `confirmedByUserId`.
   - Lead ruling, 2026-12-24 (plan, completion evidence, row 24): the audit row is the durable record of who confirmed; the transition record holds it in memory only, and no table is added. The engineering lead's reading of the box, a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; the part-owner may overrule it.
 
 ## Hand-off from FIX-COM-006 (2026-11-25, final check)
 
 - [x] **The ask of a refund.** `askedUnder` for a refund's completion comes from that refund's own `commerce.aggregate_operations` record (the operation id the `RefundPayment` command recorded before calling the provider); the rules do not tie a `refundId` to an operation id themselves.
-- [ ] **A confirmation refused after an applied decline.** When a declining webhook was applied and the provider's own answer then confirms (or the other way round), the call record reports `conflict: true` and the rules refuse the second fact; that refusal becomes a reconciliation item, never a retry.
+- [x] **A confirmation refused after an applied decline.** When a declining webhook was applied and the provider's own answer then confirms (or the other way round), the call record reports `conflict: true` and the rules refuse the second fact; that refusal becomes a reconciliation item, never a retry.
 
