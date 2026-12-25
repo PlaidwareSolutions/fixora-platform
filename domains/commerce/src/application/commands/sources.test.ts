@@ -41,6 +41,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payment-entry.ts',
   // G-COM-002-6: the payout creation sweep reads a recorded capture's fee, in no transaction
   'commands/payout-creation.ts',
+  // G-COM-005-9: a staff member's one more read of such a capture, in no transaction
+  'commands/capture-check.ts',
   // FIX-COM-002 Part 11 (plan P11-D4): a staff member's onboarding start, one non-money call
   'commands/payee-onboarding.ts',
 ]);
