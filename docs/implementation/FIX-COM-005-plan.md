@@ -530,6 +530,7 @@ At the chosen provider no webhook reports a declined capture (`verifier.ts` maps
 | R-4, sent once | `attempts` not read | "a charge that was sent more than once and then declined" (two cases) |
 | R-5 | A reported charge ignored; the hold's reference not matched; another provider's reference counts; a conflicting answer not read | "stops every further try for good" (four forms); "a hold of the same reference at another payment provider"; "the attempt's own answer said charged" |
 | R-6 | Another open item ignored | "while the alert about an unclear answer is open" |
+| R-6a | The person not looked at; any closer counts; the declined alert counts; any alert of the payment counts; only the latest charge looked at | "OD-COM-002-05: ..." (two tests); "while the alert about an unclear answer is open"; "a declined item a staff member closed already does not stop the second try" |
 | R-7 | Age ignored; the boundary moved by one; the approved price not compared | "once the hold is seven days old"; "... or its approved price changed" |
 | R-8 | The version not compared under the lock | "two staff members press at once" |
 | R-9 | No check at the send; no payment lock at the send; the age not checked at the send | "between the press and the send"; "being recorded at the moment of the send"; "the age of the hold is checked again" (both cases) |
