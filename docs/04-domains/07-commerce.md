@@ -661,3 +661,10 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 
 - `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
 - No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
+
+# Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
+
+Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
+
+- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says nothing clear, opens none. "Pending" is no result, so it opens none when it names the same payout; when it names another payout, that payout may still pay, and a person gets the item.
+- **`RetryFailedPayout` waits for that person.** While such an item is open for any release request of the payout, a retry is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`): the first payout may have been made. The check is repeated just before the provider is called; when it fails there, nothing is sent and the new request is closed with an item. That payout stays `RELEASE_PENDING`.
