@@ -1,11 +1,14 @@
+import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
+import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import type { AdvanceOutcome } from './advance.js';
 import { advancePayoutRelease, openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { openSilenceItem } from './payout-silence.js';
+import { showStuckPayout } from './payout-stuck.js';
 import { requireDatabase } from './runtime.js';
 import { RECONCILE_PAYMENTS_SETTINGS, type SweepRun, type SweepSummary } from './sweep.js';
 
@@ -36,6 +39,8 @@ export const SILENT_PAYOUT_SETTINGS = Object.freeze({
  * G-COM-002-10: it then hands each payout `RELEASED` for `silentMs` with no paid or failed report to
  * a person, once (`PROVIDER_OUTCOME_UNKNOWN`). It asks the provider nothing: only a person may
  * (ADR-0019 PC-5, amendment 2026-12-24).
+ *
+ * G-COM-005-9: a payout stuck in `RELEASE_PENDING` that no open item shows gets one again.
  *
  * The outcome keys carry the prefix `payout_`; the summary holds counts only.
  */
@@ -108,27 +113,40 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
       }
     }
   }
-  if (!interrupted) {
-    const silent = await database.transaction((tx) =>
-      runtime.releaseIntents.listSilentReleases(tx, {
-        releasedBefore: new Date(now.getTime() - SILENT_PAYOUT_SETTINGS.silentMs),
-        limit: run.batch ?? RECONCILE_PAYMENTS_SETTINGS.batch,
-      }),
-    );
-    for (const intent of silent) {
+  const limit = run.batch ?? RECONCILE_PAYMENTS_SETTINGS.batch;
+  /** Hands each listed release to a person; one that fails is counted and left for the next run. */
+  const show = async (
+    list: (tx: Transaction) => Promise<readonly PayoutReleaseIntent[]>,
+    hand: (runtime: PayoutRuntime, operationId: string) => Promise<string | undefined>,
+  ): Promise<void> => {
+    if (interrupted) return;
+    for (const intent of await database.transaction(list)) {
       if (run.shouldStop?.() === true) {
         interrupted = true;
-        break;
+        return;
       }
       examined += 1;
       try {
-        count((await handSilentToPerson(runtime, intent.operationId)) ?? 'payout_resolved');
+        count((await hand(runtime, intent.operationId)) ?? 'payout_resolved');
       } catch (error) {
         count('payout_failed');
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
       }
     }
-  }
+  };
+  // G-COM-005-9 first: these payouts cannot move at all until a person sees them
+  await show(
+    (tx) => runtime.releaseIntents.listUnshownStuckReleases(tx, { limit }),
+    showStuckPayout,
+  );
+  await show(
+    (tx) =>
+      runtime.releaseIntents.listSilentReleases(tx, {
+        releasedBefore: new Date(now.getTime() - SILENT_PAYOUT_SETTINGS.silentMs),
+        limit,
+      }),
+    handSilentToPerson,
+  );
   if (codes.size > 0) {
     try {
       // counts and stable codes only, never an id

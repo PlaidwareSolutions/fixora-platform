@@ -199,6 +199,7 @@ function assertNewIntent(input: NewPayoutReleaseIntent, operation: string): void
 }
 
 const RELEASED: PayoutState = 'RELEASED';
+const RELEASE_PENDING: PayoutState = 'RELEASE_PENDING';
 
 export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentRepository {
   const load = async (tx: Transaction, id: string): Promise<PayoutReleaseIntent | undefined> => {
@@ -321,6 +322,39 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
           ORDER BY r.resolved_at, r.operation_id
           LIMIT $2`,
         [input.releasedBefore, input.limit, RELEASED],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
+    async listUnshownStuckReleases(tx: Transaction, input) {
+      const operation = 'listUnshownStuckReleases';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const columns = INTENT_COLUMNS.split(',')
+        .map((column) => `r.${column.trim()}`)
+        .join(', ');
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${columns} FROM commerce.payout_release_intents r
+           JOIN commerce.payouts p ON p.id = r.payout_id
+          WHERE p.state = $2 AND r.resolution = 'RECONCILIATION'
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.payout_release_intents later
+               WHERE later.payout_id = r.payout_id
+                 AND (later.asked_at, later.created_at, later.operation_id)
+                   > (r.asked_at, r.created_at, r.operation_id))
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
+               WHERE o.operation_id = r.operation_id AND i.status = 'OPEN')
+          ORDER BY r.resolved_at, r.operation_id
+          LIMIT $1`,
+        [input.limit, RELEASE_PENDING],
       );
       return Object.freeze(rows.map(toIntent));
     },

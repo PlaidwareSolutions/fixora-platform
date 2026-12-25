@@ -149,6 +149,8 @@ export async function openItemForRelease(
     readonly actor: CommerceEventActor;
     readonly fact?: PaymentProviderFact | null;
     readonly providerEventId?: string;
+    /** The difference of an item shown again (G-COM-005-9), instead of the fact's. */
+    readonly difference?: Money;
   },
 ): Promise<string> {
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
@@ -157,7 +159,7 @@ export async function openItemForRelease(
     paymentId: release.payout.paymentId,
     payoutId: release.payout.id,
     ...(options.providerEventId === undefined ? {} : { providerEventId: options.providerEventId }),
-    difference: differenceOf(release.intent, options.fact ?? null),
+    difference: options.difference ?? differenceOf(release.intent, options.fact ?? null),
     detectedAt: runtime.clock(),
   });
   await runtime.reconciliation.recordItemOperation(tx, item.id, release.intent.operationId);
