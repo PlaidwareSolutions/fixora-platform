@@ -36,6 +36,7 @@ export function loadServerSettings(
     PUBLIC_API_BASE_URL: config.operations.PUBLIC_API_BASE_URL,
     PUBLIC_AUTH_PROVIDER: config.operations.PUBLIC_AUTH_PROVIDER,
     PUBLIC_EVIDENCE_ORIGIN: config.operations.PUBLIC_EVIDENCE_ORIGIN,
+    PUBLIC_CONTRACTOR_APP_ORIGIN: config.operations.PUBLIC_CONTRACTOR_APP_ORIGIN,
     STAFF_APP_ORIGIN: keys.STAFF_APP_ORIGIN,
     SERVICE_VERSION: server.runtime.SERVICE_VERSION,
   });

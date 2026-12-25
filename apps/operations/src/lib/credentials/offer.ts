@@ -65,3 +65,14 @@ export function credentialOffer(status: CredentialStatus): readonly CredentialAc
 /** The evidence read is allowed only while a decision is open (FIX-SUP-007 D-3). */
 export const evidenceOffered = (status: CredentialStatus): boolean =>
   status === 'SUBMITTED' || status === 'VERIFYING';
+
+/** The statuses in which staff may revise the skills (Supply's `SKILLS_REVISABLE`, FIX-SUP-006). */
+export const SKILLS_REVISABLE: readonly TechnicianStatus[] = Object.freeze([
+  'REVIEW',
+  'APPROVED',
+  'ACTIVE',
+  'SUSPENDED',
+]);
+
+export const skillsOffered = (status: TechnicianStatus): boolean =>
+  SKILLS_REVISABLE.includes(status);

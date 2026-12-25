@@ -437,6 +437,16 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       allow: { who: ['staff'], status: 200 },
     },
     {
+      // FIX-OPSW-006: a request no exceptions list shows (its technician is active)
+      operationId: 'getDispatchRequest',
+      permission: 'dispatch.exception.read',
+      staff: true,
+      method: 'GET',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
+      path: (s) => `/manage/service-requests/${s.requestId}`,
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
       operationId: 'getMatchCandidates',
       permission: 'dispatch.exception.read',
       staff: true,
@@ -683,7 +693,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 33 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 34 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -692,8 +702,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       ]),
     );
     // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
-    // FIX-SVC-008: +1 (listTechnicianPropertyEquipment)
-    expect(ROWS).toHaveLength(33);
+    // FIX-SVC-008: +1 (listTechnicianPropertyEquipment); FIX-OPSW-006: +1 (getDispatchRequest)
+    expect(ROWS).toHaveLength(34);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
@@ -856,6 +866,22 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       if ((await fingerprint(seeded)) !== before) mismatches.push(`${row.operationId} wrote`);
     }
     expect(mismatches).toEqual([]);
+  });
+
+  test('the staff read of one request tells nobody else whether a request exists (FIX-OPSW-006)', async () => {
+    const row = rowOf('getDispatchRequest');
+    const real = await seed(row.seed);
+    const unknown = { ...real, requestId: randomUUID() };
+    const mismatches: string[] = [];
+    for (const kind of KINDS.filter((k) => !row.allow.who.includes(k))) {
+      const wanted = denial(row, kind);
+      const got = await call(row, unknown, kind);
+      if (got.status !== wanted.status || got.code !== wanted.code)
+        mismatches.push(`${kind}: ${String(got.status)} ${String(got.code)}`);
+    }
+    expect(mismatches).toEqual([]);
+    const staff = await call(row, unknown, 'staff');
+    expect([staff.status, staff.code]).toEqual([404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND']);
   });
 
   test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {

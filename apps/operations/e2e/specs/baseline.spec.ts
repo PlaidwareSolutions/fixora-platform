@@ -163,7 +163,7 @@ async function expectReported(
 
 /** Text no field accepts goes in every field: exactly `ids` refuse it, each with its reason in text. */
 async function expectReasons(page: Page, ids: readonly string[]): Promise<void> {
-  const fields = page.locator('main input:not([type="datetime-local"]):enabled');
+  const fields = page.locator('main input:not([type="datetime-local"], [type="checkbox"]):enabled');
   for (let n = 0; n < (await fields.count()); n += 1) await fields.nth(n).fill('not valid !');
   const controls = await invalidControls(page);
   for (const [id, reason] of Object.entries(controls)) {

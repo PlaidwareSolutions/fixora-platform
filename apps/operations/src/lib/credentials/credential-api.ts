@@ -1,17 +1,24 @@
 import {
+  type ApiFailure,
   type ApiResult,
   type BackgroundCheckResponse,
   type ContractorCredentialsResponse,
+  type ContractorResponse,
   type CredentialEvidenceReadResponse,
   type EligibilityBlockListResponse,
+  type EligibilityBlockResponse,
   type Intent,
   type OverrideEligibilityBlockResponse,
+  type OrganizationInvitationResponse,
   type OverrideHistoryResponse,
   type SupplyCredentialResponse,
   type TechnicianActivationReviewResponse,
   type TechnicianCredentialsResponse,
   type TechnicianEligibilityResponse,
   type TechnicianResponse,
+  type TechnicianSkillsResponse,
+  type TechniciansResponse,
+  type TradesWithSkillsResponse,
   createCorrelation,
   createIntent,
   runCommand,
@@ -24,10 +31,15 @@ import type { ActionResult } from '../review/use-action';
 import {
   type ClearReasonCode,
   backgroundCheckBody,
+  blockBody,
+  companyBody,
+  invitationBody,
   overrideBody,
   reasonedBody,
+  skillsBody,
   versionBody,
 } from './bodies';
+import { type InvitationFacts, splitInvitation } from './invitation';
 import type { OnboardingStep } from './offer';
 import { type CredentialRefusal, credentialRefusalOf } from './refusals';
 
@@ -115,6 +127,42 @@ export const readEligibility = (
     deps.api.call('getTechnicianEligibility', { params: { technicianId }, correlationId }),
   );
 
+export const readCompany = (
+  deps: CredentialDeps,
+  contractorId: string,
+): Promise<CredentialResult<ContractorResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('getContractor', { params: { contractorId }, correlationId }),
+  );
+
+/** One page of a company's technicians, in every status (it narrows G-OPSW-007-2). */
+export const readCompanyTechnicians = (
+  deps: CredentialDeps,
+  contractorId: string,
+  after?: string,
+): Promise<CredentialResult<TechniciansResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('listTechnicians', {
+      params: { contractorId },
+      query: after === undefined ? {} : { after },
+      correlationId,
+    }),
+  );
+
+/** The skills a technician holds, with the version they were read at. */
+export const readTechnicianSkills = (
+  deps: CredentialDeps,
+  technicianId: string,
+): Promise<CredentialResult<TechnicianSkillsResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('getTechnicianSkills', { params: { technicianId }, correlationId }),
+  );
+
+export const readTrades = (
+  deps: CredentialDeps,
+): Promise<CredentialResult<TradesWithSkillsResponse>> =>
+  readWith(deps, (correlationId) => deps.api.call('listTradesWithSkills', { correlationId }));
+
 export type BlockSubjectType = 'technician' | 'contractor';
 
 /** The blocks of one subject; the server audits the read (FIX-RISK-010 D-11). */
@@ -164,11 +212,13 @@ const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
   !(!answer.ok && answer.failure.kind === 'api' && answer.failure.code === RECENT_SIGN_IN_CODE) &&
   isExpiredAnswer(answer);
 
-async function submit<T>(
+export async function submit<T>(
   deps: CredentialDeps,
   scope: string,
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
+  /** Sees the final failure before it becomes a refusal (the case link reads the case it names). */
+  onFailure?: (failure: ApiFailure) => void,
 ): Promise<CredentialResult<T>> {
   const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () => createIntent());
   const bound = deps.session.bind();
@@ -185,10 +235,11 @@ async function submit<T>(
     return { ok: true, data: outcome.data, replayed: outcome.replayed };
   }
   if (outcome.state === 'aborted') deps.drafts.forgetIntent(scope);
+  onFailure?.(outcome.failure);
   return { ok: false, refusal: credentialRefusalOf(outcome.failure) };
 }
 
-const keyed = (intent: Intent) => ({
+export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,
   correlationId: intent.correlationId,
 });
@@ -341,5 +392,93 @@ export function overrideBlock(
   const body = overrideBody(clearReasonCode, reason);
   return submit(deps, `${scope}:override:${blockId}`, body, (intent) =>
     deps.api.call('overrideEligibilityBlock', { params: { blockId }, body, ...keyed(intent) }),
+  );
+}
+
+// Part 2: the onboarding legs around the review ------------------------------------------------------
+
+/** The draft scope of the company creation, and of one company's page. */
+export const NEW_COMPANY_SCOPE = 'credentials-new-company';
+export const companyScope = (contractorId: string): string => `credentials-company-${contractorId}`;
+
+/**
+ * `createContractor` (P2-3). The server holds no rule against two companies of one name, so only the
+ * kept key makes a repeat safe, and a reload loses it (G-OPSW-007-4).
+ */
+export function createCompany(
+  deps: CredentialDeps,
+  name: string,
+): Promise<CredentialResult<ContractorResponse>> {
+  const body = companyBody(name);
+  return submit(deps, `${NEW_COMPANY_SCOPE}:create`, body, (intent) =>
+    deps.api.call('createContractor', { body, ...keyed(intent) }),
+  );
+}
+
+/** The invitation, with the path of its one-time link when this is the first answer. */
+export type InvitationAnswer = InvitationFacts & { readonly path: string | undefined };
+
+/** The link leaves the answer here, before the command runner or a hook can keep it (P2-4). */
+export async function inviteAdministrator(
+  deps: CredentialDeps,
+  scope: string,
+  contractorId: string,
+): Promise<CredentialResult<InvitationAnswer>> {
+  const body = invitationBody();
+  let path: string | undefined;
+  const result = await submit<InvitationFacts>(deps, `${scope}:invite`, body, async (intent) => {
+    const answer = await deps.api.call('inviteToOrganization', {
+      params: { organizationId: contractorId },
+      body,
+      ...keyed(intent),
+    });
+    if (!answer.ok) return answer;
+    const split = splitInvitation(answer);
+    path = split.path;
+    return split.answer;
+  });
+  return result.ok ? { ...result, data: { ...result.data, path } } : result;
+}
+
+export function cancelInvitation(
+  deps: CredentialDeps,
+  scope: string,
+  contractorId: string,
+  invitationId: string,
+): Promise<CredentialResult<OrganizationInvitationResponse>> {
+  return submit(deps, `${scope}:cancel-invitation:${invitationId}`, {}, (intent) =>
+    deps.api.call('revokeOrganizationInvitation', {
+      params: { organizationId: contractorId, invitationId },
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** A staff power action (FIX-RISK-014 D-3): the reason goes to the audit record only. */
+export function placeBlock(
+  deps: CredentialDeps,
+  scope: string,
+  subjectType: BlockSubjectType,
+  subjectId: string,
+  reason: string,
+): Promise<CredentialResult<EligibilityBlockResponse>> {
+  const body = blockBody(subjectType, subjectId, reason);
+  return submit(deps, `${scope}:place-block:${subjectType}`, body, (intent) =>
+    deps.api.call('createEligibilityBlock', { body, ...keyed(intent) }),
+  );
+}
+
+/** A staff power action (FIX-SUP-006): `skillIds` is the complete set, at the version it was read. */
+export function reviseSkills(
+  deps: CredentialDeps,
+  scope: string,
+  technicianId: string,
+  expectedVersion: number,
+  skillIds: readonly string[],
+  reasonCode: string,
+): Promise<CredentialResult<TechnicianResponse>> {
+  const body = skillsBody(expectedVersion, skillIds, reasonCode);
+  return submit(deps, `${scope}:skills`, body, (intent) =>
+    deps.api.call('reviseTechnicianSkills', { params: { technicianId }, body, ...keyed(intent) }),
   );
 }

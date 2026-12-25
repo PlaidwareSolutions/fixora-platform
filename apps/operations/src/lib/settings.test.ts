@@ -200,3 +200,39 @@ describe('PUBLIC_EVIDENCE_ORIGIN (FIX-OPSW-005 D10)', () => {
     }
   });
 });
+
+describe('the contractor app origin (FIX-OPSW-007 Part 2)', () => {
+  const withOrigin = (value: string | undefined, appEnv: 'staging' | 'development' = 'staging') =>
+    clientSettingsFrom({
+      PUBLIC_APP_ENV: appEnv,
+      SERVICE_VERSION: 'v',
+      PUBLIC_AUTH_PROVIDER: 'stytch',
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+      STAFF_APP_ORIGIN: 'https://ops.example.test',
+      PUBLIC_CONTRACTOR_APP_ORIGIN: value,
+    }).contractorAppOrigin;
+
+  it('is an https origin, or http on this machine in development', () => {
+    expect(withOrigin('https://contractor.example.test')).toBe('https://contractor.example.test');
+    expect(withOrigin('http://localhost:3002', 'development')).toBe('http://localhost:3002');
+  });
+
+  it('anything else is as if it were not set: the app starts and names no address', () => {
+    for (const value of [
+      undefined,
+      '',
+      'contractor.example.test',
+      'http://contractor.example.test',
+      'http://localhost:3002',
+      'https://contractor.example.test/',
+      'https://contractor.example.test/path',
+      'https://contractor.example.test?x=1',
+      'https://contractor.example.test#x',
+      'https://user:pw@contractor.example.test',
+      'https://*.example.test',
+      'javascript:alert(1)',
+    ]) {
+      expect(withOrigin(value), String(value)).toBeUndefined();
+    }
+  });
+});
