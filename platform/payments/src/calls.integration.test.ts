@@ -2224,7 +2224,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(page.answers.map((a) => a.operationId)).not.toContain(id);
     });
 
-    test('the list pages through every answer once, oldest first, by kind and by age, on its own index', async () => {
+    test('the list pages through every answer once, oldest first, by kind and by age', async () => {
       const mine: string[] = [];
       for (let i = 0; i < 5; i += 1) mine.push((await asCaptured(BigInt(500 + i))).operationId);
       const list = async (limit: number, savedBefore = LATER()) => {
@@ -2261,18 +2261,105 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         }),
       );
       expect(payouts.answers.map((a) => a.operationId)).not.toContain(mine[0]);
-
-      // many compared answers beside a few that are not: the plan reads the partial index only
-      const plan = await inTx(async (tx) => {
-        await tx.query('SET LOCAL enable_seqscan = off');
-        const { rows } = await tx.query<{ 'QUERY PLAN': string }>(
-          `EXPLAIN ${LIST_UNCOMPARED_ANSWERS_SQL}`,
-          [['capture'], LATER(), null, null, 100],
-        );
-        return rows.map((r) => r['QUERY PLAN']).join('\n');
-      });
-      expect(plan).toContain('payment_call_answers_uncompared_idx');
     });
+
+    // On a table of a few rows PostgreSQL rightly reads all of it, by whichever index is cheapest at the
+    // moment, so this is measured at size, with fresh statistics, and names no index
+    test.each([
+      ['a few answers wait beside many compared ones', 5, 100],
+      ['every answer waits', 20_000, 10],
+    ] as const)(
+      'a page of the list reads and sorts a few rows of a large table: %s',
+      async (_name, waiting, limit) => {
+        const size = 20_000;
+        const undo = new Error('the rows of this test are not kept');
+        interface PlanNode {
+          readonly 'Node Type': string;
+          readonly 'Actual Rows': number;
+          readonly 'Actual Loops': number;
+          readonly [key: string]: unknown;
+          readonly Plans?: readonly PlanNode[];
+        }
+        const nodesOf = (node: PlanNode): readonly PlanNode[] => [
+          node,
+          ...(node.Plans ?? []).flatMap(nodesOf),
+        ];
+        const measured: { rows: number; read: number; sorted: number }[] = [];
+        const work = inTx(async (tx) => {
+          await tx.query(
+            `INSERT INTO platform.payment_provider_calls
+               (operation_id, operation, provider, request_fingerprint, state, attempt, lease_expires_at,
+                provider_reference, provider_occurred_at, answered_at, settled_by)
+             SELECT gen_random_uuid(), 'capture', 'plan', repeat('a', 64), 'SUCCEEDED', 1, now(),
+                    'ch_plan_' || i, now(), now(), 'ANSWER'
+               FROM generate_series(1, $1::int) i`,
+            [size],
+          );
+          // what earlier tests left waiting is not part of the measurement
+          await tx.query(
+            'UPDATE platform.payment_call_answers SET compared_at = now() WHERE compared_at IS NULL',
+          );
+          // the answers that wait are the newest: a read in order of age passes every other one first
+          await tx.query(
+            `INSERT INTO platform.payment_call_answers
+               (operation_id, attempt, state, conflict, provider_reference, saved_at, compared_at)
+             SELECT operation_id, 1, state, false, provider_reference, now() - n * interval '1 second',
+                    CASE WHEN n > $1::int THEN now() END
+               FROM (SELECT *, row_number() OVER () AS n FROM platform.payment_provider_calls
+                      WHERE provider = 'plan') c`,
+            [waiting],
+          );
+          await tx.query('ANALYZE platform.payment_provider_calls, platform.payment_call_answers');
+          const middle = (
+            await tx.query<{ saved_at: string; operation_id: string }>(
+              `SELECT saved_at::text, operation_id::text FROM platform.payment_call_answers
+                WHERE compared_at IS NULL ORDER BY payment_call_answers.saved_at, payment_call_answers.operation_id
+               OFFSET (SELECT count(*) / 2 FROM platform.payment_call_answers WHERE compared_at IS NULL)
+                LIMIT 1`,
+            )
+          ).rows[0];
+          // the first page, and one from the middle
+          for (const [savedAt, id] of [
+            [null, null],
+            [middle?.saved_at ?? '', middle?.operation_id ?? ''],
+          ] as const) {
+            const { rows } = await tx.query<{ 'QUERY PLAN': readonly { Plan: PlanNode }[] }>(
+              `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${LIST_UNCOMPARED_ANSWERS_SQL}`,
+              [['capture'], LATER(), savedAt, id, limit],
+            );
+            const plan = rows[0]?.['QUERY PLAN'][0]?.Plan;
+            if (plan === undefined) throw new Error('no plan');
+            const nodes = nodesOf(plan);
+            // what each scan returned and what it read and threw away, each time it ran
+            const read = nodes
+              .filter((node) => typeof node['Relation Name'] === 'string')
+              .reduce((sum, node) => {
+                const dropped = Object.entries(node)
+                  .filter(([key]) => key.startsWith('Rows Removed by'))
+                  .reduce((all, [, count]) => all + Number(count), 0);
+                return sum + (node['Actual Rows'] + dropped) * node['Actual Loops'];
+              }, 0);
+            measured.push({
+              rows: plan['Actual Rows'],
+              read,
+              // what each sort was given; a limit above it hides that in the sort's own count
+              sorted: nodes
+                .filter((node) => node['Node Type'].includes('Sort'))
+                .flatMap((node) => node.Plans ?? [])
+                .reduce((sum, node) => sum + node['Actual Rows'] * node['Actual Loops'], 0),
+            });
+          }
+          throw undo;
+        });
+        await expect(work).rejects.toBe(undo);
+        expect(measured).toHaveLength(2);
+        for (const page of measured) {
+          expect(page.rows).toBeGreaterThan(0);
+          expect(page.read).toBeLessThan(size / 100);
+          expect(page.sorted).toBeLessThan(size / 100);
+        }
+      },
+    );
 
     test('the table keeps every answer: only the mark is set, once', async () => {
       const { operationId } = await asCaptured(610n);

@@ -509,7 +509,9 @@ Not a founder decision. (a) The payments port's `onboardPayee` creates the accou
 1. The staff list of open items names the company of an onboarding item. Today no list shows an item without a payment, and the list in pull request #761 shows neither the company nor the operation.
 2. Staff can close an onboarding item whose request has already ended, by a late answer. `ResolveReconciliationItem` needs a payment, so today that item stays open, and after a late refusal the company stays refused.
 
-**This blocks live keys.** With a real provider, one lost answer can leave a contractor company unable to start being paid, and no staff command ends that. Nothing is held today: no deployed service composes a payment provider.
+**(b) built 2026-12-24 for test money** (`RecoverPayeeAccount`; `docs/implementation/G-COM-002-9-plan.md`, section 6): both parts above, the announcement, and a command that looks for the account, confirms it or sends the same request again. **(a) stays open:** an account that was found gets no new hosted address, and the Stripe adapter still withholds the onboarding call.
+
+**This still blocks live keys.** With a real provider, a company whose account was found, or whose address lapsed, cannot finish its setup, and after 23 hours with nothing found it stays refused until the provider confirms in writing. When the provider answered with two different accounts and none is stored, the conflict item can be neither recovered nor closed either (as G-COM-002-9); no command says which account is right, and an engineer must act. Nothing is held today: no deployed service composes a payment provider.
 
 ### G-COM-002-8 After the release call, a later provider fact about a payout reaches a person only (lead item; raised by the FIX-COM-002 Part 3 plan, P3-D1, P3-D7)
 
@@ -712,6 +714,20 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 
 **(1) built 2026-12-24 by FIX-COM-002 Part 15 (on its branch):** an item of an existing kind, on the payment, so version 1 of the event carries it. **(2) still open**, and still blocks live keys. Before it is built, the plan settles how a restart avoids a second customer record when the first request did succeed.
 
+**(2) built 2026-12-24 for test money (on its branch; `docs/implementation/G-COM-002-9-plan.md`, section 5; ADR-0019, amendment 2026-12-24, part B):** `RecoverCustomerRecord` looks for the record, confirms it, or sends the same request again under the same id within 23 hours, so Stripe answers a repeat with the first result and makes no second record. **Still blocks live keys:** the rule is accepted for test money only, the sandbox list in ADR-0019 has not been run, and after 23 hours with nothing found the payer stays held.
+
+**Also still open: two different answers.** When Stripe answered with two different records and none is stored, the conflict item can be neither recovered nor closed (`NOT_RECOVERABLE`, `INTENT_OPEN`), and the payer stays held until an engineer acts. That is the safe side: nothing wrong is stored. It needs a staff command that says which record is right. **Not built; blocks live keys.** The different answer itself can also be lost: G-COM-002-28.
+
+### G-COM-002-28 A second, different customer record or company account can go unnoticed (lead item; reproduced in the review of #884 and #885). **Blocks live keys.**
+
+Not a founder decision. Example: Stripe's answer about Ana's customer record is lost. Staff look, find record A and confirm it. Then Stripe's late answer arrives after all and names record B.
+
+- **Normally** a person is told: a conflict item opens, and Fixora keeps A.
+- **The gap.** If the server stops in the moment between comparing the two answers and opening that item, nothing is left of B: no item, no saved answer. Nobody learns that Stripe made two records.
+- **Why.** Fixora saves such an answer only for calls that move money (G-COM-002-13). `platform/payments/src/calls.ts` keeps nothing for a customer record or a company's account.
+- **Harm.** No money moves. The unused record or account stays at Stripe, unknown to Fixora.
+- **Likely remedy (owed before any live provider key is composed).** Keep the answer of these two calls too, and let the background job open the item, as G-COM-002-13 does for payments. **Not built.**
+
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
 
 **Decided for testing 2026-12-24 (a part-owner): option B, as built, for capture and refund.** To be decided again before real money. Payout release and retry keep refusing a member of the payee company. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`.
@@ -746,6 +762,16 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 - **Why.** If that person is wrong, the customer is refunded twice, or charged twice.
 - **Options.** (A) The same person may do both. (B) Another staff member must send it again, as after a dispute.
 - **Not covered.** A hold or a raised hold: the homeowner asks for it, not the staff member who closed the item.
+
+### OD-COM-002-06 May one person both set up a company's account and release its payouts (owner; raised by the review of #885; beside OD-W6-08's second-person question). **To be answered before live keys.**
+
+**Open.** Nothing is decided here.
+
+- **Question.** Must the staff member who starts or recovers a company's account be another person than the one who releases that company's payouts?
+- **Why.** Example: Sam is a platform administrator. Sam starts the setup of Ali's Plumbing and receives the setup address at Stripe. Whoever has that address enters the bank account. If Sam keeps it, enters another bank account and later releases the payouts, the money goes to the wrong place, and nobody else had to look.
+- **Today.** The role `platform_admin` holds both permissions, `payee.onboard` and `payout.release`. Both actions need two factors, a recent sign-in and a reason, and are audited. Members of the company itself are refused for a payout and for recovering the account. Test money only, and the Stripe adapter still withholds the setup call.
+- **Options.** (A) One person may do both (today). (B) A second person releases the payouts of a company whose account the first one set up. (C) Two roles, so that nobody holds both permissions.
+- **Not covered elsewhere.** OD-COM-002-04 is about closing a conflict and then retrying; the owner decision of 2026-12-24 is about disputes and stuck payouts.
 
 ### OD-SVC-006-01 A version 2 of `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` carrying the approved price (raised by the FIX-SVC-006 plan; WITHDRAWN 2026-11-25)
 
@@ -1248,7 +1274,7 @@ Example: a job costs $125.50. The first try carries a fee of $12.55 and is answe
 
 ### G-COM-005-22 The staff timeline does not show that a refund was withdrawn (lead item; raised by the review of #836, 2026-12-25)
 
-Staff refund $50, Fixora stops it before it is sent, and staff withdraw it. The timeline then shows "refund requested" and no end, because it is built from events and a withdrawal publishes none. The payment page and the audit record do show it, and no amount is wrong. A declined refund that was sent again leaves its first request open in the same way. None of the eight published events says it: `REFUND_COMPLETED` would be false. **Remedy, not built:** a new event for a refund that ended without being paid, with its own contract and a line in the timeline (Commerce section 9). Owner: the lead.
+Staff refund $50, Fixora stops it before it is sent, and staff withdraw it. The timeline then shows "refund requested" and no end, because it is built from events and a withdrawal publishes none. The payment page and the audit record do show it, and no amount is wrong. A declined refund that was sent again leaves its first request open in the same way. None of Commerce's 15 event types says it: `REFUND_COMPLETED` would be false. **Remedy, not built:** a new event for a refund that ended without being paid, with its own contract and a line in the timeline (Commerce section 9). Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

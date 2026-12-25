@@ -10,11 +10,9 @@ Rule: ADR-0019, amendment 2026-12-24, part B; ADR-0021, amendment 2026-12-24. De
 
 | # | What | State |
 | --- | --- | --- |
-| 1 | **This one.** The payments package and the Stripe adapter can look, confirm and repeat | Built |
-| 2 | Staff command for a homeowner's customer record | Not built |
-| 3 | Staff command for a contractor company's account, with the staff list that names the company | Not built; the adapter still withholds this call |
-
-Until 2 and 3 exist, nobody can use this. Who may ask, the reason, two-step sign-in and the check on an open conflict item belong to them.
+| 1 | The payments package and the Stripe adapter can look, confirm and repeat | Built |
+| 2 | Staff command for a homeowner's customer record (`RecoverCustomerRecord`; section 5) | Built |
+| 3 | Staff command for a contractor company's account, with the staff list that names the company | Built (section 6); the Stripe adapter still withholds this call |
 
 ## 2. Decisions of this part
 
@@ -30,7 +28,7 @@ Until 2 and 3 exist, nobody can use this. Who may ask, the reason, two-step sign
 | B-8a | A record whose reference another call already holds is never confirmed (`TAKEN`). Whoever records a customer's or a payee's reference takes one lock on it first; if the call's own answer names a reference that was confirmed elsewhere, it is a conflict | The match rests on a mark that the holder of the Stripe account can edit. No unique index: it would need a migration, and the lock closes the same moment |
 | B-8 | The first attempt's late answer that names another record is a conflict | Then Stripe made two. The caller gets `conflict: true`, as for other calls |
 
-**No migration, no published contract change.** The two ports get one read each.
+**Pull request 1 has no migration and no published contract change.** The two ports get one read each.
 
 ## 3. Limits
 
@@ -43,3 +41,52 @@ Until 2 and 3 exist, nobody can use this. Who may ask, the reason, two-step sign
 ## 4. Tests
 
 `created-records.integration.test.ts` (payments), each for both calls: the repeat and its answer; a stopped caller; the window; each way a repeat can fail; two people at once; another request; the late first answer; looking and confirming; every list a confirmation refuses; an answer landing during the search. `adapter.test.ts` (Stripe): the request shape, several pages, two matches, every unreadable list.
+
+## 5. The staff command for a homeowner's customer record (pull request 2)
+
+One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`. No migration.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B-9 | One command with three actions (`LOOK`, `CONFIRM`, `REPEAT`) on the reconciliation item | The same person, checks and item each time |
+| B-10 | Permission `payment.reconcile`, two factors, a sign-in within 15 minutes, a reason; never the payer or a member of the company being paid | As the other commands on an item. No money moves, so no second person: the owner asked for one only for a payout |
+| B-11 | The request is rebuilt from the recorded ask, and the person never sees or sends a reference | Nothing typed can reach the provider |
+| B-12 | The reason is audited and committed before the provider is called; the command has no request transaction and no idempotency key | ADR-0019 PC-4, as `PreparePaymentEntry`. A second request answers from the record |
+| B-13 | Checked again inside the claim of a repeat: the item is open, the ask has no result, the window | The last moment before the send |
+| B-14 | A stored record closes the item under the person who acted | The homeowner can go on, and nothing is left to settle |
+| B-15 | Two different answers close the item and open a `PROVIDER_ANSWER_CONFLICT` item, also when one of them is already stored | The provider made two records. The stored one is never replaced |
+| B-16 | It does not apply to a conflict or to an id used for another request (`NOT_RECOVERABLE`) | Looking again does not settle which is right |
+| B-17 | The answer keeps apart: a lost repeat (`STILL_UNCLEAR`), one that was not taken (`REPEAT_NOT_TAKEN`), one that was refused (`REPEAT_REFUSED`), and a record another request holds (`TAKEN`) | Staff do something else after each. None changes anything |
+| B-18 | An answered call whose reference another call holds is a conflict every time it is read, not only at its first answer | The process may stop before anyone was told; the next person must not get an error instead |
+| B-19 | Two different answers get their own `PROVIDER_ANSWER_CONFLICT` item also while the item about the lost answer is still open. A confirmation or a repeat that finds that item stores nothing and closes its own | The lost answer can arrive between the moment the call record holds the confirmed reference and the moment Commerce stores it. Before this, the second record was forgotten |
+| B-20 | A confirmation whose search lists one record while the call's own answer names another is a conflict | The same: the provider made two records |
+| B-28 | `TAKEN` also covers what Commerce holds without a provider call: the found record for someone else, or another record for this homeowner. Asked again just before the call record is settled, which stays unsettled. The very same record for the same homeowner is no obstacle: confirming ends the request. A `REPEAT` checks the same just before it is sent: with a record stored for this homeowner it answers `TAKEN` and sends nothing | Before this, the call record was settled and storing failed, every time; a repeat could make a second record |
+| B-29 | Closing the item ends the request when the call record says that the provider took none of its attempts, and only once it can no longer be repeated: after 23 hours, or at once when the provider refused it. Until then the close is refused (`INTENT_OPEN`) and `REPEAT` is the way on. The homeowner's request checks once more, just before it is sent, that it was not ended | The first request can turn out "not taken" after the item was opened. After 23 hours nothing could end it: no repeat, no close. By then a new request loses nothing: the provider has forgotten the id. Before that, the same id is the better protection (ADR-0019, note of 2026-12-25) |
+| B-30 | A conflict has its own audit row (`payment.customer-reference.conflict`), once, by whoever closed the item | As the other endings |
+| B-31 | `CONFIRM` needs no time once the request has its answer; without one it is refused while the request is unclear, before anything is audited | `ANSWERED` shows no time, and after 23 hours a repeat is refused, so that answer could not be stored any more. Found while building the staff screen (G-OPSW-008-9) |
+
+**Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation. **Two gaps stay, and block live keys:**
+
+- **A different late answer can be lost (G-COM-002-28).** If the process stops after that answer was compared and before its item was opened, nobody is told, because only the answers of money calls are kept (G-COM-002-13).
+- **A conflict has no way out.** While the request has no result, its `PROVIDER_ANSWER_CONFLICT` item can be neither recovered (`NOT_RECOVERABLE`) nor closed (`INTENT_OPEN`), and the homeowner stays held. Nothing wrong is stored, but only an engineer can end it.
+
+**Tests.** `customer-record.integration.test.ts`: each action to its end; each way it changes nothing; the window; two people at once; two people at the same moment on real connections; two different answers, also while a confirmation is being stored; an answer that arrived meanwhile; a record stored without a provider call; a request that was not taken, and closing its item; every refusal. The API's route test and role matrix cover the route.
+
+## 6. The staff command for a company's account (pull request 3; G-COM-002-11 b)
+
+One new published operation, `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`, and one new field in the staff list, `payee_organization_id`. No migration.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B-21 | One shared flow (`record-recovery.ts`) for both commands; each owns who may ask and what is stored | The order of the steps is the safety rule, so it exists once |
+| B-22 | Permission `payee.onboard`, not `payment.reconcile` | A repeat may create the account, which is what that permission allows |
+| B-23 | The item is the way in: the route names no company | An onboarding item has no payment. The list and the answer name the company |
+| B-24 | The hosted address is answered once, with a stored repeat, and kept nowhere | ADR-0019 PC-8, as the onboarding start |
+| B-25 | An onboarding item is announced from now on | Version 2 of the event carries an item without a payment (G-COM-004-9) |
+| B-26 | `ResolveUnmatchedReconciliationItem` closes the item of a request that has ended | After a late refusal the company stayed refused, with nothing to end it |
+| B-27 | A conflict on a request that already has its result still opens an item | The provider made two accounts; one of them is unknown to Fixora |
+| B-32 | B-28 to B-31 hold here too: an account that Commerce holds without a provider call is `TAKEN`; a repeat sends nothing when the company already has one; `ResolveUnmatchedReconciliationItem` ends a request that was never taken, on the same terms; a conflict has its audit row (`payee.onboarding.conflict`); an answer that arrived meanwhile is confirmed without a time | The same dead ends, reproduced for a company |
+
+**Limits.** The Stripe adapter still withholds the onboarding call, so this works with the scripted provider only. After `CONFIRM` there is no address, and the company needs one to finish (G-COM-002-11 a, not built). As in section 5, no staff screen or script uses the operation yet, a different late answer can be lost (G-COM-002-28), and a conflict has no way out: neither command applies to it, so the company stays refused until an engineer acts. **Order at deployment:** the worker that reads version 2 first, then the API (`G-COM-004-9-plan.md`, section 6).
+
+**Tests.** `payee-account.integration.test.ts`: the announcement and the list; each action; the address; the window; two people at the same moment; two different answers, also while a confirmation is being stored; an account stored without a provider call; a request that was not taken; every refusal; closing by hand before and after the request ended. `payee-onboarding.integration.test.ts`: the company is asked for again after a late refusal and a close.
