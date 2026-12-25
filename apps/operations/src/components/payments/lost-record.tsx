@@ -148,7 +148,7 @@ export function LostRecord<T extends Answer>({
           title="Send the same request again"
           statement={`This sends the same request for ${whose} to the provider once more. The provider recognises it for about a day: it answers with the ${name} it already made, or makes it now. If its answer is already here, that answer is saved and nothing is sent. Fixora then stores the ${name} and closes the item under your name; that cannot be undone. The server refuses this later than 23 hours after the first request.${
             subject === 'company'
-              ? ' A setup address may come with the answer. It is shown once, on this page: have a direct way to the company ready.'
+              ? ' A setup address may come with the answer. It is shown once, on this page: have a direct way to the company ready, and stay on this page until the answer is here. If you leave the page, sign out, or another action asks you to sign in again before that, the address is lost and cannot be shown again.'
               : ''
           } ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
           valid={repeat.valid}

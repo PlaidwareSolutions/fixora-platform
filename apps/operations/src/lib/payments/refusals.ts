@@ -445,7 +445,12 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
   recovery_window_over: entry(
     'refetch',
     'It is too late to send this request again',
-    'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise it and could make a second record. You can still look for the record. If none is found, tell the commerce lead. Nothing was sent.',
+    'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise it and could make a second record. You can still look for the record. If looking does not show one that you can confirm, tell the commerce lead. Nothing was sent.',
+  ),
+  recovery_write_rejected_company: entry(
+    'keep',
+    'The server could not save this',
+    'If you sent the request again, a setup address that came with the provider’s answer may be gone: it cannot be shown again. Read the list again before you act, and tell the commerce lead with the reference below.',
   ),
   recovery_answer_lost_customer: entry(
     'retry',
@@ -534,6 +539,9 @@ export function recoveryRefusalOf(failure: ApiFailure, subject: LostSubject): Pa
   const refusal = paymentRefusalOf(failure);
   if (refusal.id === 'precondition_not_met_repeat_window_over') {
     return { ...refusal, id: 'recovery_window_over' };
+  }
+  if (subject === 'company' && refusal.id === 'write_rejected') {
+    return { ...refusal, id: 'recovery_write_rejected_company' };
   }
   const commerce = failure.kind === 'api' && failure.code.startsWith('COMMERCE_');
   if (commerce || !mayHaveActed(failure)) return refusal;

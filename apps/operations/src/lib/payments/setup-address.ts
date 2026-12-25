@@ -18,7 +18,12 @@ function isHttps(text: string): boolean {
   return protocol === 'https:' && username === '' && password === '';
 }
 
-export function setupAddressOf(answer: RecoverPayeeAccountResponse): SetupAddress | undefined {
+/** `signedIn`: an answer that arrives after the session ended shows nothing. */
+export function setupAddressOf(
+  answer: RecoverPayeeAccountResponse,
+  signedIn: boolean,
+): SetupAddress | undefined {
+  if (!signedIn) return undefined;
   const { onboarding, payee_organization_id: companyId, result } = answer;
   if (result !== 'RECORDED' || onboarding === null || !isHttps(onboarding.url)) return undefined;
   return Object.freeze({

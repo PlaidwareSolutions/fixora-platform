@@ -78,6 +78,17 @@ describe('the answers about a lost record', () => {
     }
   });
 
+  it('an answer that looking again only repeats names the end and the commerce lead (no loop after 23 hours)', () => {
+    for (const subject of SUBJECTS) {
+      for (const result of ['ANSWERED', 'NOT_TAKEN'] as const) {
+        expect(words(subject, result)).toContain('23 hours');
+        expect(words(subject, result)).toContain(
+          'tell the commerce lead: looking again gives this same answer',
+        );
+      }
+    }
+  });
+
   it('a found record is named by the time the provider made it', () => {
     expect(recoveryWords('customer', 'FOUND', AT).title).toContain(`, made ${AT}.`);
     expect(recoveryWords('customer', 'FOUND', AT).body).toContain('Nothing is stored yet');

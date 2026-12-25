@@ -127,9 +127,9 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
     title: `More than one ${name} was found`,
     body: `Fixora cannot tell which one is right. Nothing was changed. ${TELL_LEAD}`,
   }),
-  TAKEN: (name) => ({
-    title: `The ${name} that was found belongs to another request`,
-    body: `Fixora already holds it for that request. Nothing was changed. ${TELL_LEAD}`,
+  TAKEN: (name, subject) => ({
+    title: `The ${name} that was found cannot be used`,
+    body: `Fixora already holds it for another request, or holds another one for this ${subject}. Nothing was changed. ${TELL_LEAD}`,
   }),
   UNREADABLE: () => ({
     title: 'The provider’s list could not be read to its end',
@@ -137,16 +137,16 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
   }),
   ANSWERED: () => ({
     title: 'The provider has answered in the meantime',
-    body: 'Its answer waits to be saved. Use “Send the same request again” below: it saves that answer, and nothing new is sent.',
+    body: `Its answer waits to be saved. Use “Send the same request again” below: it saves that answer, and nothing new is sent. ${AGAIN_WINDOW} If it says that it is too late, tell the commerce lead: looking again gives this same answer.`,
     next: 'repeat',
   }),
   NOT_TAKEN: (_, subject) => ({
     title: 'The provider did not take the request',
-    body: `So this request made nothing. You can send it again below. If you get this answer after sending, close the item: ${
+    body: `So this request made nothing. You can send it again below. ${AGAIN_WINDOW} Or close the item: ${
       subject === 'customer'
         ? 'the customer can then try again'
         : 'the company can then be set up again'
-    }. If the server does not let you close it, tell the commerce lead.`,
+    }. If the server refuses both, tell the commerce lead: looking again gives this same answer.`,
     next: 'repeat',
   }),
   IN_PROGRESS: () => ({
@@ -167,9 +167,9 @@ const RESULT_TEXT: Readonly<Record<RecoveryResult, Words>> = {
     title: 'The provider refused it this time',
     body: `That says nothing about the first request, which may have made the ${name}. Something must be put right first. ${TELL_LEAD}`,
   }),
-  CONFLICT: (name) => ({
+  CONFLICT: () => ({
     title: 'The provider’s answers do not agree',
-    body: `It named two different ones, or a ${name} that belongs to another request. This item was closed, and a new open item says so. Nothing here settles which one is right: tell the commerce lead.`,
+    body: `It named two different ones, or one that Fixora already holds elsewhere. This item was closed, and a new open item says so. Nothing here settles which one is right: tell the commerce lead.`,
   }),
   RECORDED: (name, subject) => ({
     title: `The ${name} is stored and the item is closed`,

@@ -221,6 +221,12 @@ describe('a refusal about a lost record (section 4c)', () => {
     },
   );
 
+  it('an answer the server could not save may have taken a setup address with it: a company only', () => {
+    const failure = api('COMMERCE_WRITE_REJECTED', {}, 500);
+    expect(bodyOf(recoveryRefusalOf(failure, 'company'))).toMatch(/setup address .* may be gone/);
+    expect(recoveryRefusalOf(failure, 'customer').id).toBe('write_rejected');
+  });
+
   it('a server that failed reads the same; a refusal of its own keeps its words', () => {
     const of = (code: string, status: number) =>
       recoveryRefusalOf(api(code, {}, status), 'company');
@@ -228,7 +234,6 @@ describe('a refusal about a lost record (section 4c)', () => {
     expect(isLostAnswer(of('SOMETHING_NEW', 502))).toBe(true);
     for (const [code, status, id] of [
       ['COMMERCE_PORT_UNAVAILABLE', 503, 'port_unavailable'],
-      ['COMMERCE_WRITE_REJECTED', 500, 'write_rejected'],
       ['COMMERCE_ACTOR_NOT_PERMITTED', 403, 'actor_not_permitted'],
       ['VERSION_CONFLICT', 409, 'conflict'],
       ['AUTH_RECENT_SIGN_IN_REQUIRED', 401, 'recent_sign_in'],
