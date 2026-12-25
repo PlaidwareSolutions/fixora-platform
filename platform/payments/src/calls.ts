@@ -825,6 +825,11 @@ export interface PaymentCallStanding {
    * `PROVIDER_UNAVAILABLE`. `ownAnswer` is the answer to the latest attempt only.
    */
   readonly attempts: number;
+  /**
+   * A status read, or a webhook after the answer was lost, settled the call. The owning domain applies
+   * such an outcome only when a named person confirms it (ADR-0019 PC-5a).
+   */
+  readonly settledAfterLoss: boolean;
 }
 
 /**
@@ -854,6 +859,7 @@ export async function readPaymentCallStanding(
     answerExpected: row.answer_expected,
     answerPossibleUntil: row.answer_until,
     attempts: row.attempt,
+    settledAfterLoss: row.settled_by === 'READ' || row.settled_by === 'EVENT',
   });
 }
 

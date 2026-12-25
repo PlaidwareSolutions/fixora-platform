@@ -17,6 +17,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import type { FactSource } from '../../domain/state-machines/common.js';
 import {
+  UNTAKEN_ITEM_KINDS,
   type AdvanceRun,
   applyEstablished,
   compareWithApplied,
@@ -251,6 +252,21 @@ export async function onAppliedIntent(
 }
 
 /**
+ * G-COM-002-2: the provider confirms a hold after Fixora ended its payment because the request was not
+ * taken or never sent. The homeowner may have a second hold by now, and the open item says that nothing
+ * is held, so a person gets an item of its own. The hold is never recorded, so it is never charged.
+ */
+const contradictsUntaken = (
+  intent: ProviderCallIntent,
+  kind: string | undefined,
+  fact: PaymentProviderFact,
+): boolean =>
+  intent.providerOperation === 'authorize' &&
+  fact.outcome === 'CONFIRMED' &&
+  kind !== undefined &&
+  UNTAKEN_ITEM_KINDS.has(kind);
+
+/**
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
@@ -272,9 +288,10 @@ export async function onIntentWithPerson(
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
   const refundAfterDecline =
     intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
-  if (refundAfterDecline) {
-    await countFailedRefundAgain(runtime, tx, intent);
-    // several reports that disagree with the same decline share one open item
+  if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
+  const untaken = contradictsUntaken(intent, linked?.kind, fact);
+  if (refundAfterDecline || untaken) {
+    // several reports of the same hold, or that disagree with the same decline, share one open item
     const shown = await runtime.reconciliation.findOpenItemOfOperation(
       tx,
       intent.operationId,
@@ -282,7 +299,11 @@ export async function onIntentWithPerson(
     );
     if (shown !== undefined) return settled('KEPT', shown);
   }
-  if (linked?.status === 'OPEN' && !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')) {
+  if (
+    linked?.status === 'OPEN' &&
+    !untaken &&
+    !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')
+  ) {
     return settled('KEPT', linked.id);
   }
   // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is

@@ -1,10 +1,11 @@
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCallStanding } from '@fixora/platform-payments';
+import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type {
   IntentProviderOperation,
   Payment,
   ProviderCallIntent,
+  ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -31,12 +32,15 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
  * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
  *   first: G-COM-005-9). A request that was never sent took nothing. Failing that, a person must have
- *   closed an item about it after the call could no longer answer, with none left open.
+ *   checked it (`isCheckByPerson`), with no item left open.
+ *
+ * The call's own "succeeded" is no proof while a decline was reported: the request then ended as
+ * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
-  request: Pick<ProviderCallIntent, 'operationId' | 'resolution'>,
+  request: Pick<ProviderCallIntent, 'operationId' | 'resolution' | 'updatedAt'>,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -47,20 +51,34 @@ export async function requestInTheWay(
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
-  if (
-    resolution === 'APPLIED' &&
-    (call.ownAnswer === 'SUCCEEDED' ||
-      (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)))
-  ) {
-    return undefined;
+  if (resolution === 'APPLIED') {
+    if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
+    const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
+    if (call.ownAnswer === 'SUCCEEDED' && declines.length === 0) return undefined;
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
   if (tookNothing && call.attempts === 1) return undefined;
-  const checked =
-    !call.answerExpected &&
-    open.length === 0 &&
-    items.some((item) => item.resolvedAt !== null && item.resolvedAt >= call.answerPossibleUntil);
+  const checked = open.length === 0 && items.some((item) => isCheckByPerson(item, call, request));
   return checked ? undefined : 'EARLIER_REQUEST_UNDECIDED';
+}
+
+/**
+ * Whether the closing of this item was a person's check of a request that had already ended. All
+ * times are the database's (`updated_at`), like the call record's, so a server clock that runs ahead
+ * or behind changes nothing. A closing counts when
+ *
+ * - the call could no longer answer, and
+ * - it came after the request ended. The transaction that applies the call's own answer closes the
+ *   item it settles, in the name of whoever pressed READ: that person checked nothing about an
+ *   earlier attempt. A lost answer is different: only a person's CONFIRM applies what settled it.
+ */
+export function isCheckByPerson(
+  item: ReconciliationItem,
+  call: PaymentCallStanding,
+  request: Pick<ProviderCallIntent, 'updatedAt'>,
+): boolean {
+  if (item.status !== 'RESOLVED' || item.updatedAt < call.answerPossibleUntil) return false;
+  return call.settledAfterLoss || item.updatedAt > request.updatedAt;
 }
 
 /**

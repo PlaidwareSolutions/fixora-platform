@@ -199,6 +199,8 @@ export const PRECONDITIONS = Object.freeze([
   'EARLIER_ANSWER_IN_CONFLICT',
   // G-COM-002-14: an earlier hold, raise or refund may still have moved money
   'EARLIER_REQUEST_UNDECIDED',
+  // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
+  'EARLIER_HOLDS_NEED_REVIEW',
   // review m3: the provider names another payout object than the one recorded
   'PROVIDER_REFERENCE_MISMATCH',
 ] as const);

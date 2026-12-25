@@ -787,6 +787,8 @@ export interface ProviderEventRepository {
     tx: Transaction,
     operationId: string,
   ): Promise<readonly (string | null)[]>;
+  /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
+  hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -1125,12 +1127,18 @@ export interface IntentRepository {
     input: { readonly askedBefore: Date; readonly limit: number },
   ): Promise<readonly ProviderCallIntent[]>;
   /**
-   * G-COM-002-14: holds, raises and refunds resolved within these bounds about which a decline was
-   * reported and no item is open, oldest first; at most `limit` (1 to 1000).
+   * G-COM-002-14: holds, raises and refunds resolved within these bounds that may still hold back the
+   * next one: a decline was reported about them, or they had an item, and no item is open. Oldest
+   * first, at most `limit` (1 to 1000), after the request `after` of an earlier page.
    */
-  listReportedDeclines(
+  listDoubtfulRequests(
     tx: Transaction,
-    input: { readonly from: Date; readonly before: Date; readonly limit: number },
+    input: {
+      readonly from: Date;
+      readonly before: Date;
+      readonly limit: number;
+      readonly after?: Pick<ProviderCallIntent, 'operationId' | 'resolvedAt'>;
+    },
   ): Promise<readonly ProviderCallIntent[]>;
   /**
    * FIX-COM-004 Part 3 (P3-D6): unresolved intents that already hold an item, asked before

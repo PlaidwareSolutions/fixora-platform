@@ -288,6 +288,35 @@ export function failAuthorization(
   });
 }
 
+/** Why no hold exists: the provider did not take the request, or the request was never sent. */
+export const UNTAKEN_BASES = Object.freeze(['NOT_TAKEN', 'NEVER_SENT'] as const);
+export type UntakenBasis = (typeof UNTAKEN_BASES)[number];
+
+/**
+ * G-COM-002-2 (owner decision 2026-12-24, test money only): the request for the hold clearly did
+ * nothing at the provider, so the payment ends like a declined one and the homeowner may enter a card
+ * again. There is no provider fact to require: the basis is Fixora's own call record, which the caller
+ * reads under the intent's lock. An unclear answer is no basis. It is a step of its own, not
+ * `failAuthorization`, because nobody declined the card: it announces no
+ * `PAYMENT_AUTHORIZATION_FAILED`, which Trust & Risk counts against the homeowner.
+ */
+export function endUntakenAuthorization(
+  payment: Payment,
+  input: { readonly basis: UntakenBasis },
+): PaymentResult {
+  const operation = 'endUntakenAuthorization';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(
+    (UNTAKEN_BASES as readonly unknown[]).includes(input.basis),
+    operation,
+    'input.basis',
+    'NOT_TAKEN or NEVER_SENT',
+  );
+  assertMove(payment, operation);
+  return move(payment, operation);
+}
+
 /** The hold row records the provider's amount, which equals the amount asked (review M1). */
 const heldAuthorization = (
   scopeVersionId: string,
