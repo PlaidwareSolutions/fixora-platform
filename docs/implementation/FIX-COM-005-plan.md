@@ -544,3 +544,36 @@ At the chosen provider no webhook reports a declined capture (`verifier.ts` maps
 Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
 
 **Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.
+
+# Box 4: a rejected charge, and a stuck request that stays in sight (2026-12-25, its own pull request)
+
+Tier HIGH. Test money only. No migration, state, event or permission. Rule: `docs/04-domains/07-commerce.md`, amendment of 2026-12-25 (recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer).
+
+**Example.** Fixora charges Ali's customer $200, and the provider rejects the request because of a setup mistake. No money moved. Before, staff could close the alert, nobody could charge again, and no list showed the payment. Now the alert stays until staff press "Try again" and the charge goes on.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| S-1 | A rejection counts like a decline when it is the call's own answer, its code is `PROVIDER_REJECTED`, and the request was sent exactly once. Read under the same locks, and again just before the send | Accepting "unavailable": the same request can be sent again as it is |
+| S-2 | The item of such an attempt is closed by the retry and raises no doubt, so the same person may try again. An item of another kind about it stays a doubt (`RECONCILIATION_ITEM_OPEN`, then `SECOND_PERSON_NEEDED`) | Counting every item of the attempt as settled |
+| S-3 | A charge reported for a rejected attempt opens its own item (R-12 widened) | Keeping it silently under the rejection |
+| S-4 | `PAYMENT_CAPTURE_FAILED` is published for the first **declined** attempt, also when a rejected one came before it | "The first attempt": a decline after a rejection would never be announced |
+| S-5 | The last open item about a request whose payment or refund still waits cannot be closed (`REQUEST_STUCK`): made for another amount; a rejected charge; a charge sent more than once and then declined or rejected | Every item of the request: a second alert, or a doubt, could then never be settled |
+| S-6 | A declined charge sent once and a declined refund are left alone: a command goes on from there | Holding every item of a waiting payment |
+
+**Tests, and each rule broken by hand once** (`capture-retry.integration` unless named otherwise):
+
+| # | Broken | Test that failed |
+| --- | --- | --- |
+| S-1 | Any "not applied" counts; the number of sends ignored; a rejection never counts | `untaken-hold`: "the rule is about a hold only ..."; "not when the provider was too busy at the first send and rejected the second"; "may be tried again: one new request ..." |
+| S-2 | The rejected item raises a doubt; every item of the attempt counts as settled | "its alert cannot be closed ... the same person may try again and again"; "a doubt about it is closed first ..." |
+| S-3 | The report kept silently; an item for every charge "not applied" | "a charge reported for it opens its own alert ..."; `untaken-hold`: "the rule is about a hold only ..." |
+| S-4 | No event after a rejected attempt; an event for every decline | "rejected first and declined next: PAYMENT_CAPTURE_FAILED is published once" (both) |
+| S-5 | The amount ignored: in all, in the answer, in the report | "a charge: its last alert stays open ..."; "also under an older alert ..."; `proofs`: "a reconciliation mismatch ..." |
+| S-5 | Every open item held; the rejected item not held; a doubt held; "sent twice" ignored | "only the last alert stays ..."; "its alert cannot be closed ..."; "a doubt about it is closed first ..."; "is not proven declined ..." |
+| S-6 | A charge sent once held as well; the payment's state not read | "a declined item a staff member closed already does not stop the second try"; "once the payment has moved on, its alert can be closed" |
+
+The first breaking found two gaps (the answer's amount under an older alert, the payment's state); "also under an older alert ..." and "once the payment has moved on ..." were added for them.
+
+**Part 1 of 2.** A hold of another amount is only kept in sight by this change, not solved: box 4 stays open. Part 2 is a pull request of its own, on the reads that G-COM-005-13 keeps: Fixora reads at the provider that the wrong hold is gone, a named staff member confirms that read with a reason, the payment ends, and the homeowner may enter a card again. It needs an amendment to ADR-0019 PC-5.
+
+**Limits.** A rejected charge can no longer be tried once its hold is 7 days old; its item then stays open (G-COM-005-14 covers a hold that is gone). Items closed before this change are not opened again. A raise of another amount is not covered. No command ends a charge or refund of another amount (G-COM-005-15). The Operations page has no button for `retryDeclinedCapture`, for a declined charge or a rejected one; its texts say so.

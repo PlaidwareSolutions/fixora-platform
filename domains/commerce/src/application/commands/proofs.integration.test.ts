@@ -843,7 +843,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       });
     });
 
-    test('a reconciliation mismatch (another amount than asked): the person closes its item, nothing else moves', async () => {
+    test('a reconciliation mismatch (another amount than asked): its item cannot be closed while nothing moves the payment (box 4)', async () => {
       const job = seedJob(world);
       const { paymentId, followUp } = await askAuthorization(job);
       fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_1', job.price.amountMinor + 1n));
@@ -871,18 +871,16 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         expect.objectContaining({ kind: 'PROVIDER_FACT_REFUSED', status: 'OPEN' }),
       ]);
       const before = await staffView(paymentId);
-      await resolve();
-      const after = await staffView(paymentId);
-      expect(after).toMatchObject({ state: before.state, version: before.version });
-      expect(after.reconciliation_items).toEqual([
-        expect.objectContaining({ status: 'RESOLVED', resolved_by_user_id: STAFF }),
-      ]);
-      expectAudited(
-        (await auditOf(STAFF, paymentId)).find(
+      const refused = await appRejection(resolve());
+      expect(refused.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+      expect(refused.details).toMatchObject({ reason: 'REQUEST_STUCK' });
+      // the refusal writes nothing: the staff list keeps showing the item, and nothing was audited
+      expect(await staffView(paymentId)).toEqual(before);
+      expect(
+        (await auditOf(STAFF, paymentId)).filter(
           (r) => r.action === 'payment.reconciliation-item.resolve',
         ),
-        'the provider amount was checked and the hold voided at the provider',
-      );
+      ).toEqual([]);
     });
 
     test('a failed payout release: its item cannot be closed while no command moves the payout (G-COM-005-9)', async () => {

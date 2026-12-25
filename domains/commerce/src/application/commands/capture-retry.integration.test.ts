@@ -40,6 +40,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import {
   providerEventRepository,
@@ -276,6 +277,15 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     }
   }
 
+  /** Why the first open item cannot be closed; the refusal writes nothing. */
+  async function closeRefused(paymentId: string): Promise<unknown> {
+    const before = await itemsOf(paymentId);
+    const error = await appRejection(closeItems(paymentId));
+    expect(error.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+    expect(await itemsOf(paymentId)).toEqual(before);
+    return error.details?.reason;
+  }
+
   async function reconcile(paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') {
     const { version } = await paymentOf(paymentId);
     return inTx((tx) =>
@@ -506,18 +516,6 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
     });
 
-    test('after a rejection for another reason (a wrong key, a bad request), its item open or closed', async () => {
-      const p = await held();
-      const first = await captureAsked(p);
-      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
-      expect(await app.providerCalls.advance(first)).toMatchObject({
-        reconciliationKind: 'PROVIDER_NOT_APPLIED',
-      });
-      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-      await closeItems(p.paymentId);
-      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-    });
-
     test('after a decline that only a status read showed: the hold was cancelled', async () => {
       const p = await held();
       const first = await captureAsked(p);
@@ -654,6 +652,247 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   });
 
+  describe('a charge the provider rejected for another reason than the card (G-COM-005-12 c)', () => {
+    /** A payment whose first charge the provider rejected: a wrong key, a bad request. */
+    async function rejected(payment?: Held): Promise<Declined> {
+      const p = payment ?? (await held());
+      const first = await captureAsked(p);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      expect(await app.providerCalls.advance(first)).toMatchObject({
+        reconciliationKind: 'PROVIDER_NOT_APPLIED',
+        resolved: true,
+      });
+      return { ...p, first };
+    }
+
+    test('may be tried again: one new request, the person closes the alert, and the charge works once', async () => {
+      const p = await rejected();
+      const second = await retried(p.paymentId);
+      expect(second.operationId).not.toBe(p.first.operationId);
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
+      fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
+      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });
+      expect((await paymentOf(p.paymentId)).state).toBe('CAPTURED');
+      expect(await capturesOf(p.paymentId)).toBe('1');
+      expect(fake.scripts.capture.callCount).toBe(2);
+    });
+
+    test('its alert cannot be closed while the payment waits, and the same person may try again and again', async () => {
+      const p = await rejected();
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+      const second = await retried(p.paymentId);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(second);
+      expect(await kindsOf(p.paymentId)).toEqual([
+        'PROVIDER_NOT_APPLIED:OPEN',
+        'PROVIDER_NOT_APPLIED:RESOLVED',
+      ]);
+      await expect(retried(p.paymentId)).resolves.toBeDefined();
+    });
+
+    test('rejected first and declined next: PAYMENT_CAPTURE_FAILED is published once', async () => {
+      const p = await rejected();
+      expect(ofType('payment_capture_failed')).toHaveLength(0);
+      for (const published of [1, 1]) {
+        const next = await retried(p.paymentId);
+        fake.scripts.capture.script(answer('DECLINED', p.hold, null));
+        await app.providerCalls.advance(next);
+        expect(ofType('payment_capture_failed')).toHaveLength(published);
+      }
+    });
+
+    test('not when the provider was too busy at the first send and rejected the second', async () => {
+      const p = await held();
+      const first = await captureAsked(p);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await app.providerCalls.advance(first);
+      const read = followUpOf(await reconcile(p.paymentId, first.operationId, 'READ'));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(read, { resolverUserId: STAFF });
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+    });
+
+    test('not while the provider was only too busy', async () => {
+      const p = await held();
+      const first = await captureAsked(p);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await app.providerCalls.advance(first);
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      expect(await closeRefused(p.paymentId)).toBe('INTENT_OPEN');
+    });
+
+    test('a charge reported for it opens its own alert and stops every further try', async () => {
+      const p = await rejected();
+      const { outcome } = await report(p, { operationId: p.first.operationId });
+      expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+      expect(await kindsOf(p.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_NOT_APPLIED:OPEN',
+      ]);
+      expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
+    });
+
+    test('a charge reported between the press and the send: nothing is sent', async () => {
+      const p = await rejected();
+      const second = await retried(p.paymentId);
+      await report(p, { operationId: p.first.operationId });
+      await app.providerCalls.advance(second);
+      expect(fake.scripts.capture.callCount).toBe(1);
+      expect(await capturesOf(p.paymentId)).toBe('0');
+    });
+
+    test('a doubt about it is closed first, and somebody else then tries again', async () => {
+      const p = await held();
+      const first = await captureAsked(p);
+      // the call was held up, so the sweep told a person before the rejection was known
+      await inTx(async (tx) => {
+        const item = await reconciliationRepository.createReconciliationItem(tx, {
+          id: randomUUID(),
+          kind: 'PROVIDER_OUTCOME_UNKNOWN',
+          paymentId: p.paymentId,
+          difference: usd(0n),
+          detectedAt: world.now,
+        });
+        await intentRepository.linkReconciliationItem(tx, first.operationId, item.id);
+      });
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(first);
+      expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
+      await closeItems(p.paymentId);
+      expect(await refused(p.paymentId)).toEqual(precondition('SECOND_PERSON_NEEDED'));
+      await expect(retry(p.paymentId, { actor: OTHER_STAFF })).resolves.toBeDefined();
+    });
+  });
+
+  describe('a hold, charge or refund of another amount than asked (box 4)', () => {
+    const more = (price: Money) => usd(price.amountMinor + 1n);
+
+    test('a charge: its last alert stays open, by the answer and by a report', async () => {
+      const answered = await held();
+      const ask = await captureAsked(answered);
+      fake.scripts.capture.script(answer('SUCCEEDED', answered.hold, more(answered.job.price)));
+      await app.providerCalls.advance(ask);
+      const reported = await held();
+      const other = await captureAsked(reported);
+      // reported while the charge is on its way; its own answer is then lost
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      const sending = deferred();
+      const gate = deferred();
+      const sent = composeFor(db(), world, pausedCaptures(sending.resolve, gate.promise), {
+        outbox,
+      }).providerCalls.advance(other);
+      await sending.promise;
+      await report(reported, {
+        operationId: other.operationId,
+        amount: more(reported.job.price),
+      });
+      gate.resolve();
+      await sent;
+      for (const p of [answered, reported]) {
+        expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
+        expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+        expect((await paymentOf(p.paymentId)).state).toBe('CAPTURE_PENDING');
+        expect((await app.queries.listReconciliationItems('OPEN')).items).toContainEqual(
+          expect.objectContaining({ payment_id: p.paymentId, kind: 'PROVIDER_FACT_REFUSED' }),
+        );
+      }
+    });
+
+    test('also under an older alert that says only that the answer was unclear', async () => {
+      const p = await held();
+      const ask = await captureAsked(p);
+      await inTx(async (tx) => {
+        const item = await reconciliationRepository.createReconciliationItem(tx, {
+          id: randomUUID(),
+          kind: 'PROVIDER_OUTCOME_UNKNOWN',
+          paymentId: p.paymentId,
+          difference: usd(0n),
+          detectedAt: world.now,
+        });
+        await intentRepository.linkReconciliationItem(tx, ask.operationId, item.id);
+      });
+      fake.scripts.capture.script(answer('SUCCEEDED', p.hold, more(p.job.price)));
+      await app.providerCalls.advance(ask);
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+    });
+
+    test('once the payment has moved on, its alert can be closed', async () => {
+      const p = await held();
+      const ask = await captureAsked(p);
+      fake.scripts.capture.script(answer('SUCCEEDED', p.hold, more(p.job.price)));
+      await app.providerCalls.advance(ask);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+      // no command moves it yet; the end is written by hand
+      await rows("UPDATE commerce.payments SET state = 'AUTHORIZED' WHERE id = $1", [p.paymentId]);
+      await closeItems(p.paymentId);
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_FACT_REFUSED:RESOLVED']);
+    });
+
+    test('a refund: the same; a declined refund can still be closed', async () => {
+      const p = await held();
+      const ask = await captureAsked(p);
+      fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
+      await app.providerCalls.advance(ask);
+      world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
+      const refund = async () =>
+        followUpOf(
+          await inTx(async (tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(STAFF),
+              paymentId: p.paymentId,
+              expectedVersion: (await paymentOf(p.paymentId)).version,
+              amount: { amount_minor: 500, currency: 'USD' },
+              reason: 'part of it back',
+            }),
+          ),
+        );
+      const first = await refund();
+      fake.scripts.refund.script(answer('DECLINED', `re_${randomUUID().slice(0, 8)}`, null));
+      await app.providerCalls.advance(first);
+      await closeItems(p.paymentId);
+      const second = await refund();
+      fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 8)}`, usd(501n)));
+      await app.providerCalls.advance(second);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+    });
+
+    test('only the last alert stays: another one about the same request can be closed, by two people at once too', async () => {
+      const p = await held();
+      const ask = await captureAsked(p);
+      fake.scripts.capture.script(answer('SUCCEEDED', p.hold, more(p.job.price)));
+      await app.providerCalls.advance(ask);
+      await inTx(async (tx) => {
+        const item = await reconciliationRepository.createReconciliationItem(tx, {
+          id: randomUUID(),
+          kind: 'PROVIDER_ANSWER_CONFLICT',
+          paymentId: p.paymentId,
+          difference: usd(0n),
+          detectedAt: world.now,
+        });
+        await reconciliationRepository.recordItemOperation(tx, item.id, ask.operationId);
+      });
+      const open = (await paymentOf(p.paymentId)).reconciliation_items;
+      expect(open).toHaveLength(2);
+      const closes = await Promise.allSettled(
+        open.map((item) =>
+          inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId: p.paymentId,
+              reconciliationItemId: item.id,
+              reason: 'looked at it',
+              expectedVersion: item.version,
+            }),
+          ),
+        ),
+      );
+      expect(closes.map((c) => c.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+    });
+  });
+
   describe('a charge that was sent more than once and then declined (ruling of 2026-12-24)', () => {
     /** The provider did not take the first send; a staff READ sends it again, and it is declined. */
     async function sentTwice(payment: Held, ask: FollowUp): Promise<void> {
@@ -662,10 +901,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       const read = followUpOf(await reconcile(payment.paymentId, ask.operationId, 'READ'));
       fake.scripts.capture.script(answer('DECLINED', payment.hold, null));
       await app.providerCalls.advance(read, { resolverUserId: STAFF });
-      await closeItems(payment.paymentId);
+      // FIX-COM-005 box 4: nothing moves the payment, so its last alert stays in sight
+      expect(await closeRefused(payment.paymentId)).toBe('REQUEST_STUCK');
     }
 
-    test('is not proven declined: no second try, also after a person closed its alert', async () => {
+    test('is not proven declined: no second try, and its last alert cannot be closed', async () => {
       const p = await held();
       await sentTwice(p, await captureAsked(p));
       expect(fake.scripts.capture.callCount).toBe(2);

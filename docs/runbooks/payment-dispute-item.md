@@ -49,6 +49,14 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
 
+**A hold, charge or refund that got an answer and still did not move** keeps its last item the same way (`REQUEST_STUCK`):
+
+| What happened | What you can do |
+| --- | --- |
+| The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. The page has no button for it yet: tell the commerce lead |
+| The hold, charge or refund was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | Look at it at the provider and tell the commerce lead. No button ends it yet |
+| The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+
 **Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
