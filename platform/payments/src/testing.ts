@@ -9,6 +9,7 @@
  *   `@fixora/platform-adapters/testing`, one script per method, registered as composed providers
  *   (review C2), so a test scripts every outcome, including each of the four provider failure codes,
  *   for every method.
+ * - `paymentPortSuite(...)`: the one suite the fake and every adapter pass (FIX-COM-006 box 4).
  * - `testPaymentFact(...)`: a provider fact for rule tests, minted as the port mints one.
  * - `paymentWebhookData(...)` and `verifiedPaymentWebhook(...)`: the normalised payload a payment
  *   adapter's verifier returns, and that payload as a verified event (through the test verifier of
@@ -55,6 +56,15 @@ import { type RegisteredPaymentProviders, registerPaymentProviders } from './pro
 import { WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
 
 export { fail, succeed };
+export {
+  PORT_SUITE_AMOUNTS,
+  PORT_SUITE_OPERATION_ID,
+  type PortMethod,
+  type PortOutcome,
+  type PortSuiteHost,
+  type PortUnderTest,
+  paymentPortSuite,
+} from './port-suite.js';
 export type { ScriptedOutcome };
 
 export type PaymentPortMethod = PaymentGatewayMethod | PayoutProviderMethod;
