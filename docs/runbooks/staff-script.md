@@ -76,7 +76,7 @@ The ids below come from the answers of earlier steps or from the contractor and 
 | Step | Operation | Parameters and body |
 | --- | --- | --- |
 | Create the company | `createContractor` | body `{"legal_name": "..."}` (a synthetic name) |
-| Invite its first administrator | `inviteToOrganization` | `organizationId` (the `data.id` that `createContractor` answered); body `{"role_keys": ["contractor_admin"]}`. The answer's `acceptance_link` is a **one-time secret** shown once (a replay does not return it): a path to open on the contractor application's origin. Hand it to the invitee directly and keep it out of chat, tickets and the run evidence |
+| Invite its first administrator | `inviteToOrganization` | `organizationId` (the `data.id` that `createContractor` answered); body `{"role_keys": ["contractor_admin"]}`. Needs a sign-in within 15 minutes. The answer's `acceptance_link` is a **one-time secret** shown once (a replay does not return it): a path to open on the contractor application's origin. Hand it to the invitee directly and keep it out of chat, tickets and the run evidence |
 | Find the records | `listTechnicianCredentials`, `listContractorCredentials` | `technicianId`, `contractorId` |
 | Verify each record | `startCredentialVerification`, then `verifyCredential` | `credentialId`; body `{"expected_version": n}` |
 | Confirm the steps | `confirmOnboardingStep` | `technicianId`, `step` (`identity`, `documents`, `training`, `sandbox`); body `{"expected_version": n}` |

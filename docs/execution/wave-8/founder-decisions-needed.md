@@ -568,6 +568,10 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
 - **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
 
+### G-OPSW-007-8 Making a member a company administrator needs no recent sign-in (lead, Identity; raised by the build of G-OPSW-007-6, 2026-12-25)
+
+Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes (ADR-0014 note of that date). `changeOrganizationMemberRoles` can still give that role to somebody who is already a member, from an older session, so the rule can be walked around in two steps: invite a technician, then change the role. Staff meet their second factor there, a company's own administrator does not. **Placeholder:** none; the gap stays as it was before. **Recommended:** the same rule for a change that adds `contractor_admin`, together with a "sign in again" step in the contractor app, which uses this route and has none for it. Owner: the lead.
+
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 
 ### OD-ID-009-01 Whether an operations agent may look a person up (owner; privacy; raised by the FIX-ID-009 plan, 2026-11-28)

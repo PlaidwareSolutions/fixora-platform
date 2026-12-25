@@ -149,3 +149,24 @@ HIGH, as the requirement states: staff authority over a technician's onboarding 
 | 5 | The console scan also bans `console.info`, `console.table`, `console.dir` and `console.trace`; nothing in `src` uses them | `source-scan.test.ts` "puts no credential, token or session value in a URL, a log ..." | a `console.info` added: the scan failed |
 
 Checks after the round: operations-web unit 330 of 330; typecheck and lint clean; `pnpm format:check` clean; production build pass; `credentials.spec.ts` 13 of 13; the whole operations browser suite 74 of 74 (port base 3471).
+
+## Two server rules after Part 2 (2026-12-25, its own pull request)
+
+Tier HIGH. No role change and no migration. The entries G-OPSW-007-5 and G-OPSW-007-6 are in the pull request of Part 2 (#829).
+
+| Entry | Rule | Where | Test |
+| --- | --- | --- | --- |
+| G-OPSW-007-5 | A member or technician of a company neither starts the verification of its credential nor reads its documents as staff. Unknown membership refuses. Same check and codes as verify and reject; for the read, before the audit row and before any link | Supply: `startVerification`, `getCredentialEvidence` | `supply-independence.integration` |
+| G-OPSW-007-6 | Inviting a `contractor_admin` needs a sign-in within 15 minutes, for staff and for the company. Refused before anything is looked at. A technician's invitation is unchanged | API: `recentAuthenticationWhen` on the invite route (ADR-0014 note 2026-12-25) | `step-up`, `staff-routes`, `organization.integration` |
+
+Each rule was broken by hand once, and a test failed each time:
+
+| Broken | Test that failed |
+| --- | --- |
+| Start: the membership check; the check of the company's technicians | `supply-independence`: "startCredentialVerification: P1 to P4 are refused with nothing written ..." (both) |
+| Read: the whole check; the check of the company's technicians | `supply-independence`: "getCredentialEvidence: a person of the company reads no document ..." (both) |
+| Invite: the pipeline ignores the rule | `step-up`: "a route where only some requests need it ..." |
+| Invite: asked for every role; asked only when the role comes first | `organization.integration`: "G-OPSW-007-6: ..." (both) |
+| Invite: the route does not declare it | `staff-routes`: "exactly these routes ask for a recent sign-in for some of their requests" |
+
+Left open: G-OPSW-007-8, the same role given to an existing member.
