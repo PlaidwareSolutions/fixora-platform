@@ -895,12 +895,14 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **Where a new id is still possible although an earlier attempt may have paid** (A, C, D and the ordinary retry read together, 2026-12-24):
 
-- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, which is not built yet.
+- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, which is not built yet. It lowers this risk and does not remove it.
 - **The conflict was never recorded** (G-COM-002-13). Nobody is told. Blocks live keys.
-- **A report that Fixora cannot link** to the payout (above).
-- **Stripe's confirmation is wrong,** or is read wrongly: the way after the window rests on it alone.
+- **Stripe's contradicting answer arrives after the retry was sent.** Example: a report says a $400 payout failed, staff send it again under a new id, and only then does Stripe answer that the first one was made. A conflict item opens and a person is told, but the second $400 has left (`docs/implementation/FIX-COM-002-plan.md`, P14-4). The retry looks for an open conflict only; it does not ask whether the first call has answered for itself. Chosen by the lead on 2026-12-24, not built: a retry, or C, waits until the earlier call has answered for itself (`readPaymentCallStanding`, G-COM-002-14, pull request #785 and the payout pull request after it).
+- **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout.
+- **Stripe's confirmation is wrong,** or is read wrongly: the way after the window rests on it alone. Before live keys it must be settled who reads it, what is kept as evidence and whether a second person is needed.
+- **Stripe did not honour the reused id,** and the repeat of A made a second payout that later failed: the ordinary retry is then allowed. This needs both guards of A to fail, the remaining risk that ADR-0019 names.
 
-No other answer, report or staff action was found that allows it.
+**Each of these blocks live keys until its guard is built or an owner accepts the rest of the risk,** also after A, C and D are built. These cases were found by reading the text and the code. The list is not proven complete.
 
 **The pull requests that build B, C, D and E, and #787, which comes before A and C** (read in the code and in the open pull requests on 2026-12-24; each builder checks it again). A is a build of its own and is not in this list.
 
