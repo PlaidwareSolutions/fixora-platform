@@ -754,13 +754,15 @@ Each gap was first shown by a failing test on the old code (15 failed):
 
 # Part 16: completion evidence (2026-12-24)
 
-**FIX-COM-002 is not DONE.** This part lists the proof of each of the 26 acceptance boxes. 23 are ticked, each proven by a named test on `main`. Three wait for a merge: the write conflict and the refused confirmation (Part 14, pull request #762) and the stable codes and items (Part 15).
+**FIX-COM-002 is not DONE.** This part lists the proof of each of the 26 acceptance boxes. 23 are ticked, each proven by a named test on `main`. Three wait for a merge: the write conflict and the refused confirmation (Part 14, pull request #762) and the stable codes and items (Part 15, #769, and #772). `GetReconciliationStatus`, step 3 of the requirement's primary flow, is built only in #761, so that merges first too.
+
+**Corrected 2026-12-24 after the completion review,** which asked for changes: rows 1, 23 and 24, section P16-1, and the note under the box of row 17.
 
 Test files are in `domains/commerce/src/application/commands/` unless a path is given. "Rules" is `domains/commerce/src/domain/state-machines/provider-path.test.ts`, "routes" is `apps/api/src/commerce-routes.integration.test.ts`, "matrix" is `apps/api/src/commerce-matrix.integration.test.ts`, "route units" is `apps/api/src/routes/commerce.test.ts`.
 
 | # | Box | Proof |
 | --- | --- | --- |
-| 1 | Idempotent; the provider called at most once | Routes: "authorizePayment: ... once per key" and "review round 2, D: ... makes exactly one provider call". `concurrency`: "two advances of one intent at once: the provider is called once and the hold written once". `proofs`, "D-9": two captures, refunds and releases, one call each |
+| 1 | Idempotent; the provider called at most once | Routes: "authorizePayment: ... once per key" and "review round 2, D: ... makes exactly one provider call". `concurrency`: "two advances of one intent at once: the provider is called once and the hold written once". `proofs`, "D-9": two captures, refunds and releases, one call each. **A replay of the same key over HTTP is proven for `authorizePayment` only.** The others are proven at the command and the route: `commands`: "the replay path answers from the record, sends nothing and leaves the intent open"; `payouts`: "a replayed key whose first advance stopped after a call the provider did not take never re-sends it"; route units: "a replayed release re-runs its advance with noResend", "a retry answers 202 ... and a replay never re-sends" and "a replayed READ re-runs a read advance by the same person" |
 | 2 | A timeout stays pending with an item; a later read settles it | `commands`: "leaves the payment pending with one reconciliation item, and a repeated advance calls nothing". `reconcile`: "a timeout, a bound read, then a staff confirmation: AUTHORIZED" |
 | 3 | A client's amount is refused; the hold equals the approved price | Routes: "authorizePayment: an amount from the client is refused". Route units: "the authorize body allow-list itself refuses an amount". `commands`: "the ask holds exactly the approved price" |
 | 4 | No fee, refund or release policy: refused | `commands`: "with no active fee policy the capture is refused" and "with no active refund policy every refund is refused". `payouts`: "no active commerce.payout-release version: nothing is eligible" |
@@ -782,18 +784,24 @@ Test files are in `domains/commerce/src/application/commands/` unless a path is 
 | 20 | The ask is recorded first and its id is the call's; another ask's fact is refused | `payouts`: "the intent is recorded before any call". Rules: "the ask must be the one Commerce asked under" and "the asked operation is compared on every fact" |
 | 21 | Applied in a later transaction; a crash replays the same result | `commands`: "a crash between the completion and the apply: the next advance replays the record and calls nothing (PC-8)" |
 | 22 | A lost answer is applied only with a confirmer | Rules: "PC-5a option B (second review Maj1): a fact settling a lost answer needs an operator argument". `provider-webhook`: "a fact that settles a lost answer waits for a person on the intent item" |
-| 23 | Each unclear result has a stable code and an item | **Waits for Part 15.** `reconcile`, `payouts`, `payment-entry` and `payee-onboarding`, tests "Part 15". On `main`: `sweep`: "a call still in flight within its lease is waiting, never an item"; `provider-sweep`: "an unknown call is read once past the margin" and "a fact still held waits within the margin, then is handed to a person" |
-| 24 | Who may confirm | `reconcile`: "the payer and a member of the payee company may not confirm". Matrix: "D-11 over HTTP: ... weak staff sessions and the payee member are refused", which also reads `confirmed_by_user_id` from the audit row |
+| 23 | Each unclear result has a stable code and an item | **Waits for Part 15 (#769) and #772.** `reconcile`, `payouts`, `payment-entry` and `payee-onboarding`, tests "Part 15". On `main`: `sweep`: "a call still in flight within its lease is waiting, never an item"; `provider-sweep`: "an unknown call is read once past the margin" and "a fact still held waits within the margin, then is handed to a person with no item (G-COM-004-9)". That last test holds the gap: a report that matches no payment (`HELD`) opens no item until #772 |
+| 24 | Who may confirm | `reconcile`: "the payer and a member of the payee company may not confirm". Matrix: "D-11 over HTTP: ... weak staff sessions and the payee member are refused", which also reads `confirmed_by_user_id` from the audit row. **Lead ruling, 2026-12-24:** the audit row is the durable record of who confirmed. No table of transitions exists and none is added for this: the transition record holds `confirmedByUserId` in memory only |
 | 25 | A refund's completion uses its own ask | `commands`: "a staff refund of part of the capture, against its own recorded ask" |
 | 26 | A confirmation refused after an applied decline | **Waits for #762.** `payouts`: "Part 14: the call answers after a report was applied". On `main`, for payments: `provider-webhook`: "a raise declined by its answer, then confirmed by a webhook: one item, the hold unchanged" |
 
 ## P16-1. Known when this requirement completes
 
-- **A payout can get stuck (G-COM-005-9).** When Stripe does not take a payout, refuses it, or Fixora withholds it at the last check, no command moves it. A person has the item, nothing is paid twice, and the contractor waits. No box here names it; it blocks live keys. The proposed answers are questions A, C, D and E of pull request #764. The lead decides whether this requirement completes before they are answered.
-- **An unclear customer record or onboarding stays blocked** with its item (G-COM-002-9, G-COM-002-11; question B of the same pull request). It blocks live keys.
+- **A payout can get stuck (G-COM-005-9; blocks live keys).** The provider does not take it or refuses it, its answers disagree or do not fit, or Fixora withholds it at the last check. The payout then stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused. **On `main` today staff can also close its item, and then nothing shows the payout again.** That is corrected on branch `req/G-COM-005-9-stuck-payout-item`, which merges first. The way out waits for question A of #764. **This requirement does not complete while the payout can disappear** (lead, 2026-12-24).
+- **A homeowner's payment can get stuck the same way (G-COM-002-2).** An authorization that was never sent, or that the provider did not take, stays `AUTHORIZATION_PENDING`. It cannot be asked again, because the card is not kept, and the rule of one live payment for each work order refuses a second payment. The homeowner cannot pay for that job. The way out is the part-owner's question I, not answered yet.
+- **A charge or refund the provider declines has no way on (OD-COM-003-03).** It reaches a person as `PROVIDER_DECLINED`. Trying a declined charge again is built in #770.
+- **A read that fails looks like an unclear call (G-COM-002-5).** A wrong or revoked provider key gives a warning and a count, but no alert.
+- **A payee the provider restricts later is not seen (G-COM-002-7)** until its payout is declined.
+- **A contractor company whose hosted address has lapsed cannot get a new one (G-COM-002-11 a).**
+- **A payout whose reports and reads never agree can drop out of sight (G-COM-002-12; blocks live keys).**
+- **An unclear customer record or onboarding stays blocked** with its item (G-COM-002-9, G-COM-002-11; question B of #764). It blocks live keys.
 - **An onboarding item is not announced** until version 2 of `RECONCILIATION_EXCEPTION_CREATED` is read (G-COM-004-9).
 - **Test money only.** No deployable composes a live provider.
 
 ## P16-2. What the completing change still does
 
-After #762 and Part 15 are on `main`: merge `main`, run every named suite once, tick boxes 10, 23 and 26, and, once the lead confirms, set the status, the ledger row and `node scripts/reconcile.mjs --sync`.
+After #761, #762, #769, #772 and the stuck-payout item are on `main`: merge `main`, run every named suite once, tick boxes 10, 23 and 26, and, once the lead confirms, set the status, the ledger row and `node scripts/reconcile.mjs --sync`.

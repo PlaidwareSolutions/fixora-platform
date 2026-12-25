@@ -104,6 +104,7 @@ Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-0
 - [x] Pass `approvedPrice = { scopeVersionId: current.scopeVersionId, amount: current.price.total }` (the `Money` as returned, never re-parsed) to `requestAuthorization`, `confirmAuthorization`, the adjustment operations and `requestCapture`.
 - [x] Refuse with a stable code, and never read as zero: an unknown work order, `current: null` (no confirmed scope), `current.price: null` (a version recorded without a price, OD-SVC-006-02) and `changePending: true` (a proposal's price is not approved).
 - [x] Never call the read inside a Commerce transaction: it opens its own (ADR-0011 T2; review lesson 8).
+  - Lead ruling, 2026-12-24 (plan D-7): this means never inside Commerce's own `tx`. The read may run while the route's request transaction is open, on the decision pool and in a transaction of its own (ADR-0011 T2, P1).
 - [x] The payment authorization is the homeowner's approval of the FIRST price: only the request's creator may give it, with a recent sign-in (founder round 18, OD-W6-18 option A), and it is bound to the scope version id it was given for; Service Execution has no separate approval of the first confirmed scope (FIX-SVC-006 D-6).
 
 ## Tests
