@@ -6,7 +6,12 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { type StatusAnswer, readPaymentWebhook } from '@fixora/platform-payments';
+import {
+  type StatusAnswer,
+  readPaymentWebhook,
+  registerPaymentProviders,
+  settleCallFromWebhook,
+} from '@fixora/platform-payments';
 import {
   type ScriptedOutcome,
   type ScriptedPaymentProvider,
@@ -194,12 +199,39 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         ...(over.joined === false ? {} : { operationId: of.ask.operationId }),
       }),
     );
-    return inTx(async (tx) =>
-      app.providerWebhooks.record(
-        tx,
-        await readPaymentWebhook(tx, verified, fake.providers.provider),
-      ),
-    );
+    return inTx(async (tx) => {
+      const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
+      return { ...(await app.providerWebhooks.record(tx, delivery)), delivery };
+    });
+  }
+
+  /** The hold is reported while the request is out; then the request itself answers. */
+  async function answeredLate(own: (of: Asked) => ReturnType<typeof answer>): Promise<Asked> {
+    const of = await asked();
+    let started: () => void = () => undefined;
+    let answerNow: () => void = () => undefined;
+    const sending = new Promise<void>((done) => (started = done));
+    const gate = new Promise<void>((done) => (answerNow = done));
+    const { gateway, payouts } = fake.providers;
+    const slow = registerPaymentProviders({
+      gateway: Object.freeze({
+        ...gateway,
+        authorize: async (...args: Parameters<typeof gateway.authorize>) => {
+          started();
+          await gate;
+          return gateway.authorize(...args);
+        },
+      }),
+      payouts,
+    });
+    const outcome = composeFor(db(), world, slow, { outbox }).providerCalls.advance(of.ask);
+    await sending;
+    // a report of another amount never settles the call, so its own answer is still the recorded one
+    expect(await settleCallFromWebhook(db(), (await report(of)).delivery)).toBe('NONE');
+    fake.scripts.authorize.script(own(of));
+    answerNow();
+    await outcome;
+    return of;
   }
 
   async function closeItems(of: Asked): Promise<void> {
@@ -345,6 +377,21 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       expect(await refused(of, () => confirm(of, read.id))).toBe('RESOLVED');
       expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
     }
+  });
+
+  test("the call's own late answer counts: another hold or the asked amount is not one wrong hold", async () => {
+    for (const own of [
+      (of: Asked) => answer('pi_second', wrong(of)),
+      (of: Asked) => answer(of.hold, of.job.price),
+    ]) {
+      const of = await answeredLate(own);
+      expect(await refused(of, () => reconcile(of, 'READ'))).toBe('RESOLVED');
+      expect(await refused(of, () => confirm(of, randomUUID()))).toBe('RESOLVED');
+    }
+    const agrees = await answeredLate((of) => answer(of.hold, wrong(of)));
+    const read = await look(agrees, shows(agrees, 'DECLINED'));
+    await confirm(agrees, read.id);
+    expect((await paymentOf(agrees.paymentId)).state).toBe('AUTH_FAILED');
   });
 
   test('a hold that only a report told of, its own answer lost, ends the same way', async () => {
