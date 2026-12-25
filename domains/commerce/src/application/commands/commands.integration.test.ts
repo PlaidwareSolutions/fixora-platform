@@ -976,6 +976,129 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       expect(now.reconciliation_items).toHaveLength(1);
       expect(now.requests).toEqual([expect.objectContaining({ status: 'WAITING' })]);
     });
+
+    test.each([
+      {
+        step: 'adjustAuthorization',
+        subject: 'AUTHORIZATION_ADJUSTMENT',
+        reference: 'pi_1',
+        minor: 15_000n,
+      },
+      { step: 'capture', subject: 'CAPTURE', reference: 'ch_1', minor: 12_550n },
+      { step: 'refund', subject: 'REFUND', reference: 're_1', minor: 500n },
+    ] as const)(
+      'FIX-COM-002 Part 16: a lost $step waits with one item; a read the provider can answer and a staff confirmation settle it, sent once',
+      async ({ step, subject, reference, minor }) => {
+        const job = seedJob(world);
+        const paymentId = await authorized(job);
+        world.policies.set('commerce.platform-fee', {
+          version: 1,
+          values: { feeRateBps: TEST_FEE_BPS },
+        });
+        world.policies.set('commerce.refund', {
+          version: 1,
+          values: { staffRefundsAllowed: true },
+        });
+        const version = async () => (await paymentOf(paymentId)).version;
+        const capture = async () => {
+          const expectedVersion = await version();
+          return inTx((tx) =>
+            app.commands.capturePayment(tx, {
+              reason: 'the work is done',
+              actor: person(STAFF),
+              paymentId,
+              expectedVersion,
+            }),
+          );
+        };
+        const ask = async () => {
+          if (step === 'capture') return capture();
+          if (step === 'adjustAuthorization') {
+            approveChange(world, job, usd(minor));
+            const expectedVersion = await version();
+            return inTx((tx) =>
+              app.commands.adjustAuthorization(tx, {
+                actor: person(job.payerUserId),
+                paymentId,
+                expectedVersion,
+              }),
+            );
+          }
+          fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+          await app.providerCalls.advance(followUpOf(await capture()));
+          const expectedVersion = await version();
+          return inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(STAFF),
+              paymentId,
+              expectedVersion,
+              amount: { amount_minor: Number(minor), currency: 'USD' },
+              reason: 'test',
+            }),
+          );
+        };
+        const lost = followUpOf(await ask());
+        const pending = await paymentOf(paymentId);
+        fake.scripts[step].script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, step));
+        for (let run = 0; run < 2; run += 1) {
+          expect(await app.providerCalls.advance(lost)).toMatchObject({
+            reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN',
+            resolved: false,
+          });
+        }
+        const unclear = await paymentOf(paymentId);
+        expect(unclear.state).toBe(pending.state);
+        expect(unclear.reconciliation_items.map((item) => [item.kind, item.status])).toEqual([
+          ['PROVIDER_OUTCOME_UNKNOWN', 'OPEN'],
+        ]);
+
+        const reconcile = async (action: 'READ' | 'CONFIRM') => {
+          const expectedVersion = await version();
+          return inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(STAFF),
+              paymentId,
+              operationId: lost.operationId,
+              action,
+              reason: 'the answer was lost',
+              expectedVersion,
+            }),
+          );
+        };
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject,
+            status: 'SUCCEEDED',
+            providerReference: reference,
+            amount: usd(minor),
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        expect(
+          await app.providerCalls.advance(followUpOf(await reconcile('READ')), {
+            resolverUserId: STAFF,
+          }),
+        ).toMatchObject({ reconciliationKind: 'CONFIRMATION_REQUIRED', resolved: false });
+        expect((await paymentOf(paymentId)).state).toBe(pending.state);
+
+        expect((await reconcile('CONFIRM')).data.result).toBe('APPLIED');
+        const now = await paymentOf(paymentId);
+        expect(now.reconciliation_items.map((item) => item.status)).toEqual(['RESOLVED']);
+        expect(fake.scripts[step].callCount).toBe(1);
+        expect({
+          state: now.state,
+          holds: now.authorizations.length,
+          refunds: now.refunds.map((refund) => refund.status),
+        }).toEqual(
+          {
+            adjustAuthorization: { state: 'AUTHORIZED', holds: 2, refunds: [] },
+            capture: { state: 'CAPTURED', holds: 1, refunds: [] },
+            refund: { state: 'PARTIALLY_REFUNDED', holds: 1, refunds: ['COMPLETED'] },
+          }[step],
+        );
+      },
+    );
   });
   describe('FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)', () => {
     const cancel = (job: Job, state = 'CANCELLED'): void => {

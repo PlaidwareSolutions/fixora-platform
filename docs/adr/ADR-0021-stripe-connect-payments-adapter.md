@@ -138,7 +138,7 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 | `payout.created` | `PAYOUT_RELEASE` | `CONFIRMED`, `amount`, with the echoed key |
 
 **Not mapped yet:**
-- `payment_intent.canceled`, a hold released or expired. There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
+- `payment_intent.canceled`, a hold released or expired (**one half is proposed below, amendment 2026-12-25**). There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
@@ -261,3 +261,26 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
 - **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
 - **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
+
+## Amendment 2026-12-25 (engineering lead under delegated authority; in force when the pull request that adds it has its independent approval; test money): what is done outside Fixora, on Stripe's dashboard or by Stripe (SC-6; FIX-COM-004 box 11)
+
+**Example.** A contractor was paid $400. Somebody at Fixora takes the $400 back on Stripe's dashboard. Nobody told Fixora's own records. Now a staff member gets an item and looks.
+
+**What a "reversal" is under SC-2 option A.** A payout goes from the contractor's Stripe balance to their bank. Fixora makes no transfer, so there is no transfer to reverse, and `transfer.reversed` cannot come from a payment of ours. It stays unmapped. The act that takes money back from a contractor is a **payout reversal**. Stripe makes it a payout of its own: its amount is below zero and `original_payout` names the first payout. Stripe sends `payout.created`, `payout.updated` and `payout.paid` for it, and sometimes `payout.failed` (<https://docs.stripe.com/connect/payout-reversals>, <https://docs.stripe.com/api/payouts/reverse>, read 2026-12-25).
+
+| Event | Read as | What happens |
+| --- | --- | --- |
+| `payout.created`, no Fixora key, `original_payout` set: **a person reversed that payout** | `PAYOUT_RELEASE`, `CONFIRMED`, **no amount**, the reversal's own reference | The port makes it an unclear fact. It joins no payout. One `UNMATCHED_PAYOUT` item tells a person. Before, it was acknowledged only |
+| `payout.created`, no Fixora key, an amount below zero and no `original_payout`: **Stripe's own debit** (next point) | The same | The same item, for a person. **Nobody took a payout back** |
+| `payout.paid`, `.failed`, `.canceled` of either | `PAYOUT_PAID`, no amount (no change) | Joins the item that is open |
+| `payment_intent.canceled`, no Fixora key, any other reason or none | `AUTHORIZATION`, `CONFIRMED`, **no amount** | An unclear fact about a hold Fixora knows. One `PROVIDER_OUTCOME_UNKNOWN` item on that payment tells a person. The payment does not move |
+| `payment_intent.canceled` with `cancellation_reason` `automatic` or `expired` | Acknowledged only, `HOLD_ENDED_BY_PROVIDER` | Stripe ended the hold itself. No alarm, no record. **What must follow stays G-COM-006-1** |
+| `payment_intent.canceled` with a Fixora key | Refused | Fixora sends no cancellation today; see the first point below |
+
+- **A payout below zero is not always a reversal.** When a company's Stripe balance is below zero, Stripe debits its bank by itself. That is also a payout below zero, with the same events (<https://docs.stripe.com/payouts>, "Negative payouts"; <https://docs.stripe.com/connect/account-balances>, read 2026-12-25). Under direct charges, a refund or a dispute after the payout can cause it. Only `original_payout` tells the two apart. A person is told of both, because Fixora cannot explain either from its own records. The runbook says which is which.
+- **When Fixora releases a hold itself (G-COM-004-1, step 2; ADR-0023 RH-10).** That step cancels the PaymentIntent with a Fixora key, and Stripe then sends the same `payment_intent.canceled`. It must not look like a person's act on the dashboard. **The build of that step must, in the same pull request:** (1) map a cancellation that carries the key of the release to the release's own fact; (2) keep the two rows above for one without a Fixora key: a person's cancellation opens the item, and a hold that lapsed opens none; (3) add a test for each of the three. Until then no Fixora call can cause this event, and one with a Fixora key is refused, never read as a dashboard act.
+- **Why no amount.** A confirmed fact without an amount is unclear by rule (ADR-0019 PC-7), so nothing can apply it, and no call record is settled by it. The port does not carry an amount below zero.
+- **One more subscribed type:** `payment_intent.canceled`.
+- **Limit: the item does not say "taken back" or "cancelled".** The person finds that at Stripe. A subject and an item kind of their own need a migration and a new event kind; that belongs to G-COM-006-1.
+- **Limit: Fixora's own fee.** A fee given back by hand, without a refund, is an event of the platform's account and does not reach this endpoint. The homeowner's and the contractor's payment do not change by it.
+- **To verify in the sandbox run:** that a reversal made on the dashboard sends these events with no idempotency key of ours, and which `cancellation_reason` a dashboard cancellation and a lapsed hold carry. An unknown or missing reason tells a person. So do Stripe's invoice reasons (`failed_invoice`, `void_invoice`), because Fixora uses no invoices.

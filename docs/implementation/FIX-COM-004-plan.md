@@ -617,3 +617,18 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 Test: `dispute-facts.integration.test.ts`, "a dispute reported and closed between the release and the call to the provider".
 
 **Limit of C-5.** "Repeating the same request" works only for the person who released, with the same request key, while that key is kept (30 days). If the key is lost or gone, no command moves the payout: it stays `RELEASE_PENDING` (register, G-COM-005-9, for the owner).
+
+# Box 11: what a person does on Stripe's dashboard (2026-12-25)
+
+**Branch:** `req/FIX-COM-004-dashboard-reversal`, from `origin/main`. **Review tier: HIGH** (the webhook verifier). No migration, no published contract change, no permission. ADR-0021 gets an amendment (2026-12-25), accepted by the lead under delegated authority once the independent review approves it with the code.
+
+The box asks that a refund **or reversal** made on the dashboard is never recorded by itself and always reaches a person. The refund was proven by G-COM-004-9. The other two:
+
+| Act | Before | Now |
+| --- | --- | --- |
+| A payout taken back from the contractor's bank | A person was told only when the reversal was reported paid, days later | Told from its first event; the later ones join the same item |
+| Stripe's own debit of a company whose balance is below zero (after a refund or a dispute) | The same | The same item, from its first event. It names no earlier payout, so the runbook can tell it from a person's act |
+| A card hold cancelled | Refused as an unknown event; nobody was told | One item on its payment |
+| A hold Stripe ended after 7 days | Refused as an unknown event | Acknowledged only, so it does not look like a person's act (G-COM-006-1 stays open) |
+
+**Tests.** `verifier.test` ("a payout taken back on the dashboard", "Stripe's own debit of a balance below zero", "a hold cancelled on the dashboard", and both through `readPaymentWebhook`); `unmatched-items.integration` ("box 11: a payout taken back"); `provider-webhook.integration` ("FIX-COM-004 box 11: a hold cancelled").

@@ -273,7 +273,7 @@ Acceptance box 1 says every dispatch leg of the staff script can be done from th
 
 ### 12.4 What stays open
 
-G-OPSW-006-3 (no read of a request's assignment, offers or visits), G-OPSW-006-4 (no case lookup by subject), OD-FUL-008-01 (a visit under way), G-OPSW-006-6 (an operations agent cannot open the workbench, because its role lacks the work order read; found by the security review, older than this part), the recorded accessibility pass (FIX-OPSW-015 Part 2) and Part 3. None is an acceptance box of this row.
+G-OPSW-006-3 (no read of a request's assignment, offers or visits), G-OPSW-006-4 (no case lookup by subject), OD-FUL-008-01 (a visit under way), G-OPSW-006-6 (closed by section 13), the recorded accessibility pass (FIX-OPSW-015 Part 2) and Part 3. None is an acceptance box of this row.
 
 The reason shown for an assigned request is the last one recorded for sending it to a person, so it can be older than the assignment. The list has the same rule. For an assigned or scheduled request the workbench says so, and says that it cannot show the technician or whether they are on the way (G-OPSW-006-3).
 
@@ -300,3 +300,16 @@ The `/security-review` skill ran on the exact head `fd81bb63aa8332ab16324a9daca6
 ### 12.7 Status and the question for the part-owner
 
 FIX-OPSW-006 stays IN PROGRESS. OD-OPSW-006-01 in the Wave 8 register asks whether it may be DONE before the live proof, with both readings and the engineering recommendation. Nothing in this part decides it.
+
+## 13. An account that may not see the work orders (G-OPSW-006-6, 2026-12-25)
+
+**Example.** An operations agent opens a request from the list of open problems. The role may dispatch, but may not read work orders. Before, the whole page was a refusal. Now the agent sees the request and the candidates and can act; the work order section says that this account may not see them.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P4-1 | Which failure is tolerated | Only the server's refusal of the work order read for a missing permission, while the other two reads succeeded. Every other failure (another read refused, no second factor, a session too old, a restricted account, no answer) still fails the workbench (D-3) | Tolerating any failed read: a page that hides an outage |
+| P4-2 | What is shown | "Your account may not see the work orders": never "none exists" | An empty list |
+| P4-3 | The takeover | Still offered. Its statement adds that the screen cannot say whether a visit is under way and that the server decides (it refuses one under way) | Withdrawing it: the role holds the key |
+| P4-4 | The role | Unchanged. The key the server lists for the session only decides whether the work orders are asked for: a request known to be refused would count among the denials people watch in an outage. The server still decides, and its refusal for exactly the missing permission (`AUTH_FORBIDDEN`) is taken the same way | Seeding `work-order.staff-read` (a part-owner's decision) |
+
+**Proof.** `dispatch-api.test.ts` "only the work orders may be hidden ..."; `dispatch-workbench.test.tsx` "an account that may not see the work orders ..."; `e2e/specs/dispatch.spec.ts` "an account that may not see the work orders still dispatches ..." with the accessibility scan. The other Operations screens, read against the seeds, are listed in the register under G-OPSW-006-6.
