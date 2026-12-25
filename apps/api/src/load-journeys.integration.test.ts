@@ -5,7 +5,16 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { ALLOW_CHECK } from './test-support/diagnosis-actors.js';
 import { TEST_SYSTEM_ACTOR_ID, testDatabaseUrl } from './test-support/identity-api.js';
-import { JOURNEYS, aiAnalysis, homeJob, statusStream } from './test-support/load/journeys.js';
+import {
+  APPROVED_PRICE,
+  FIRST_PRICE,
+  JOURNEYS,
+  REFUND,
+  aiAnalysis,
+  homeJob,
+  isRefunded,
+  statusStream,
+} from './test-support/load/journeys.js';
 import { loadVolume } from './test-support/load/local-only.js';
 import {
   type RunOutcome,
@@ -13,6 +22,7 @@ import {
   createLoadRecorder,
   runIterations,
 } from './test-support/load/measure.js';
+import { moneyProblems, readJobMoney, readReports } from './test-support/load/payments.js';
 import { type LoadWorld, type OutboxSamples, startLoadWorld } from './test-support/load/world.js';
 
 /**
@@ -38,6 +48,7 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
   };
   const outcomes: Record<string, RunOutcome> = {};
   let outbox: OutboxSamples | undefined;
+  let money: Record<string, unknown> = {};
   let startedAt = new Date();
 
   beforeAll(async () => {
@@ -70,6 +81,36 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
     everyRunCompleted('one home job', outcome);
     expect(outbox.samples).toBeGreaterThan(0);
   }, 600_000);
+
+  test('no money rule was broken: one hold, one charge and at most one payout per job, every provider report applied once', async () => {
+    const { payments, api } = w();
+    // every payout is with the provider; its reports came twice each, some before the call answered
+    await payments.reportsTakenIn();
+    // then all of them once more, at the same time
+    const made = await payments.sendAllAgain();
+    await payments.applyHeldReports();
+    await payments.stopJob();
+    const jobs = await readJobMoney(api.database);
+    const reports = await readReports(api.database, made);
+    const refundedJobs = Array.from({ length: volume.iterations }, (_, n) => n).filter(isRefunded);
+    money = { payments: jobs.length, reports, deliveries_sent_again: payments.repeated() };
+    expect(
+      moneyProblems(
+        {
+          jobs: volume.iterations,
+          firstPrice: FIRST_PRICE,
+          approvedPrice: APPROVED_PRICE,
+          platformFee: APPROVED_PRICE / 10,
+          refund: REFUND,
+          refundedJobs: refundedJobs.length,
+        },
+        jobs,
+        payments.book.entries(),
+        reports,
+      ),
+      JSON.stringify({ jobs, reports }),
+    ).toEqual([]);
+  }, 120_000);
 
   test('a case is analysed over the AI double', async () => {
     w().api.diagnosis.safety.script(ALLOW_CHECK);
@@ -128,11 +169,15 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
       volume,
       outcomes,
       journeys,
+      money,
       outbox: { ...outbox, delivery, open_job_failures: jobs?.open },
       not_measured: ['slow statements', 'lock waits', 'browser timings'],
     };
     expect(Object.keys(journeys).sort()).toEqual(
-      [...Object.values(JOURNEYS), 'outbox and worker'].sort(),
+      [...Object.values(JOURNEYS), 'outbox and worker']
+        // a run of one job has no refunded one
+        .filter((name) => name !== JOURNEYS.refund || volume.iterations > 1)
+        .sort(),
     );
     for (const operations of Object.values(journeys))
       for (const operation of Object.values(operations)) expect(operation.errors).toBe(0);

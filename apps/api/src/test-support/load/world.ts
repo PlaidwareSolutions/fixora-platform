@@ -16,6 +16,7 @@ import {
 } from '@fixora/platform-queues';
 import { type MemoryObjectStore, createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
+import { COMMERCE_POLICY_DEFINITIONS } from '../../composition/commerce.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from '../../fulfillment-policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from '../../service-policy-definitions.js';
 import {
@@ -35,6 +36,8 @@ import { FIXTURE_CODE, type Person, SupplyWorld } from '../supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from '../worker-process.js';
 import { type LoadAddresses, assertLocalLoadRun } from './local-only.js';
 import type { LoadRecorder } from './measure.js';
+import { type LoadPayments, createLoadPayments } from './payments.js';
+import { PAYEE_ACCOUNT } from './provider-book.js';
 
 /**
  * The world a load run acts in (FIX-PROD-003 Part 1, plan D-1): the real API pipeline and
@@ -46,6 +49,8 @@ const DAY = 86_400_000;
 const AUTHOR = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
 const APPROVER = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
 const TECHNICIANS = 4;
+/** The journey name of the provider's reports, which arrive by themselves. */
+export const REPORTS_JOURNEY = 'provider reports';
 /** Read by the AI worker alone, which this world replaces with a double: its jobs wait for good. */
 const AI_WORKER_QUEUE: QueueName = 'ai-media';
 
@@ -94,6 +99,10 @@ const POLICIES: readonly (readonly [string, Record<string, unknown>])[] = [
       minimumCompletionCount: 0,
     },
   ],
+  // test money rules: none of these is a decided value (OD-W6-05, OD-W6-06, OD-W6-07)
+  ['commerce.platform-fee', { feeRateBps: 1_000 }],
+  ['commerce.refund', { staffRefundsAllowed: true }],
+  ['commerce.payout-release', { requireCustomerSignoff: false, reviewPeriodSeconds: 0 }],
 ];
 
 export interface OutboxSamples {
@@ -111,6 +120,9 @@ export interface LoadWorld {
   readonly reviewer: Principal;
   /** An `ops_agent`: it matches and offers, opens and notes cases, and holds no power action. */
   readonly agent: Principal;
+  /** Staff who may charge, refund and pay out: power actions, on this machine only (plan D-5). */
+  readonly cashier: Principal;
+  readonly payments: LoadPayments;
   readonly versions: Awaited<ReturnType<typeof registerVersions>>;
   technician(id: string): Principal;
   sql: SupplyWorld['sql'];
@@ -162,7 +174,9 @@ export async function startLoadWorld(
   };
   await clearQueues();
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
+  const payments = createLoadPayments(recorder, REPORTS_JOURNEY);
   const api = await startIdentityApi({
+    commerce: { providers: payments.book.providers },
     organizationInvitationLifetimeMs: 3_600_000,
     fulfillmentReal: {},
     operationsStream: { heartbeatMs: 60_000, maxLifetimeMs: 120_000, maxStreams: 64 },
@@ -170,6 +184,7 @@ export async function startLoadWorld(
       { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
       ...FULFILLMENT_POLICY_DEFINITIONS,
       ...SERVICE_POLICY_DEFINITIONS,
+      ...COMMERCE_POLICY_DEFINITIONS,
     ]),
     serviceExecution: {
       policy: 'real',
@@ -186,8 +201,9 @@ export async function startLoadWorld(
   });
   const close = async (): Promise<void> => {
     try {
-      await worker?.stop();
+      await payments.close();
     } finally {
+      await worker?.stop().catch(() => null);
       await depth.close();
       await queues.close();
       await api.close();
@@ -338,6 +354,13 @@ export async function startLoadWorld(
       }),
       'setContractorServiceZones',
     );
+    // the company's account at the provider, as its onboarding would have recorded it
+    await world.sql(
+      `INSERT INTO commerce.payee_provider_references (payee_organization_id, provider, provider_payee_reference, recorded_at)
+       VALUES ($1, $2, $3, now())`,
+      [company.id, payments.book.providers.provider, PAYEE_ACCOUNT],
+    );
+    await payments.start(api, logger);
     const versions = await registerVersions(api);
 
     worker = createWorkerProcess({
@@ -359,6 +382,8 @@ export async function startLoadWorld(
       owner: owner.principal,
       reviewer: reviewer.principal,
       agent: agent.principal,
+      cashier: world.reviewer.principal,
+      payments,
       versions,
       technician(id) {
         const found = technicians.get(id);
