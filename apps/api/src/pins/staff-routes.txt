@@ -13,6 +13,7 @@ assignTechnician
 authorizeOpsManualAction
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 closeClaim
 closeComplaint
 closeOpsCase

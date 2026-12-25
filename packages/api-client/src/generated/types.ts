@@ -2958,6 +2958,21 @@ export type ReconcilePayoutRequest = {
   readonly provider_read_id?: string;
 };
 
+/** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
+export type CheckCaptureAgainRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference. */
+export type CheckCaptureAgainResponse = {
+  readonly payment: PaymentResponse;
+  readonly request: {
+    readonly payment_capture_id: string;
+    readonly status: "WAITING";
+  };
+};
+
 /** RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, the other actions ignore it. */
 export type RecoverCustomerRecordRequest = {
   readonly expected_version: number;
@@ -5875,6 +5890,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly checkCaptureAgain: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaptureAgainRequest;
+    readonly data: CheckCaptureAgainResponse;
   };
   readonly retryDeclinedCapture: {
     readonly params: { readonly paymentId: string; };
