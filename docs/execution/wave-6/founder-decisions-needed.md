@@ -1089,7 +1089,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 **What remains:** if Stripe answered wrongly "refused" to the repeat and made a second payout, and never reported it, Fixora cannot know. The same request number is the guard against that: Stripe answers a repeated number with the first result (its documentation, not our proof).
 
-### G-COM-002-21 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
+### G-COM-002-23 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 
 Fixora keeps every own answer of Stripe since migration 0152 (G-COM-002-13). Before it, an answer that contradicted what a report had already settled was not saved. **Now:** for a payout request from before that migration, the check before a retry cannot see such an answer, for example one that named a second payout. Only calls made with test money, or with no real provider at all, are that old: no payment provider is selected in any environment. **Remedy:** before live keys, confirm that no real payout request predates the migration. If one does, a person reads it at Stripe before a retry. **Deadline:** before live keys. Owner: the lead.
 
