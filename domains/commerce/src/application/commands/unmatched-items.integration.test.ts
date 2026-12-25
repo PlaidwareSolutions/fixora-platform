@@ -47,6 +47,7 @@ import {
   usd,
 } from './application.test-support.js';
 import { reconcileProviderFactsSweep } from './provider-sweep.js';
+import { tellPersonOfUnmatched } from './unmatched-items.js';
 
 /**
  * G-COM-004-9 and G-COM-005-7 (`docs/implementation/G-COM-004-9-plan.md` sections 2, 3 and 5) on a
@@ -329,6 +330,41 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     await sweepAfter(11);
     await sweepAfter(30);
     expect((await itemsOf(...first, news)).map((i) => i.status)).toEqual(['RESOLVED', 'OPEN']);
+  });
+
+  test('two transactions with two reports of one provider object: the second waits for the first and joins its item', async () => {
+    const ref = reference('re');
+    const reports = [
+      await deliver({ subject: 'REFUND', providerReference: ref }),
+      await deliver({ subject: 'REFUND', providerReference: ref }),
+    ];
+    const ids = await rows<{ id: string }>(
+      'SELECT id FROM commerce.provider_events WHERE provider_event_id = ANY($1)',
+      [reports],
+    );
+    const runtime = runtimeFor(db(), world, fake.providers);
+    const tell = async (tx: Transaction, id: string | undefined) => {
+      const kept = await runtime.providerEvents.loadSweepFact(tx, id ?? '', { lock: true });
+      if (kept === undefined) throw new Error('no report');
+      return tellPersonOfUnmatched(runtime, tx, kept, RECONCILE_PROVIDER_FACTS_ACTOR);
+    };
+    let second: ReturnType<typeof tell> | undefined;
+    const first = await inTx(async (tx) => {
+      const told = await tell(tx, ids[0]?.id);
+      let finished = false;
+      second = inTx((other) => tell(other, ids[1]?.id));
+      const end = () => {
+        finished = true;
+      };
+      second.then(end, end);
+      // the first has not committed: without the object's lock the second would finish here
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(finished).toBe(false);
+      return told;
+    });
+    expect(first.opened).toBe(true);
+    expect(await second).toEqual({ itemId: first.itemId, opened: false });
+    expect(await itemsOf(...reports)).toHaveLength(1);
   });
 
   test('two reports without a reference are two items: nothing says that they are the same', async () => {
