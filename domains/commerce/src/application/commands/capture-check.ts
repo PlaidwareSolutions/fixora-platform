@@ -154,9 +154,13 @@ export async function runCaptureCheck(
   const actor = userActor({ type: 'user', userId }, 'runCaptureCheck');
   const providers = requireProviders(runtime);
   const database = requireDatabase(runtime);
-  const capture = await database.transaction((tx) =>
-    differingCapture(runtime, tx, check.paymentId),
-  );
+  // the differences known before the read: one opened later is newer than what this read will show
+  const { capture, known } = await database.transaction(async (tx) => ({
+    capture: await differingCapture(runtime, tx, check.paymentId),
+    known: (
+      await runtime.reconciliation.listReconciliationItemsForPayment(tx, check.paymentId)
+    ).map((item) => item.id),
+  }));
   if (capture?.id !== check.paymentCaptureId || capture.providerReference === null) {
     return 'already_settled';
   }
@@ -175,22 +179,31 @@ export async function runCaptureCheck(
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
   }
-  return database.transaction((tx) => settle(runtime, tx, capture, reading, failureCode, actor));
+  return database.transaction((tx) =>
+    settle(runtime, tx, capture, { reading, failureCode, known }, actor),
+  );
 }
 
 async function settle(
   runtime: PayoutRuntime,
   tx: Transaction,
   capture: PaymentCapture,
-  reading: CaptureFeeReading | null,
-  failureCode: string | null,
+  {
+    reading,
+    failureCode,
+    known,
+  }: {
+    readonly reading: CaptureFeeReading | null;
+    readonly failureCode: string | null;
+    readonly known: readonly string[];
+  },
   actor: UserActor,
 ): Promise<CaptureCheckOutcome> {
   const before = await runtime.payments.loadPayment(tx, capture.paymentId);
   const outcome =
     reading === null
       ? 'not_read'
-      : await recordForPerson(runtime, tx, capture, reading, runtime.clock(), actor);
+      : await recordForPerson(runtime, tx, capture, reading, runtime.clock(), actor, known);
   const after = await runtime.payments.loadPayment(tx, capture.paymentId);
   if (before === undefined || after === undefined) {
     throw new Error('capture check: the capture names no payment');

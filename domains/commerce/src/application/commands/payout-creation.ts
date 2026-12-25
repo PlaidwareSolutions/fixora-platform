@@ -253,6 +253,9 @@ async function record(
  * The same for a read a staff member asked for although an item shows a difference (G-COM-005-9,
  * `capture-check.ts`). Once the amounts are equal, the open items about the missing payout are closed
  * under that person; while they differ, one open item shows the difference as it is now.
+ *
+ * `known`: the items there were when the read began. A difference opened since then comes from another
+ * read that this one may be older than, so nothing is saved and the item stays: the person asks again.
  */
 export async function recordForPerson(
   runtime: PayoutRuntime,
@@ -261,9 +264,13 @@ export async function recordForPerson(
   reading: CaptureFeeReading,
   now: Date,
   person: UserActor,
+  known: readonly string[],
 ): Promise<CaptureOutcome> {
   const { payment, items, settled } = await lockForCapture(runtime, tx, capture);
   if (settled === 'already_recorded') return settled;
+  if (items.some((item) => !isZero(item.difference) && !known.includes(item.id))) {
+    return 'already_with_person';
+  }
   return apply(runtime, tx, {
     capture,
     reading,

@@ -6,6 +6,7 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
+import { registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -635,6 +636,13 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
           ['payment.capture.check-again', undefined],
           ['payment.capture.check-again.result', 'created'],
         ]);
+        // the new payout's own audit row names the person who asked, not the job
+        const [created] = await payoutsOf(seeded);
+        expect(
+          (await readAuditEvents(db(), { actorId: STAFF }))
+            .filter((row) => row.action === 'payout.create')
+            .map((row) => row.resource_id),
+        ).toContain(created?.id);
         expect(fake.scripts.createPayout.callCount).toBe(0);
         expect(fake.scripts.capture.callCount).toBe(0);
 
@@ -695,9 +703,24 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
         }
         expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'OPEN', difference: '-500' }]);
         expect(await payoutsOf(seeded)).toEqual([]);
-        expect((await auditOf(seeded)).filter(([, result]) => result === 'not_read')).toHaveLength(
-          3,
-        );
+        expect(
+          (await readAuditEvents(db(), { actorId: STAFF }))
+            .filter(
+              (row) =>
+                row.resource_id === seeded.paymentId &&
+                row.action === 'payment.capture.check-again.result',
+            )
+            .map((row) => row.after_summary)
+            .map((after) => {
+              const { result, failure_code } = after as Record<string, unknown>;
+              return [result, failure_code];
+            })
+            .sort((a, b) => String(b[1]).localeCompare(String(a[1]))),
+        ).toEqual([
+          ['not_read', PROVIDER_UNAVAILABLE.code],
+          ['not_read', null],
+          ['not_read', null],
+        ]);
       });
 
       test('equal amounts and a fee as large as the share: the old item is closed, one shows the fee, staff can close that one', async () => {
@@ -739,6 +762,54 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
           code: 'VERSION_CONFLICT',
         });
         expect(await ask(seeded, STAFF, payment?.version)).toMatchObject({ outcome: 'unchanged' });
+      });
+
+      test('a later read that showed a new difference stands: an equal read that began before it saves nothing', async () => {
+        const seeded = await differing();
+        const asked = await ask(seeded);
+        const colleague = randomUUID();
+        const reads = createScriptedPaymentProvider({ provider });
+        reads.scripts.getPaymentStatus.script(
+          captureRead(seeded, 10_000n, 320n),
+          captureRead(seeded, 9_900n, 320n),
+        );
+        let nested = false;
+        const providers = registerPaymentProviders({
+          gateway: {
+            ...reads.gateway,
+            provider: reads.gateway.provider,
+            getPaymentStatus: async (...call) => {
+              const answer = await reads.gateway.getPaymentStatus(...call);
+              if (!nested) {
+                // the first read has its answer; a colleague reads later and saves first
+                nested = true;
+                expect(await racing.captureChecks.run(asked.followUp, colleague)).toBe(
+                  'handed_amount_differs',
+                );
+              }
+              return answer;
+            },
+          },
+          payouts: reads.payouts,
+        });
+        const racing = composeFor(db(), world, providers);
+        expect(await racing.captureChecks.run(asked.followUp, STAFF)).toBe('already_with_person');
+        expect(await payoutsOf(seeded)).toEqual([]);
+        expect(await feesOf(seeded)).toEqual([]);
+        const items = await fullItemsOf(seeded);
+        expect(items.map((item) => [item.status, item.difference]).sort()).toEqual([
+          ['OPEN', '-100'],
+          ['OPEN', '-500'],
+        ]);
+        expect(await auditOf(seeded)).toContainEqual([
+          'payment.capture.check-again.result',
+          'already_with_person',
+        ]);
+
+        // asked again, the read begins after both: equal amounts settle it
+        fake.scripts.getPaymentStatus.script(captureRead(seeded, 10_000n, 320n));
+        expect(await check(seeded)).toBe('created');
+        expect((await fullItemsOf(seeded)).every((item) => item.status === 'RESOLVED')).toBe(true);
       });
 
       test('two people at once: one fee and one payout, whichever read decides first', async () => {

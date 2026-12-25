@@ -29,13 +29,15 @@ A staff member asks Fixora to read Stripe's record once more. **The payout is se
 **Limits**
 
 - **An amount that Stripe never corrects stays with a person for good.** No command settles it. This blocks live keys (register, G-COM-005-9).
+- Once joined with OD-COM-003-03 (#795), a declined refund of such a payment cannot be sent again while this item is open, until Stripe's amount is corrected.
+- Two reads at once: a difference opened after a read began stands, and that read saves nothing; the person asks again. A read that shows the **same** difference as the open item opens no new one, so an equal read of the same moment still sets up the payout.
 - The staff screen has no button and no words for it yet; they follow with the payment screen (#757).
 - Nothing was run against Stripe. Whether Stripe ever corrects such a record is not known.
 
 ## 4. Acceptance mapped to tests
 
-`payout-creation.integration.test.ts`, "G-COM-005-9: a staff member asks to read a capture again whose amount differs": equal now; still different, three amounts in a row; a read that fails, finds nothing or shows no fee; a fee larger than the share; every refusal; two people at once. The route: `commerce.test.ts` (after the commit, on a replay, no amount in the body) and the access table in `commerce-matrix.integration.test.ts`.
+`payout-creation.integration.test.ts`, "G-COM-005-9: a staff member asks to read a capture again whose amount differs": equal now; still different, three amounts in a row; a read that fails, finds nothing or shows no fee; a fee larger than the share; every refusal; two people at once; an equal read that began before another one saved a new difference. The route: `commerce.test.ts` (after the commit, on a replay, no amount in the body) and the access table in `commerce-matrix.integration.test.ts`.
 
-**Broken by hand:** 18 rules, one at a time; at least one test failed for each. A first round missed two (a check that names another charge; a job run that decides after another one saw a difference); both have a test now.
+**Broken by hand:** 18 rules, one at a time; at least one test failed for each. A first round missed two (a check that names another charge; a job run that decides after another one saw a difference); both have a test now. After the review four more were broken the same way (a newer difference is ignored; every difference counts as new; the payout's audit row names the job; the result's audit row loses the failure code); a test failed for each.
 
 **Changed test:** "a later read that shows another amount ..." closed the item that shows the difference. It now expects the refusal.
