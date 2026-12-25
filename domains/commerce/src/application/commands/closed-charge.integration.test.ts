@@ -278,9 +278,10 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     return inTx((tx) => app.providerWebhooks.record(tx, delivery));
   }
 
-  async function closeItems(of: Asked, actor: string): Promise<void> {
+  /** Closes the alert about conflicting answers; the last alert of a stuck charge stays (FIX-COM-005 box 4). */
+  async function closeConflict(of: Asked, actor: string): Promise<void> {
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
-      if (item.status !== 'OPEN') continue;
+      if (item.status !== 'OPEN' || item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
       await inTx((tx) =>
         app.commands.resolveReconciliationItem(tx, {
           actor: person(actor),
@@ -700,7 +701,8 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       await app.providerCalls.advance(of.ask);
       await report(of, 'CONFIRMED', { from: first.ask.operationId });
       expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
-      await closeItems(of, STAFF);
+      await closeConflict(of, STAFF);
+      expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:RESOLVED');
       const readId = await seenCharged(of);
       expect(await refused(of, () => confirm(of, readId, { actor: STAFF }))).toEqual(
         notApplicable('SECOND_PERSON_NEEDED'),
