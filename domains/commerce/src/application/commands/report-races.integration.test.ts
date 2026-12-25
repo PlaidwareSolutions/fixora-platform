@@ -15,7 +15,7 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
@@ -32,6 +32,7 @@ import {
   newWorld,
   person,
   seedJob,
+  settleOpenCaptures,
   seedProfile,
   usd,
 } from './application.test-support.js';
@@ -59,6 +60,14 @@ interface Report {
   readonly receipt?: boolean;
 }
 
+/**
+ * This file's own limit instead of the package's 30 s (measured 2026-12-24). The rounds of one test
+ * send up to about 4,000 statements, one round trip each: over 30 s once a round trip takes 7 ms. No
+ * lock cycle and no full pool was behind the time-outs. PostgreSQL ends a real deadlock after about
+ * 1 s, so this limit hides none; a used-up pool would still hang.
+ */
+vi.setConfig({ testTimeout: 120_000 });
+
 describe('G-COM-005-3: a provider report racing every other writer of its payment', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -74,15 +83,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
     fake = createScriptedPaymentProvider();
     app = composeFor(handle.db(), world, fake.providers);
     // what an earlier test left goes to a person, so a run of a job sees only its own round
-    const other = createScriptedPaymentProvider();
-    other.scripts.getPaymentStatus.script(
-      ...Array.from({ length: 200 }, () => succeed({ found: false as const })),
-    );
-    await composeFor(handle.db(), world, other.providers).jobs.createCapturePayouts({
-      now: LATER(),
-      giveUpAfterMs: 0,
-      captureBatch: 200,
-    });
+    await inTx(settleOpenCaptures);
   });
 
   const rows = async <R>(sql: string, params: readonly unknown[]): Promise<R[]> =>
