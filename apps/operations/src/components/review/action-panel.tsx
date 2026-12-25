@@ -36,9 +36,9 @@ export function ActionPanel({
   readonly children?: ReactNode;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
-  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming);
   const disabled =
     degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, disabled, id);
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <h3 id={`${id}-title`}>{title}</h3>
