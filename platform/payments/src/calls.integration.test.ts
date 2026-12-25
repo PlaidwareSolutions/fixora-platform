@@ -1259,6 +1259,23 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect((await standing(operationId))?.ownAnswer).toBeNull();
     });
 
+    test('a call tried again counts its attempts; its own answer is that of the latest', async () => {
+      const fake = createScriptedPaymentProvider();
+      const asked = capture(USD(1_538n));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await run(fake, asked);
+      expect(await standing(asked.input.operationId)).toMatchObject({
+        ownAnswer: 'NOT_APPLIED',
+        attempts: 1,
+      });
+      fake.scripts.capture.script(money('DECLINED', null, null));
+      await run(fake, asked);
+      expect(await standing(asked.input.operationId)).toMatchObject({
+        ownAnswer: 'DECLINED',
+        attempts: 2,
+      });
+    });
+
     test('it is one plain read: it runs in the claim, and refuses a malformed id', async () => {
       const fake = createScriptedPaymentProvider();
       const first = capture(USD(1_540n));

@@ -25,7 +25,7 @@ export const READ_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_c
  * `SELECT`, so it also runs in the claim's `beforeSend`.
  */
 export const READ_CALL_STANDING_SQL =
-  'SELECT state, settled_by, lease_expires_at, (lease_expires_at >= clock_timestamp()) AS in_lease FROM platform.payment_provider_calls WHERE operation_id = $1';
+  'SELECT state, settled_by, attempt, lease_expires_at, (lease_expires_at >= clock_timestamp()) AS in_lease FROM platform.payment_provider_calls WHERE operation_id = $1';
 
 /**
  * The join of a fact to the call that created its object (review A1): by the provider reference the
