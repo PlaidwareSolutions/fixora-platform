@@ -1211,7 +1211,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_NOT_RECORDED']);
   });
 
-  test('G-COM-005-7: a dispute that names no charge reaches a person as an item of its own; no payment has it, and a payout is not stopped (an open owner question)', async () => {
+  test('G-COM-005-7: a dispute that names no charge reaches a person as an item of its own; no payment has it, and a payout is not stopped (a warning is decided, not built)', async () => {
     await drainCaptures();
     const job = seedJob(world);
     const { charge, reference, evt } = refs();
@@ -1223,7 +1223,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       expect.objectContaining({ kind: 'UNMATCHED_DISPUTE', status: 'OPEN', payment_id: null }),
     ]);
     expect(await itemsOf(paymentId)).toEqual([]);
-    // today's behaviour, kept until an owner answers (docs/implementation/G-COM-004-9-plan.md 4)
+    // decided for test money: a warning, no stop; not built (docs/implementation/G-COM-004-9-plan.md 4)
     const { evaluated } = await payable(job, paymentId, charge);
     expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
   });

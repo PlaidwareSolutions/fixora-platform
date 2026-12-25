@@ -22,7 +22,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## Two people
 
-Whoever closes an item about a dispute can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
+Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
 **If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it for good, and no command sends it later (G-COM-005-9). Let someone else close the item.
 
@@ -42,6 +42,8 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 **An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). The same holds for a `PAYOUT_NOT_CREATED` item: no command creates that payout later.
+
+**Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
 
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
@@ -68,7 +70,7 @@ The provider reported something that Fixora cannot match to a payment (G-COM-004
 | `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
-2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for an unmatched dispute. Whether it should is an open question for the owners.
-3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout.
+2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, and it does not warn you yet (a warning is decided for test money, not built).
+3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
 
 If the provider reports something new about the same record later, you get a new item.
