@@ -813,7 +813,7 @@ Three cases stop at a person with no command that finishes them. (a) The provide
 
 ### G-COM-005-11 What a declined capture does at the provider is not proven (lead item; raised by the declined-charge plan of 2026-12-24; links ADR-0021 SC-8). **Blocks live keys.**
 
-The provider's public documentation does not say what a refused capture answers, what happens to the hold, or whether it can be charged again. The mapping is tested with recorded examples only. **Run in the provider's sandbox, on a connected test account, before live keys:**
+The provider's public documentation does not say what a refused capture answers, what happens to the hold, or whether it can be charged again. The mapping is tested only with examples written by hand from the provider's error format; none was seen from the provider. **Run in the provider's sandbox, on a connected test account, before live keys:**
 
 1. Hold an amount with a test card whose later capture is refused. If the provider offers no such card, ask the vendor in writing and record the answer in the evidence table.
 2. Capture it. Record the HTTP status, the error's `type` and `code`, and whether the error names the same PaymentIntent. Expected by SC-8: 402, `card_error`, the same id.
@@ -821,6 +821,8 @@ The provider's public documentation does not say what a refused capture answers,
 4. Capture again with a new idempotency key. Record the answer: charged, refused the same way, or `payment_intent_unexpected_state`.
 5. List the account's events for the PaymentIntent. Record each type, its idempotency key and its order. Fixora's webhook check refuses a `payment_intent.payment_failed` event that carries a capture's key today; if one arrives, ADR-0021 SC-6 needs a row.
 6. If step 3 or 4 shows that a refused capture ends the hold, a second try can never work: switch the command off and put the choice back to the owner (another card, or a new hold).
+
+**Remedy to build with the proof (added after the independent review of the declined-charge pull request):** the adapter reads the PaymentIntent's `status` from the error, and a second try is offered only while that status says the hold can still be captured (`requires_capture`). The hand-written example of a refused capture uses `requires_payment_method`, which is an assumption and no evidence. If the sandbox answers that, the hold is gone and a second try on it can never work: the owner's answer then needs another way, such as a new hold. Until then a try on such a hold is refused by the provider and goes to a person.
 
 Owner: the lead, with whoever holds the sandbox access.
 

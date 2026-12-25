@@ -474,22 +474,22 @@ Tier HIGH. Test money only. Part of OD-COM-003-03. Owner's answer: `docs/01-busi
 | R-6 | Open items | Any open item of the payment that is not a `PROVIDER_DECLINED` one refuses: `RECONCILIATION_ITEM_OPEN` |
 | R-7 | The hold | Exactly the held amount on the latest hold, which must still be the approved price. Refused 7 days after the hold was first made (`HOLD_LAPSED`): the provider's validity (ADR-0021; a raise does not extend it), not a business rule. A hold the provider ended earlier answers "unexpected state", which stays unknown and goes to a person |
 | R-8 | Locks | The earlier attempts, then the payment, then the new attempt. The version is compared under the payment's lock |
-| R-9 | The last check | R-4 and R-5 run again in the transaction that claims the call. If a success was reported meanwhile, nothing is sent and the attempt goes to a person |
+| R-9 | The last check | R-4, R-5 and the age of R-7 run again in the transaction that claims the call. If one fails, nothing is sent, the attempt is closed and a person has its open item. The age was added after the independent review: a staff `READ` or a replayed request could send the call days after the press |
 | R-10 | The declined item | The staff member who retries closes the open declined item, with their reason in the audit. A declined retry opens a new one |
 | R-11 | Events | `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only. Otherwise each press would add a fraud signal against the homeowner. A declined retry is seen as its open item. If staff closed the Operations case before, no new case opens |
 | R-12 | A late success | A success reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, even while the declined item is open (before: kept silently with it) |
-| R-13 | Database | Migration 0151: at most one open capture request per payment |
+| R-13 | Database | Migration 0151 adds a rule, it does not only widen: a unique index, at most one open capture request per payment. Existing data cannot break it: until now a payment left `AUTHORIZED` on its only capture request and nothing led back, so none has two; and no deployable composes a payment provider. A violation answers 409 `COMMERCE_WRITE_CONFLICT` |
 | R-14 | Text | "The charge did not go through". Nothing says that the bank declined it |
 
 **Invariant.** At most one successful capture for each payment, whatever order the answers and reports arrive in. An unknown answer to any attempt blocks every further attempt.
 
 **Not solved here (register).** G-COM-005-10: a success reported for an attempt recorded as declined, and an unknown second attempt at the chosen provider, have no command that finishes the case. G-COM-005-11: the sandbox proof.
 
-**Tests.** `capture-retry.integration` (33 tests, real PostgreSQL, scripted provider) unless named otherwise. Each rule was broken by hand once, caught and restored.
+**Tests.** `capture-retry.integration` (35 tests, real PostgreSQL, scripted provider) unless named otherwise. Each rule was broken by hand once, caught and restored.
 
 | Rule | Broken by hand | Caught by |
 | --- | --- | --- |
-| R-1 | The hold not compared; a rejection always; the error type ignored; the HTTP status ignored | `adapter.test` (recorded examples) |
+| R-1 | The hold not compared; a rejection always; the error type ignored; the HTTP status ignored | `adapter.test` (examples written by hand from the error format, not seen from the provider) |
 | R-2 | The payer allowed; the reason not read | "to the payer, without a reason, ..." |
 | R-3 | Any payment state | "before any charge was asked, and after it worked" and five more |
 | R-4 | No proof asked; a decline from a status read counts | "after an unknown answer" and five more; "after a decline that only a status read showed" |
@@ -497,12 +497,12 @@ Tier HIGH. Test money only. Part of OD-COM-003-03. Owner's answer: `docs/01-busi
 | R-6 | Another open item ignored | "while the alert about an unclear answer is open" |
 | R-7 | Age ignored; the boundary moved by one; the approved price not compared | "once the hold is seven days old"; "... or its approved price changed" |
 | R-8 | The version not compared under the lock | "two staff members press at once" |
-| R-9 | No check at the send; no payment lock at the send | "between the press and the send"; "being recorded at the moment of the send" |
-| R-10 | The declined item left open | "declined again: one open item, ..." |
+| R-9 | No check at the send; no payment lock at the send; the age not checked at the send | "between the press and the send"; "being recorded at the moment of the send"; "the age of the hold is checked again" (both cases) |
+| R-10 | The declined item left open; the audit names the first attempt instead of the last | "declined again: one open item, ..." |
 | R-11 | The event for every attempt | the same |
 | R-12 | The late charge kept with the declined item | "opens an alert of its own" |
 | R-13 | An index that is not unique | "the database refuses a second open charge request" |
 
 Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
 
-**Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or a recorded example.
+**Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.

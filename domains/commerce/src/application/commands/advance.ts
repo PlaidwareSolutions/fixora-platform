@@ -29,7 +29,7 @@ import {
   confirmAuthorizationAdjustment,
   confirmCapture,
   failAuthorization,
-  requireNoCharge,
+  requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
@@ -1018,19 +1018,23 @@ export function intentStillOpen(
 
 /**
  * A second try of a declined charge that must not be sent (FIX-COM-005, plan R-9): since the staff
- * member asked, something said that an earlier attempt charged the card.
+ * member asked, something said that an earlier attempt charged the card, or the hold reached the age at
+ * which the provider ends it.
  */
 export class CaptureRetryBlocked extends Error {
   constructor() {
-    super('advance: an earlier capture attempt is no longer proven declined');
+    super('advance: the declined charge may no longer be tried again');
     this.name = 'CaptureRetryBlocked';
   }
 }
 
 /**
  * The claim's check of a capture that follows others: under the payment's lock (after the intent's,
- * as everywhere), every earlier attempt is still proven declined and none was reported charged. A
- * report locks the payment before it is recorded, so it is either seen here or comes after the claim.
+ * as everywhere), every earlier attempt is still proven declined, none was reported charged, and the
+ * hold is younger than the provider's limit now, not only when the staff member pressed. A report that
+ * names its attempt locks the payment before it is recorded, so it is either seen here or comes after
+ * the claim. One that names only the hold joins no attempt and locks nothing: it is seen here once it
+ * is recorded, and one recorded at the same moment may be missed (G-COM-004-9).
  */
 async function earlierAttemptsStillDeclined(
   runtime: CommerceRuntime,
@@ -1046,7 +1050,7 @@ async function earlierAttemptsStillDeclined(
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   const standing = await readCaptureStanding(runtime, tx, payment, authorizations, earlier);
   try {
-    requireNoCharge(standing);
+    requireRetryStillSafe({ standing, authorizations, now: runtime.clock() });
   } catch (error) {
     if (isAppError(error)) throw new CaptureRetryBlocked();
     throw error;
@@ -1164,7 +1168,8 @@ async function advanceInContext(
       error instanceof CaptureRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
     );
     if (sent === 'RETRY_BLOCKED') {
-      // nothing was sent: the attempt is closed and handed to a person
+      // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
+      // not take keeps its own item (PROVIDER_NOT_APPLIED), which says so too
       return database.transaction(async (tx) => {
         const intent = await runtime.intents.lockIntent(tx, operationId);
         if (intent === undefined) throw new Error('advance: the intent vanished');

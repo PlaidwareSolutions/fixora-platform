@@ -370,6 +370,17 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       // each press must not add a fraud signal about the homeowner (plan R-11)
       expect(ofType('payment_capture_failed')).toHaveLength(1);
       const third = await retried(p.paymentId);
+      // the third try follows the second, not the first
+      const audits = await auditOf(p.paymentId, 'payment.capture.retry');
+      expect(audits.map((row) => row.after_summary)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            operation_id: third.operationId,
+            retried_operation_id: second.operationId,
+            attempt: 3,
+          }),
+        ]),
+      );
       fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
       expect(await app.providerCalls.advance(third)).toMatchObject({ kind: 'APPLIED' });
       expect(await capturesOf(p.paymentId)).toBe('1');
@@ -404,6 +415,58 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         kind: 'APPLIED',
       });
       expect(await capturesOf(p.paymentId)).toBe('1');
+    });
+  });
+
+  describe('the age of the hold is checked again when the call is sent', () => {
+    /** A second try the provider did not take: only a staff READ sends it again. */
+    const notTaken = async () => {
+      const p = await declined();
+      const madeAt = world.now.getTime();
+      const second = await retried(p.paymentId);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      await app.providerCalls.advance(second);
+      const send = async () => {
+        const read = followUpOf(await reconcile(p.paymentId, second.operationId, 'READ'));
+        return app.providerCalls.advance(read, { resolverUserId: STAFF });
+      };
+      return { p, madeAt, send, item: 'PROVIDER_NOT_APPLIED' };
+    };
+    /** A second try whose call was never made: the replayed request sends it. */
+    const neverSent = async () => {
+      const p = await declined();
+      const madeAt = world.now.getTime();
+      const second = await retried(p.paymentId);
+      const send = () => app.providerCalls.advance(second, { noResend: true });
+      return { p, madeAt, send, item: 'PROVIDER_CALL_NOT_SENT' };
+    };
+
+    test.each([
+      ['the provider was unavailable, and staff press READ later', notTaken],
+      ['the call was never sent, and the request is replayed later', neverSent],
+    ])('%s', async (_name, start) => {
+      for (const age of [HOLD_VALIDITY_MS, HOLD_VALIDITY_MS + 2 * 24 * 3_600_000]) {
+        const { p, madeAt, send, item } = await start();
+        const calls = fake.scripts.capture.callCount;
+        world.now = new Date(madeAt + age);
+        expect(await send()).toMatchObject({ kind: 'RECONCILIATION', resolved: true });
+        // nothing was sent; a person has an open item that says so
+        expect(fake.scripts.capture.callCount).toBe(calls);
+        expect(await kindsOf(p.paymentId)).toEqual(
+          [`${item}:OPEN`, 'PROVIDER_DECLINED:RESOLVED'].sort(),
+        );
+        // staff are told why no try is possible, and can close the item
+        expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
+        await closeItems(p.paymentId);
+        expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
+        expect(await capturesOf(p.paymentId)).toBe('0');
+        world.now = new Date(madeAt);
+      }
+      const inside = await start();
+      world.now = new Date(inside.madeAt + HOLD_VALIDITY_MS - 1);
+      fake.scripts.capture.script(answer('SUCCEEDED', inside.p.hold, inside.p.job.price));
+      expect(await inside.send()).toMatchObject({ kind: 'APPLIED' });
+      expect(await capturesOf(inside.p.paymentId)).toBe('1');
     });
   });
 

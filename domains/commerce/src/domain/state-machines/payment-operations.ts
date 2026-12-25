@@ -483,19 +483,27 @@ export function retryDeclinedCapture(
   assertThat(isRecord(input), operation, 'input', 'an object');
   requireOperator(payment, input.actor, operation);
   requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
-  requireNoCharge(input.standing);
+  requireRetryStillSafe(input);
   if (input.standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   const capture = heldPrice(payment, input, operation);
-  const first = Math.min(...input.authorizations.map((a) => a.authorizedAt.getTime()));
-  if (!(input.now.getTime() - first < HOLD_VALIDITY_MS)) throw precondition('HOLD_LAPSED');
   return Object.freeze({ ...keep(payment), capture });
 }
 
-/** The part of the rule that must still hold when the second call is about to be sent (R-9). */
-export function requireNoCharge(standing: CaptureStanding): void {
-  // the reported charge first: it is the more important thing for a person to know
-  if (standing.chargeReported) throw precondition('CHARGE_REPORTED');
-  if (!standing.everyDeclineProven) throw precondition('DECLINE_NOT_PROVEN');
+/**
+ * The part of the rule that must still hold when the second call is about to be sent (R-7, R-9): a
+ * call may be sent days after the press, by a staff `READ` or a replayed request.
+ */
+export function requireRetryStillSafe(input: {
+  readonly standing: CaptureStanding;
+  readonly authorizations: readonly PaymentAuthorization[];
+  readonly now: Date;
+}): void {
+  // the reported charge first: it is the more important thing for a person to know. Then the hold:
+  // once it lapsed no try is ever possible, whatever is still unclear about the earlier ones
+  if (input.standing.chargeReported) throw precondition('CHARGE_REPORTED');
+  const first = Math.min(...input.authorizations.map((a) => a.authorizedAt.getTime()));
+  if (!(input.now.getTime() - first < HOLD_VALIDITY_MS)) throw precondition('HOLD_LAPSED');
+  if (!input.standing.everyDeclineProven) throw precondition('DECLINE_NOT_PROVEN');
 }
 
 const capturedHold = (latest: PaymentAuthorization): CapturedHold =>
