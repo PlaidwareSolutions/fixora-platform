@@ -959,13 +959,13 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **No command moves such a payout yet, so this still blocks live keys.** For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A below, 2026-12-24, test money only); that is not built. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed. When only the fee could not be read, the next read that fails opens a new one, so the payout stays in sight (rule E). When the amount differs or the fee is as large as the share, nothing shows that payout once its items are closed.
+**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **Most such payouts still have no command, so this still blocks live keys.** For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A, 2026-12-24, test money only; pull request #764). **Built since 2026-12-24** (`RepeatPayoutRelease`, `docs/implementation/G-COM-005-9-repeat-plan.md`). After the window, or after a repeat that was unclear, refused or declined, no command moves the payout. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed, and then nothing shows that payout.
 
-**Settled 2026-12-24 for test money. Only E is built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
+**Settled 2026-12-24 for test money. Only A and E are built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
 
 | Question | Rule | How it was settled |
 | --- | --- | --- |
-| A | Within 24 hours a second person may repeat the payout | A part-owner answered a question card |
+| A | Within 24 hours a second person may repeat the payout. **Built** (`docs/implementation/G-COM-005-9-repeat-plan.md`) | A part-owner answered a question card |
 | B, a contractor company's account | Option 1: look for it, or repeat within 24 hours | A part-owner answered a question card |
 | C | Option 1: once it is fixed, pay as a new payout, only when the refused request had exactly one attempt | A part-owner answered a question card |
 | B, a homeowner's customer record | The same as for the account | **Not a separate answer.** The lead took the recommended option under a part-owner's standing instruction; not on a card |
@@ -1024,7 +1024,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **The risk of 1 and 2:** small; no money moves in this step. **Not included:** when Stripe's fee is as large as the contractor's share or larger. On 2026-12-02 the owner decided that staff handle those case by case.
 
-**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Not built yet. After 24 hours the first rule holds.
+**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Built since (`docs/implementation/G-COM-005-9-repeat-plan.md`). After 24 hours the first rule holds.
 
 **Where a new id is still possible although an earlier attempt may have paid** (A, C, D and the ordinary retry read together, 2026-12-24):
 

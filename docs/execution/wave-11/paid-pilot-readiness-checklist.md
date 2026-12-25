@@ -416,6 +416,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-61 | G-COM-005-11: what a declined charge does at the provider is not proven | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run of its six steps, and the check of the hold's own status that follows from it |
 | Z-62 | G-COM-005-12: a charge that worked although its attempt reads declined or unknown cannot be recorded | Engineering | blocking | "Blocks live keys". Still needed: a staff read of the hold itself that a person confirms, with the changes to ADR-0019 and ADR-0021. Not built |
 | Z-63 | G-COM-005-13: what a declined refund does at the provider is not proven, and two of its outcomes have no command | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run, a step that records a refund that was paid after all, and one that withdraws a refund that was never sent |
+| Z-64 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Only "too busy" and "could not be reached", within 23 hours, have a command (test money) |
 
 ## 14. Refusals that stay
 

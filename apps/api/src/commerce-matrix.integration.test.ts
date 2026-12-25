@@ -778,6 +778,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (25 routes x 16 actor ki
       allow: { who: ['staff'], status: 202 },
     },
     {
+      // G-COM-005-9 (owner decision 2026-12-24): a second staff member repeats a release not taken
+      operationId: 'repeatPayoutRelease',
+      permission: 'payout.release',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}/repeat`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+    },
+    {
       // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
       operationId: 'startPayeeOnboarding',
       permission: 'payee.onboard',

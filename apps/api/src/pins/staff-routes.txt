@@ -173,6 +173,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveComplaint
