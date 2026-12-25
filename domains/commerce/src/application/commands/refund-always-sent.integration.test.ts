@@ -478,9 +478,11 @@ describe('G-COM-002-23: a refund is always sent', () => {
     fake.scripts.refund.script(answer('SUCCEEDED', 're_paid', 500n));
     expect(await app.providerCalls.advance(followUpOf(paid))).toMatchObject({ kind: 'APPLIED' });
     const last = await refund(id, 5_000);
-    expect(String(await leftOut(last)).split(',').sort()).toEqual(
-      [neverSent, refused].map((asked) => String(asked.data.refund_id)).sort(),
-    );
+    expect(
+      String(await leftOut(last))
+        .split(',')
+        .sort(),
+    ).toEqual([neverSent, refused].map((asked) => String(asked.data.refund_id)).sort());
   });
 
   test('the item of a held-back refund can be closed after the new one was sent, and stays closed', async () => {
