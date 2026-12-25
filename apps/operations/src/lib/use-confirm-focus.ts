@@ -28,19 +28,28 @@ function focusRefusal(): void {
  * moves anywhere meanwhile is owed nothing more.
  *
  * A record read again at a new version is a new set of panels, so the button that is owed the focus
- * may go. With an `id`, unique on the page, the panel of the same id that replaces it returns the
- * focus instead; when none does, the focus goes to the refusal on the page (G-OPSW-015-6). A step
- * that is only open is owed nothing: another panel's command may be the one that was refused.
+ * may go. With a `panel`, whose `id` is unique on the page, the panel of the same id that replaces it
+ * returns the focus instead; when none does and this panel's own command was refused, the focus goes
+ * to the refusal on the page (G-OPSW-015-6). After an accepted command it goes to no refusal: one that
+ * is shown then is about something else. A step that is only open is owed nothing: another panel's
+ * command may be the one that was refused.
  */
 export function useConfirmFocus<T extends HTMLElement>(
   confirming: boolean,
   waiting: boolean,
-  id?: string,
+  panel?: { readonly id: string; readonly refused: boolean },
 ): { readonly step: RefObject<T | null>; readonly trigger: RefObject<HTMLButtonElement | null> } {
   const step = useRef<T>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   const owed = useRef(false);
+  const refused = useRef(false);
+  const id = panel?.id;
+  const nowRefused = panel?.refused ?? false;
+
+  useLayoutEffect(() => {
+    refused.current = nowRefused;
+  }, [nowRefused]);
 
   // layout effects: the old panel's cleanup and its replacement's effect run in one commit
   useLayoutEffect(() => {
@@ -55,7 +64,7 @@ export function useConfirmFocus<T extends HTMLElement>(
       queueMicrotask(() => {
         if (handedOn === undefined) return;
         handedOn = undefined;
-        focusRefusal();
+        if (refused.current) focusRefusal();
       });
     };
   }, [id]);
@@ -84,7 +93,9 @@ export function useConfirmFocus<T extends HTMLElement>(
     }
     if (!owed.current || waiting) return;
     owed.current = false;
-    if (nothingFocused()) trigger.current?.focus();
+    // still owed means that nothing has the focus: whatever took it since would have cleared it, and
+    // this hook is the only code in the app that moves the focus
+    trigger.current?.focus();
   }, [confirming, waiting]);
   return { step, trigger };
 }

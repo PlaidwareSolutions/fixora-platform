@@ -748,6 +748,31 @@ test('when the other change removes the action, the focus goes to the refusal an
   await expect(openStep(page, 'claim-review')).not.toBeFocused();
 });
 
+test('an accepted command that removes its panel moves the focus to no other refusal on the page (G-OPSW-015-6)', async ({
+  page,
+}) => {
+  expectConsoleErrors(NETWORK);
+  const row = SCREENS.find((screen) => screen.page === '/ops/cases/[caseId]');
+  if (row === undefined) throw new Error('no case row');
+  const real = new CaseStub().handler;
+  await enter(page, row, (request) =>
+    request.method === 'GET' && request.path.endsWith('/manual-actions') ? failure : real(request),
+  );
+  await settled(page, '[data-action="escalate"]');
+  // a refusal that has nothing to do with the command
+  const unread = page.getByTestId('actions-failed');
+  await expect(unread).toBeVisible();
+  await type(page, { field: '[data-action="escalate"] select', text: 'SAFETY_CONCERN' });
+  await openStep(page, 'escalate').click();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('case-state')).toHaveText('Escalated');
+  await expect(page.locator('[data-action="escalate"]')).toHaveCount(0);
+  await expect(unread).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(unread).not.toBeFocused();
+});
+
 test('the app has an icon, so a browser does not ask for one that is missing (G-OPSW-015-7)', async ({
   page,
 }) => {

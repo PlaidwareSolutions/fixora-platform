@@ -169,6 +169,11 @@ Review of #775 (2026-12-24) corrected three cases:
 - A person who moves the focus anywhere, before or after the answer, is owed nothing more, so no button takes the focus from them. If the field they moved to is itself rebuilt, they still lose the cursor: G-OPSW-015-8.
 - When the other change removes the action, no panel replaces it, and the focus goes to the refusal shown on the page.
 
+Second review of #775 (2026-12-24) corrected two points:
+
+- The focus goes to the refusal only when this panel's own command was refused. Before, an accepted escalation removed its panel and moved the focus to an unrelated "manual actions could not be read". After an accepted command that removes its panel, the focus is still lost to the page; where it should go is not decided here (section 4 lists it as not covered).
+- The last "is anything focused?" check before the button takes the focus is removed. It could never decide anything: whatever takes the focus clears what is owed, and this helper is the only code in the app that moves the focus.
+
 **G-OPSW-015-7.** `src/app/favicon.ico`, the 48 pixel form of the icon the homeowner app already has. The proxy already treats that path as a static file behind the edge check.
 
 | Check | Result |
@@ -180,7 +185,10 @@ Review of #775 (2026-12-24) corrected three cases:
 | The five tests of the review cases on the code before the review | 4 failed; the opposite order of the two panels already passed |
 | With the corrections, three times over, with the older focus tests | every case passed; the last step of one test named a claim the list does not show, was corrected, and then passed |
 | Each part of the helper broken in turn: an open step hands on; the slot is never cleared; moving on is not noticed; nobody asks at the close | each caught by one test of its own |
+| The accepted-command test on the code before the second review | failed; the unrelated refusal had the focus |
+| After the second review, broken in turn: the refusal never takes the focus; moving on is not noticed | each caught by one test |
 | Full Operations browser suite; unit tests | 335 of 335; 767 of 767 |
+| The same after the second review | 336 of 336; 767 of 767 |
 
 ### What is left of FIX-OPSW-015
 
