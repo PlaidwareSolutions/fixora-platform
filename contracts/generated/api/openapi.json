@@ -56754,7 +56754,7 @@
         }
       },
       "RecoverCustomerRecordResponse": {
-        "description": "What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. CONFLICT: two different records were answered, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference.",
+        "description": "What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but it is already recorded for another request. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that another request holds, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference.",
         "type": "object",
         "required": [
           "payment_id",
@@ -56778,11 +56778,14 @@
               "FOUND",
               "NONE",
               "SEVERAL",
+              "TAKEN",
               "UNREADABLE",
               "ANSWERED",
               "NOT_TAKEN",
               "IN_PROGRESS",
               "STILL_UNCLEAR",
+              "REPEAT_NOT_TAKEN",
+              "REPEAT_REFUSED",
               "CONFLICT",
               "RECORDED"
             ]

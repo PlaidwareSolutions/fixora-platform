@@ -53,6 +53,8 @@ export const CUSTOMER_RECORD_RESULTS = Object.freeze([
   'NONE',
   /** More than one was found: nothing here settles that. */
   'SEVERAL',
+  /** One was found, but Fixora already recorded it for another request: nothing here settles that. */
+  'TAKEN',
   /** The provider's list could not be read to its end. */
   'UNREADABLE',
   /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
@@ -63,7 +65,11 @@ export const CUSTOMER_RECORD_RESULTS = Object.freeze([
   'IN_PROGRESS',
   /** The repeat's answer was lost too: it may be looked for, or repeated, again. */
   'STILL_UNCLEAR',
-  /** Two different records were answered: a new item replaces this one. */
+  /** The repeat was not taken; the first request is as unclear as before. It may be repeated again. */
+  'REPEAT_NOT_TAKEN',
+  /** The provider refused the repeat; the first request is as unclear as before. */
+  'REPEAT_REFUSED',
+  /** Two records were answered, or one that another request holds: a new item replaces this one. */
   'CONFLICT',
   /** The record is stored and the item closed: the homeowner can enter a card. */
   'RECORDED',
@@ -334,11 +340,12 @@ export async function recoverCustomerRecordCommand(
           await database.transaction((tx) => conflict(runtime, tx, actor, intent, itemId)),
         );
       }
-      return answered(
-        outcome.result.status === 'UNKNOWN'
-          ? 'STILL_UNCLEAR'
-          : await applySettled(runtime, database, actor, recovery, outcome.result),
-      );
+      if (outcome.result.status === 'UNKNOWN') {
+        return answered(
+          outcome.repeat === undefined ? 'STILL_UNCLEAR' : `REPEAT_${outcome.repeat}`,
+        );
+      }
+      return answered(await applySettled(runtime, database, actor, recovery, outcome.result));
     }
 
     if (seenAt !== null) {
@@ -362,6 +369,11 @@ export async function recoverCustomerRecordCommand(
         case 'NOT_OPEN':
           if (search.result.status === 'SUCCEEDED' && !apply) return answered('ANSWERED');
           if (search.result.status === 'NOT_APPLIED' && !apply) return answered('NOT_TAKEN');
+          if (search.conflict) {
+            return answered(
+              await database.transaction((tx) => conflict(runtime, tx, actor, intent, itemId)),
+            );
+          }
           return answered(await applySettled(runtime, database, actor, recovery, search.result));
         default:
           return answered(search.kind);

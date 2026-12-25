@@ -201,7 +201,11 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       expect(fake.sentOperationIds(operation)).toEqual([operationId, operationId]);
       expect(fake.sentInputs(operation)[1]).toEqual(fake.sentInputs(operation)[0]);
       // settled: asking again sends nothing
-      expect(await ask(fake, call, true)).toMatchObject({ kind: 'RESULT', replayed: true });
+      expect(await ask(fake, call, true)).toMatchObject({
+        kind: 'RESULT',
+        replayed: true,
+        conflict: false,
+      });
       expect(fake.scripts[operation].callCount).toBe(2);
     });
 
@@ -455,10 +459,15 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         await confirmCreatedRecord(db(), fake.providers, other, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({ kind: 'RECORDED' });
       fake.scripts[operation].script(made(rec(1)));
-      expect(await ask(fake, request())).toMatchObject({
-        kind: 'RESULT',
+      const own = request();
+      const result = { status: 'SUCCEEDED', providerReference: rec(1) };
+      expect(await ask(fake, own)).toMatchObject({ kind: 'RESULT', conflict: true, result });
+      // a caller that stopped before it told anyone hears it again
+      expect(await ask(fake, own)).toMatchObject({ replayed: true, conflict: true, result });
+      expect(await findCreatedRecord(db(), fake.providers, own, CONTEXT)).toMatchObject({
+        kind: 'NOT_OPEN',
         conflict: true,
-        result: { status: 'SUCCEEDED', providerReference: rec(1) },
+        result,
       });
     });
 

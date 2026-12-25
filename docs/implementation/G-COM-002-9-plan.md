@@ -58,6 +58,8 @@ One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconcili
 | B-14 | A stored record closes the item under the person who acted | The homeowner can go on, and nothing is left to settle |
 | B-15 | Two different answers close the item and open a `PROVIDER_ANSWER_CONFLICT` item, also when one of them is already stored | The provider made two records. The stored one is never replaced |
 | B-16 | It does not apply to a conflict or to an id used for another request (`NOT_RECOVERABLE`) | Looking again does not settle which is right |
+| B-17 | The answer keeps apart: a lost repeat (`STILL_UNCLEAR`), one that was not taken (`REPEAT_NOT_TAKEN`), one that was refused (`REPEAT_REFUSED`), and a record another request holds (`TAKEN`) | Staff do something else after each. None changes anything |
+| B-18 | An answered call whose reference another call holds is a conflict every time it is read, not only at its first answer | The process may stop before anyone was told; the next person must not get an error instead |
 
 **Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
 

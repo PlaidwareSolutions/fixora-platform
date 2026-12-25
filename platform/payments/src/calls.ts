@@ -566,6 +566,23 @@ export async function completePaymentCall(
   return (await completeWithConflict(tx, dispatched)).result;
 }
 
+/**
+ * G-COM-002-9: whether an answered customer or payee call names a reference that another call holds
+ * too. Its first answer said so once; a caller that stopped there must hear it again.
+ */
+async function isHeldElsewhere(
+  database: Database,
+  call: PaymentCallRequest,
+  provider: string,
+  result: PaymentCallResult,
+): Promise<boolean> {
+  if (!isRecordOperation(call.operation) || result.status !== 'SUCCEEDED') return false;
+  const { rows } = await database.transaction((tx) =>
+    tx.query(REFERENCE_HELD_SQL, [provider, result.providerReference, call.input.operationId]),
+  );
+  return rows.length > 0;
+}
+
 /** How a repeat of an unclear call ended when the provider did nothing with it (G-COM-002-9). */
 function repeatEnd(dispatched: DispatchedPaymentCall): 'NOT_TAKEN' | 'REFUSED' | undefined {
   if (dispatched.kind !== 'FAILURE' || !dispatched.claim.afterUnclear) return undefined;
@@ -735,7 +752,7 @@ export async function callPaymentProvider(
       kind: 'RESULT',
       result: claimed.result,
       replayed: true,
-      conflict: false,
+      conflict: await isHeldElsewhere(database, call, providers.provider, claimed.result),
     });
   }
   if (claimed.kind !== 'DISPATCH') return claimed;

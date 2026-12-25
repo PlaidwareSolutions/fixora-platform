@@ -44,8 +44,11 @@ export type CreatedRecordSearch =
   | { readonly kind: 'UNREADABLE' }
   /** Another request is recorded under this id. */
   | { readonly kind: 'MISMATCH' }
-  /** The call is settled, or still in flight within its lease: its result. */
-  | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult };
+  /**
+   * The call is settled, or still in flight within its lease: its result. `conflict`: another call
+   * holds the reference it answered with, so a person decides whose it is.
+   */
+  | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult; readonly conflict: boolean };
 
 export type ConfirmRecordOutcome =
   | { readonly kind: 'RECORDED'; readonly result: PaymentCallResult }
@@ -77,6 +80,14 @@ const isTaken = async (
 ): Promise<boolean> =>
   (await tx.query(REFERENCE_HELD_SQL, [provider, reference, operationId])).rows.length > 0;
 
+async function notOpen(tx: Transaction, row: CallRow) {
+  const result = await resultOf(tx, row, null);
+  const conflict =
+    result.status === 'SUCCEEDED' &&
+    (await isTaken(tx, row.provider, result.providerReference, row.operation_id));
+  return Object.freeze({ kind: 'NOT_OPEN' as const, result, conflict });
+}
+
 /** Looks for the record a lost customer or payee call may have made. Changes nothing. */
 export async function findCreatedRecord(
   database: Database,
@@ -103,10 +114,7 @@ export async function findCreatedRecord(
     return Object.freeze({ kind: 'MISMATCH' });
   }
   if (!isOpen(row)) {
-    return Object.freeze({
-      kind: 'NOT_OPEN',
-      result: await database.transaction((tx) => resultOf(tx, row, null)),
-    });
+    return database.transaction((tx) => notOpen(tx, row));
   }
   const query = { operationId, notBefore: row.claimed_at };
   let records: readonly CreatedRecord[] | undefined;
@@ -173,14 +181,10 @@ export async function confirmCreatedRecord(
         search: Object.freeze({ kind: 'TAKEN' as const }),
       });
     }
-    const result = await resultOf(tx, now, null);
     return Object.freeze(
       settled.rowCount === 1
-        ? { kind: 'RECORDED' as const, result }
-        : {
-            kind: 'NOT_CONFIRMED' as const,
-            search: Object.freeze({ kind: 'NOT_OPEN' as const, result }),
-          },
+        ? { kind: 'RECORDED' as const, result: await resultOf(tx, now, null) }
+        : { kind: 'NOT_CONFIRMED' as const, search: await notOpen(tx, now) },
     );
   });
 }
