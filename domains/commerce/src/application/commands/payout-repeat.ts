@@ -13,7 +13,6 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { requireEligiblePayout } from '../../domain/state-machines/payout-operations.js';
-import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import {
   type PayoutCommandResult,
   type PayoutRuntime,
@@ -74,16 +73,9 @@ export async function repeatRefusal(
   }
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
   const { askedByUserId: releasedByUserId } = release;
-  // G-COM-002-19: an earlier request of this payout may still turn out to have paid
-  const inTheWay = await earlierPayoutInTheWay(runtime, tx, {
-    payoutId: payout.id,
-    userId: releasedByUserId,
-    except: operationId,
-  });
-  if (inTheWay !== undefined) return inTheWay;
   // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. The check above asks about one
-  // person, and only when there is an earlier request; the conflict may be about this very one
+  // neither closed a dispute's item or a conflict about this payout. `earlierPayoutInTheWay`, which
+  // every send asks too, looks at the releaser only, and only when there is an earlier request
   const { reconciliation } = runtime;
   for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
