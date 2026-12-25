@@ -108,6 +108,17 @@ describe('the buttons on the page', () => {
     expect(actions(page(closed('NOT_ASKED')))).toEqual([`refund-withdraw-${REFUND_ID}`]);
   });
 
+  it('one the provider refused to take is sent again too, and is never called declined', () => {
+    const markup = page(closed('NOT_APPLIED'));
+    expect(actions(markup)).toEqual([
+      `refund-check-${REFUND_ID}`,
+      `refund-send-again-${REFUND_ID}`,
+    ]);
+    expect(markup).toContain('Send the refund that the provider did not take again: $50.00');
+    expect(markup).not.toContain('Send the declined refund again');
+    expect(page(closed('DECLINED'))).toContain('Send the declined refund again: $50.00');
+  });
+
   it('one the provider shows as paid is confirmed, with the time and the amount of the read', () => {
     const markup = page(closed('DECLINED', PAID));
     expect(actions(markup)).toEqual([`refund-confirm-${REFUND_ID}`, `refund-check-${REFUND_ID}`]);

@@ -285,7 +285,7 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Eleven Commerce staff commands are called,
+Staff act straight from the payment (owner decision 2026-12-24). Thirteen Commerce staff commands are called,
 only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has one: closing a report
 that matches no payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`). What is offered is
 `src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
@@ -314,8 +314,8 @@ same request is sent with the same key.
   until it is answered no new one can be written beside it. It is removed when the request is answered for
   good, and at sign-out (here or in another tab) or a person change; it is never in a URL, a log or a
   report. Without it a pending release waits for a person and has no button.
-- **A refund that did not go through** (`src/lib/payments/refund-offer.ts`, tested as a table): a declined one is
-  sent again as one new refund, one that was never sent is withdrawn, and one whose outcome is unclear is
+- **A refund that did not go through** (`src/lib/payments/refund-offer.ts`, tested as a table): one the
+  provider declined or did not take is sent again as one new refund, one that was never sent is withdrawn, and one whose outcome is unclear is
   checked with the provider. When that read shows it as paid, a person confirms exactly that read. A refund is
   tied to its request by `refund_id` only, never by its amount.
 - **A charge that may have been made after all, and a hold of another amount than asked**

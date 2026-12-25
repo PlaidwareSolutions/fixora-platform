@@ -125,6 +125,23 @@ test('a declined refund is sent again: one new refund of the same amount, and no
   expect(ps.violations).toEqual([]);
 });
 
+test('a refund the provider did not take is sent again the same way, and is not called declined', async ({
+  page,
+}) => {
+  const ps = refunded('NOT_APPLIED');
+  await open(page, ps);
+  await expect(panel(page, 'withdraw')).toHaveCount(0);
+  const statement = await review(page, 'send-again');
+  await expect(statement).toContainText('The provider did not take the refund of $50.00');
+  await expect(statement).toContainText('exactly $50.00');
+  await expect(statement).not.toContainText('declined');
+  await confirm(page, 'send-again');
+  await expect(page.getByTestId('done')).toContainText('The outcome is not known yet');
+  expect(posts(ps)).toEqual([[`${REFUND_PATH}/retry`, { expected_version: 6, reason: REASON }]]);
+  expect(ps.payment(1).refunds).toHaveLength(2);
+  expect(ps.violations).toEqual([]);
+});
+
 test('sending again refused because the refund was reported paid: the words, and nothing is sent', async ({
   page,
 }) => {

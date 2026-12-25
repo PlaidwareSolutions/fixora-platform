@@ -15,7 +15,10 @@ export type RefundOffer =
   | {
       /** The closed request of this refund. */
       readonly request: PaymentIntent;
-      /** The provider declined it: send the same amount once more, as a new refund. */
+      /**
+       * The provider declined it, or did not take it (G-COM-005-17): send the same amount once more, as a
+       * new refund. Whether it can have taken money is the server's answer (`DECLINE_NOT_PROVEN`).
+       */
       readonly again: boolean;
       /** It was never sent: stop it, so that it no longer counts. */
       readonly withdraw: boolean;
@@ -34,12 +37,13 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   const { status } = request.provider_answer;
   const waiting = refund.failed_at === undefined;
   const read = request.provider_read;
+  const notPaid = status === 'DECLINED' || status === 'NOT_APPLIED';
   const paid = read?.found === 'SUCCEEDED' ? read : undefined;
   // a refund that was given up can still turn out to be paid, so it can still be checked
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && status === 'DECLINED' && paid === undefined,
+    again: waiting && notPaid && paid === undefined,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
     confirm: check ? paid : undefined,

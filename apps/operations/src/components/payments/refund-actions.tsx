@@ -36,17 +36,27 @@ const nameOf = (refund: Refund): string =>
   `${amountText(refund.amount)}, asked for ${when(refund.requested_at)}`;
 
 /** A press is never kept over a reload: the first one ends this refund, so a second is refused. */
-function SendAgainForm({ context, payment, refund }: RefundProps) {
+function SendAgainForm({
+  context,
+  payment,
+  refund,
+  request,
+}: RefundProps & { readonly request: PaymentIntent }) {
   const id = `refund-send-again-${refund.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const shown = amountText(refund.amount);
+  const declined = request.provider_answer.status === 'DECLINED';
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs="send_refund_again"
-      title={`Send the declined refund again: ${shown}`}
-      statement={`The provider declined the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the declined one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid. ${NEEDS_SIGN_IN}`}
+      title={
+        declined
+          ? `Send the declined refund again: ${shown}`
+          : `Send the refund that the provider did not take again: ${shown}`
+      }
+      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid. ${NEEDS_SIGN_IN}`}
       valid={reason.valid && readAmount(refund.amount) !== undefined}
       send={() =>
         sendRefundAgain(context.deps, payment.id, refund.id, payment.version, reason.toSend)
@@ -165,7 +175,7 @@ export function RefundActions({
         <ConfirmPaidForm key={confirm.id} {...props} request={request} read={confirm} />
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
-      {mayRefund && again ? <SendAgainForm {...props} /> : null}
+      {mayRefund && again ? <SendAgainForm {...props} request={request} /> : null}
       {mayRefund && withdraw ? <WithdrawForm {...props} /> : null}
     </>
   );
