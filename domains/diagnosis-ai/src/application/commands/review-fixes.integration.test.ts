@@ -896,10 +896,12 @@ describe('FIX-DIAG-002 review fixes', () => {
   test('the application does not expose its runtime or any repository', () => {
     const { app } = make();
     // FIX-DIAG-006 adds `consumers` (the event consumers for a consumer runner): still no runtime
-    // and no repository
+    // and no repository. FIX-DIAG-013 adds `labelReading`: the largest photo, never the reader
+    expect(app.labelReading).toBeUndefined();
     expect(Object.keys(app).sort()).toEqual([
       'commands',
       'consumers',
+      'labelReading',
       'permissions',
       'queries',
       'retentionHold',
