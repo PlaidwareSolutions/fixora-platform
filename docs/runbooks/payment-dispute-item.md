@@ -30,6 +30,8 @@ If the charge is recorded within 30 days of the report, Fixora applies the dispu
 
 Whoever closes an item about a dispute can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
+**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it for good, and no command sends it later (G-COM-005-9). Let someone else close the item.
+
 ## The payout after a recorded dispute has ended
 
 This is the rule while we use test money (Commerce specification, amendment of 2026-12-24). The provider's words are from our side: `WON` means the homeowner lost, `LOST` means the homeowner won.
@@ -59,3 +61,20 @@ A long reference number is sometimes refused by chance. Write only its last four
 
 1. **Look for open `PROVIDER_FACT_REFUSED` items about a dispute.** The version before this one (pull request #734) used that kind also for a dispute Fixora could not record. Their kind does not change. Treat each as `DISPUTE_NOT_RECORDED` above.
 2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.
+
+## An item that names no payment (`UNMATCHED_...`)
+
+The provider reported something that Fixora cannot match to a payment (G-COM-004-9). Nothing at Fixora has changed because of it.
+
+| Item kind | What it usually means |
+| --- | --- |
+| `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard |
+| `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
+| `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours |
+
+1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
+2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for an unmatched dispute. Whether it should is an open question for the owners.
+3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout.
+
+If the provider reports something new about the same record later, you get a new item.

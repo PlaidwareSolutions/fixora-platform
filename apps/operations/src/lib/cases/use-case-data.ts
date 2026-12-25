@@ -3,6 +3,7 @@
 import type { OpsCaseViewResponse, OpsManualActionHistoryResponse } from '@fixora/api-client';
 import { useCallback, useState } from 'react';
 
+import { useServices } from '../app-context';
 import { useReviewDeps } from '../review/use-review-data';
 import { type ReadState, useRead } from '../use-read';
 import {
@@ -128,6 +129,7 @@ const THREW: CaseRefusal = Object.freeze({ id: 'unavailable', effect: 'retry', r
 export function useTimeline(caseId: string): CaseTimeline {
   const deps = useCaseDeps();
   const read = useCallback((d: CaseDeps) => readTimeline(d, caseId), [caseId]);
+  const { reporter } = useServices();
   const first = useRead(deps, read, TIMELINE_READ_REPORT);
   const page = first.state.phase === 'ready' ? first.state.data : undefined;
   const [stored, setStored] = useState<Later | undefined>(undefined);
@@ -149,13 +151,21 @@ export function useTimeline(caseId: string): CaseTimeline {
         () => afterLaterPage(page, shown, nextAfter, { ok: false, refusal: THREW }),
       )
       .then(({ later: next, refetch }) => {
+        if (next.refusal !== undefined) {
+          reporter.report({
+            kind: 'error',
+            ...TIMELINE_READ_REPORT,
+            state: next.refusal.id,
+            correlationId: next.refusal.reference,
+          });
+        }
         setStored(next);
         if (refetch) refreshFirst();
       })
       .finally(() => {
         setLoadingMore(false);
       });
-  }, [deps, page, nextAfter, loadingMore, later, caseId, refreshFirst]);
+  }, [deps, page, nextAfter, loadingMore, later, caseId, refreshFirst, reporter]);
 
   return {
     read: first,

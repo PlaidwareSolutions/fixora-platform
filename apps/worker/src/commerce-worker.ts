@@ -7,6 +7,7 @@ import {
 import {
   type DeclaredPolicies,
   createEligibilityBlockStateReader,
+  createOpenClaimStateReader,
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 import type { Database } from '@fixora/platform-database';
@@ -145,6 +146,13 @@ export function createCommerceWorker(deps: {
           database: evaluation.decisionDatabase,
           logger: deps.logger,
         });
+  const openClaims =
+    evaluation === undefined
+      ? undefined
+      : createOpenClaimStateReader({
+          database: evaluation.decisionDatabase,
+          logger: deps.logger,
+        });
   const commerce = composeCommerceApplication({
     database: deps.database,
     logger: deps.logger,
@@ -194,6 +202,14 @@ export function createCommerceWorker(deps: {
                   subjects: [{ type: 'contractor', id: payeeOrganizationId }],
                 })
               ).state,
+          }),
+        }),
+    // G-COM-004-3: the work order's open claims as Trust & Risk itself knows them
+    ...(openClaims === undefined
+      ? {}
+      : {
+          workOrderClaims: Object.freeze({
+            openClaimState: (workOrderId: string) => openClaims.stateOf(workOrderId),
           }),
         }),
     ...(deps.providers === undefined ? {} : { providers: deps.providers }),

@@ -53,6 +53,12 @@ import {
   isBlockClear,
 } from '../application/queries/eligibility-block-state.js';
 import {
+  type OpenClaimState,
+  type OpenClaimStateReader,
+  type OpenClaimStateReaderDeps,
+  createOpenClaimStateReader,
+} from '../application/queries/open-claim-state.js';
+import {
   type ComplianceRequirementSet,
   type ComplianceRequirementsReader,
   type ComplianceRequirementsReaderDeps,
@@ -86,6 +92,13 @@ export type {
   EligibilityBlockStateRequest,
   EligibilityBlockStateResult,
 };
+
+/**
+ * The open-claim read Commerce asks before a payout (G-COM-004-3): `NONE`, `OPEN` or `UNKNOWN` for one
+ * work order, in a transaction of its own; never throws. Only the literal `NONE` lets a payout through.
+ */
+export { createOpenClaimStateReader };
+export type { OpenClaimState, OpenClaimStateReader, OpenClaimStateReaderDeps };
 
 /**
  * The requirement-set read Marketplace Supply uses (FIX-RISK-013 D-5, D-6; Trust & Risk specification

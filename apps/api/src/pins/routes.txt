@@ -259,6 +259,7 @@ listPendingScopeChanges
 listPolicies
 listPolicyVersions
 listProperties
+listReconciliationItems
 listRefusedCompletions
 listRiskQueue
 listRoleAssignments
@@ -343,6 +344,7 @@ resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
+resolveUnmatchedReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade

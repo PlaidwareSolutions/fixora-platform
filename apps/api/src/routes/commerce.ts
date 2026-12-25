@@ -617,6 +617,33 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         return ok(result.data);
       },
     }),
+    route({
+      // G-COM-004-9 (plan D-8): the item of a provider report that matches no payment; an item of a
+      // payment keeps the route above, which checks the payment first
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/resolve',
+      operationId: 'resolveUnmatchedReconciliationItem',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.resolveUnmatchedReconciliationItem(transactionOf(request), {
+          actor: actingUser(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          expectedVersion: request.expectedVersion,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
     // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
     route({
       method: 'POST',
@@ -762,6 +789,22 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       errors: [...READ_ERRORS, error('COMMERCE_PAYOUT_NOT_FOUND')],
       handle: async (request) =>
         ok(await queries.getPayoutAsStaff(pathId(request, 'payoutId', 'payout_id'))),
+    }),
+    route({
+      // FIX-OPSW-008: the open reconciliation items, oldest first; the filter is closed
+      method: 'GET',
+      path: '/manage/reconciliation-items',
+      operationId: 'listReconciliationItems',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: READ_ERRORS,
+      handle: async (request) => {
+        if ([...request.query.keys()].some((name) => name !== 'status')) {
+          throw requestInvalid(['query']);
+        }
+        const values = request.query.getAll('status');
+        return ok(await queries.listReconciliationItems(values.length === 1 ? values[0] : null));
+      },
     }),
     route({
       method: 'GET',

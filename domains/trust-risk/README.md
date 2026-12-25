@@ -412,6 +412,8 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `CLEAR`, `BLOCKED` or `UNKNOWN` (never throws; only `CLEAR` passes, `isBlockClear`), in a transaction of its
   own. `fixora-api` and `fixora-worker` compose Supply's `EligibilityBlockPort` over it. A block outranks any
   ranking: ask before reading any ranking input, and again on every evaluation.
+- **The open-claim query Commerce reads (G-COM-004-3)**: `createOpenClaimStateReader` from the public entry
+  answers `NONE`, `OPEN` or `UNKNOWN` for one work order (never throws; only `NONE` lets a payout through).
 - **Staff routes (FIX-RISK-014).** `POST /api/v1/manage/eligibility-blocks` (`createEligibilityBlock`) is a
   staff power action (a sign-in within 15 minutes, OD-W8-24 A) that creates a `MANUAL_STAFF_BLOCK` on a
   technician or contractor Supply knows (read on the decision pool by `apps/api/src/composition/block-subject.ts`;

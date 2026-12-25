@@ -446,6 +446,8 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       const [reported, answered] = await Promise.allSettled([report(one.settled), read]);
       expect(reported).toMatchObject({ value: { disposition: 'APPLIED' } });
       expect(refusalOf(answered)).toBeOneOf([null, 'VERSION_CONFLICT']);
+      // a refused READ sent nothing: its scripted answer must not reach the next round
+      fake.scripts.refund.reset();
     });
   });
 

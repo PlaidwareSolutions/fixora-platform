@@ -611,6 +611,14 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
 - **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.
 
+# Amendment 2026-12-24: a claim Commerce never heard of still holds the payout (G-COM-004-3; sections 6 and 11)
+
+- Payout eligibility asks Trust & Risk whether the work order has a claim that is not closed, beside Commerce's own record of the claim events. Either one saying yes blocks the payout (`CLAIM_OPEN`).
+- If Trust & Risk cannot answer, the claim status is unknown (`CLAIM_STATUS_UNKNOWN`) and the payout is not eligible.
+- It is asked at the evaluation, at the release or retry, and again just before the provider is called. There, no answer sends nothing, opens one item for a person and leaves the request open, so repeating the request asks again.
+- **Limit.** Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, no command moves the payout: it stays `RELEASE_PENDING` (G-COM-005-9).
+- **With the two-person rule (G-COM-005-4).** Just before the call, a known reason refuses first, then a dispute item closed by the person who released. Both end the request. Only when neither applies does a missing answer leave it open.
+
 # Amendment 2026-12-24: the payout after a dispute has ended (G-COM-005-2; sections 5 and 7)
 
 **Status: in force for test money only, decided by a part-owner on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). The owners look at it again with counsel before real money; this blocks live keys.** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "The payout after a dispute has ended". The text above is unchanged; this amendment adds to it. The provider names the outcome from the merchant's side: `WON` means the homeowner lost, `LOST` means the homeowner won.
@@ -628,6 +636,26 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
+# Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
+
+Three reads for the payment workbench, all on `payment.staff-read`. No command, event, state, table or key changes. Record: `docs/implementation/FIX-OPSW-008-commerce-reads.md`.
+
+- **`GetReconciliationStatus`** is built: `GET /api/v1/manage/reconciliation-items?status=OPEN`, oldest first, at most 50, and `truncated` when more exist. An item names a payment, a payout, both or neither (G-COM-004-9).
+- **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
+- **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline, and is also the answer when the provider reported another amount than was asked. `needs_confirmation` says that a person must still confirm the answer (ADR-0019 PC-5a); it is false once the request is resolved. It is the answer to the call itself: a later report about a call already answered (`PENDING`, then a webhook) shows in the state and the resolution, for payments and payouts alike.
+- **Never answered:** a provider reference, event or text, card data, a person's name.
+
+# Amendment 2026-12-24: a provider report that matches no payment (G-COM-004-9, G-COM-005-7; sections 7, 9, 16 and 17)
+
+Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implementation/G-COM-004-9-plan.md`. The text above is unchanged and reads together with this note. It replaces, in the amendment of 2026-12-01 (FIX-COM-004 Part 3), the statement that a fact with no payment has no reconciliation item. No state, arrow, table or permission changes.
+
+- **Section 17.** The provider sweep opens one reconciliation item, naming no payment and no payout, for a report it concludes with no payment: a refund, capture, hold, raise or payout report that joins nothing after the margin, a call Commerce never asked, a dispute that names no charge, a report without its receipt and one the sweep failed on. A dispute whose charge no capture holds after a day gets one too, and stays unconcluded so a later capture still joins it. The kinds are `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`; the difference is zero, because nothing is compared.
+- **One report never opens two items.** Reports about the same provider object join its open item. A report that arrives later opens a new one.
+- **Section 7: `ResolveUnmatchedReconciliationItem`.** A staff member with two factors within 15 minutes and `payment.reconcile` closes such an item with a reason and one audit row. It changes no payment and no payout. No payment is known, so the payer and payee checks of `ResolveReconciliationItem` cannot be made.
+- **Closing an item never frees a payout.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
+- **Not decided:** whether a payout waits while an unmatched dispute is open (G-COM-005-7). Today it does not.
 
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 

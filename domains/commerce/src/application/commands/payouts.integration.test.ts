@@ -336,6 +336,45 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(world.recorded).toEqual([]);
     });
 
+    // G-COM-004-3: a claim whose event never reached Commerce, as one opened before the consumers ran
+    test.each([
+      ['Trust & Risk knows an open claim Commerce never heard of', 'OPEN', 'CLAIM_OPEN'],
+      ['Trust & Risk cannot say', 'UNKNOWN', 'CLAIM_STATUS_UNKNOWN'],
+      ['the answer is not one of the three', 'none', 'CLAIM_STATUS_UNKNOWN'],
+      ['the read fails', 'throws', 'CLAIM_STATUS_UNKNOWN'],
+    ] as const)('%s: not eligible, nothing moves', async (_name, answer, reason) => {
+      const s = await favourable();
+      if (answer === 'throws') {
+        world.claims.get = () => {
+          throw new Error('decision pool closed');
+        };
+      } else world.claims.set(s.workOrderId, answer as never);
+      const result = await evaluate(s.payout.id);
+      expect(result.data.eligibility).toMatchObject({ eligible: false, reasons: [reason] });
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+    });
+
+    test("G-COM-004-3: Commerce's own hold counts even when Trust & Risk says there is no claim", async () => {
+      const s = await favourable();
+      await openClaim(s);
+      world.claims.set(s.workOrderId, 'NONE');
+      expect((await evaluate(s.payout.id)).data.eligibility?.reasons).toEqual(['CLAIM_OPEN']);
+    });
+
+    test('no claims port composed: the claim status is unknown, never clear', async () => {
+      const s = await favourable();
+      const bare = composeFor(db(), world, fake.providers, { noClaimsPort: true });
+      const current = await payoutNow(s.payout.id);
+      const result = await inTx((tx) =>
+        bare.commands.evaluatePayoutEligibility(tx, {
+          actor: person(STAFF),
+          payoutId: s.payout.id,
+          expectedVersion: current.version,
+        }),
+      );
+      expect(result.data.eligibility?.reasons).toEqual(['CLAIM_STATUS_UNKNOWN']);
+    });
+
     test('no risk port composed: the risk hold is unknown, never clear', async () => {
       const s = await favourable();
       const bare = composeFor(db(), world, fake.providers, { noRiskPort: true });
@@ -436,8 +475,48 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       const staff = await app.queries.getPayoutAsStaff(s.payout.id);
       expect(staff.state).toBe('RELEASED');
       expect(staff.release_requests).toEqual([
-        expect.objectContaining({ operation_id: followUp.operationId, resolution: 'APPLIED' }),
+        expect.objectContaining({
+          operation_id: followUp.operationId,
+          resolution: 'APPLIED',
+          // FIX-OPSW-008: what the provider answered, on the request
+          provider_answer: {
+            status: 'CONFIRMED',
+            amount: { amount_minor: 8_700, currency: 'USD' },
+            needs_confirmation: false,
+          },
+        }),
       ]);
+    });
+
+    test('FIX-OPSW-008: the payment lists its payout, and each release request says what the provider answered', async () => {
+      // another payment's payout, older: it must not appear on this payment
+      await held();
+      const s = await held();
+      const statuses = async () =>
+        (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests.map(
+          (r) => r.provider_answer.status,
+        );
+      const followUp = followUpOf(await release(s.payout.id));
+      expect(await statuses()).toEqual(['NOT_ASKED']);
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'));
+      await app.payoutCalls.advance(followUp);
+      expect(await statuses()).toEqual(['UNKNOWN']);
+      const now = await payoutNow(s.payout.id);
+      const payment = await app.queries.getPaymentAsStaff(s.payout.paymentId);
+      expect(payment.payouts).toEqual([
+        {
+          id: s.payout.id,
+          state: 'RELEASE_PENDING',
+          version: now.version,
+          amount: { amount_minor: 8_700, currency: 'USD' },
+          state_changed_at: now.stateChangedAt.toISOString(),
+        },
+      ]);
+      expect(payment.payouts_truncated).toBe(false);
+      const { items } = await app.queries.listReconciliationItems('OPEN');
+      expect(items).toContainEqual(
+        expect.objectContaining({ payout_id: s.payout.id, payment_id: s.payout.paymentId }),
+      );
     });
 
     test('a declined release fails the payout; nothing retries it', async () => {
@@ -448,6 +527,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
       expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual(['failPayoutRelease']);
       expect(fake.scripts.createPayout.callCount).toBe(1);
+      const [asked] = (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests;
+      expect(asked?.provider_answer).toEqual({
+        status: 'DECLINED',
+        amount: null,
+        needs_confirmation: false,
+      });
     });
 
     test('a call the provider did not take opens one item naming the payout and resolves the intent; a later replay answers that resolution', async () => {
@@ -611,12 +696,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     test.each([
       ['a dispute', 'dispute'],
       ['a risk hold', 'risk'],
+      ['a claim only Trust & Risk knows', 'claim'],
     ] as const)(
       '%s recorded after the release committed: the advance sends nothing',
       async (_n, what) => {
         const s = await held();
         const followUp = followUpOf(await release(s.payout.id));
         if (what === 'dispute') await openDispute(s);
+        else if (what === 'claim') world.claims.set(s.workOrderId, 'OPEN');
         else world.risk.set(s.payeeOrganizationId, 'BLOCKED');
         fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
         expect(await app.payoutCalls.advance(followUp)).toMatchObject({
@@ -771,6 +858,55 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         [s.payout.id],
       );
       expect(items).toHaveLength(1);
+    });
+
+    // G-COM-004-3 review: no answer just before the send is not a reason to end the request
+    test.each([
+      ['no answer about claims', 'claim'],
+      ['no answer about a risk hold', 'risk'],
+    ] as const)(
+      '%s just before the send: nothing is sent, a person has one item, the request stays open and is sent once Trust & Risk answers',
+      async (_n, what) => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const answers = (known: boolean) => {
+          if (what === 'claim') world.claims.set(s.workOrderId, known ? 'NONE' : 'UNKNOWN');
+          else world.risk.set(s.payeeOrganizationId, known ? 'CLEAR' : 'UNKNOWN');
+        };
+        answers(false);
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        // asked twice while there is no answer: still nothing sent, and still one item
+        for (let n = 0; n < 2; n += 1) {
+          expect(await app.payoutCalls.advance(followUp, { noResend: true })).toMatchObject({
+            kind: 'RECONCILIATION',
+            reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+            resolved: false,
+          });
+        }
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(await intents(s.payout.id)).toEqual([expect.objectContaining({ resolution: null })]);
+        answers(true);
+        expect((await app.payoutCalls.advance(followUp, { noResend: true })).kind).toBe('APPLIED');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        expect(
+          await rows('SELECT id FROM commerce.reconciliation_items WHERE payout_id = $1', [
+            s.payout.id,
+          ]),
+        ).toHaveLength(1);
+      },
+    );
+
+    test('no answer about claims, and a dispute: the dispute decides, so the request is closed and nothing is sent', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      await openDispute(s);
+      world.claims.set(s.workOrderId, 'UNKNOWN');
+      expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(0);
     });
 
     // PR #579 HIGH review, finding 2: a payout item is not closed by hand while its intent is open
@@ -1106,6 +1242,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
       expect(paid).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
       expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      // FIX-OPSW-008: the answer to the call itself stays; the state and the resolution show the end
+      const view = await app.queries.getPayoutAsStaff(s.payout.id);
+      expect([view.state, view.release_requests[0]?.resolution]).toEqual(['PAID', 'APPLIED']);
+      expect(view.release_requests[0]?.provider_answer).toEqual({
+        status: 'PENDING',
+        amount: null,
+        needs_confirmation: false,
+      });
       expect(movesOf()).toEqual([
         ['confirmPayoutRelease', 'RELEASED', WEBHOOK_ACTOR],
         ['confirmPayoutPaid', 'PAID', WEBHOOK_ACTOR],
