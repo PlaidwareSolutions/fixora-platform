@@ -503,6 +503,9 @@ async function charge(w: LoadWorld, paymentId: string, refunded: boolean): Promi
     expected_version: held.version,
     reason,
   });
+  // the release answers before the provider is asked (the call runs after the commit), so the job ends
+  // only when the provider's own report has made the payout paid
+  await payout('PAID');
 }
 
 /** One home, from the first question to the taught home record. */
