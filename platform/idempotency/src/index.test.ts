@@ -20,6 +20,7 @@ describe('the entry point', () => {
       'IDEMPOTENCY_REQUEST_IN_PROGRESS',
       'IDEMPOTENCY_TABLE',
       'MAX_CONSUMER_NAME_LENGTH',
+      'MAX_LEASE_MS', // FIX-DIAG-013
       'MAX_WEBHOOK_SOURCE_LENGTH',
       'WEBHOOK_OPERATION_PREFIX',
       'actorScope',
@@ -37,6 +38,7 @@ describe('the entry point', () => {
       'receiveOnce',
       'requestFingerprint',
       'requireIdempotencyKey',
+      'runExclusive', // FIX-DIAG-013
       'runIdempotent',
       'webhookOperation',
     ]);
