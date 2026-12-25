@@ -259,6 +259,7 @@ listPendingScopeChanges
 listPolicies
 listPolicyVersions
 listProperties
+listReconciliationItems
 listRefusedCompletions
 listRiskQueue
 listRoleAssignments
@@ -296,6 +297,8 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+readEquipmentLabel
+readEquipmentLabelAsTechnician
 rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout
