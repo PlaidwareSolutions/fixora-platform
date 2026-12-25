@@ -119,6 +119,7 @@ Once step 2 is live, never roll `fixora-worker` back past step 1. This is the ch
 | Plan | Test |
 | --- | --- |
 | Section 2, rows 1 to 4, 7 and 8, with their repeats | `unmatched-items.integration.test.ts` |
+| Version 2 through the real outbox and dispatcher, with and without a payment | `apps/worker/src/commerce-events.integration.test.ts` |
 | Rows 5 and 6, and D-4 (written first) | `dispute-facts.integration.test.ts`, "G-COM-005-7", "G-COM-004-9 row 6" and "G-COM-004-9 D-4" |
 | D-8, the staff close | `unmatched-items.integration.test.ts`; its route in `commerce-routes.integration.test.ts` and the permission matrix |
 

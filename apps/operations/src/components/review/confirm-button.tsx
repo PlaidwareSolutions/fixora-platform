@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { useShell } from '../../lib/shell-context';
+import { useConfirmFocus } from '../../lib/use-confirm-focus';
 
 /** A button that first states what it will change, then asks for confirmation (FIX-OPSW-005 D5). */
 export function ConfirmButton({
@@ -17,11 +18,14 @@ export function ConfirmButton({
   readonly onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const statementId = useId();
   const { degraded, staleLists } = useShell();
   const disabled = degraded !== undefined || staleLists === true || busy;
+  const { step, trigger } = useConfirmFocus<HTMLSpanElement>(asking, disabled);
   if (!asking) {
     return (
       <button
+        ref={trigger}
         type="button"
         disabled={disabled}
         onClick={() => {
@@ -33,8 +37,14 @@ export function ConfirmButton({
     );
   }
   return (
-    <span role="group" aria-label={`Confirm: ${label}`}>
-      <span>{statement} </span>
+    <span
+      ref={step}
+      tabIndex={-1}
+      role="group"
+      aria-label={`Confirm: ${label}`}
+      aria-describedby={statementId}
+    >
+      <span id={statementId}>{statement} </span>
       <button
         type="button"
         disabled={disabled}
