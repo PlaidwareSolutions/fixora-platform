@@ -1,0 +1,478 @@
+import { type Locator, type Page, expect } from '@playwright/test';
+
+import { expectAccessible, record, stored } from '../baseline-checks';
+import {
+  CredentialStub,
+  ONBOARDING_ME,
+  caseId,
+  contractorId,
+  credential,
+  credentialId,
+  newCompanyId,
+  skillId,
+  staffBlock,
+  stubTrade,
+  technician,
+  technicianId,
+} from '../credential-stub';
+import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { CONTRACTOR_APP_ORIGIN } from '../playwright.config';
+
+/**
+ * The onboarding legs around the review (FIX-OPSW-007 Part 2), in a real browser against the stateful
+ * stub: the whole staff side of the runbook from a new company to an active technician, the one-time
+ * link and every way it must go, the company that may already exist, and the two new power actions.
+ */
+const REFUSED = /Failed to load resource/;
+const QUEUE = '/ops/credentials';
+const COMPANY = `/ops/credentials/companies/${contractorId(1)}`;
+const workbench = (n: number): string => `/ops/credentials/${technicianId(n)}`;
+const REASON = 'fixture reason for the block';
+
+async function enter(page: Page, cs: CredentialStub, path: string, me: MeAnswer = ONBOARDING_ME) {
+  const stubs = await stub(page, me);
+  stubs.handler = cs.handler;
+  await page.goto(path);
+  await signInWithEmailCode(page);
+  return stubs;
+}
+
+const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
+const link = (page: Page): Locator => page.getByTestId('invitation-link');
+const refusal = (page: Page): Locator => page.locator('main [data-refusal]');
+
+async function confirm(page: Page, id: string): Promise<void> {
+  await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId(`${id}-statement`)).toBeVisible();
+  await panel(page, id)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+}
+
+const done = (page: Page) => expect(page.getByTestId('done'));
+const token = (cs: CredentialStub, n = 0): string => {
+  const secret = cs.invitations[n]?.token ?? '';
+  expect(secret).toHaveLength(43);
+  return secret;
+};
+
+test('onboarding (AC-1): every staff leg of the runbook, from a new company to an active technician', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const cs = new CredentialStub();
+  cs.trades = [stubTrade()];
+  await enter(page, cs, QUEUE);
+
+  // create the company
+  await expect(page.getByTestId('company-may-exist')).toContainText('may already exist');
+  await page.getByLabel('Legal name of the company').fill('  FIXTURE NEW COMPANY ');
+  await panel(page, 'create-company').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('create-company-statement')).toContainText('FIXTURE NEW COMPANY');
+  await expect(page.getByTestId('create-company-statement')).toContainText('may already exist');
+  expect(cs.companies).toHaveLength(1);
+  await page.getByRole('button', { name: 'Confirm: Create the company' }).click();
+  const company = newCompanyId(1);
+  await expect(page.getByTestId('company-created')).toContainText(company);
+  await expect(page.getByLabel('Legal name of the company')).toHaveValue('');
+  await expectAccessible(page, 'a created company');
+  await page.getByTestId('company-created').getByRole('link').click();
+  await expect(page.getByTestId('company-name')).toHaveText('FIXTURE NEW COMPANY');
+
+  // invite its first administrator
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  await expect(link(page)).toHaveValue(
+    `${CONTRACTOR_APP_ORIGIN}/organization-invitations/accept#token=${token(cs)}`,
+  );
+  await expectAccessible(page, 'the one-time link');
+  await page.getByRole('button', { name: 'Done, I have the link' }).click();
+  await expect(page.getByTestId('invitation-done')).toBeVisible();
+
+  // the company's and the technician's own steps, on their own apps
+  cs.technicians = [
+    technician(1, { contractor_id: company, status: 'IDENTITY_PENDING', version: 3 }),
+  ];
+  cs.credentials = [
+    credential(1, { contractor_id: company }),
+    credential(2, { contractor_id: company, technician_id: null, kind: 'INSURANCE' }),
+  ];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('link', { name: 'Open technician 00000501' }).click();
+  await expect(page.getByTestId('technician-status')).toHaveText('Identity check pending');
+
+  // the review
+  for (const n of [1, 2]) {
+    await confirm(page, `start-verification-${credentialId(n)}`);
+    await done(page).toContainText('Verification of');
+    await confirm(page, `verify-${credentialId(n)}`);
+    await done(page).toContainText('is verified');
+  }
+  await confirm(page, 'step-identity');
+  await done(page).toContainText('identity step');
+  await confirm(page, 'step-documents');
+  await done(page).toContainText('documents step');
+  await panel(page, 'payment-readiness')
+    .getByLabel('Reason')
+    .selectOption('PAYEE_DETAILS_VERIFIED');
+  await confirm(page, 'payment-readiness');
+  await done(page).toContainText('Payment readiness');
+  await confirm(page, 'step-training');
+  await done(page).toContainText('training step');
+  await expect(page.locator('[data-section="skills"]')).toHaveCount(0);
+  await confirm(page, 'step-sandbox');
+  await done(page).toContainText('sandbox test step');
+
+  // the skills, in review
+  await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
+  await page.getByLabel('Reason code for the skills').fill('PILOT_TRADE_ONBOARDING');
+  await confirm(page, 'skills');
+  await done(page).toContainText('skills are changed');
+  await confirm(page, 'approve');
+  await done(page).toContainText('approved');
+
+  // a staff block, then its clear
+  await page.getByLabel(/^Your reason for blocking the technician/).fill(REASON);
+  await confirm(page, 'place-block-technician');
+  await done(page).toContainText('is placed on the technician');
+  await expect(page.getByTestId('eligibility')).toContainText('Not eligible.');
+  const placed = cs.blocks[0]?.eligibility_block_id ?? '';
+  const clear = panel(page, `clear-${placed}`);
+  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel(/^Your reason/).fill('checked');
+  await confirm(page, `clear-${placed}`);
+  await done(page).toContainText('is cleared');
+  await confirm(page, 'activate');
+  await done(page).toContainText('active');
+  await expect(page.getByTestId('technician-status')).toHaveText('Active');
+  await expect(page.getByTestId('eligibility')).toContainText('Eligible.');
+
+  const posts = cs.requests.filter((r) => r.method === 'POST');
+  expect(posts[0]).toMatchObject({
+    path: '/api/v1/manage/contractors',
+    body: { legal_name: 'FIXTURE NEW COMPANY' },
+  });
+  expect(posts[1]).toMatchObject({
+    path: `/api/v1/organizations/${company}/invitations`,
+    body: { role_keys: ['contractor_admin'] },
+  });
+  expect(cs.requestsTo(/^POST .*\/skills$/)[0]?.body).toEqual({
+    expected_version: 8,
+    skill_ids: [skillId(1)],
+    reason_code: 'PILOT_TRADE_ONBOARDING',
+  });
+  expect(posts.find((r) => r.path.endsWith('/eligibility-blocks'))?.body).toEqual({
+    subject_type: 'technician',
+    subject_id: technicianId(1),
+    reason: REASON,
+  });
+  expect(new Set(posts.map((r) => r.key)).size).toBe(posts.length);
+  expect(cs.violations).toEqual([]);
+});
+
+test('the one-time link: in the field only, never stored, reported, logged, addressed or cacheable', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  const seen = record(page);
+  const answers: string[] = [];
+  page.on('response', (response) => {
+    if (response.url().endsWith('/invitations')) {
+      answers.push(response.headers()['cache-control'] ?? 'none');
+    }
+  });
+  await enter(page, cs, COMPANY);
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  const secret = token(cs);
+  const where = async (): Promise<string> => {
+    await Promise.all(seen.pending);
+    return JSON.stringify([
+      seen.urls,
+      seen.logs,
+      seen.reports,
+      await stored(page),
+      page.url(),
+      await page.context().cookies(),
+      await page.evaluate(() => JSON.stringify(history.state)),
+    ]);
+  };
+  expect(await where()).not.toContain(secret);
+  expect(answers).toEqual(['no-store']);
+  await page.getByRole('button', { name: 'Done, I have the link' }).click();
+  await expect(link(page)).toHaveCount(0);
+  expect(await page.content()).not.toContain(secret);
+  expect(await where()).not.toContain(secret);
+  // and it cannot be had again: the page can only cancel the invitation or make another
+  await confirm(page, 'cancel-invitation');
+  await expect(panel(page, 'invite-administrator')).toBeVisible();
+  expect(cs.invitations[0]?.status).toBe('REVOKED');
+  expect(cs.violations).toEqual([]);
+});
+
+test('the link goes on leaving the page, and coming back does not bring it', async ({ page }) => {
+  const cs = new CredentialStub();
+  await enter(page, cs, COMPANY);
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  await page.getByRole('link', { name: 'Back to the queue' }).click();
+  await expect(page.getByRole('heading', { name: 'Credential review', exact: true })).toBeVisible();
+  expect(await page.content()).not.toContain(token(cs));
+  await page.goBack();
+  await expect(page.getByTestId('company-name')).toBeVisible();
+  await expect(link(page)).toHaveCount(0);
+
+  // a page the browser puts away whole: it is told, and puts the link away before it is kept
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await expect(link(page)).toHaveCount(0);
+  await expect(page.getByTestId('invitation-done')).toBeVisible();
+});
+
+test('the link goes on sign-out, here and from another tab, and signing in again does not bring it', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  await enter(page, cs, COMPANY);
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Work email')).toBeVisible();
+  expect(await page.content()).not.toContain(token(cs));
+  await page.goto(COMPANY);
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('company-name')).toBeVisible();
+  await expect(link(page)).toHaveCount(0);
+
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto('/ops');
+  await other.getByRole('button', { name: 'Sign out' }).click();
+  await expect(link(page)).toHaveCount(0);
+  await expect(page.getByLabel('Work email')).toBeVisible();
+  expect(await page.content()).not.toContain(token(cs, 1));
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('company-name')).toBeVisible();
+  await expect(link(page)).toHaveCount(0);
+});
+
+test('an answer lost on its way: the invitation exists, its link does not, and it is cancelled before a new one', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.loseAnswerTo = /\/invitations$/;
+  await enter(page, cs, COMPANY);
+  await confirm(page, 'invite-administrator');
+  // the same request is sent again by itself or by the person; either way there is one invitation
+  const lost = page.getByTestId('invitation-link-lost');
+  await expect(lost.or(refusal(page))).toBeVisible({ timeout: 20_000 });
+  if (!(await lost.isVisible())) await confirm(page, 'invite-administrator');
+  await expect(lost).toBeVisible();
+  await expect(link(page)).toHaveCount(0);
+  expect(cs.invitations).toHaveLength(1);
+  expect(new Set(cs.requestsTo(/\/invitations$/).map((r) => r.key)).size).toBe(1);
+  await expectAccessible(page, 'a lost link');
+  await confirm(page, 'cancel-invitation');
+  await confirm(page, 'invite-administrator');
+  await expect(link(page)).toBeVisible();
+  await expect(link(page)).toHaveValue(new RegExp(`${token(cs, 1)}$`));
+  expect(cs.invitations.map((i) => i.status)).toEqual(['REVOKED', 'PENDING']);
+  expect(cs.violations).toEqual([]);
+});
+
+test('a company whose answer never arrived: the same name again is one company; after a reload the page warns first', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  const stubs = await enter(page, cs, QUEUE);
+  let lose = true;
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    return lose && request.path === '/api/v1/manage/contractors'
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  await page.getByLabel('Legal name of the company').fill('FIXTURE TWICE');
+  await confirm(page, 'create-company');
+  await expect(page.getByTestId('company-unanswered')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel('Legal name of the company')).toHaveValue('FIXTURE TWICE');
+  expect(cs.companies).toHaveLength(2);
+  await expectAccessible(page, 'a company with no answer');
+  lose = false;
+  await confirm(page, 'create-company');
+  await expect(page.getByTestId('company-created')).toContainText(newCompanyId(1));
+  expect(cs.companies).toHaveLength(2);
+  expect(new Set(cs.requestsTo(/\/manage\/contractors$/).map((r) => r.key)).size).toBe(1);
+
+  // the reload loses the kept request, so the page says it before anything can be sent
+  await page.reload();
+  await expect(page.getByTestId('company-may-exist')).toContainText(
+    'before this page was reloaded, the company may already exist',
+  );
+  await page.getByLabel('Legal name of the company').fill('FIXTURE TWICE');
+  await panel(page, 'create-company').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('create-company-statement')).toContainText('may already exist');
+  expect(cs.companies).toHaveLength(2);
+});
+
+test('a staff block needs a fresh sign-in: the reason is kept and the same request is sent once after', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.recentSignIn = false;
+  await enter(page, cs, COMPANY);
+  await page.getByLabel(/^Your reason for blocking the company/).fill(REASON);
+  await panel(page, 'place-block-company')
+    .getByRole('button', { name: 'Review and confirm' })
+    .click();
+  expect(cs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Confirm: Place a staff block on the company' }).click();
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  expect(cs.blocks).toHaveLength(0);
+  cs.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(page.getByLabel(/^Your reason for blocking the company/)).toHaveValue(REASON);
+  await confirm(page, 'place-block-company');
+  await done(page).toContainText('is placed on the company');
+  await expect(page.getByLabel(/^Your reason for blocking the company/)).toHaveValue('');
+  const sent = cs.requestsTo(/^POST .*\/eligibility-blocks$/);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.key).toBe(sent[0]?.key);
+  expect(cs.blocks).toHaveLength(1);
+
+  // one active staff block at a time: the server refuses a second and the text says so
+  await page.getByLabel(/^Your reason for blocking the company/).fill('again');
+  await confirm(page, 'place-block-company');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'block_already_active');
+  expect(cs.blocks).toHaveLength(1);
+  expect(cs.violations).toEqual([]);
+});
+
+test('skills: a change made meanwhile by someone else is kept, and a person of the company is refused', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.trades = [stubTrade()];
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  cs.skills.set(technicianId(1), [skillId(3)]);
+  await enter(page, cs, workbench(1));
+  await expect(page.getByLabel(/FIXTURE_SKILL_OLD \(retired/)).toBeChecked();
+  await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
+  await page.getByLabel('Reason code for the skills').fill('FIXTURE_REASON');
+  // someone else gives the technician another skill after this page read the set
+  const row = cs.find(technicianId(1));
+  if (row !== undefined) row.version = 4;
+  cs.skills.set(technicianId(1), [skillId(3), skillId(2)]);
+  await confirm(page, 'skills');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
+  await expect(page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_TWO')).toBeChecked();
+  await expect(page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE')).toBeChecked();
+
+  cs.sameCompany = true;
+  await confirm(page, 'skills');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'self_approval');
+  expect(cs.skills.get(technicianId(1))).toEqual([skillId(3), skillId(2)]);
+  cs.sameCompany = false;
+  await confirm(page, 'skills');
+  await done(page).toContainText('skills are changed');
+  expect(cs.skills.get(technicianId(1))).toEqual([skillId(3), skillId(2), skillId(1)]);
+  const sent = cs.requestsTo(/^POST .*\/skills$/).map((r) => r.body as Record<string, unknown>);
+  expect(sent.map((body) => body.expected_version)).toEqual([3, 4, 4]);
+  expect(cs.violations).toEqual([]);
+});
+
+test('the case link: opened once, then the working case is the link', async ({ page }) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1)];
+  await enter(page, cs, workbench(1));
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'opened');
+  await expect(page.getByTestId('case-link')).toHaveAttribute('href', `/ops/cases/${caseId(1)}`);
+  await page.reload();
+  await expect(page.getByTestId('technician-status')).toBeVisible();
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'existing');
+  await expect(refusal(page)).toHaveCount(0);
+  await page.goto(COMPANY);
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'opened');
+  expect(cs.cases.map((c) => c.subject_type)).toEqual(['TECHNICIAN', 'CONTRACTOR']);
+  expect(cs.violations).toEqual([]);
+});
+
+test('a company’s page: its technicians in every status, paged, its block, and an unknown company', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.pageSize = 2;
+  cs.technicians = [
+    technician(1, { status: 'ACTIVE' }),
+    technician(2, { status: 'SUSPENDED' }),
+    technician(3, { status: 'INVITED' }),
+  ];
+  cs.blocks = [staffBlock(1, { subject: { type: 'contractor', id: contractorId(1) } })];
+  await enter(page, cs, QUEUE);
+  await page.getByLabel('Company identifier').fill(contractorId(1));
+  await page.getByTestId('open-company-by-id').click();
+  const rows = page.locator('[data-section="company-technicians"] tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('Suspended');
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId('blocks-company')).toContainText('Placed by staff');
+  await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
+  await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
+  await page.goto('/ops/credentials/companies/not-an-id');
+  await expect(page.getByTestId('not-found')).toHaveText('That is not a company identifier.');
+  expect(cs.requestsTo(/not-an-id/)).toHaveLength(0);
+});
+
+test('an account that may not read the company still gets its page, which says so (G-OPSW-007-7)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  cs.companyReadAllowed = false;
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, COMPANY);
+  await expect(page.getByTestId('company-not-permitted')).toContainText('its name is not shown');
+  await expect(page.getByText('FIXTURE COMPANY ONE')).toHaveCount(0);
+  await expect(page.locator('[data-section="company-technicians"] tbody tr')).toHaveCount(1);
+  await expect(refusal(page)).toHaveCount(0);
+  await expectAccessible(page, 'a company this account may not read');
+  await confirm(page, 'open-case');
+  await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'opened');
+  // an unknown company is still named as such, by the list of its technicians
+  await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
+  await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
+  // the same account that may read it again sees the name
+  cs.companyReadAllowed = true;
+  await page.goto(COMPANY);
+  await expect(page.getByTestId('company-name')).toHaveText('FIXTURE COMPANY ONE');
+  expect(cs.violations).toEqual([]);
+});
+
+test('without the company key the company is never asked for, and the page says its record is hidden (G-OPSW-007-7)', async ({
+  page,
+}) => {
+  const me = structuredClone(ONBOARDING_ME) as { body: { data: { permissions: string[] } } };
+  me.body.data.permissions = me.body.data.permissions.filter((key) => key !== 'contractor.read');
+  const cs = new CredentialStub();
+  await enter(page, cs, COMPANY, me as unknown as MeAnswer);
+  await expect(page.getByTestId('company-not-permitted')).toContainText('its name is not shown');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(cs.requestsTo(/\/contractors\/[0-9a-f-]+$/)).toHaveLength(0);
+});

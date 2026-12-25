@@ -934,7 +934,7 @@ Part 3 of the register entry G-COM-002-20; part 2 is Part 20 below. The lookup r
 
 # Part 20: a payout report that names our request in its own data (G-COM-002-20, part 2; ADR-0021, amendment 2026-12-25)
 
-Tier HIGH (money). Test money only. Migration 0160: one nullable column. No new permission, no published contract field.
+Tier HIGH (money). Test money only. Migration 0153: one nullable column. No new permission, no published contract field.
 
 ## P20-1. Decisions
 

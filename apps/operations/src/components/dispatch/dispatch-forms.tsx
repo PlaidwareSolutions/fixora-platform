@@ -29,7 +29,7 @@ import { requestStateLabel } from './labels';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
- * what `dispatchOffer` derives from the state the server listed; the server decides each command and
+ * what `dispatchOffer` derives from the state the server read; the server decides each command and
  * its refusal is shown. Every statement says what the command changes before it is confirmed (the
  * wording is functional, not final). Typed values are held in the in-memory draft store; no reason,
  * code or id is reported.
@@ -48,24 +48,13 @@ export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
-/**
- * The request as the server's answer to a command on this screen states it (every dispatch command
- * returns the request's state and version). Used only while the open exceptions do not list the
- * request (a `MATCHING` request is never listed, F1), and dropped on any refusal that re-reads
- * (D-3).
- */
-export interface AnsweredRequest {
-  readonly state: string;
-  readonly version: number;
-}
-
 export interface DispatchContext {
   readonly deps: DispatchDeps;
   /** The draft scope of this workbench (`dispatchScope`). */
   readonly scope: string;
   readonly requestId: string;
-  /** A command answered: keep the request it returned, read everything again and show the message. */
-  readonly onDone: (message: string, request: AnsweredRequest) => void;
+  /** A command answered: read everything again and show the message. */
+  readonly onDone: (message: string) => void;
   /** Read everything again (the server's answer says the request is not as shown). */
   readonly onRefetch: () => void;
   /** A refusal that replaces the screen (the second factor). */
@@ -99,7 +88,7 @@ export function useDispatchRefusalHandler(
   };
 }
 
-function Decision<T extends { readonly request: AnsweredRequest }>({
+function Decision<T>({
   context,
   id,
   reportAs,
@@ -134,10 +123,7 @@ function Decision<T extends { readonly request: AnsweredRequest }>({
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`, {
-              state: data.request.state,
-              version: data.request.version,
-            });
+            context.onDone(`${done(data)}${applied(replayed)}`);
           },
           onRefusal,
         });
@@ -222,17 +208,23 @@ function AssignDecision({
   );
 }
 
+/** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
+const VISIT_HIDDEN =
+  ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. The server decides.';
+
 export function DispatchDecision({
   context,
   action,
   version,
   candidates,
+  workOrdersHidden = false,
 }: {
   readonly context: DispatchContext;
   readonly action: DispatchAction;
-  /** The version the server listed for the request (the takeover sends it). */
+  /** The version the server read for the request (the takeover sends it). */
   readonly version: number;
   readonly candidates: readonly MatchCandidate[];
+  readonly workOrdersHidden?: boolean;
 }) {
   const { deps, scope, requestId } = context;
   const [reason, setReason] = useDraft(`${scope}:${action}-reason`);
@@ -304,7 +296,7 @@ export function DispatchDecision({
           id="take-over"
           reportAs="take_over"
           title="Take over the request"
-          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.`}
+          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
           valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>

@@ -692,7 +692,7 @@ export interface ProviderEventFact {
   readonly amount: Money | null;
   readonly echoedOperationId: string | null;
   /**
-   * G-COM-002-20 (migration 0160): the request a payout report's own data names, when it belongs to
+   * G-COM-002-20 (migration 0153): the request a payout report's own data names, when it belongs to
    * the company whose account sent the report; `UNCLEAR` otherwise, `null` when it names none. It
    * stops a retry and is shown to a person; it never applies the report.
    */

@@ -486,6 +486,95 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/capture/check-again:
+    post:
+      operationId: checkCaptureAgain
+      summary: 'Read a charge again whose amount differs (staff)'
+      description: 'CheckCaptureAgain (FIX-COM-002, G-COM-005-9; test money only): for a payment whose payout was never set up because the provider showed another captured amount than Fixora recorded, the provider record is read once more after the commit. The payout is set up (NOT_ELIGIBLE) only when the two amounts are equal; a person still releases it. The open items about it are then closed under the caller. Nothing is sent and no amount is taken in the body. While the amounts differ, resolveReconciliationItem refuses the item (AMOUNT_DIFFERS). Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOTHING_TO_CHECK) when no such difference is left. expected_version is the payment version. A reason is required and audited. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; the check runs again and changes nothing once it is settled; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckCaptureAgainRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the read follows the commit (see the result with getPaymentAsStaff).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CheckCaptureAgainResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_RECONCILIATION_NOT_APPLICABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/payments/{paymentId}/reconcile:
     post:
       operationId: reconcilePayment
@@ -605,7 +694,7 @@ paths:
     post:
       operationId: resolveReconciliationItem
       summary: 'Resolve a reconciliation item (staff)'
-      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -18522,6 +18611,67 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/service-requests/{requestId}:
+    get:
+      operationId: getDispatchRequest
+      summary: 'One request for dispatch staff'
+      description: 'GetDispatchRequest (FIX-OPSW-006): one service request in any state, with the fields of an open dispatch exception, so staff can act on a request the exceptions do not list. No address, name, contact, requester, property or case. Staff only. Permission dispatch.exception.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: The service request id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DispatchRequestResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - FULFILLMENT_SERVICE_REQUEST_NOT_FOUND
         - INTERNAL_UNEXPECTED
   /api/v1/manage/service-requests/{requestId}/candidates:
     get:
@@ -39467,27 +39617,21 @@ components:
       properties:
         exceptions:
           type: array
-          items:
-            type: object
-            required:
-              [
-                service_request_id,
-                state,
-                state_changed_at,
-                trade_code,
-                postal_code,
-                reason,
-                version,
-              ]
-            additionalProperties: false
-            properties:
-              service_request_id: { type: string, format: uuid }
-              state: { type: string }
-              state_changed_at: { type: string, format: date-time }
-              trade_code: { type: string }
-              postal_code: { type: [string, 'null'] }
-              reason: { type: [string, 'null'] }
-              version: { type: integer }
+          items: { $ref: '#/components/schemas/DispatchRequestResponse' }
+    DispatchRequestResponse:
+      description: 'One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest.'
+      type: object
+      required:
+        [service_request_id, state, state_changed_at, trade_code, postal_code, reason, version]
+      additionalProperties: false
+      properties:
+        service_request_id: { type: string, format: uuid }
+        state: { type: string }
+        state_changed_at: { type: string, format: date-time }
+        trade_code: { type: string }
+        postal_code: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        version: { type: integer }
     CreateServiceRequestRequest:
       description: "The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's."
       type: object
@@ -40148,6 +40292,29 @@ components:
         action: { type: string, enum: [READ, CONFIRM] }
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_read_id: { type: string, format: uuid }
+    CheckCaptureAgainRequest:
+      description: 'A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides.'
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CheckCaptureAgainResponse:
+      description: 'The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference.'
+      type: object
+      required: [payment, request]
+      additionalProperties: false
+      properties:
+        payment:
+          $ref: '#/components/schemas/PaymentResponse'
+        request:
+          type: object
+          required: [payment_capture_id, status]
+          additionalProperties: false
+          properties:
+            payment_capture_id: { type: string, format: uuid }
+            status: { type: string, enum: [WAITING] }
     ResolveReconciliationItemRequest:
       description: 'A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit.'
       type: object

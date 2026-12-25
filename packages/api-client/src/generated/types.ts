@@ -2558,15 +2558,18 @@ export type MatchCandidatesResponse = {
 
 /** Requests that automation could not place, oldest first. */
 export type DispatchExceptionsResponse = {
-  readonly exceptions: ReadonlyArray<{
-    readonly service_request_id: string;
-    readonly state: string;
-    readonly state_changed_at: string;
-    readonly trade_code: string;
-    readonly postal_code: string | null;
-    readonly reason: string | null;
-    readonly version: number;
-  }>;
+  readonly exceptions: readonly DispatchRequestResponse[];
+};
+
+/** One service request as dispatch staff read it: its state, version, trade, ZIP code and the recorded reason code. An entry of the open dispatch exceptions and the answer of getDispatchRequest. */
+export type DispatchRequestResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly reason: string | null;
+  readonly version: number;
 };
 
 /** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
@@ -2953,6 +2956,21 @@ export type ReconcilePayoutRequest = {
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
   readonly provider_read_id?: string;
+};
+
+/** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
+export type CheckCaptureAgainRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is and the charge that is read after the commit. The result shows on the payment: a payout, or the item that still shows the difference. */
+export type CheckCaptureAgainResponse = {
+  readonly payment: PaymentResponse;
+  readonly request: {
+    readonly payment_capture_id: string;
+    readonly status: "WAITING";
+  };
 };
 
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
@@ -5857,6 +5875,12 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly checkCaptureAgain: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaptureAgainRequest;
+    readonly data: CheckCaptureAgainResponse;
+  };
   readonly retryDeclinedCapture: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -6096,6 +6120,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
+  };
+  readonly getDispatchRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DispatchRequestResponse;
   };
   readonly assignTechnician: {
     readonly params: { readonly requestId: string; };
