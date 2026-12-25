@@ -472,3 +472,30 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 **Broken by hand, each caught and restored (10).** No check at the release, at the retry, or before the call; each of the four kinds not counted; any refused report counted; any payment; any closer.
 
 **Leftovers of the reviews of #739 and #740, built here.** The failure count (E-9), the card number rule (E-11a), and one item instead of two when the sweep joins contradicting reports that all came before the capture: only reports already dealt with are compared, so the second of the two tells a person. **Broken by hand, each caught and restored (5):** reports not joined yet count; only the last failure is compared; the old separators; runs of spaces; digits against the first group.
+
+## Disputes that the reports cannot settle (G-COM-005-5, G-COM-005-8, 2026-12-24, its own pull request)
+
+Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `docs/04-domains/07-commerce.md` with this name. Three rules in it are lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, not a separate answer; they are looked at again before live keys: the provider's current record may outrank older or same-second reports, only through a staff check (E-24, E-25); whoever asked is refused the release (E-26); test money only.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| E-22 | A second dispute | `openDispute` accepts a payment already `DISPUTED` and keeps its state (`openFurtherDispute`). Item and events are those of any dispute |
+| E-23 | An update that says it is closed | The Stripe adapter reads `won`, `lost` and `warning_closed` on an update as the closing (ADR-0021 SC-6, note of 2026-12-24) |
+| E-24 | The check | `CheckPaymentDisputes`: asked in the request, read after the commit, recorded under the payment's lock in `commerce.dispute_checks` (append only). New port read `listDisputes`; a list is complete only when read to its end |
+| E-25 | What a check outranks | Only the reports it saw. The row keeps when the read started and how many reports from before it were known. A report received later is judged by itself; one received earlier and saved later makes the check no longer stand |
+| E-26 | Two people | `closedDisputeItem` also counts whoever asked for any check. Read at the release, at the retry and just before the call |
+| E-27 | A report that refuses a payout tells a person | Also when it is a second closing dated before the first, or comes after an `ALL_WON` check. A report that names a recorded dispute and no known charge is joined to its payment |
+| E-28 | No event for a check | Nothing outside Commerce acts on it. The ask is audited (`payment.dispute.check`), the finding is on the staff view |
+
+**Order of the locks.** The read runs in no transaction. The finding is recorded under the payment's row lock, which every dispute report joined to a payment takes before its event is inserted (G-COM-005-3).
+
+**Limits.**
+
+- A dispute the provider lists whose report never arrives stays `UNKNOWN_DISPUTE`; only a report can record it.
+- A replayed key reads nothing again, and a process that stops after the commit loses the read. Staff ask again with a new key.
+- A report that arrives after the last check before the call cannot stop that call.
+- A payout withheld by that last check stays `RELEASE_PENDING` (G-COM-005-9).
+- Not run against the Stripe sandbox. Both register entries stay open for that and block live keys.
+- The button on the staff payment screen is not built; it follows FIX-OPSW-008.
+
+@@PROOF@@

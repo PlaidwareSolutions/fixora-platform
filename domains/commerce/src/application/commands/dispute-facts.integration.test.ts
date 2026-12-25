@@ -4,13 +4,20 @@ import type { Money } from '@fixora/money';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
-import { runWithContext } from '@fixora/platform-observability';
-import { type PaymentDisputeStage, readPaymentWebhook } from '@fixora/platform-payments';
+import { createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import {
+  type PaymentDisputeStage,
+  readPaymentWebhook,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
+import {
+  type ScriptedOutcome,
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   paymentWebhookData,
   recordTestWebhookReceipt,
+  scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -361,7 +368,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     ]);
     expect(ofType('dispute_opened')).toHaveLength(0);
 
-    // a second dispute on a payment already disputed
+    // G-COM-005-5: a second dispute on a payment already disputed is recorded, not refused; more
+    // than was captured is refused for it too
     await dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price });
     expect(
       await dispute(`${evt}_2`, {
@@ -370,15 +378,25 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         stage: 'OPENED',
         amount: job.price,
       }),
+    ).toMatchObject({ disposition: 'APPLIED' });
+    expect(
+      await dispute(`${evt}_2over`, {
+        reference: `${reference}c`,
+        charge,
+        stage: 'OPENED',
+        amount: over,
+      }),
     ).toMatchObject({ disposition: 'RECONCILIATION' });
-    expect((await app.queries.getPaymentAsStaff(paymentId)).disputes).toHaveLength(1);
+    expect((await app.queries.getPaymentAsStaff(paymentId)).disputes).toHaveLength(2);
     // another outcome for a dispute already resolved
     await dispute(`${evt}_3`, { reference, charge, stage: 'CLOSED_WON', amount: job.price });
     expect(
       await dispute(`${evt}_4`, { reference, charge, stage: 'CLOSED_LOST', amount: job.price }),
     ).toMatchObject({ disposition: 'RECONCILIATION' });
-    expect((await app.queries.getPaymentAsStaff(paymentId)).disputes).toEqual([
-      expect.objectContaining({ status: 'RESOLVED', outcome: 'WON' }),
+    const { disputes } = await app.queries.getPaymentAsStaff(paymentId);
+    expect(disputes.map((d) => `${d.status} ${String(d.outcome)}`).sort()).toEqual([
+      'OPENED null',
+      'RESOLVED WON',
     ]);
     expect(ofType('dispute_resolved')).toHaveLength(1);
   });
@@ -594,7 +612,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     });
   });
 
-  test('FIX-COM-005 Part 2b: two different disputes at once on one payment: one is recorded, the other reaches a person', async () => {
+  test('G-COM-005-5: two different disputes at once on one payment: both are recorded, each with its own item', async () => {
     const job = seedJob(world);
     const { charge, reference, evt } = refs();
     const paymentId = await captured(job, charge);
@@ -604,14 +622,12 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         () => dispute(`${evt}_1`, { ...report, reference }),
         () => dispute(`${evt}_2`, { ...report, reference: `${reference}b` }),
       ),
-    ).toEqual(['APPLIED', 'RECONCILIATION']);
+    ).toEqual(['APPLIED', 'APPLIED']);
     const now = await picture(paymentId);
-    expect(now).toMatchObject({ state: 'DISPUTED', audit: 1 });
-    expect(now.disputes).toHaveLength(1);
-    expect(now.items.map((i) => i.kind).sort()).toEqual([
-      'DISPUTE_OPENED',
-      'PROVIDER_FACT_REFUSED',
-    ]);
+    expect(now).toMatchObject({ state: 'DISPUTED', audit: 2 });
+    expect(now.disputes).toHaveLength(2);
+    expect(now.items.map((i) => i.kind)).toEqual(['DISPUTE_OPENED', 'DISPUTE_OPENED']);
+    expect(ofType('dispute_opened')).toHaveLength(2);
   });
 
   const askRefund = async (paymentId: string, minor: bigint) => {
@@ -1445,8 +1461,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     });
 
     test.each([
-      ['a second dispute', 'OPENED', CLOSED_AT + 5, 'second', 'RECONCILIATION'],
-      ['an older second dispute', 'OPENED', OPENED_AT - 5, 'second', 'RECONCILIATION'],
+      ['a second dispute', 'OPENED', CLOSED_AT + 5, 'second', 'APPLIED'],
+      ['an older second dispute', 'OPENED', OPENED_AT - 5, 'second', 'APPLIED'],
       ['another outcome', 'CLOSED_LOST', CLOSED_AT + 5, 'same', 'RECONCILIATION'],
       ['an update dated after the closing', 'UPDATED', CLOSED_AT + 5, 'same', 'KEPT'],
       ['an opening dated with the closing', 'OPENED', CLOSED_AT, 'same', 'KEPT'],
@@ -1552,10 +1568,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     });
 
     // each is dated before the closing and agrees with it: only that it was not recorded refuses
-    test.each([
-      ['names no charge, so is not joined', { charge: null }, 'KEPT'],
-      ['names no amount, so is refused', { amount: null }, 'RECONCILIATION'],
-    ] as const)(
+    test.each([['names no amount, so is refused', { amount: null }, 'RECONCILIATION']] as const)(
       'a report of the same dispute that %s keeps it refused',
       async (_n, input, disposition) => {
         const ready = await withPayout();
@@ -1565,6 +1578,432 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         await refused(ready);
       },
     );
+
+    test('G-COM-005-8: a report of the recorded dispute that names no charge is joined to its payment by the dispute', async () => {
+      const ready = await withPayout();
+      await ended(ready);
+      const before = await ready.report('UPDATED', CLOSED_AT - 5, { charge: null });
+      expect(before).toMatchObject({ disposition: 'KEPT', reconciliationItemId: null });
+      await closeAll(ready.paymentId);
+      // it agrees with the win: nothing is refused. One that does not is told to a person
+      expect(await ready.report('UPDATED', CLOSED_AT + 5, { charge: null })).toMatchObject({
+        disposition: 'KEPT',
+        reconciliationItemId: expect.any(String) as string,
+      });
+      await refused(ready);
+    });
+
+    test('G-COM-005-8: a second win dated before the first makes an update in between contradict it: a person is told, once', async () => {
+      const ready = await withPayout();
+      await ended(ready);
+      await ready.report('UPDATED', CLOSED_AT - 5);
+      expect(await kindsOf(ready.paymentId)).not.toContain('PROVIDER_FACT_REFUSED');
+      expect(await ready.report('CLOSED_WON', CLOSED_AT - 10)).toMatchObject({
+        disposition: 'ALREADY_APPLIED',
+        reconciliationItemId: expect.any(String) as string,
+      });
+      await ready.report('CLOSED_WON', CLOSED_AT - 11);
+      const told = (await kindsOf(ready.paymentId)).filter((k) => k === 'PROVIDER_FACT_REFUSED');
+      expect(told).toHaveLength(1);
+      await closeAll(ready.paymentId);
+      await refused(ready);
+    });
+
+    describe('G-COM-005-5: a second dispute, and the staff check of every dispute', () => {
+      const THIRD_STAFF = randomUUID();
+      const CHECKER = randomUUID();
+      const secondOf = (ready: Ready) => ({ reference: `${ready.reference}b` });
+      type Standing = 'OPEN' | 'WON' | 'LOST' | 'OTHER';
+      const listed = (...disputes: readonly (readonly [string, Standing])[]) =>
+        succeed({
+          complete: true,
+          disputes: disputes.map(([providerReference, standing]) => ({
+            providerReference,
+            standing,
+          })),
+        });
+      const ask = async (ready: Ready, userId: string = CHECKER) => {
+        const { version } = await app.queries.getPaymentAsStaff(ready.paymentId);
+        const asked = await inTx((tx) =>
+          app.commands.checkPaymentDisputes(tx, {
+            actor: person(userId),
+            paymentId: ready.paymentId,
+            expectedVersion: version,
+            reason: 'the reports disagree',
+          }),
+        );
+        return asked.checkFollowUp;
+      };
+      const check = async (ready: Ready, answer_: ScriptedOutcome<unknown>, userId?: string) => {
+        fake.scripts.listDisputes.script(answer_);
+        return app.disputeChecks.run(await ask(ready, userId));
+      };
+      const shown = async (ready: Ready) =>
+        (await app.queries.getPaymentAsStaff(ready.paymentId)).dispute_check;
+      /** Won, then reported lost, with every item closed: nothing but a check ends it. */
+      async function inDoubt() {
+        const ready = await withPayout();
+        await ended(ready);
+        await ready.report('CLOSED_LOST', CLOSED_AT + 5);
+        await closeAll(ready.paymentId);
+        await refused(ready);
+        return ready;
+      }
+
+      test('a second dispute is recorded beside the first, and the payout goes only when both ended won', async () => {
+        const ready = await withPayout();
+        await ended(ready);
+        await closeAll(ready.paymentId);
+        expect(await ready.report('OPENED', CLOSED_AT + 5, secondOf(ready))).toMatchObject({
+          disposition: 'APPLIED',
+        });
+        expect(ofType('dispute_opened')).toHaveLength(2);
+        const staff = await app.queries.getPaymentAsStaff(ready.paymentId);
+        expect(staff.state).toBe('DISPUTED');
+        // opened at one instant of the test clock, so their order is not part of the claim
+        expect(staff.disputes.map((d) => `${d.status} ${String(d.outcome)}`).sort()).toEqual([
+          'OPENED null',
+          'RESOLVED WON',
+        ]);
+        await closeAll(ready.paymentId);
+        await refused(ready);
+        await ready.report('CLOSED_WON', CLOSED_AT + 20, secondOf(ready));
+        await refused(ready);
+        await closeAll(ready.paymentId);
+        await ready.release();
+        expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      test('a second dispute that was lost keeps it refused, also after a check', async () => {
+        const ready = await withPayout();
+        await ended(ready);
+        await ready.report('OPENED', CLOSED_AT + 5, secondOf(ready));
+        await ready.report('CLOSED_LOST', CLOSED_AT + 20, secondOf(ready));
+        await closeAll(ready.paymentId);
+        await refused(ready);
+        expect(
+          await check(ready, listed([ready.reference, 'WON'], [`${ready.reference}b`, 'LOST'])),
+        ).toBe('LOST');
+        await refused(ready);
+      });
+
+      test('a changed outcome ends through the check: the provider shows it won, and another person releases', async () => {
+        const ready = await inDoubt();
+        const sent = appended.length;
+        expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+        // it asked about the one charge, sent nothing else, moved nothing and published nothing
+        expect(fake.sentInputs('listDisputes')).toEqual([{ disputedReference: ready.charge }]);
+        expect(appended.length).toBe(sent);
+        const staff = await app.queries.getPaymentAsStaff(ready.paymentId);
+        expect(staff.state).toBe('DISPUTED');
+        expect(staff.dispute_check).toEqual({
+          finding: 'ALL_WON',
+          checked_at: expect.any(String) as string,
+        });
+        const refusal = await appRejection(ready.release(CHECKER));
+        expect(refusal.details).toEqual({ precondition: 'SECOND_PERSON_NEEDED' });
+        expect(await ready.stateNow()).toBe('HOLD');
+        await ready.release(THIRD_STAFF);
+        expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      test.each([
+        ['an update in the same second as the win', 'UPDATED', CLOSED_AT, {}],
+        ['an update after the win', 'UPDATED', CLOSED_AT + 5, {}],
+        ['a report that states no amount', 'UPDATED', CLOSED_AT - 5, { amount: null }],
+      ] as const)('%s ends through the check', async (_name, stage, minutes, input) => {
+        const ready = await withPayout();
+        await ended(ready);
+        await ready.report(stage, minutes, input);
+        await closeAll(ready.paymentId);
+        await refused(ready);
+        expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+        await ready.release(THIRD_STAFF);
+        expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      test.each([
+        ['OPEN', (r: string) => listed([r, 'OPEN'])],
+        ['LOST', (r: string) => listed([r, 'LOST'])],
+        ['OTHER', (r: string) => listed([r, 'OTHER'])],
+        ['UNKNOWN_DISPUTE', (r: string) => listed([r, 'WON'], [`${r}x`, 'WON'])],
+        ['MISSING_DISPUTE', () => listed()],
+        ['NOT_READ', () => succeed({ complete: false })],
+        ['NOT_READ', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'listDisputes')],
+        ['NOT_READ', () => succeed({ complete: true })],
+      ] as const)(
+        'a check that found %s keeps the payout refused, and staff see why',
+        async (finding, answer_) => {
+          const ready = await inDoubt();
+          expect(await check(ready, answer_(ready.reference))).toBe(finding);
+          expect(await shown(ready)).toMatchObject({ finding });
+          await refused(ready);
+          // asked again later, when the provider shows it won
+          expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+          await ready.release(THIRD_STAFF);
+          expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+        },
+      );
+
+      test('a later check that finds a loss takes the release away again', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'WON']));
+        await check(ready, listed([ready.reference, 'LOST']));
+        await refused(ready);
+      });
+
+      test('two checks at once: the one that started last decides, whichever answers last', async () => {
+        const ready = await inDoubt();
+        let answerFirst: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (answerFirst = resolve));
+        const started = await ask(ready);
+        let first: Promise<unknown> = Promise.resolve();
+        const slow = createScriptedPaymentProvider({ provider: fake.providers.provider });
+        const reading = new Promise<void>((resolve) => {
+          slow.scripts.listDisputes.script(listed([ready.reference, 'WON']));
+          const gateway = Object.freeze({
+            ...slow.gateway,
+            listDisputes: async (...args: Parameters<typeof slow.gateway.listDisputes>) => {
+              resolve();
+              await held;
+              return slow.gateway.listDisputes(...args);
+            },
+          });
+          const providers = registerPaymentProviders({ gateway, payouts: slow.payouts });
+          first = composeFor(db(), world, providers, { outbox }).disputeChecks.run(started);
+        });
+        await reading;
+        expect(await check(ready, listed([ready.reference, 'LOST']))).toBe('LOST');
+        answerFirst();
+        expect(await first).toBe('ALL_WON');
+        expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
+        await refused(ready);
+      });
+      test.each([
+        ['open', 'UPDATED', 'same'],
+        ['lost', 'CLOSED_LOST', 'same'],
+        ['a new dispute', 'OPENED', 'second'],
+        ['a new dispute, already won', 'CLOSED_WON', 'second'],
+      ] as const)(
+        'a report received while the provider is being read (%s): refused, although the list showed it won',
+        async (_name, stage, which) => {
+          const ready = await inDoubt();
+          fake.scripts.listDisputes.script(listed([ready.reference, 'WON']));
+          const gateway = Object.freeze({
+            ...fake.gateway,
+            listDisputes: async (...args: Parameters<typeof fake.gateway.listDisputes>) => {
+              const read = await fake.gateway.listDisputes(...args);
+              await ready.report(stage, CLOSED_AT + 30, which === 'second' ? secondOf(ready) : {});
+              return read;
+            },
+          });
+          const providers = registerPaymentProviders({ gateway, payouts: fake.payouts });
+          const raced = composeFor(db(), world, providers, { outbox });
+          await raced.disputeChecks.run(await ask(ready));
+          await closeAll(ready.paymentId);
+          await refused(ready);
+        },
+      );
+
+      test.each([
+        ['UPDATED', 'KEPT', CLOSED_AT + 30],
+        // dated before the win, and received only now
+        ['UPDATED', 'KEPT', CLOSED_AT - 5],
+        ['CLOSED_LOST', 'RECONCILIATION', CLOSED_AT + 30],
+      ] as const)(
+        'a report between the check and the release (%s, %s, %i): an item tells a person, and it is refused also after the item is closed, until a new check',
+        async (stage, disposition, minutes) => {
+          const ready = await inDoubt();
+          await check(ready, listed([ready.reference, 'WON']));
+          expect(await ready.report(stage, minutes)).toMatchObject({
+            disposition,
+            reconciliationItemId: expect.any(String) as string,
+          });
+          await refused(ready);
+          await closeAll(ready.paymentId);
+          await refused(ready);
+          await check(ready, listed([ready.reference, 'WON']));
+          await ready.release(THIRD_STAFF);
+          expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+        },
+      );
+
+      test('a report received before the check and saved after it: the check did not see it, so it is refused until a new check', async () => {
+        const ready = await inDoubt();
+        const second = secondOf(ready).reference;
+        const verified = await verifiedPaymentWebhook(
+          `evt_${randomUUID().slice(0, 8)}`,
+          paymentWebhookData({
+            subject: 'DISPUTE',
+            outcome: 'CONFIRMED',
+            providerReference: second,
+            amount: ready.job.price,
+            occurredAt: new Date(AT.getTime() + (CLOSED_AT + 30) * 60_000),
+            dispute: { stage: 'CLOSED_WON', disputedReference: ready.charge },
+          }),
+        );
+        const provider = fake.providers.provider;
+        await inTx(async (tx) => {
+          // the row's time is this transaction's start; the provider's list does not show it yet
+          await tx.query('SELECT now()');
+          expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+          await app.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
+        });
+        await closeAll(ready.paymentId);
+        await refused(ready);
+        expect(await check(ready, listed([ready.reference, 'WON'], [second, 'WON']))).toBe(
+          'ALL_WON',
+        );
+        await ready.release(THIRD_STAFF);
+        expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      test('a loss reported again after a check that found it won is not silent', async () => {
+        const ready = await withPayout();
+        await ended(ready, 'CLOSED_LOST');
+        await closeAll(ready.paymentId);
+        await check(ready, listed([ready.reference, 'WON']));
+        expect(await ready.report('CLOSED_LOST', CLOSED_AT)).toMatchObject({
+          disposition: 'ALREADY_APPLIED',
+          reconciliationItemId: expect.any(String) as string,
+        });
+        await closeAll(ready.paymentId);
+        await refused(ready);
+      });
+
+      test('a report after the check that agrees (the money returned, the win again) refuses nothing', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'WON']));
+        await ready.report('FUNDS_REINSTATED', CLOSED_AT + 30);
+        expect(await ready.report('CLOSED_WON', CLOSED_AT + 31)).toMatchObject({
+          disposition: 'ALREADY_APPLIED',
+          reconciliationItemId: null,
+        });
+        await ready.release(THIRD_STAFF);
+        expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      test.each([
+        ['a report that disagrees', (ready: Ready) => ready.report('UPDATED', CLOSED_AT + 30)],
+        [
+          'a check that finds a loss',
+          (ready: Ready) => check(ready, listed([ready.reference, 'LOST'])),
+        ],
+        [
+          'the releaser asking for a check',
+          (ready: Ready) => check(ready, listed([ready.reference, 'WON']), THIRD_STAFF),
+        ],
+      ] as const)(
+        '%s between the release and the call to the provider: nothing is sent',
+        async (_name, meanwhile) => {
+          const ready = await inDoubt();
+          await check(ready, listed([ready.reference, 'WON']));
+          const followUp = await sendOf(ready, THIRD_STAFF);
+          await meanwhile(ready);
+          expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+            kind: 'RECONCILIATION',
+            reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          });
+          expect(fake.scripts.createPayout.callCount).toBe(0);
+        },
+      );
+
+      test('one payout is sent after a check, and a second release is refused', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'WON']));
+        const followUp = await sendOf(ready, THIRD_STAFF);
+        fake.scripts.createPayout.script(
+          succeed({
+            status: 'PENDING',
+            providerReference: `po_${randomUUID().slice(0, 8)}`,
+            amount: null,
+            occurredAt: AT,
+          }),
+        );
+        await app.payoutCalls.advance(followUp);
+        await app.payoutCalls.advance(followUp);
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        expect((await appRejection(ready.release(OTHER_STAFF))).code).toBe(
+          'COMMERCE_INVALID_STATE_TRANSITION',
+        );
+      });
+
+      test('who may ask: never the payer or a member of the paid company; only for a disputed payment, at its version, with a reason', async () => {
+        const ready = await inDoubt();
+        const { version } = await app.queries.getPaymentAsStaff(ready.paymentId);
+        const asked = (input: Record<string, unknown>) =>
+          appRejection(
+            inTx((tx) =>
+              app.commands.checkPaymentDisputes(tx, {
+                actor: person(CHECKER),
+                paymentId: ready.paymentId,
+                expectedVersion: version,
+                reason: 'the reports disagree',
+                ...input,
+              }),
+            ),
+          );
+        const member = randomUUID();
+        world.memberships.set(member, [ready.job.payeeOrganizationId]);
+        for (const userId of [ready.job.payerUserId, member]) {
+          expect((await asked({ actor: person(userId) })).code).toBe(
+            'COMMERCE_ACTOR_NOT_PERMITTED',
+          );
+        }
+        expect((await asked({ expectedVersion: version - 1 })).code).toBe('VERSION_CONFLICT');
+        expect((await asked({ reason: '' })).code).toBe('COMMERCE_REQUEST_INVALID');
+        const paymentId = await captured(seedJob(world), refs().charge);
+        const plain = await app.queries.getPaymentAsStaff(paymentId);
+        const refusal = await asked({ paymentId, expectedVersion: plain.version });
+        expect(refusal.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+        expect(refusal.details).toEqual({ reason: 'NOT_DISPUTED' });
+        expect(await app.disputeChecks.run({ paymentId, askedByUserId: CHECKER })).toBeUndefined();
+        expect(fake.scripts.listDisputes.callCount).toBe(0);
+      });
+
+      test('no provider reference in the staff view, the audit row or the log', async () => {
+        const ready = await inDoubt();
+        const logged = createMemorySink();
+        app = composeFor(db(), world, fake.providers, { outbox, logSink: logged });
+        const asked = await check(
+          ready,
+          listed([ready.reference, 'WON'], [`${ready.reference}x`, 'OPEN']),
+        );
+        expect(asked).toBe('UNKNOWN_DISPUTE');
+        await check(ready, scriptedFailure(PROVIDER_UNAVAILABLE, 'listDisputes'));
+        const audit = (await readAuditEvents(db(), { actorId: CHECKER })).filter(
+          (row) => row.resource_id === ready.paymentId,
+        );
+        expect(audit.map((row) => row.action)).toEqual([
+          'payment.dispute.check',
+          'payment.dispute.check',
+        ]);
+        const kept = await rows('SELECT * FROM commerce.dispute_checks WHERE payment_id = $1', [
+          ready.paymentId,
+        ]);
+        expect(kept).toHaveLength(2);
+        const written = JSON.stringify([
+          await app.queries.getPaymentAsStaff(ready.paymentId),
+          audit,
+          kept.map((row) => ({ ...(row as object) })),
+          logged.records,
+        ]);
+        expect(written).not.toContain(ready.reference);
+        expect(written).not.toContain(ready.charge);
+      });
+
+      test('a kept check never changes and is never deleted', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'LOST']));
+        for (const sql of [
+          "UPDATE commerce.dispute_checks SET finding = 'ALL_WON' WHERE payment_id = $1",
+          'DELETE FROM commerce.dispute_checks WHERE payment_id = $1',
+        ]) {
+          await expect(rows(sql, [ready.paymentId])).rejects.toThrow();
+        }
+        expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
+      });
+    });
 
     test('a refund asked before the dispute still refuses it, for the refund alone', async () => {
       const ready = await withPayout();

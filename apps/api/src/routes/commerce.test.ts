@@ -38,6 +38,8 @@ const OPERATIONS = [
   'capturePaymentV2',
   'refundPayment',
   'reconcilePayment',
+  // G-COM-005-5: the staff check of every dispute of a payment
+  'checkPaymentDisputes',
   'resolveReconciliationItem',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
@@ -477,6 +479,75 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
     const count = advances.length;
     await byId('reconcilePayout').afterReplay?.(request({}), { payout: {}, result: 'APPLIED' });
     expect(advances).toHaveLength(count);
+  });
+});
+
+describe("G-COM-005-5: the check of a payment's disputes asks the provider only after its commit", () => {
+  const FOLLOW_UP = { paymentId: 'p', askedByUserId: 'u' };
+  const ran: unknown[] = [];
+  const inputs: unknown[] = [];
+  const committed: (() => Promise<void>)[] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {
+        checkPaymentDisputes: (_tx: unknown, input: unknown) => {
+          inputs.push(input);
+          return Promise.resolve({
+            outcome: 'unchanged',
+            aggregateId: 'p',
+            data: { payment: {} },
+            checkFollowUp: FOLLOW_UP,
+          });
+        },
+      },
+      queries: {},
+      providerCalls: {},
+      payoutCalls: {},
+      disputeChecks: {
+        run: (followUp: unknown) => {
+          ran.push(followUp);
+          return Promise.resolve('ALL_WON');
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'checkPaymentDisputes');
+  const request = (body: unknown, afterCommit?: (step: () => Promise<void>) => void) =>
+    ({
+      params: { paymentId: '00000000-0000-4000-8000-000000000011' },
+      body,
+      actor: { kind: 'user', id: '00000000-0000-4000-8000-000000000013' },
+      transaction: {},
+      expectedVersion: 3,
+      afterCommit,
+    }) as never;
+  const keep = (step: () => Promise<void>) => void committed.push(step);
+
+  test('202; the read is an after-commit step; the finding is not in the answer; a replay reads nothing', async () => {
+    const response = await route?.handle(
+      request({ expected_version: 3, reason: 'both won' }, keep),
+    );
+    expect(response?.status).toBe(202);
+    expect(JSON.stringify(response)).not.toContain('ALL_WON');
+    expect(inputs).toEqual([expect.objectContaining({ expectedVersion: 3, reason: 'both won' })]);
+    expect(ran).toEqual([]);
+    expect(committed).toHaveLength(1);
+    await committed[0]?.();
+    expect(ran).toEqual([FOLLOW_UP]);
+    expect(route?.afterReplay).toBeUndefined();
+  });
+
+  test('a field outside the allow-list is refused, so nobody can send a finding', async () => {
+    const before = inputs.length;
+    await expect(
+      route?.handle(request({ expected_version: 3, reason: 'r', finding: 'ALL_WON' }, keep)),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['finding'] } });
+    expect(inputs).toHaveLength(before);
+  });
+
+  test('without an after-commit step the request fails instead of losing the read', async () => {
+    await expect(route?.handle(request({ expected_version: 3, reason: 'r' }))).rejects.toThrow(
+      'afterCommit',
+    );
   });
 });
 

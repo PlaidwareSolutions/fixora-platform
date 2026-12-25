@@ -141,6 +141,8 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 - `payment_intent.canceled`, a hold released or expired. There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
+**Note, 2026-12-24 (G-COM-005-8, test money).** A `charge.dispute.updated` whose status is `won`, `lost` or `warning_closed` is read as the matching closing stage (`CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`). Any other status stays `UPDATED`. Which events follow a win, in what order and with what status, is not yet checked in the Stripe sandbox. That run must come before live keys.
+
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
 
 ### SC-7 Reads, payees and payouts
@@ -161,6 +163,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it, or a person's confirmed read does (ADR-0019 PC-5, amendment 2026-12-24).
   - G-COM-002-8 stays a precondition: nothing composes the payout provider until Commerce applies a later payout fact.
 - **Rate limits (G-COM-002-5, G-COM-004-10).** A `429` is `PROVIDER_UNAVAILABLE` (SC-8). The sweep's three reads an hour apart are far below Stripe's published rate limits (verify the figure in the sandbox run and record it in the plan).
+
+**Note, 2026-12-24 (G-COM-005-5, G-COM-005-8, test money): `listDisputes`.** One read is added for a person's use only: every dispute of one charge, from Stripe's dispute list on the connected account. It is complete only when read to its end. A list of more than one page is read twice, and both readings must match. A dispute listed twice, more than ten pages, or a change between the readings makes it not complete; a page that fails is a failure (SC-8). `won` is `WON`, `lost` is `LOST`, `warning_closed` is `OTHER`, and every other status, also one unknown to the adapter, is `OPEN`.
 
 ### SC-8 Failure mapping to the port's outcome kinds
 
@@ -187,7 +191,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 

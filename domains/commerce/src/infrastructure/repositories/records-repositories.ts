@@ -33,7 +33,11 @@ import {
   isVersionNumber,
   optional,
 } from '../../domain/value-objects/checks.js';
-import type { ReconciliationItemStatus } from '../../domain/value-objects/vocabulary.js';
+import {
+  type DisputeCheckFinding,
+  type ReconciliationItemStatus,
+  isDisputeCheckFinding,
+} from '../../domain/value-objects/vocabulary.js';
 import { amountOf, assertTransaction, insertOne, saveVersioned } from './sql.js';
 
 /**
@@ -231,6 +235,9 @@ export function createReconciliationRepository(): ReconciliationRepository {
               WHERE i.payment_id = $1 AND i.resolved_by_user_id = $2
                 AND (i.kind IN ('DISPUTE_OPENED', 'DISPUTE_CLOSED', 'DISPUTE_NOT_RECORDED')
                   OR (i.kind = 'PROVIDER_FACT_REFUSED' AND f.subject = 'DISPUTE'))
+           ) OR EXISTS (
+             SELECT 1 FROM commerce.dispute_checks k
+              WHERE k.payment_id = $1 AND k.asked_by_user_id = $2
            ) AS found`,
         [paymentId, userId],
       );
@@ -843,10 +850,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly occurred_at: Date;
           readonly recorded: boolean;
           readonly item_open: boolean;
+          readonly received_at: Date;
         } & QueryRow
       >(
         `SELECT f.dispute_stage AS stage, e.provider_object_reference AS provider_reference,
-                e.occurred_at,
+                e.occurred_at, e.created_at AS received_at,
                 CASE
                   WHEN f.disposition IN ('APPLIED', 'ALREADY_APPLIED') THEN true
                   WHEN f.disposition <> 'KEPT' THEN false
@@ -881,9 +889,67 @@ export function createProviderEventRepository(): ProviderEventRepository {
             occurredAt: row.occurred_at,
             recorded: row.recorded,
             itemOpen: row.item_open,
+            receivedAt: row.received_at,
           }),
         ),
       );
+    },
+
+    async disputeCheckStart(tx: Transaction) {
+      const operation = 'disputeCheckStart';
+      assertTransaction(tx, operation);
+      const { rows } = await tx.query<{ at: Date } & QueryRow>('SELECT clock_timestamp() AS at');
+      const at = rows[0]?.at;
+      if (at === undefined) throw new Error(`${operation}: no database time`);
+      return at;
+    },
+
+    async recordDisputeCheck(tx: Transaction, input) {
+      const operation = 'recordDisputeCheck';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(isUuid(input.askedByUserId), operation, 'askedByUserId', 'a lowercase uuid');
+      assertThat(isDisputeCheckFinding(input.finding), operation, 'finding', 'a check finding');
+      assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      assertThat(
+        Number.isInteger(input.knownReports) && input.knownReports >= 0,
+        operation,
+        'knownReports',
+        'a count',
+      );
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.dispute_checks (payment_id, asked_by_user_id, finding, started_at, known_reports)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [input.paymentId, input.askedByUserId, input.finding, input.startedAt, input.knownReports],
+      );
+    },
+
+    async latestDisputeCheck(tx: Transaction, paymentId) {
+      const operation = 'latestDisputeCheck';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        {
+          readonly finding: DisputeCheckFinding;
+          readonly started_at: Date;
+          readonly known_reports: number;
+        } & QueryRow
+      >(
+        `SELECT finding, started_at, known_reports FROM commerce.dispute_checks WHERE payment_id = $1
+          ORDER BY started_at DESC, id DESC LIMIT 1`,
+        [paymentId],
+      );
+      const row = rows[0];
+      return row === undefined
+        ? null
+        : Object.freeze({
+            finding: row.finding,
+            startedAt: row.started_at,
+            knownReports: row.known_reports,
+          });
     },
 
     async hasUnjoinedDispute(tx: Transaction, paymentId) {

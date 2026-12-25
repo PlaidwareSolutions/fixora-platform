@@ -9,6 +9,8 @@ import type {
   CreatePaymentEntryInput,
   CreatePayoutInput,
   CustomerReferenceAnswer,
+  DisputeListAnswer,
+  DisputeListItem,
   MarketplacePayoutProvider,
   MoneyCallAnswer,
   MoneyCallStatus,
@@ -16,6 +18,7 @@ import type {
   OnboardPayeeInput,
   PayeeOnboardingAnswer,
   PayeeStatusAnswer,
+  PaymentDisputeStanding,
   PaymentEntry,
   PaymentFactSubject,
   PaymentGateway,
@@ -28,6 +31,7 @@ import { isRecord } from '@fixora/shared-types';
 
 import { fromStripeAmount, toStripeAmount, toStripeFee } from './amounts.js';
 import {
+  type CompositeReference,
   OPERATION_METADATA_KEY,
   composite,
   idempotencyKey,
@@ -178,6 +182,7 @@ const CHARGE_OR_INTENT = ['pi', 'ch'];
 const CUSTOMER = ['cus'];
 const REFUND = ['re'];
 const PAYOUT = ['po'];
+const DISPUTE = ['dp', 'du'];
 const PAYMENT_METHOD = ['pm'];
 const SETUP_INTENT = ['seti'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -187,6 +192,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * operation id, like SC-4's `fixora_operation_id`; nothing else).
  */
 export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
+
+/** How many pages of 100 disputes of one charge are read before the list counts as unread. */
+const MAX_DISPUTE_PAGES = 10;
 
 /** How far before the call's claim a listed object may have been created (clock skew). */
 const LIST_SKEW_SECONDS = 300;
@@ -255,6 +263,13 @@ function payoutStatus(payout: Obj, operation: string): MoneyCallStatus {
     default:
       throw failure('PROVIDER_INVALID_RESPONSE', operation);
   }
+}
+
+/** `warning_closed` ended without a chargeback; a status this version does not know is still open. */
+function disputeStanding(status: unknown): PaymentDisputeStanding {
+  if (status === 'won') return 'WON';
+  if (status === 'lost') return 'LOST';
+  return status === 'warning_closed' ? 'OTHER' : 'OPEN';
 }
 
 /** Stripe's own card fee of a captured charge (`stripe_fee`), or `null` when not yet readable. */
@@ -684,7 +699,75 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       // a capture creates no object of its own to find by operation id
       return Object.freeze({ found: false });
     },
+
+    /**
+     * SC-7, addition of 2026-12-24. Stripe pages a list, and a dispute made between two pages is on
+     * neither, so a list of more than one page is read twice and must be the same both times. A page
+     * that fails throws: a list half read is never answered.
+     */
+    async listDisputes(
+      input: { readonly disputedReference: string },
+      context: ProviderCallContext,
+    ): Promise<DisputeListAnswer> {
+      const operation = 'listDisputes';
+      const charge = parseComposite(input.disputedReference, CHARGE_OR_INTENT);
+      if (charge === null) throw failure('PROVIDER_REJECTED', operation);
+      const first = await readDisputePages(charge, context);
+      if (first === null) return Object.freeze({ complete: false });
+      if (first.pages > 1) {
+        const again = await readDisputePages(charge, context);
+        if (JSON.stringify(again?.disputes) !== JSON.stringify(first.disputes)) {
+          return Object.freeze({ complete: false });
+        }
+      }
+      // one dispute on two pages: the list moved while it was read
+      if (new Set(first.disputes.map((d) => d.providerReference)).size !== first.disputes.length) {
+        return Object.freeze({ complete: false });
+      }
+      return Object.freeze({ complete: true, disputes: Object.freeze(first.disputes) });
+    },
   });
+
+  /** Every page of the charge's disputes, in Stripe's order; `null` when there are too many. */
+  async function readDisputePages(
+    charge: CompositeReference,
+    context: ProviderCallContext,
+  ): Promise<{ readonly pages: number; readonly disputes: readonly DisputeListItem[] } | null> {
+    const operation = 'listDisputes';
+    const disputes: DisputeListItem[] = [];
+    let after: string | undefined;
+    for (let pages = 1; pages <= MAX_DISPUTE_PAGES; pages += 1) {
+      const page = await send(operation, context, () =>
+        stripe.disputes.list(
+          {
+            limit: 100,
+            ...(charge.kind === 'pi'
+              ? { payment_intent: charge.objectId }
+              : { charge: charge.objectId }),
+            ...(after === undefined ? {} : { starting_after: after }),
+          },
+          { stripeAccount: charge.account },
+        ),
+      );
+      const data: unknown = page.data;
+      if (!Array.isArray(data) || typeof page.has_more !== 'boolean') {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
+      for (const item of data) {
+        const dispute = asObject(item, operation);
+        disputes.push(
+          Object.freeze({
+            providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
+            standing: disputeStanding(dispute.status),
+          }),
+        );
+        after = stringField(dispute, 'id', operation);
+      }
+      if (!page.has_more) return { pages, disputes };
+      if (data.length === 0) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+    }
+    return null;
+  }
 
   function intentRead(subject: PaymentFactSubject, intent: Obj, account: string): StatusAnswer {
     const operation = 'getPaymentStatus';

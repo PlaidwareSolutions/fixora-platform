@@ -13,6 +13,7 @@ import {
   invalidResponse,
   isProviderReference,
   isValidInstant,
+  readDisputeListAnswer,
   readPayeeStatusAnswer,
   readStatusAnswer,
 } from './answers.js';
@@ -23,6 +24,7 @@ import {
   mintPaymentFact,
 } from './facts.js';
 import {
+  type DisputeListAnswer,
   FIXORA_INITIATED_SUBJECT_OPERATION,
   type PayeeStatusAnswer,
   type PaymentFactSubject,
@@ -162,6 +164,28 @@ export async function readCaptureProcessingFee(
     return null;
   }
   return Object.freeze({ amount: answer.amount, processingFee: answer.processingFee });
+}
+
+/**
+ * Every dispute of one captured charge, as the provider's record shows them now (G-COM-005-5,
+ * G-COM-005-8). It moves no money, settles no call record and mints no fact: the owning domain keeps
+ * what it concludes. A provider failure throws, as any read.
+ */
+export async function readChargeDisputes(
+  providers: RegisteredPaymentProviders,
+  query: { readonly disputedReference: string },
+  context: ProviderCallContext,
+): Promise<DisputeListAnswer> {
+  assertRegistered(providers, 'readChargeDisputes');
+  if (!isRecord(query) || !isProviderReference(query.disputedReference)) {
+    throw new TypeError('readChargeDisputes: query needs the disputed charge reference');
+  }
+  return await guarded(
+    providers.provider,
+    'listDisputes',
+    () => providers.gateway.listDisputes({ disputedReference: query.disputedReference }, context),
+    readDisputeListAnswer,
+  );
 }
 
 /** Reads a payee's onboarding status (`getPayeeStatus`); not a money fact. */

@@ -160,13 +160,14 @@ export function isLegalMove<State extends string, Operation extends string>(
 /**
  * The payment states in which each operation that moves no state may run (plan section 3). A raised
  * hold only while the payment is authorized (D-7); a refund request only once captured (D-9); a
- * refund completion that leaves the payment partially refunded (D-9); a dispute resolution only on a
- * disputed payment (D-10).
+ * refund completion that leaves the payment partially refunded (D-9); a dispute resolution, and one
+ * more dispute of the same payment (G-COM-005-5), only on a disputed payment (D-10).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
   confirmAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
   prepareRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
+  openFurtherDispute: Object.freeze(['DISPUTED'] as const),
   resolveDispute: Object.freeze(['DISPUTED'] as const),
 } satisfies Readonly<Record<string, readonly PaymentState[]>>);
 export type PaymentChildOperation = keyof typeof PAYMENT_CHILD_OPERATION_STATES;

@@ -172,6 +172,8 @@ export function composeFor(
     readonly technicianWork?: TechnicianWorkPort;
     /** FIX-COM-006 Part 2 (P2-D13): a recording telemetry instead of none. */
     readonly telemetry?: Telemetry;
+    /** G-COM-005-5: where the log goes, for a test that reads it. */
+    readonly logSink?: ReturnType<typeof createMemorySink>;
     /** FIX-HO-013 Part 2 (P2-1): the provider's public browser key of the card-entry answer. */
     readonly entryClientKey?: string;
     /** FIX-COM-002 Part 11: Supply's `contractorExists` (absent: not composed). */
@@ -180,7 +182,7 @@ export function composeFor(
 ): CommerceApplication {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
-    sink: createMemorySink(),
+    sink: options.logSink ?? createMemorySink(),
   });
   const note = (): void => {
     world.portCalls.push({ inTransaction: options.insideTransaction?.() ?? false });

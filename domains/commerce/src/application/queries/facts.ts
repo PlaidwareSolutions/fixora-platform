@@ -40,6 +40,7 @@ export async function readStaffPaymentFacts(
   const splits = await runtime.payments.listFeeSplits(tx, paymentId);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
+  const disputeCheck = await runtime.providerEvents.latestDisputeCheck(tx, paymentId);
   const payouts = await runtime.payoutRecords.listPayoutsOfPayment(
     tx,
     paymentId,
@@ -62,6 +63,7 @@ export async function readStaffPaymentFacts(
     splits,
     items,
     disputes,
+    disputeCheck,
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,

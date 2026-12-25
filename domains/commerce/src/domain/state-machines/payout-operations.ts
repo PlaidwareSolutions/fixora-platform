@@ -2,6 +2,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import type {
   Dispute,
+  DisputeCheck,
   DisputeReport,
   Payment,
   Payout,
@@ -78,6 +79,8 @@ export interface PayoutEligibilityFacts {
     readonly disputeReported: boolean;
     /** Every dispute report held for the payment (the ended-dispute amendment, 2026-12-24). */
     readonly disputeReports: readonly DisputeReport[];
+    /** The latest staff check of the payment's disputes at the provider, if any (G-COM-005-5). */
+    readonly disputeCheck: DisputeCheck | null;
   } | null;
   /** Service Execution's completion fact (`WORK_COMPLETED`), never a work-order state (invariant 4). */
   readonly workCompletion: { readonly completedAt: Date } | 'NOT_COMPLETED' | null;
@@ -180,10 +183,21 @@ export function evaluatePayoutEligibility(
       'facts.paymentRecords.disputeReports',
       'a list',
     );
+    assertThat(
+      records.disputeCheck === null || isRecord(records.disputeCheck),
+      operation,
+      'facts.paymentRecords.disputeCheck',
+      'an object or null',
+    );
     // amendment 2026-12-24 (test money): a dispute the homeowner lost refuses nothing, and its
     // payment, still `DISPUTED`, counts as captured. `disputeReports` holds every report that
     // `disputeReported` counts, which is also true for a later report kept with the dispute
-    const stands = disputeStands(records.payment, records.disputes, records.disputeReports);
+    const stands = disputeStands(
+      records.payment,
+      records.disputes,
+      records.disputeReports,
+      records.disputeCheck,
+    );
     if (records.payment.state !== 'CAPTURED' && !stands) reasons.add('PAYMENT_NOT_CAPTURED');
     if ((records.disputes.length > 0 || records.disputeReported) && !stands) {
       reasons.add('DISPUTE_RECORDED');

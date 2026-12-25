@@ -230,6 +230,26 @@ export type StatusAnswer =
       readonly processingFee?: Money | null;
     };
 
+/**
+ * What the provider's own record shows of one dispute now (ADR-0021 SC-7, addition of 2026-12-24).
+ * Anything the adapter cannot place is `OPEN`, so an unknown status never counts as an ending.
+ */
+export const PAYMENT_DISPUTE_STANDINGS = Object.freeze(['OPEN', 'WON', 'LOST', 'OTHER'] as const);
+export type PaymentDisputeStanding = (typeof PAYMENT_DISPUTE_STANDINGS)[number];
+
+export interface DisputeListItem {
+  readonly providerReference: ProviderReference;
+  readonly standing: PaymentDisputeStanding;
+}
+
+/**
+ * Every dispute of one charge. `complete` is `true` only when the adapter read the list to its end
+ * and the list did not change while it was read; otherwise the list proves nothing.
+ */
+export type DisputeListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly disputes: readonly DisputeListItem[] };
+
 /** Payment-side port (section 41). */
 export interface PaymentGateway {
   /** The static label of the provider, a lower-case path segment (`webhookPath`'s grammar). */
@@ -250,6 +270,11 @@ export interface PaymentGateway {
   capture(input: CaptureInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   refund(input: RefundInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   getPaymentStatus(input: PaymentStatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+  /** Reads every dispute of one captured charge. It never writes to a dispute (ADR-0021 SC-11). */
+  listDisputes(
+    input: { readonly disputedReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<DisputeListAnswer>;
 }
 
 /** The payee is the contractor company (FD-11); onboarding is the provider's hosted flow (OD-W6-21). */
@@ -308,6 +333,7 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'capture',
   'refund',
   'getPaymentStatus',
+  'listDisputes',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([
   'onboardPayee',

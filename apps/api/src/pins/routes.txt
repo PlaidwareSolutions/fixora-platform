@@ -35,6 +35,7 @@ capturePayment
 capturePaymentV2
 changeOrganizationMemberRoles
 checkCaseSafety
+checkPaymentDisputes
 checkServiceability
 closeClaim
 closeComplaint

@@ -1,4 +1,5 @@
-import type { Dispute, DisputeReport, Payment } from '../aggregates/model.js';
+import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
+import type { DisputeCheckFinding } from '../value-objects/vocabulary.js';
 
 type StageAndTime = Pick<DisputeReport, 'stage' | 'occurredAt'>;
 
@@ -11,9 +12,13 @@ function firstWinAt(reports: readonly StageAndTime[]): number | undefined {
 const showsOpen = (stage: DisputeReport['stage']): boolean =>
   stage === 'OPENED' || stage === 'UPDATED' || stage === 'FUNDS_WITHDRAWN';
 
+/** The stages that agree with a dispute the homeowner lost; the money comes back after the win. */
+export const agreesWithWin = (stage: DisputeReport['stage']): boolean =>
+  stage === 'CLOSED_WON' || stage === 'FUNDS_REINSTATED';
+
 /**
  * Statement 2c: whether one of `shown` has the dispute open at or after the time `closings` say the
- * homeowner lost. That refuses the payout for good, so a person is told.
+ * homeowner lost. That refuses the payout, so a person is told. Both lists are about one dispute.
  */
 export function shownOpenAfterWin(
   shown: readonly StageAndTime[],
@@ -25,35 +30,98 @@ export function shownOpenAfterWin(
   );
 }
 
+/** One dispute, judged by the provider's reports alone (statements 2a to 2c). */
+function endedWon(dispute: Dispute, reports: readonly DisputeReport[]): boolean {
+  if (dispute.status !== 'RESOLVED' || dispute.outcome !== 'WON') return false;
+  const own = reports.filter((r) => r.providerReference === dispute.providerReference);
+  const wonAt = firstWinAt(own);
+  return (
+    wonAt !== undefined &&
+    own.every(
+      (r) => agreesWithWin(r.stage) || (showsOpen(r.stage) && r.occurredAt.getTime() < wonAt),
+    )
+  );
+}
+
+/** Whether a report was received before a check started asking the provider. */
+export const receivedBefore = (
+  report: Pick<DisputeReport, 'receivedAt'>,
+  startedAt: Date,
+): boolean => report.receivedAt.getTime() < startedAt.getTime();
+
 /**
- * COMMERCE-ONLY. The ended-dispute amendment of 2026-12-24 (`docs/04-domains/07-commerce.md`; plan
- * FIX-COM-005, section G-COM-005-2), for TEST MONEY only: when a dispute the homeowner lost no longer
- * refuses the payout. Pure. The provider names the outcome from the merchant's side: `WON` means the
- * homeowner lost and the charge stands.
+ * The latest check says that the provider shows every dispute won. It outranks what was received
+ * before it started; a report received since is judged on its own, and must agree and be about a
+ * dispute the check covered. One received before it and saved only after its finding was made was not
+ * seen, so the check no longer stands.
+ */
+function checkStands(check: DisputeCheck, reports: readonly DisputeReport[]): boolean {
+  if (check.finding !== 'ALL_WON') return false;
+  const before = (r: DisputeReport) => receivedBefore(r, check.startedAt);
+  const seen = reports.filter(before);
+  if (seen.length !== check.knownReports) return false;
+  const covered = new Set(seen.map((r) => r.providerReference));
+  return reports.every(
+    (r) =>
+      before(r) ||
+      (r.recorded &&
+        r.providerReference !== null &&
+        covered.has(r.providerReference) &&
+        agreesWithWin(r.stage)),
+  );
+}
+
+/**
+ * COMMERCE-ONLY. The ended-dispute amendments of 2026-12-24 (`docs/04-domains/07-commerce.md`; plan
+ * FIX-COM-005, sections G-COM-005-2 and G-COM-005-5), for TEST MONEY only: when disputes the
+ * homeowner lost no longer refuse the payout. Pure. The provider names the outcome from the
+ * merchant's side: `WON` means the homeowner lost and the charge stands.
  *
  * Deliberately strict: a refused payout can be looked at again, a wrong one cannot be taken back.
+ * Without a check, the reports alone must leave no doubt. Once staff checked, the latest check
+ * decides, also when it refuses what the reports alone would allow.
  */
 export function disputeStands(
   payment: Payment,
   disputes: readonly Dispute[],
   reports: readonly DisputeReport[],
+  check: DisputeCheck | null,
 ): boolean {
-  const [dispute, second] = disputes;
-  // 2a: exactly one recorded dispute, closed with the homeowner losing
-  if (payment.state !== 'DISPUTED' || dispute === undefined || second !== undefined) return false;
-  if (dispute.status !== 'RESOLVED' || dispute.outcome !== 'WON') return false;
-  const wonAt = firstWinAt(reports);
-  if (wonAt === undefined) return false;
-  return reports.every(
-    (report) =>
-      // 2b: applied to that dispute, or kept as a report about it; a closed item does not mend one
-      report.recorded &&
-      report.providerReference === dispute.providerReference &&
-      // 2d: nobody still has it to look at
-      !report.itemOpen &&
-      // 2c: nothing says otherwise. The return of the money agrees with the result
-      (report.stage === 'CLOSED_WON' ||
-        report.stage === 'FUNDS_REINSTATED' ||
-        (showsOpen(report.stage) && report.occurredAt.getTime() < wonAt)),
+  if (payment.state !== 'DISPUTED' || disputes.length === 0) return false;
+  // 2d: nobody still has one to look at
+  if (reports.some((r) => r.itemOpen)) return false;
+  if (check !== null) return checkStands(check, reports);
+  const recorded = new Set(disputes.map((d) => d.providerReference));
+  return (
+    // 2b: each applied to a recorded dispute, or kept as a report about it; a closed item mends none
+    reports.every(
+      (r) => r.recorded && r.providerReference !== null && recorded.has(r.providerReference),
+    ) && disputes.every((d) => endedWon(d, reports))
   );
+}
+
+/**
+ * What a check found: `listed` is every dispute the provider shows for the charge, or `null` when the
+ * list was not read to its end. `known` is every dispute a report of the payment names. Anything but
+ * exactly those, all won, says why the payout stays refused.
+ */
+export function disputeCheckFinding(
+  listed:
+    | readonly {
+        readonly providerReference: string;
+        readonly standing: 'OPEN' | 'WON' | 'LOST' | 'OTHER';
+      }[]
+    | null,
+  known: ReadonlySet<string>,
+): DisputeCheckFinding {
+  if (listed === null) return 'NOT_READ';
+  const shown = new Set(listed.map((d) => d.providerReference));
+  if (listed.some((d) => !known.has(d.providerReference))) return 'UNKNOWN_DISPUTE';
+  if (listed.length === 0 || [...known].some((reference) => !shown.has(reference))) {
+    return 'MISSING_DISPUTE';
+  }
+  for (const standing of ['OPEN', 'LOST', 'OTHER'] as const) {
+    if (listed.some((d) => d.standing === standing)) return standing;
+  }
+  return 'ALL_WON';
 }

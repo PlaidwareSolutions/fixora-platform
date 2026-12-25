@@ -111,6 +111,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_read_attempts',
         // G-COM-005-2 (migration 0149): the provider sweep's failed attempts on a kept dispute
         'provider_event_fact_sweep_failures',
+        // G-COM-005-5 (migration 0151): what a staff check of a payment's disputes found
+        'dispute_checks',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
@@ -166,6 +168,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         .sort(),
     ).toEqual(
       [
+        // G-COM-005-5: how many reports a staff check had seen, never an amount
+        'dispute_checks.known_reports',
         'payment_authorizations.sequence_number',
         'payments.version',
         'payouts.version',
@@ -371,7 +375,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-002 Part 3: the payee references and the release intents (0117), both CONFIDENTIAL
     // G-COM-002-1: the customer-reference asks (0134), CONFIDENTIAL
     // G-COM-005-2: the sweep's failed attempts on a kept dispute (0149), INTERNAL
-    expect(comments).toHaveLength(27);
+    expect(comments).toHaveLength(28);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -702,6 +706,15 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'awaiting_code',
         'reconciliation_item_id',
         'swept_at',
+        'created_at',
+      ],
+      dispute_checks: [
+        'id',
+        'payment_id',
+        'asked_by_user_id',
+        'finding',
+        'started_at',
+        'known_reports',
         'created_at',
       ],
       provider_event_fact_sweep_failures: [

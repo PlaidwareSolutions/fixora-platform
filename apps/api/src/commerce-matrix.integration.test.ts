@@ -574,6 +574,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 202 },
     },
     {
+      operationId: 'checkPaymentDisputes',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/manage/payments/${s.paymentId}/disputes/check`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix' }),
+      // never a member of the payee company, as the resolver; this payment has no dispute to check
+      allow: { who: ['staff'], status: 409, code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE' },
+    },
+    {
       operationId: 'resolveReconciliationItem',
       permission: 'payment.reconcile',
       staff: true,

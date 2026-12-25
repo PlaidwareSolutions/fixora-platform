@@ -16,7 +16,7 @@ network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, wi
 ## The ports
 
 `PaymentGateway` (`createCustomerReference`, `createPaymentEntry`, `authorize`, `adjustAuthorization`,
-`capture`, `refund`, `getPaymentStatus`) and `MarketplacePayoutProvider` (`onboardPayee`,
+`capture`, `refund`, `getPaymentStatus`, `listDisputes`) and `MarketplacePayoutProvider` (`onboardPayee`,
 `getPayeeStatus`, `createPayout`, `getPayoutStatus`): the section 41 names plus `createPaymentEntry`,
 the provider's own card entry (a provider-hosted page or provider-hosted fields; no Fixora page reads
 card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`; amounts are `Money`

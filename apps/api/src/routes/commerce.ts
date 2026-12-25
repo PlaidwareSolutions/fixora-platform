@@ -132,8 +132,15 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
-  const { commands, queries, providerCalls, payoutCalls, paymentEntry, payeeOnboarding } =
-    application;
+  const {
+    commands,
+    queries,
+    providerCalls,
+    payoutCalls,
+    disputeChecks,
+    paymentEntry,
+    payeeOnboarding,
+  } = application;
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -615,6 +622,38 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           reason: body.reason,
         });
         return ok(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-5, G-COM-005-8: the provider's own list of the payment's disputes, read after the
+      // commit. A replayed key reads nothing again: staff ask again with a new one
+      method: 'POST',
+      path: '/manage/payments/:paymentId/disputes/check',
+      operationId: 'checkPaymentDisputes',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.checkPaymentDisputes(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        if (request.afterCommit === undefined) {
+          throw new Error('a dispute check was reached without afterCommit');
+        }
+        request.afterCommit(async () => {
+          await disputeChecks.run(result.checkFollowUp);
+        });
+        return accepted(result.data);
       },
     }),
     // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
