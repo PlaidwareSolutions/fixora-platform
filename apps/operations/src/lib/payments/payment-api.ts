@@ -344,6 +344,24 @@ export const releasePayout = (
 ): Promise<PaymentResult<PayoutCommandResponse>> =>
   sendRelease(deps, asker, payoutId, { kind, version, reason }, undefined);
 
+/**
+ * Asks the server to send a payout again that the provider was too busy to take (G-COM-005-9). The
+ * payout's version does not move, so the code belongs to this end of the request (`endedAt`): when this
+ * try ends as well, another one is a new command and never the stored answer of this one.
+ */
+export function sendSameAgain(
+  deps: PaymentDeps,
+  payoutId: string,
+  payoutVersion: number,
+  endedAt: string | null,
+  reason: string,
+): Promise<PaymentResult<PayoutCommandResponse>> {
+  const body = { expected_version: payoutVersion, reason };
+  return submit(deps, `${payoutScope(payoutId)}:same:${endedAt ?? ''}`, body, (intent) =>
+    deps.api.call('repeatPayoutRelease', { params: { payoutId }, body, ...keyed(intent) }),
+  );
+}
+
 /** The same release again: the same code and the same body, so it is never a second release (D-15). */
 export const askReleaseAgain = (
   deps: PaymentDeps,
