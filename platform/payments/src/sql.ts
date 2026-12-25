@@ -20,6 +20,14 @@ export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_c
 export const READ_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1`;
 
 /**
+ * G-COM-002-14: how a call was settled and until when its caller may still answer. The lease end is
+ * kept after a settlement, so it also bounds the answer of a call an early webhook settled. One plain
+ * `SELECT`, so it also runs in the claim's `beforeSend`.
+ */
+export const READ_CALL_STANDING_SQL =
+  'SELECT state, settled_by, lease_expires_at, (lease_expires_at >= clock_timestamp()) AS in_lease FROM platform.payment_provider_calls WHERE operation_id = $1';
+
+/**
  * The join of a fact to the call that created its object (review A1): by the provider reference the
  * row holds, for one provider and the operations that create the subject's object. A plain read
  * (second review B1): it runs on the webhook receipt's own connection and locks nothing; a settlement
@@ -50,6 +58,15 @@ export const INSERT_AMOUNT_SQL =
  */
 export const COMPLETE_CALL_SQL =
   "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
+
+/**
+ * G-COM-002-14 (ADR-0019 PC-9, clarification 2026-12-24): the call's own answer agrees with the
+ * webhook that settled it early, so the row is settled by its answer. The state, reference and
+ * provider's time stay; the table allows a webhook's id only on a row a webhook settled, so it is
+ * cleared here (the owning domain keeps the webhook). `$3` is the state both agree on.
+ */
+export const CONFIRM_OWN_ANSWER_SQL =
+  "UPDATE platform.payment_provider_calls SET settled_by = 'ANSWER', settled_event_source = NULL, settled_event_id = NULL, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND attempt = $2 AND state = $3 AND settled_by = 'EARLY_EVENT'";
 
 /**
  * The settlement of an unknown outcome (PC-5, PC-7): a row `UNKNOWN`, or `IN_FLIGHT` past its lease;

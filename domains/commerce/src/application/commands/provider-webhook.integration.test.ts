@@ -16,6 +16,7 @@ import {
   type PaymentWebhookFact,
   callPaymentProvider,
   readPaymentCall,
+  readPaymentCallStanding,
   readPaymentWebhook,
   registerPaymentProviders,
   settleCallFromWebhook,
@@ -711,6 +712,37 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
     expect(await itemsOf(early.paymentId)).toEqual([]);
     expect(appended.length).toBe(before);
+  });
+
+  test("G-COM-002-14: the call record drops the report's id once its own answer agrees; Commerce keeps the id and the time", async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, answerWith(job, 'SUCCEEDED', 'ch_event'));
+    const kept = () =>
+      rows(
+        `SELECT e.provider_event_id, e.occurred_at, e.provider_object_reference, f.ask_operation_id, f.outcome, f.disposition
+           FROM commerce.provider_events e
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+          WHERE e.provider_event_id = $1`,
+        [early.delivery.eventId],
+      );
+    const standing = () => inTx((tx) => readPaymentCallStanding(tx, early.operationId));
+    expect(await settleCallFromWebhook(db(), early.delivery)).toBe('SETTLED');
+    expect((await standing())?.ownAnswer).toBeNull();
+    const before = await kept();
+    expect(before).toEqual([
+      {
+        provider_event_id: early.delivery.eventId,
+        occurred_at: early.delivery.fact.occurredAt,
+        provider_object_reference: 'ch_event',
+        ask_operation_id: early.operationId,
+        outcome: 'CONFIRMED',
+        disposition: 'APPLIED',
+      },
+    ]);
+    await early.release();
+    expect((await standing())?.ownAnswer).toBe('SUCCEEDED');
+    expect(await kept()).toEqual(before);
+    expect(await itemsOf(early.paymentId)).toEqual([]);
   });
 
   /** A raise the provider declined: the intent is APPLIED with nothing written (FIX-COM-003 D-7). */
