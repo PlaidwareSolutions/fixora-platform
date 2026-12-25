@@ -761,6 +761,240 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     });
   });
 
+  describe('G-COM-005-13: a refund that was never sent is withdrawn', () => {
+    /** The second refund, whose send Fixora stopped because the first was reported paid. */
+    async function stopped(): Promise<{ readonly first: Asked; readonly second: Asked }> {
+      const first = await declined();
+      const second = await retried(first);
+      await report(first, 'CONFIRMED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      return { first, second };
+    }
+    async function withdraw(
+      of: Asked,
+      over: { actor?: string; reason?: unknown; version?: number; refundId?: string } = {},
+    ) {
+      const version = over.version ?? (await paymentOf(of.paymentId)).version;
+      return inTx((tx) =>
+        app.commands.withdrawUnsentRefund(tx, {
+          actor: person(over.actor ?? STAFF),
+          paymentId: of.paymentId,
+          refundId: over.refundId ?? of.refundId,
+          expectedVersion: version,
+          reason: 'reason' in over ? over.reason : 'the first one was paid',
+        }),
+      );
+    }
+    async function notWithdrawn(of: Asked, over: Parameters<typeof withdraw>[1] = {}) {
+      const before = [await paymentOf(of.paymentId), await refundsOf(of.paymentId)];
+      const error = await appRejection(withdraw(of, over));
+      expect([await paymentOf(of.paymentId), await refundsOf(of.paymentId)]).toEqual(before);
+      return { code: error.code, details: error.details };
+    }
+
+    test('it stops counting, its item is closed, nobody is asked, and it is audited', async () => {
+      const { first, second } = await stopped();
+      const before = await paymentOf(second.paymentId);
+      const calls = fake.scripts.refund.callCount;
+      // the page finds the request of each refund by it
+      expect(before.intents.find((i) => i.refund_id === second.refundId)).toMatchObject({
+        operation_id: second.ask.operationId,
+        provider_answer: { status: 'NOT_ASKED' },
+      });
+      const { followUp, data } = await withdraw(second);
+      expect(followUp).toBeUndefined();
+      expect(data.refund_id).toBe(second.refundId);
+      expect(fake.scripts.refund.callCount).toBe(calls);
+      expect(await statusOf(second.paymentId, second.refundId)).toBe('FAILED');
+      // the first one, reported as paid, keeps counting and stays with a person
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      expect((await paymentOf(second.paymentId)).state).toBe(before.state);
+      expect(await kindsOf(second.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_CALL_NOT_SENT:RESOLVED',
+        'PROVIDER_DECLINED:RESOLVED',
+      ]);
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (row) => row.resource_id === second.paymentId && row.action === 'payment.refund.withdraw',
+      );
+      const item = before.reconciliation_items.find((i) => i.kind === 'PROVIDER_CALL_NOT_SENT');
+      expect(audit).toMatchObject([
+        {
+          reason: 'the first one was paid',
+          after_summary: {
+            operation_id: second.ask.operationId,
+            refund_id: second.refundId,
+            closed_reconciliation_item_id: item?.id,
+          },
+        },
+      ]);
+      // it is over: withdrawn once, never sent again, never sent late
+      expect(await notWithdrawn(second)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+      expect(await refused(second)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+      await app.providerCalls.advance(second.ask);
+      expect(fake.scripts.refund.callCount).toBe(calls);
+    });
+
+    test('also when a person closed its item before', async () => {
+      const { second } = await stopped();
+      await closeItems(second.paymentId, OTHER_STAFF);
+      await withdraw(second);
+      expect(await statusOf(second.paymentId, second.refundId)).toBe('FAILED');
+    });
+
+    test('a refund that was sent is never withdrawn, whatever came of it', async () => {
+      const cases: readonly (() => Promise<Asked>)[] = [
+        declined,
+        async () => {
+          const of = await askRefund(await captured());
+          fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+          await app.providerCalls.advance(of.ask);
+          return of;
+        },
+        async () => {
+          const of = await askRefund(await captured());
+          fake.scripts.refund.script(answer('PENDING', 're_waiting', null));
+          await app.providerCalls.advance(of.ask);
+          return of;
+        },
+      ];
+      for (const sent of cases) {
+        expect(await notWithdrawn(await sent())).toEqual(precondition('REFUND_SENT'));
+      }
+    });
+
+    test('nor one that waits to be sent, one reported as paid, one completed or one of another payment', async () => {
+      const waiting = await askRefund(await captured());
+      expect(await notWithdrawn(waiting)).toEqual(precondition('REFUND_REQUEST_OPEN'));
+      fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, FIFTY));
+      await app.providerCalls.advance(waiting.ask);
+      expect(await notWithdrawn(waiting)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+      const { second } = await stopped();
+      await report(second, 'CONFIRMED');
+      expect(await notWithdrawn(second)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      for (const refundId of [randomUUID(), waiting.refundId]) {
+        expect(await notWithdrawn(second, { refundId })).toMatchObject({
+          code: 'COMMERCE_REFUND_NOT_FOUND',
+        });
+      }
+    });
+
+    test('nor one that replaced a refund reported as paid under another reference; no other refund goes out', async () => {
+      const first = await decline(
+        await askRefund(await captured()),
+        `re_${randomUUID().slice(0, 12)}`,
+      );
+      const second = await retried(first);
+      // it names our request and another refund than the declined one, so it joins no call
+      expect(await report(first, 'CONFIRMED')).toMatchObject({ disposition: 'HELD' });
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      const calls = fake.scripts.refund.callCount;
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+      expect(await notWithdrawn(second)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      await closeItems(second.paymentId, OTHER_STAFF);
+      expect(await notWithdrawn(second)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      expect((await appRejection(askRefund(first))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      expect(fake.scripts.refund.callCount).toBe(calls);
+    });
+
+    test('a withdrawn refund reported as paid afterwards: nothing more is refunded, and a person is told', async () => {
+      const { first, second } = await stopped();
+      await closeItems(first.paymentId, OTHER_STAFF);
+      await withdraw(second);
+      expect(await report(second, 'CONFIRMED')).toMatchObject({ disposition: 'HELD' });
+      expect((await appRejection(askRefund(second, usd(1_000n)))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      expect(await statusOf(second.paymentId, second.refundId)).toBe('FAILED');
+      const swept = await app.jobs.reconcileProviderFacts({
+        now: new Date(world.now.getTime() + 60 * 60_000),
+        factBatch: 1_000,
+        intentBatch: 1_000,
+      });
+      expect(Object.keys(swept.outcomes)).toContain('fact_awaiting_still_held');
+      const told = await rows<{ status: string }>(
+        `SELECT i.status FROM commerce.reconciliation_items i
+           JOIN commerce.provider_events e ON e.id = i.provider_event_id
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+          WHERE f.echoed_operation_id = $1`,
+        [second.ask.operationId],
+      );
+      expect(told.map((item) => item.status)).toEqual(['OPEN']);
+    });
+
+    test('never by the payer or a member of the company, never without a reason or on an old version', async () => {
+      const { second } = await stopped();
+      const member = randomUUID();
+      world.memberships.set(member, [second.job.payeeOrganizationId]);
+      const version = (await paymentOf(second.paymentId)).version - 1;
+      for (const [over, code] of [
+        [{ actor: second.job.payerUserId }, 'COMMERCE_ACTOR_NOT_PERMITTED'],
+        [{ actor: member }, 'COMMERCE_ACTOR_NOT_PERMITTED'],
+        [{ reason: ' ' }, 'COMMERCE_REQUEST_INVALID'],
+        [{ version }, 'VERSION_CONFLICT'],
+      ] as const) {
+        expect(await notWithdrawn(second, over)).toMatchObject({ code });
+      }
+    });
+
+    test('the send holds the request first: the withdraw waits and is refused, the refund is sent once', async () => {
+      const of = await askRefund(await captured());
+      const { version } = await paymentOf(of.paymentId);
+      const sending = deferred();
+      const gate = deferred();
+      const { gateway, payouts } = fake.providers;
+      const slow = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          refund: async (...args: Parameters<typeof gateway.refund>) => {
+            sending.resolve();
+            await gate.promise;
+            return gateway.refund(...args);
+          },
+        }),
+        payouts,
+      });
+      fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, FIFTY));
+      const sent = composeFor(db(), world, slow).providerCalls.advance(of.ask);
+      await sending.promise;
+      expect(await appRejection(withdraw(of, { version }))).toMatchObject({
+        details: { precondition: 'REFUND_SENT' },
+      });
+      gate.resolve();
+      expect(await sent).toMatchObject({ kind: 'APPLIED' });
+      expect(await statusOf(of.paymentId, of.refundId)).toBe('COMPLETED');
+    });
+
+    test('a withdraw racing the send that Fixora stops: either order ends with nothing sent and nothing counted twice', async () => {
+      const ended: string[] = [];
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const first = await declined();
+        const second = await retried(first);
+        await report(first, 'CONFIRMED');
+        const calls = fake.scripts.refund.callCount;
+        const { version } = await paymentOf(second.paymentId);
+        const [withdrawn] = await Promise.allSettled([
+          withdraw(second, { version }),
+          app.providerCalls.advance(second.ask),
+        ]);
+        ended.push(withdrawn.status);
+        expect(fake.scripts.refund.callCount).toBe(calls);
+        // whoever came too early can do it now
+        if (withdrawn.status === 'rejected') await withdraw(second);
+        expect(await statusOf(second.paymentId, second.refundId)).toBe('FAILED');
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      }
+      expect(ended).toHaveLength(ROUNDS);
+    });
+  });
+
   describe('at the same moment', () => {
     test('the payment moves on while a retry waits for its lock: refused, what staff saw is out of date', async () => {
       const first = await declined();
@@ -884,11 +1118,9 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
       gate.resolve();
       await reporting;
-      // 50 is back, 50 more may be: another 50 does not fit in 125.50
-      const third = await askRefund(asked);
-      expect(await app.providerCalls.advance(third.ask)).toMatchObject({
-        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
-        resolved: true,
+      // 50 is back, 50 more may be: with G-COM-005-13 staff cannot even ask for another 50
+      expect(await appRejection(askRefund(asked))).toMatchObject({
+        details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
       });
       expect(fake.scripts.refund.callCount).toBe(2);
     });

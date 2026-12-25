@@ -32,3 +32,9 @@ If the first refund went out although the payment company said no, the homeowner
 - An owner may change this at any time. Real money needs an owner's own answer.
 - Whether the payment company can ever pay a refund it declined must be tried in its sandbox before live keys (G-COM-005-13).
 - What the homeowner is told, and what follows when the second refund is declined too.
+
+## Addition 2026-12-24: withdrawing a refund that was never sent (standing instruction, not a separate answer)
+
+**The recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-13.
+
+A staff member may withdraw a refund that Fixora stopped before it was sent, with a reason. That amount can then be refunded again. A refund that was sent, whatever came of it, can never be withdrawn. The payer and members of the company being paid may not do it.
