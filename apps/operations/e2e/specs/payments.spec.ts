@@ -1,0 +1,725 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Locator, type Page, expect } from '@playwright/test';
+
+import {
+  DISCONNECTED,
+  type MeAnswer,
+  expectConsoleErrors,
+  recordBrowserRequests,
+  signInWithEmailCode,
+  stub,
+  test,
+} from '../fixtures';
+import {
+  PAYMENTS_ME,
+  PAYMENT_KEYS,
+  PaymentStub,
+  caseId,
+  itemId,
+  meWith,
+  operationId,
+  paymentId,
+  payoutId,
+  stubIntent,
+  stubItem,
+  stubPayment,
+  stubPayout,
+  stubRelease,
+  usd,
+} from '../payment-stub';
+
+/**
+ * The payment exceptions, a payment and a payout in a real browser (FIX-OPSW-008; plan section 5). The
+ * API is a stateful, real-shaped stub that checks each request against the contract. Rule R-1: stubs
+ * only, no provider. A failing request logs a browser console error, which the suite fails on unless
+ * the test declares it.
+ */
+
+const REFUSED_STATUS = /Failed to load resource/;
+const KEPT = 'fixora.ops.pending-releases';
+const REASON = 'Checked the finished work';
+
+async function enter(page: Page, ps: PaymentStub, path: string, me: MeAnswer = PAYMENTS_ME) {
+  const stubs = await stub(page, me);
+  stubs.handler = ps.handler;
+  await page.goto(path);
+  await signInWithEmailCode(page);
+}
+
+const paymentPath = (n: number): string => `/ops/payments/${paymentId(n)}`;
+const payoutPath = (n: number): string => `/ops/payments/payouts/${payoutId(n)}`;
+const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
+const refusal = (page: Page): Locator => page.locator('[data-section="actions"] [data-refusal]');
+const done = (page: Page): Locator => page.getByTestId('done');
+const posts = (ps: PaymentStub) => ps.requests.filter((r) => r.method === 'POST');
+const review = (page: Page, id: string): Locator =>
+  panel(page, id).getByRole('button', { name: 'Review and confirm' });
+const kept = (page: Page): Promise<string | null> =>
+  page.evaluate((name) => window.sessionStorage.getItem(name), KEPT);
+
+async function giveReason(page: Page, id: string, reason = REASON): Promise<void> {
+  await panel(page, id).getByLabel('Reason (required)').fill(reason);
+}
+
+async function confirm(page: Page, id: string): Promise<void> {
+  await review(page, id).click();
+  await expect(page.getByTestId(`${id}-statement`)).toBeVisible();
+  await panel(page, id)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+}
+
+async function axe(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
+    'axe violations',
+  ).toEqual([]);
+}
+
+const noViolations = (ps: PaymentStub): void => {
+  expect(ps.violations, 'requests that broke the contract').toEqual([]);
+};
+
+const captured = (n: number, overrides: Parameters<typeof stubPayment>[1] = {}) =>
+  stubPayment(n, {
+    state: 'CAPTURED',
+    version: 5,
+    capture: {
+      id: operationId(90),
+      amount: usd(30000),
+      captured_at: '2026-12-20T11:00:00.000Z',
+    },
+    ...overrides,
+  });
+
+// the lists ---------------------------------------------------------------------------------------
+
+test('the exceptions: open items, cases and a payment by its identifier', async ({ page }) => {
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1, { reconciliation_items: [stubItem(1)] })];
+  ps.looseItems = [stubItem(2, { kind: 'UNMATCHED_CHARGE', difference: usd(1250) })];
+  ps.truncated = true;
+  ps.cases = [
+    { id: caseId(1), subject_type: 'PAYMENT', subject_id: paymentId(1) },
+    { id: caseId(2), subject_type: 'PAYOUT', subject_id: payoutId(1) },
+  ];
+  await enter(page, ps, '/ops/payments');
+  await expect(page.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Payments');
+  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  const rows = page.locator('[data-section="open-items"] tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('A dispute was reported that Fixora could not record');
+  await expect(rows.nth(1)).toContainText('UNMATCHED_CHARGE');
+  await expect(rows.nth(1)).toContainText('$12.50');
+  await expect(rows.nth(1)).toContainText('Tied to no payment');
+  await expect(rows.nth(1).getByRole('link')).toHaveCount(0);
+  await expect(page.getByTestId('open-items-truncated')).toBeVisible();
+  const cases = page.getByTestId('payment-cases');
+  await expect(cases.getByRole('link', { name: /Open payment/ })).toHaveAttribute(
+    'href',
+    paymentPath(1),
+  );
+  await expect(cases.getByRole('link', { name: /Open payout/ })).toHaveAttribute(
+    'href',
+    payoutPath(1),
+  );
+  const field = page.getByLabel('Payment identifier');
+  await field.fill('not one');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(field).toHaveAccessibleDescription(/not a full identifier/);
+  await axe(page);
+  await field.fill(paymentId(1));
+  await page.getByTestId('open-payment').click();
+  await expect(page.getByTestId('payment-state')).toHaveText('Held on the card, not charged');
+  expect(posts(ps)).toHaveLength(0);
+  noViolations(ps);
+});
+
+test('without payment.staff-read there is no entry and no read; without ops-queue.read the cases say so', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  await enter(page, ps, '/ops/payments', meWith(['payment.capture', 'payout.release']));
+  await expect(
+    page.getByRole('heading', { name: 'You do not have access to this page' }),
+  ).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' })).not.toContainText('Payments');
+  expect(ps.requests).toHaveLength(0);
+
+  const reader = new PaymentStub();
+  await enter(page, reader, '/ops/payments', meWith(['payment.staff-read']));
+  await expect(page.getByTestId('cases-not-yours')).toBeVisible();
+  await expect(page.getByTestId('open-items-empty')).toBeVisible();
+  expect(reader.requestsTo(/ops\/queues/)).toHaveLength(0);
+  await axe(page);
+  noViolations(reader);
+});
+
+// a payment ---------------------------------------------------------------------------------------
+
+test('charge: the amount and effect first, a reason, one server command; an unknown outcome is never shown as charged', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  // no reason, no command
+  await expect(review(page, 'payment-capture')).toBeDisabled();
+  await giveReason(page, 'payment-capture', '   ');
+  await expect(review(page, 'payment-capture')).toBeDisabled();
+  await expect(
+    panel(page, 'payment-capture').getByLabel('Reason (required)'),
+  ).toHaveAccessibleDescription(/cannot be empty/);
+  await giveReason(page, 'payment-capture');
+  await review(page, 'payment-capture').click();
+  const statement = page.getByTestId('payment-capture-statement');
+  await expect(statement).toContainText('$300.00');
+  await expect(statement).toContainText('Test money only');
+  await axe(page);
+  expect(posts(ps)).toHaveLength(0);
+  await panel(page, 'payment-capture').getByRole('button', { name: 'Go back' }).click();
+  expect(posts(ps)).toHaveLength(0);
+  await confirm(page, 'payment-capture');
+  await expect(done(page)).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('payment-state')).toHaveText(
+    'Asked to charge, the outcome is not known yet',
+  );
+  await expect(page.getByTestId('charged')).toHaveText('Nothing');
+  await expect(page.locator('main')).not.toContainText(/was charged|success/i);
+  expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
+    [`/api/v1/manage/payments/${paymentId(1)}/capture/v2`, { expected_version: 3, reason: REASON }],
+  ]);
+  await axe(page);
+  noViolations(ps);
+});
+
+test('refund: exactly the typed amount is stated and sent; the server’s limit is shown and the text kept', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  await enter(page, ps, paymentPath(1));
+  const amount = panel(page, 'payment-refund').getByLabel(/Amount to refund/);
+  await giveReason(page, 'payment-refund');
+  await amount.fill('10.505');
+  await expect(amount).toHaveAccessibleDescription(/for example 50\.00/);
+  await expect(review(page, 'payment-refund')).toBeDisabled();
+  await amount.fill('999.00');
+  await confirm(page, 'payment-refund');
+  await expect(refusal(page)).toHaveAttribute(
+    'data-refusal',
+    'amount_not_allowed_refund_exceeds_refundable',
+  );
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  await expect(amount).toHaveValue('999.00');
+  await amount.fill('50.29');
+  await review(page, 'payment-refund').click();
+  await expect(page.getByTestId('payment-refund-statement')).toContainText('$50.29');
+  await panel(page, 'payment-refund')
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  await expect(done(page)).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('refunds')).toContainText('$50.29: asked for, not known');
+  expect(posts(ps).at(-1)?.body).toEqual({
+    expected_version: 5,
+    amount: { amount_minor: 5029, currency: 'USD' },
+    reason: REASON,
+  });
+  noViolations(ps);
+});
+
+test('an unknown outcome: ask the provider, see its answer, and only then confirm it', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [
+    stubPayment(1, { state: 'CAPTURE_PENDING', version: 4, intents: [stubIntent(1)] }),
+  ];
+  await enter(page, ps, paymentPath(1));
+  const ask = `ask-${operationId(1)}`;
+  const settle = `confirm-${operationId(1)}`;
+  await expect(panel(page, settle)).toHaveCount(0);
+  await giveReason(page, ask);
+  await confirm(page, ask);
+  await expect(panel(page, settle)).toBeVisible();
+  await expect(panel(page, settle).getByTestId('provider-found')).toContainText(
+    'confirmed the request to charge the card $300.00, with the amount $300.00',
+  );
+  // the provider said yes, and the payment is still not shown as charged
+  await expect(page.getByTestId('charged')).toHaveText('Nothing');
+  await axe(page);
+  await giveReason(page, settle);
+  await confirm(page, settle);
+  await expect(done(page)).toContainText('confirmed and applied');
+  await expect(page.getByTestId('payment-state')).toHaveText('Charged');
+  expect(posts(ps).map((r) => (r.body as { action: string }).action)).toEqual(['READ', 'CONFIRM']);
+  noViolations(ps);
+});
+
+test('close a dispute item: the runbook’s check comes first, and the item’s own version is sent', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [captured(1, { reconciliation_items: [stubItem(1, { version: 7 })] })];
+  await enter(page, ps, paymentPath(1));
+  const id = `close-${itemId(1)}`;
+  await giveReason(page, id);
+  await review(page, id).click();
+  const statement = page.getByTestId(`${id}-statement`);
+  await expect(statement).toContainText('ONLY when you have looked at the provider');
+  await expect(statement).toContainText('another staff member must');
+  await panel(page, id)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  await expect(done(page)).toContainText('The item is closed');
+  await expect(page.locator(`[data-item="${itemId(1)}"]`)).toContainText('Closed by you');
+  expect(posts(ps).map((r) => r.body)).toEqual([{ expected_version: 7, reason: REASON }]);
+  noViolations(ps);
+});
+
+test('a reason with a card number is refused in words and stays to be corrected', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture', 'card 4111 1111 1111 1111');
+  await confirm(page, 'payment-capture');
+  await expect(refusal(page)).toContainText('looks like a card number');
+  await expect(panel(page, 'payment-capture').getByLabel('Reason (required)')).toHaveValue(/4111/);
+  await axe(page);
+  noViolations(ps);
+});
+
+test('a version conflict reads again and sends nothing until it is confirmed again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture');
+  ps.payment(1).version = 4;
+  await confirm(page, 'payment-capture');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
+  await page.waitForTimeout(400);
+  expect(posts(ps)).toHaveLength(1);
+  // what was typed is kept, and the next send carries the version read again
+  await confirm(page, 'payment-capture');
+  await expect(done(page)).toBeVisible();
+  expect(posts(ps).map((r) => (r.body as { expected_version: number }).expected_version)).toEqual([
+    3, 4,
+  ]);
+  noViolations(ps);
+});
+
+test('a charge without a fresh sign-in asks for it once and resends the same request', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.recentSignIn = false;
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture');
+  await confirm(page, 'payment-capture');
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  expect(ps.payment(1).state).toBe('AUTHORIZED');
+  ps.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(panel(page, 'payment-capture').getByLabel('Reason (required)')).toHaveValue(REASON);
+  await confirm(page, 'payment-capture');
+  await expect(done(page)).toBeVisible();
+  const sent = posts(ps);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.key).toBe(sent[0]?.key);
+  expect(sent[1]?.body).toEqual(sent[0]?.body);
+  noViolations(ps);
+});
+
+test('a missing second factor replaces the screen with the way to give it', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture');
+  ps.failAll = {
+    match: /^POST /,
+    answer: {
+      status: 403,
+      body: {
+        error: { code: 'AUTH_MULTI_FACTOR_REQUIRED', message: 'x', retryable: false, details: {} },
+      },
+    },
+  };
+  await confirm(page, 'payment-capture');
+  await expect(
+    page.getByRole('heading', { name: 'A second sign-in step is required' }),
+  ).toBeVisible();
+  expect(ps.payment(1).state).toBe('AUTHORIZED');
+  await axe(page);
+});
+
+test('offline switches every action off, keeps the text and reads again on return', async ({
+  page,
+}) => {
+  expectConsoleErrors(DISCONNECTED);
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture');
+  await review(page, 'payment-capture').click();
+  await page.context().setOffline(true);
+  await expect(page.getByTestId('offline')).toBeVisible();
+  await expect(
+    panel(page, 'payment-capture').getByRole('button', { name: /^Confirm: / }),
+  ).toBeDisabled();
+  await axe(page);
+  const reads = ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length;
+  await page.context().setOffline(false);
+  await expect.poll(() => ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length).toBeGreaterThan(reads);
+  await expect(panel(page, 'payment-capture').getByLabel('Reason (required)')).toHaveValue(REASON);
+  await expect(
+    panel(page, 'payment-capture').getByRole('button', { name: /^Confirm: / }),
+  ).toBeEnabled();
+  expect(posts(ps)).toHaveLength(0);
+  noViolations(ps);
+});
+
+test('a reader sees the record and no action; an unknown payment says so', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1, { reconciliation_items: [stubItem(1)], intents: [stubIntent(1)] })];
+  await enter(page, ps, paymentPath(1), meWith(['payment.staff-read']));
+  await expect(page.getByTestId('payment-state')).toHaveText('Charged');
+  await expect(page.getByTestId('not-your-action')).toBeVisible();
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+  await axe(page);
+  await page.goto(paymentPath(9));
+  await expect(page.locator('[data-refusal="payment_not_found"]')).toBeVisible();
+  await page.goto('/ops/payments/not-an-id');
+  await expect(page.getByTestId('not-found')).toBeVisible();
+  expect(ps.requestsTo(/not-an-id/)).toHaveLength(0);
+  noViolations(ps);
+});
+
+// a payout ----------------------------------------------------------------------------------------
+
+test('a payout is checked: what does not hold is said in words, and nothing is sent', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1, { state: 'NOT_ELIGIBLE', version: 1 })];
+  ps.ineligible = ['CLAIM_OPEN'];
+  await enter(page, ps, payoutPath(1));
+  await confirm(page, 'payout-evaluate');
+  await expect(done(page)).toContainText('A claim about this work is open.');
+  await expect(page.getByTestId('payout-state')).toHaveText('Not ready to be sent');
+  await axe(page);
+  ps.ineligible = [];
+  await confirm(page, 'payout-evaluate');
+  await expect(done(page)).toContainText('nothing was sent');
+  await expect(page.getByTestId('payout-state')).toHaveText(
+    'Waiting for a staff member to send it',
+  );
+  expect(posts(ps).map((r) => r.body)).toEqual([{ expected_version: 1 }, { expected_version: 1 }]);
+  noViolations(ps);
+});
+
+test('send a payout: accepted is not paid; the provider’s silence is asked about and its answer confirmed', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.providerAnswers = true;
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await review(page, 'payout-release').click();
+  await expect(page.getByTestId('payout-release-statement')).toContainText('$261.00');
+  await expect(page.getByTestId('payout-release-statement')).toContainText('00009600');
+  await panel(page, 'payout-release')
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  await expect(done(page)).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('payout-state')).toHaveText('Sent, not yet reported paid');
+  await expect(page.getByTestId('not-reported')).toBeVisible();
+  // answered for good: nothing stays in the tab
+  await expect.poll(() => kept(page)).toBeNull();
+  await giveReason(page, 'payout-ask');
+  await confirm(page, 'payout-ask');
+  await expect(page.getByTestId('provider-found')).toContainText('showed this payout as PAID');
+  await expect(page.getByTestId('payout-state')).toHaveText('Sent, not yet reported paid');
+  await axe(page);
+  await giveReason(page, 'payout-confirm');
+  await confirm(page, 'payout-confirm');
+  await expect(page.getByTestId('payout-state')).toHaveText('Paid');
+  expect(posts(ps).at(-1)?.body).toMatchObject({
+    action: 'CONFIRM',
+    provider_read_id: '00009900-0000-4000-8000-000000000000',
+  });
+  noViolations(ps);
+});
+
+test('who closed a dispute item cannot send the payout: the button is there, and the server’s refusal says why', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1, { reconciliation_items: [stubItem(1)] })];
+  ps.payouts = [stubPayout(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, `close-${itemId(1)}`);
+  await confirm(page, `close-${itemId(1)}`);
+  await expect(done(page)).toContainText('The item is closed');
+  await page.goto(payoutPath(1));
+  await expect(page.locator(`[data-item="${itemId(1)}"]`)).toContainText('Closed by you');
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(refusal(page)).toContainText('Another staff member must send this payout');
+  await expect(review(page, 'payout-release')).toBeEnabled();
+  expect(ps.payout(1).state).toBe('HOLD');
+  expect(await kept(page)).toBeNull();
+  await axe(page);
+  noViolations(ps);
+});
+
+test('a release that stays pending is asked again after a reload, with the same request', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.safetyReadsFail = true;
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(panel(page, 'payout-ask-again')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('kept-reason')).toHaveText(REASON);
+  await expect(page.locator('[data-action]')).toHaveCount(1);
+  await axe(page);
+  ps.safetyReadsFail = false;
+  ps.providerAnswers = true;
+  await confirm(page, 'payout-ask-again');
+  await expect(page.getByTestId('payout-state')).toHaveText('Sent, not yet reported paid');
+  const sent = ps.requestsTo(/\/release$/);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.key).toBe(sent[0]?.key);
+  expect(sent[1]?.body).toEqual(sent[0]?.body);
+  expect(ps.payout(1).release_requests).toHaveLength(1);
+  await expect.poll(() => kept(page)).toBeNull();
+  noViolations(ps);
+});
+
+test('a release whose answer is lost is sent again as the same request, never as a second one', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  ps.failAll = {
+    match: /^POST .*\/release$/,
+    answer: {
+      status: 503,
+      body: {
+        error: { code: 'SERVICE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+      },
+    },
+  };
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'unavailable');
+  // no second release can be written while the first may still arrive
+  await expect(panel(page, 'payout-release')).toHaveCount(0);
+  await expect(panel(page, 'payout-ask-again')).toBeVisible();
+  ps.failAll = undefined;
+  await page.reload();
+  await confirm(page, 'payout-ask-again');
+  await expect(done(page)).toBeVisible();
+  expect(new Set(ps.requestsTo(/\/release$/).map((r) => r.key)).size).toBe(1);
+  expect(ps.payout(1).release_requests).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('a release that was made while its answer was lost is found again, and made once', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  ps.loseAnswers = 3;
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(refusal(page)).toContainText('its result is not known');
+  await confirm(page, 'payout-ask-again');
+  await expect(done(page)).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('payout-state')).toHaveText(
+    'Asked to send, the outcome is not known yet',
+  );
+  expect(new Set(ps.requestsTo(/\/release$/).map((r) => r.key)).size).toBe(1);
+  expect(ps.payout(1).release_requests).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('without the kept request a pending release waits for a person and has no button', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [
+    stubPayout(1, { state: 'RELEASE_PENDING', version: 4, release_requests: [stubRelease(1)] }),
+  ];
+  await enter(page, ps, payoutPath(1));
+  await expect(page.getByTestId('waiting-for-person')).toBeVisible();
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+  await axe(page);
+  expect(posts(ps)).toHaveLength(0);
+});
+
+test('the kept request leaves the tab at sign-out, and only the request header ever carries its code', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.safetyReadsFail = true;
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  const messages: string[] = [];
+  page.on('console', (message) => messages.push(message.text()));
+  const seen = recordBrowserRequests(page);
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, 'payout-release');
+  await confirm(page, 'payout-release');
+  await expect(panel(page, 'payout-ask-again')).toBeVisible();
+  const key = ps.requestsTo(/\/release$/)[0]?.key ?? '';
+  expect(key).toMatch(/^[0-9a-f-]{36}$/);
+  // exactly one stored entry holds it, in this tab only
+  const stores = await page.evaluate(() => ({
+    session: Object.fromEntries(
+      Object.keys(window.sessionStorage).map((name) => [
+        name,
+        window.sessionStorage.getItem(name) ?? '',
+      ]),
+    ),
+    local: Object.keys(window.localStorage).length,
+    cookie: document.cookie,
+  }));
+  expect(Object.keys(stores.session).filter((n) => stores.session[n]?.includes(key))).toEqual([
+    KEPT,
+  ]);
+  expect(Object.keys(stores.session).filter((n) => stores.session[n]?.includes(REASON))).toEqual([
+    KEPT,
+  ]);
+  expect(stores.local).toBe(0);
+  expect(stores.cookie).not.toContain(key);
+  // never on the page, in an address, a console line (the development reports go there) or a header
+  // other than its own
+  expect(await page.content()).not.toContain(key);
+  for (const secret of [key, REASON, encodeURIComponent(REASON)]) {
+    expect(page.url()).not.toContain(secret);
+    for (const request of seen) expect(request.url).not.toContain(secret);
+    for (const message of messages) expect(message).not.toContain(secret);
+  }
+  for (const request of seen) {
+    const { 'idempotency-key': own, ...others } = request.headers;
+    expect(JSON.stringify(others)).not.toContain(key);
+    if (own === key) expect(request.url).toMatch(/\/release$/);
+  }
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Work email')).toBeVisible();
+  expect(await kept(page)).toBeNull();
+  // the same person signs in again: the code is gone, so there is no button
+  await page.goto(payoutPath(1));
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('waiting-for-person')).toBeVisible();
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+});
+
+test('no report holds an amount, an identifier or a reason', async ({ page }) => {
+  const ps = new PaymentStub();
+  const reports: string[] = [];
+  page.on('console', (message) => reports.push(message.text()));
+  ps.payments = [captured(1, { reconciliation_items: [stubItem(1)] })];
+  await enter(page, ps, paymentPath(1));
+  await panel(page, 'payment-refund')
+    .getByLabel(/Amount to refund/)
+    .fill('50.29');
+  await giveReason(page, 'payment-refund');
+  await confirm(page, 'payment-refund');
+  await expect(done(page)).toBeVisible();
+  await giveReason(page, `close-${itemId(1)}`);
+  await confirm(page, `close-${itemId(1)}`);
+  await expect(done(page)).toContainText('The item is closed');
+  const text = reports.join('\n');
+  for (const name of ['case_opened', 'payment_action_submitted', 'payment_exception_resolved']) {
+    expect(text).toContain(name);
+  }
+  // one exception was settled: asking for the refund settled none
+  expect(text.match(/payment_exception_resolved/g)).toHaveLength(1);
+  expect(text).not.toMatch(/50\.29|5029|\$|0000\d{4}-0000|Checked/);
+});
+
+test('the keyboard alone charges a payment: every control is reached, with a visible focus', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await expect(review(page, 'payment-capture')).toBeVisible();
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      return {
+        text: (el?.textContent ?? '').trim(),
+        id: el?.id ?? '',
+        outline: el === null ? '0px' : getComputedStyle(el).outlineWidth,
+      };
+    });
+  const tabTo = async (found: (f: Awaited<ReturnType<typeof focused>>) => boolean) => {
+    for (let i = 0; i < 60; i += 1) {
+      await page.keyboard.press('Tab');
+      const now = await focused();
+      if (found(now)) {
+        expect(now.outline, now.text).not.toBe('0px');
+        return;
+      }
+    }
+    throw new Error('not reached with Tab');
+  };
+  await tabTo((f) => f.text === 'Refresh');
+  await tabTo((f) => f.id === 'payment-capture-reason');
+  await page.keyboard.type(REASON);
+  await tabTo((f) => f.text === 'Review and confirm');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('payment-capture-statement')).toBeVisible();
+  await tabTo((f) => f.text.startsWith('Confirm: Charge $300.00'));
+  await page.keyboard.press('Enter');
+  await expect(done(page)).toBeVisible();
+  expect(posts(ps)).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('each key opens only its own actions', async ({ page }) => {
+  const ps = new PaymentStub();
+  ps.payments = [captured(1, { reconciliation_items: [stubItem(1)] })];
+  await enter(
+    page,
+    ps,
+    paymentPath(1),
+    meWith(PAYMENT_KEYS.filter((k) => k !== 'payment.reconcile')),
+  );
+  await expect(panel(page, 'payment-refund')).toBeVisible();
+  await expect(page.locator('[data-action]')).toHaveCount(1);
+  await expect(page.getByTestId('not-your-action')).toBeVisible();
+});
