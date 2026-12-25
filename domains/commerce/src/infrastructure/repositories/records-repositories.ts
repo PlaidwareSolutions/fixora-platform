@@ -182,6 +182,23 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return row?.operation_id;
     },
 
+    async listItemsOfOperation(tx: Transaction, operationId) {
+      const operation = 'listItemsOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<ItemRow>(
+        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items
+          WHERE id IN (
+            SELECT reconciliation_item_id FROM commerce.provider_call_intents WHERE operation_id = $1
+            UNION ALL
+            SELECT reconciliation_item_id FROM commerce.reconciliation_item_operations
+             WHERE operation_id = $1)
+          ORDER BY detected_at, id`,
+        [operationId],
+      );
+      return Object.freeze(rows.map(toItem));
+    },
+
     async findOpenItemOfOperation(tx: Transaction, operationId, kind) {
       const operation = 'findOpenItemOfOperation';
       assertTransaction(tx, operation);
@@ -197,6 +214,20 @@ export function createReconciliationRepository(): ReconciliationRepository {
         )
       ).rows[0];
       return row?.id;
+    },
+
+    async hasItemOfOperation(tx: Transaction, operationId, kind) {
+      const operation = 'hasItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+          WHERE o.operation_id = $1 AND i.kind = $2 LIMIT 1`,
+        [operationId, kind],
+      );
+      return rows.length > 0;
     },
 
     async listReconciliationItemsForPayment(tx: Transaction, paymentId) {
@@ -767,11 +798,32 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertTransaction(tx, operation);
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
       const rows = await tx.query(
-        `SELECT 1 FROM commerce.provider_event_facts
-          WHERE ask_operation_id = $1 AND outcome = 'CONFIRMED' AND disposition = 'APPLIED' LIMIT 1`,
+        `SELECT 1 FROM commerce.provider_event_facts f
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+          WHERE f.outcome = 'CONFIRMED'
+            AND ((f.ask_operation_id = $1 AND f.disposition = 'APPLIED')
+              OR (s.restored_operation_id = $1 AND s.outcome = 'APPLIED')) LIMIT 1`,
         [operationId],
       );
       return rows.rows.length > 0;
+    },
+
+    async reportedDeclineReferences(tx: Transaction, operationId) {
+      const operation = 'reportedDeclineReferences';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly reference: string | null } & QueryRow>(
+        `SELECT DISTINCT e.provider_object_reference AS reference
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+          WHERE f.outcome = 'DECLINED'
+            AND (f.ask_operation_id = $1 OR s.restored_operation_id = $1)`,
+        [operationId],
+      );
+      return Object.freeze(rows.map((row) => row.reference));
     },
 
     async hasReportedCharge(tx: Transaction, input) {

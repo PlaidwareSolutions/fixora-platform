@@ -364,6 +364,14 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
       );
       await app.providerCalls.advance(twice.followUp);
       expect((await view(twice.paymentId)).state).toBe('AUTH_FAILED');
+      // G-COM-002-14: sent twice, so the last answer says nothing about the first one; not even a new
+      // payment starts until staff closed its item
+      expect(await appRejection(newPayment(job))).toMatchObject({
+        code: 'COMMERCE_PRECONDITION_NOT_MET',
+        details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
+      });
+      await close(twice.paymentId);
+      // and it counts as the second untaken hold: the item of the first one is still open
       await waits(job, await newPayment(job));
     });
 

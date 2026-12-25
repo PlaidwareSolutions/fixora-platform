@@ -731,7 +731,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
   ),
-  // G-COM-005-9 (migration 0152): a second person's request to send a release again
+  // G-COM-005-9 (migration 0153): a second person's request to send a release again
   commerceRecord(
     'commerce-payout-release-repeat',
     'commerce.payout_release_repeats',
@@ -992,6 +992,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'payment-payout-read',
         'platform.payment_payout_reads',
         'What the payment provider showed when a staff member asked about a payout it never reported on (ADR-0019 PC-5, amendment 2026-12-24; G-COM-002-10).',
+      ],
+      [
+        'payment-call-answer',
+        'platform.payment_call_answers',
+        'The payment provider own answer to each attempt of a money call, whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarification 2026-12-24; G-COM-002-13).',
       ],
     ] as const
   ).map(([id, table, description]) =>

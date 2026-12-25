@@ -552,7 +552,7 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
-        // G-COM-005-9 (migration 0152)
+        // G-COM-005-9 (migration 0153)
         'commerce-payout-release-repeat',
         // G-COM-002-1 (migration 0127)
         'commerce-customer-reference-intent',
@@ -591,6 +591,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-provider-call',
         'payment-provider-call-amount',
         'payment-payout-read', // G-COM-002-10
+        'payment-call-answer', // G-COM-002-13
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
