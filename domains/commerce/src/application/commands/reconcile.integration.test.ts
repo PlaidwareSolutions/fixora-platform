@@ -247,25 +247,23 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       }),
     );
     const operationId = followUpOf(asked).operationId;
-    // the command's own follow-up holds the method reference in memory: it may be sent again
+    // the ask is closed at once: not even its own follow-up, which holds the card, sends it again
     expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({
-      kind: 'RECONCILIATION',
-      reconciliationKind: 'PROVIDER_NOT_APPLIED',
-      resolved: false,
-    });
-    // a person's READ has only the record: nothing is sent, and the call is handed to a person
-    const again = await read(payment.id, operationId);
-    expect(followUpOf(again).paymentMethodReference).toBeUndefined();
-    expect(
-      await app.providerCalls.advance(followUpOf(again), { resolverUserId: STAFF }),
-    ).toMatchObject({
       kind: 'RECONCILIATION',
       reconciliationKind: 'PROVIDER_NOT_APPLIED',
       resolved: true,
     });
+    expect(await app.providerCalls.advance(followUpOf(asked))).toEqual({
+      kind: 'RESOLVED',
+      resolution: 'RECONCILIATION',
+    });
+    // and a person's READ finds nothing left to ask about
+    expect((await appRejection(read(payment.id, operationId))).code).toBe(
+      'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+    );
     expect(fake.sentOperationIds('authorize')).toEqual([operationId]);
     const now = await staffView(payment.id);
-    expect(now.state).toBe('AUTHORIZATION_PENDING');
+    expect(now.state).toBe('AUTH_FAILED');
     expect(now.intents).toEqual([expect.objectContaining({ resolution: 'RECONCILIATION' })]);
     expect(JSON.stringify(now)).not.toContain('pm_test_1');
   });

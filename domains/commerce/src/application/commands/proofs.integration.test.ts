@@ -339,6 +339,8 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
     readonly advance: (options?: { readonly noResend: true }) => Promise<{ readonly kind: string }>;
     /** Nothing reached the step's success state (D-8). */
     readonly unchanged: () => Promise<void>;
+    /** The state a step the provider did not take ends in, when it is not the unchanged one. */
+    readonly untaken?: () => Promise<void>;
   }
 
   async function ask(step: Step): Promise<Asked> {
@@ -351,6 +353,12 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         unchanged: async () => {
           const now = await staffView(paymentId);
           expect(now.state).toBe('AUTHORIZATION_PENDING');
+          expect(now.authorizations).toEqual([]);
+        },
+        // G-COM-002-2: the payment ends, so the homeowner may enter a card again
+        untaken: async () => {
+          const now = await staffView(paymentId);
+          expect(now.state).toBe('AUTH_FAILED');
           expect(now.authorizations).toEqual([]);
         },
       };
@@ -445,6 +453,10 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
             succeed({ status: 'SUCCEEDED' })
           : scriptedFailure(failure, method),
       );
+      const settled =
+        ITEM_KIND[code] === 'PROVIDER_NOT_APPLIED' && asked.untaken !== undefined
+          ? asked.untaken
+          : asked.unchanged;
       const outcome = await asked.advance();
       expect(outcome.kind).not.toBe('APPLIED');
       expect(outcome).toMatchObject({
@@ -452,7 +464,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         reconciliationKind: ITEM_KIND[code],
       });
       expect(fake.scripts[method].callCount).toBe(calls + 1);
-      await asked.unchanged();
+      await settled();
       const items = await itemsOf(asked);
       expect(items.map((i) => [i.kind, i.status])).toEqual([[ITEM_KIND[code], 'OPEN']]);
       // the event stream (the handed-over records and facts) reports no success
@@ -477,7 +489,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       await asked.advance({ noResend: true });
       expect(fake.scripts[method].callCount).toBe(calls + 1);
       expect(await itemsOf(asked)).toHaveLength(1);
-      await asked.unchanged();
+      await settled();
     });
   }
 

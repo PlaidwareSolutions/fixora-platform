@@ -652,3 +652,13 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 - `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
 - No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
+
+# Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
+
+**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "entering a card again when Stripe did not take the request"). Implementation record: `docs/implementation/G-COM-002-2-plan.md`.
+
+1. **The rule.** When the request for a hold clearly did nothing at the provider, its payment moves `AUTHORIZATION_PENDING -> AUTH_FAILED`, and the homeowner may start a new payment. No arrow is added; the cause is new.
+2. **"Clearly" means** that the call record says so: the provider did not take the call, or no call was ever claimed ten minutes after the request. An unclear answer, a call in flight, any provider report about the request, or an item of another kind leaves the payment as it is, with a person.
+3. **A person still gets one item** (`PROVIDER_NOT_APPLIED` or `PROVIDER_CALL_NOT_SENT`), because Fixora could be wrong.
+4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
+5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
