@@ -514,6 +514,14 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Blocks.** Live payouts (any payout that reads a claim hold), and every other consumer whose missed effect matters.
 - **Built (2026-12-01, `docs/implementation/G-PLAT-EVT-REDELIVER-1-plan.md`, lead-adopted D-1 to D-10; HIGH review pending).** The remedy is delivered as an audited operator command: `POST /api/v1/manage/event-redeliveries` (`requestEventRedelivery`; permission `event.redeliver`, platform_admin only, a staff power action; idempotent) records a request for ONE event id and ONE consumer name in `platform.event_redeliveries` after checking that the outbox row exists, is published, is inside the consumer marker window less one hour and has no pending request for that consumer, with an audit row `event.redelivery.request` naming the operator, the event, the consumer and the reason. The worker's scheduled job `event-redelivery` delivers the stored envelope to that consumer only, in the worker process, through the router's `consumeOnce` path (never the sweep, never Redis), and writes the outcome: `DELIVERED` or `ALREADY_APPLIED` (both resolve the consumer's failure record; an open `event-redispatch` expiry record is resolved once every reader of the version has applied the event), `FAILED` with the consumer's code (its record reopened), or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`, `EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`). `GET /api/v1/manage/event-redeliveries/{redeliveryId}` (`getEventRedelivery`, `job-failure.read`, audited `event.redelivery.read`) reads the outcome. The sweep is unchanged; the pinning test now names the command as the supported path. Runbook: `docs/runbooks/event-redelivery.md`. **Remaining gap:** an event published at or before the 30-day marker window less one hour ago cannot be redelivered safely by this command (an earlier application could no longer be recognised, and the delivered outbox row itself expires 30 days after delivery); a person decides those case by case. The retention period of the request records is not decided (class `event-redelivery-request`, deferred; nothing is purged).
 
+### G-PLAT-EVT-ROUTER-1 A refused event's record stays open after the event is redelivered (engineering; owner: platform (outbox/worker); raised by the review of #760, 2026-12-24)
+
+- **Gap.** A worker that does not know an event, or its version, records `job_type` `event-router` with the event id (`envelopeOf`, `apps/worker/src/consumers.ts`). A later delivery resolves only the record of the consumer (`resolveFailure`, `event-consumer:<consumer>`). The `event-router` record stays `open`, and no command closes it.
+- **Consequence.** The list of open failures shows a problem that is already repaired. No event is lost by it. A person may repeat the repair, which is safe (`ALREADY_APPLIED`).
+- **Now.** `docs/runbooks/event-redelivery.md` step 1b says so.
+- **Remedy (owed work).** Resolve the `event-router` record of an event once every registered reader of its version has applied it, as the `event-redispatch` record is resolved today.
+- **Blocks.** Nothing.
+
 ## 6. Raised at planning: FIX-SUP-007 (reviewer reads and trade and skill retirement)
 
 ### OD-SUP-007-01 What the reviewer's evidence read shows beside the document (owner; privacy; raised by the FIX-SUP-007 plan, D-5)
@@ -994,6 +1002,14 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **What would close it.** A rebuild of `operations.timeline_entries` from the outbox (the projection is rebuildable by design, OD-W8-18 C), run once if any payment event predates the merge on an environment staff use. No real money has moved (OD-W6-08), so none is needed today.
 - **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
 - **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 stays IN PROGRESS after Part B: G-OPS-004-2's three manual-action events are this row's (FIX-OPS-002's record hands them back) and are built as Part C after FIX-OPS-006 (plan section 11.6). G-OPS-004-5's job-schedule half (FD-15) does not hold the row.
+
+### G-OPS-004-7 Two Diagnosis events never reached the case timeline (engineering; found by two reviewers, 2026-12-24)
+
+- **Gap.** "Submitted" and "photo uploaded" (`DIAGNOSTIC_CASE_SUBMITTED`, `MEDIA_UPLOADED`) went to the AI worker's queue alone, so staff never saw them on a case. The sweep also sent them to the AI worker again and again, and filed a failure record after about 28 days.
+- **Remedy (built, `docs/implementation/G-OPS-004-7-plan.md`; HIGH review pending).** Both workers get each event on a queue of their own. Each half is finished and sent again alone. The AI worker records when its half is finished, so a lost AI job comes back and a finished one is not run again.
+- **At deployment.** Entries of about the last 28 days appear by themselves. Older ones need a rebuild of the projection, as in G-OPS-004-6; none is planned.
+- **Limits.** While AI processing is off, its half still files a failure record after about 28 days. If the AI worker stops between a provider's answer and saving the result, the next try pays for one more answer. No provider is switched on today.
+- **No owner decision is needed.**
 
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
