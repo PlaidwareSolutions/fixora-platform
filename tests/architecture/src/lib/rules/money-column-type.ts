@@ -47,6 +47,10 @@ export const MONEY_COLUMN_ALLOWLIST: readonly {
     column: 'diagnosis.ai_provider_calls.cost_micro_usd',
     source: 'ADR-0018 M-18' as const,
   }),
+  Object.freeze({
+    column: 'diagnosis.label_read_calls.cost_ceiling_micro_usd',
+    source: 'ADR-0018 M-18' as const,
+  }),
 ]);
 
 const MONEY_WORD = /(^|_)(amounts?|prices?|fees?|costs?)(_|$)/;

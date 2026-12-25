@@ -1,5 +1,5 @@
 import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
-import type { Database } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { type Telemetry, defineCounter, defineHistogram } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
@@ -12,6 +12,11 @@ import {
   DIAGNOSIS_LABEL_READ_FAILED,
   DIAGNOSIS_MEDIA_CONSENT_REQUIRED,
 } from '../../domain/errors/diagnosis-errors.js';
+import {
+  type NewLabelReadCall,
+  isWholeAmount,
+  monthBoundsAt,
+} from '../../domain/value-objects/ai-cost.js';
 import type { LabelConfidence, LabelValue } from '../../domain/value-objects/label-read.js';
 import {
   type DiagnosisRuntime,
@@ -22,7 +27,14 @@ import {
   readId,
   requestInvalid,
 } from '../commands/runtime.js';
-import type { LabelAccessPort, LabelPurpose, LabelSubject } from '../ports/label-reader.js';
+import { requireEnvironment } from '../commands/ai-rollout-commands.js';
+import type {
+  LabelAccessPort,
+  LabelCallAccount,
+  LabelCallUsage,
+  LabelPurpose,
+  LabelSubject,
+} from '../ports/label-reader.js';
 import {
   type LabelReading,
   type LabelReadingAnswer,
@@ -61,6 +73,22 @@ export interface LabelReadingComposition extends LabelReading {
    * `development`; absent, a technician's read is refused.
    */
   readonly syntheticWorkOrderReads?: boolean;
+  /**
+   * What the reader calls and sends. Unless the active rollout of label reading names exactly this
+   * model and prompt, a read is "not available" (FIX-DIAG-011 D-17). The rule version is recorded only.
+   */
+  readonly runsAs: {
+    readonly providerKey: string;
+    readonly modelKey: string;
+    /** The SHA-256 of the prompt the reader sends. */
+    readonly promptChecksum: string;
+  };
+  /** The most one call can cost, in whole micro-US-dollars; an unanswered call is counted at it. */
+  readonly callCostCeilingMicroUsd: number;
+  /** The month's limit for label reading (OD-W12-08, the owner's value): a read past it is refused. */
+  readonly monthlySpendLimitMicroUsd: number;
+  /** How many reads one process runs at once: each holds its photo in memory (D-9). */
+  readonly maxReadsAtOnce: number;
 }
 
 export interface ReadEquipmentLabelInput {
@@ -102,9 +130,92 @@ export interface LabelReadDeps {
   readonly composition: LabelReadingComposition | undefined;
 }
 
+/** One read's call: recorded before the photo is sent, and its cost once the provider has said it. */
+interface LabelCall extends LabelCallAccount {
+  /** Writes what the call used, if the provider said so; the read's ceiling stands otherwise. */
+  recordCost(tx: Transaction): Promise<void>;
+}
+
+function callOf(
+  { runtime, database }: LabelReadDeps,
+  composition: LabelReadingComposition,
+): LabelCall {
+  type Versions = Pick<NewLabelReadCall, 'modelVersionId' | 'promptVersionId' | 'ruleVersionId'>;
+  let started: (Versions & { readonly id: string }) | undefined;
+  let usage: LabelCallUsage | undefined;
+
+  /** The versions to run as, when they are what the reader runs and the month has room for a call. */
+  async function permitted(tx: Transaction, now: Date): Promise<Versions | undefined> {
+    const environment = requireEnvironment(runtime, 'ExtractEquipmentIdentity');
+    const active = await runtime.rollouts.getActive(tx, environment, 'LABEL_READING');
+    if (active === undefined) return undefined;
+    const model = await runtime.versions.getModelVersion(tx, active.modelVersionId);
+    const prompt = await runtime.versions.getPromptVersion(tx, active.promptVersionId);
+    const { runsAs } = composition;
+    if (
+      model?.providerKey !== runsAs.providerKey ||
+      model.modelKey !== runsAs.modelKey ||
+      prompt?.contentChecksum !== runsAs.promptChecksum
+    ) {
+      return undefined;
+    }
+    const spent = await runtime.providerCalls.totals(tx, monthBoundsAt(now));
+    const room = composition.monthlySpendLimitMicroUsd - spent.labelReadingCostMicroUsd;
+    return room < composition.callCostCeilingMicroUsd ? undefined : active;
+  }
+
+  return {
+    available: () =>
+      database.transaction(async (tx) => (await permitted(tx, runtime.clock())) !== undefined),
+    begin: () =>
+      database.transaction(async (tx) => {
+        // two reads that start together must not both take the last of the month's money
+        await runtime.providerCalls.lockLabelSpend(tx);
+        const now = runtime.clock();
+        const versions = await permitted(tx, now);
+        if (versions === undefined) return false;
+        started = {
+          id: runtime.newId(),
+          modelVersionId: versions.modelVersionId,
+          promptVersionId: versions.promptVersionId,
+          ruleVersionId: versions.ruleVersionId,
+        };
+        await runtime.providerCalls.startLabelRead(tx, {
+          ...started,
+          costCeilingMicroUsd: composition.callCostCeilingMicroUsd,
+          startedAt: now,
+        });
+        return true;
+      }),
+    used: (reported) => {
+      usage = reported;
+    },
+    async recordCost(tx) {
+      const { inputUnits, outputUnits, costMicroUsd } = usage ?? {};
+      if (
+        started === undefined ||
+        !isWholeAmount(inputUnits) ||
+        !isWholeAmount(outputUnits) ||
+        !isWholeAmount(costMicroUsd)
+      ) {
+        return;
+      }
+      await runtime.providerCalls.record(tx, {
+        ...started,
+        purpose: 'LABEL_READING',
+        inputUnits,
+        outputUnits,
+        costMicroUsd,
+        recordedAt: runtime.clock(),
+      });
+    },
+  };
+}
+
 function dependenciesOf(
   { runtime, composition }: LabelReadDeps,
   input: ReadEquipmentLabelInput,
+  call: LabelCall | undefined,
 ): LabelReadingDependencies {
   const access: LabelAccessPort = {
     mayRead: () => input.relation.mayRead(),
@@ -118,7 +229,10 @@ function dependenciesOf(
   };
   return {
     access,
-    reading: composition,
+    reading:
+      composition === undefined || call === undefined
+        ? undefined
+        : { ...composition, account: call },
     workOrderReads: composition?.syntheticWorkOrderReads === true ? 'SYNTHETIC_ONLY' : 'REFUSED',
     checkTimeoutMs: LABEL_CHECK_TIMEOUT_MS,
   };
@@ -165,7 +279,8 @@ export async function assertLabelMayBeRead(
   deps: LabelReadDeps,
   input: ReadEquipmentLabelInput,
 ): Promise<void> {
-  const refusal = await labelReadRefusal(dependenciesOf(deps, input), subjectOf(input));
+  const call = deps.composition === undefined ? undefined : callOf(deps, deps.composition);
+  const refusal = await labelReadRefusal(dependenciesOf(deps, input, call), subjectOf(input));
   if (refusal === undefined) return;
   count(deps, input.purpose, refusal);
   throw REFUSALS[refusal]();
@@ -189,7 +304,9 @@ const valueOf = (value: LabelValue | null): LabelValueResponse | null =>
  * Reads one label and answers a proposal (specification amendment A-55). The checks run again here:
  * the photo may have taken long to arrive. Whenever the photo went to the reader, one audit row says
  * who, for what, why and with what outcome, and it is committed before the answer is given; if it
- * cannot be written the values are not returned (fail closed). Nothing else is written.
+ * cannot be written the values are not returned (fail closed). Beside it only the cost is written: one
+ * row before the photo is sent, and one when the provider said what the call used, in the audit row's
+ * transaction (a cost that cannot be written leaves the first row, counted at its ceiling).
  */
 export async function readEquipmentLabel(
   deps: LabelReadDeps,
@@ -198,7 +315,8 @@ export async function readEquipmentLabel(
   const subject = subjectOf(input);
   const photo = photoOf(input.body, input.purpose);
   const startedAt = performance.now();
-  const answer = await extractEquipmentIdentity(dependenciesOf(deps, input), {
+  const call = deps.composition === undefined ? undefined : callOf(deps, deps.composition);
+  const answer = await extractEquipmentIdentity(dependenciesOf(deps, input, call), {
     subject,
     photo,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -207,8 +325,9 @@ export async function readEquipmentLabel(
   const outcome = outcomeOf(answer);
   count(deps, input.purpose, outcome, performance.now() - startedAt);
   if (answer.kind === 'READ' || answer.kind === 'COULD_NOT_READ' || answer.kind === 'FAILED') {
-    await deps.database.transaction((tx) =>
-      deps.runtime.audit(tx, {
+    await deps.database.transaction(async (tx) => {
+      await call?.recordCost(tx);
+      await deps.runtime.audit(tx, {
         actor: auditActor(input.actor),
         action: LABEL_READ_AUDIT_ACTION,
         resource: {
@@ -216,8 +335,8 @@ export async function readEquipmentLabel(
           id: subject.id,
         },
         after: { purpose: input.purpose, outcome },
-      }),
-    );
+      });
+    });
   }
   switch (answer.kind) {
     case 'READ':
