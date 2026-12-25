@@ -54,7 +54,7 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 | Criterion | Test |
 | --- | --- |
 | Server-confirmed payout status of the technician's own completed jobs, every state; none recorded is an empty list | `domains/commerce` `earnings.integration.test.ts` (payouts seeded through the repositories in every state, two payouts on one job, a job with none) |
-| Amounts never returned | the same suite (exact keys of every level of the answer) and `apps/api` `api.contract.test.ts` (the published schema has no amount field, `additionalProperties: false`) |
+| Amounts never returned | the same suite (exact keys of every level of the answer). The published schema has no amount field either, but no test pins that: `api.contract.test.ts` compares routes, not response fields (corrected 2026-12-24) |
 | Another technician's or company's job never reachable | Commerce suite: a payout to another company on the same work order is not listed; the port is asked for the caller and the path's company only. `apps/api` `technician-earnings.integration.test.ts`: real migrations, Authorizer and seeds: a colleague's completed job is not listed, another company's path is refused, a suspended technician is refused, a homeowner, a contractor administrator and staff are refused; the authorization matrix pins the key to `technician` only |
 | Service Execution read | `domains/service-execution` `completed-work.integration.test.ts` (only completions by the named rows, newest first, the bound, input refusals) |
 | Screen: statuses in words, no amounts, no action, stale shown as stale, re-read on reconnect | `apps/technician` `earnings.test.ts`, `earnings.test.tsx`, `source-scan.test.ts`; browser: `tech-013-earnings.spec.ts` (unmocked: a completed job with no payout) and `tech-013-earnings-states.spec.ts` (mocked, contract-checked: every status, empty, a failed re-read after a good one, offline then reconnect, refusal, 360 px, axe) |
@@ -127,7 +127,7 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 | Box of the requirement | Code | Tests |
 | --- | --- | --- |
 | 1. Server-confirmed status of the technician's own completed jobs | Commerce `queries/earnings.ts`; Service Execution `queries/completed-work.ts`; the adapter in `apps/api/src/composition/commerce.ts`; `apps/technician` `lib/earnings.ts`, `components/earnings.tsx` | `earnings.integration.test.ts` (every state), `completed-work.integration.test.ts`, `technician-earnings.integration.test.ts`, `payout-reads.integration.test.ts` (payouts the system created); browser `tech-013-earnings.spec.ts` (unmocked) and `tech-013-earnings-states.spec.ts` |
-| 2. Amounts hidden | No amount is selected, answered or in the published schema (D-2) | `earnings.integration.test.ts` D-2, `api.contract.test.ts`, `payout-reads.integration.test.ts`, `earnings.test.tsx` |
+| 2. Amounts hidden | No amount is selected, answered or in the published schema (D-2) | `earnings.integration.test.ts` D-2, `payout-reads.integration.test.ts`, `earnings.test.tsx` |
 | 3. Another technician's or company's job never reachable | The payee filter in `PAYOUT_STATUSES_SQL`; the adapter's company and `ACTIVE` filters; `technician.self.earnings.read` | `technician-earnings.integration.test.ts`, `earnings.integration.test.ts`, `authorization-matrix`, `payout-reads.integration.test.ts` |
 
 ### 6.2 Against the dispute changes of 2026-12-24 (#740, #744)
