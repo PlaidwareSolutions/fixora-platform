@@ -173,6 +173,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/growth ServiceRegionStatus home-intelligence',
       'domains/growth FrequencyPolicy trust-risk',
       'domains/growth CampaignStaffGrants customer-identity',
+      // FIX-VS-011 F-3, F-8: the home and requester of a completed job (Fulfillment declares none back)
+      'domains/growth ServiceRequestProperty marketplace-fulfillment',
       'domains/home-intelligence WaitlistConsent customer-identity',
       // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
       'domains/marketplace-fulfillment TradeCandidates marketplace-supply',
