@@ -1,6 +1,6 @@
 # G-COM-005-9: a stuck payout stays visible (plan)
 
-**Status:** sections 1 to 4 built. Sections 5 and 6 are preparation; nothing in them is built. **Question A was answered on 2026-12-24: A1, for test money** (record: pull request #764).
+**Status:** sections 1 to 4 built. Sections 5 and 6 were preparation. **A1 is built since 2026-12-24** (`G-COM-005-9-repeat-plan.md`); the path "Stripe confirmed" is not. **Question A was answered on 2026-12-24: A1, for test money** (record: pull request #764).
 **Register:** G-COM-005-9. **Follows:** OD-W6-08 option A, OD-W6-25 option A (a person resolves every mismatch), ADR-0019.
 **Review tier:** HIGH (payments). Test money only. No deployed service composes a payment provider.
 
@@ -43,7 +43,7 @@ No migration, no new item kind, no event change and no new permission. The publi
 
 **Broken by hand:** ten rules, each caught by a test and restored. Two were missed at first, because the search and the check under the lock cover for each other; the last two tests of the list (not listed, several at once) were added for them.
 
-**Not covered here:** a payout that was never created. Its `PAYOUT_NOT_CREATED` item can still be closed, and then nothing shows it (register, item 2).
+**Not covered here:** a payout that was never created. Its `PAYOUT_NOT_CREATED` item can still be closed. **Corrected 2026-12-24 (rule E, `G-COM-005-9-fee-read-again-plan.md`):** when only the card fee could not be read, the next read that fails opens a new item. In the other cases nothing shows it once its items are closed (register, item 2).
 
 ## 5. The way out: what every answer to question A needs
 
@@ -73,7 +73,7 @@ Question A of the proposed amendment to ADR-0019 (pull request #764) asked when 
 
 1. The migration for the new record.
 2. The checks and the application of the answer, shared by both paths.
-3. The path "Stripe confirmed".
+3. The path "Stripe confirmed" (not built; A1 was built without it).
 4. The window, the same request id and the second person (A1).
 
 It waits for #749 (merged) and #762.

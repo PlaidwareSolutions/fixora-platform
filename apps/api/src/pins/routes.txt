@@ -331,6 +331,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload
@@ -346,10 +347,12 @@ resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
+resolveUnmatchedReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedCapture
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

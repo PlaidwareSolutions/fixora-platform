@@ -44,13 +44,16 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem
+resolveUnmatchedReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedCapture
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

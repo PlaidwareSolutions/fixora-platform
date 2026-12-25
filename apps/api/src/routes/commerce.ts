@@ -537,6 +537,27 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 (owner's answer of 2026-12-24, OD-COM-003-03): a staff member asks again for a
+      // charge the provider declined; nothing tries again on its own
+      method: 'POST',
+      path: '/manage/payments/:paymentId/capture/retry',
+      operationId: 'retryDeclinedCapture',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.retryDeclinedCapture(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
       method: 'POST',
       path: '/manage/payments/:paymentId/refunds',
       operationId: 'refundPayment',
@@ -617,6 +638,33 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         return ok(result.data);
       },
     }),
+    route({
+      // G-COM-004-9 (plan D-8): the item of a provider report that matches no payment; an item of a
+      // payment keeps the route above, which checks the payment first
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/resolve',
+      operationId: 'resolveUnmatchedReconciliationItem',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.resolveUnmatchedReconciliationItem(transactionOf(request), {
+          actor: actingUser(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          expectedVersion: request.expectedVersion,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
     // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
     route({
       method: 'POST',
@@ -676,6 +724,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) => {
         const body = readBody(request.body, ['expected_version', 'reason']);
         const result = await commands.retryFailedPayout(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again for
+      // a payout the provider did not take, under the same operation id and inside its window
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/repeat',
+      operationId: 'repeatPayoutRelease',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.repeatPayoutRelease(transactionOf(request), {
           ...onPayout(request),
           reason: body.reason,
         });

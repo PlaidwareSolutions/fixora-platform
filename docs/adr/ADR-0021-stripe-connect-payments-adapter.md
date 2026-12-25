@@ -174,6 +174,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | What Stripe answers | Port result | Why |
 | --- | --- | --- |
 | A card declined on `authorize` or `adjustAuthorization` (`card_error`, HTTP 402) | Answer `DECLINED` (not a failure) | The provider answered: no hold |
+| A card refused on `capture` (`card_error`, HTTP 402) whose error names the PaymentIntent being captured (row added 2026-12-24, see the note below) | Answer `DECLINED` (not a failure) | The provider answered: this capture took no money. It does not say that the hold still stands |
 | `requires_action` on `authorize` (the bank wants the homeowner) | Answer `DECLINED`, with the reason kept for a person | The homeowner is not present when Fixora authorizes. The payment entry (SC-3) runs the bank's check with the homeowner first, so this is rare. The Part 2 plan confirms it with FIX-HO-013 |
 | `429` rate limited | `PROVIDER_UNAVAILABLE` | Stripe did not process it |
 | The connection failed before the request was written (DNS, connection refused) | `PROVIDER_UNAVAILABLE` | Provably not sent (PC-3's strict reading) |
@@ -181,6 +182,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | `409` (a concurrent request with the same key), `idempotency_error` | `PROVIDER_OUTCOME_UNKNOWN` | An earlier request under the key may have acted |
 | `500` or any other `5xx`, a timeout, a connection dropped after sending, any unexpected throw | `PROVIDER_OUTCOME_UNKNOWN` | It may have acted (PC-4) |
 | An answer whose shape the adapter cannot map (no amount on a success, an unknown status) | `PROVIDER_INVALID_RESPONSE` | Unclear by rule (Part 1 D-4) |
+
+**Note on the capture row.** Adopted by the lead on 2026-12-24 to carry out the owner's answer of that day (staff may try a declined charge again); the mapping itself was not put to the owner; to verify in the sandbox before live keys (G-COM-005-11). Until then a capture refused this way answered `PROVIDER_REJECTED`. These keep that answer or the one their own row gives: a 402 of another type, a `card_error` with another status, and an error that names no PaymentIntent or a different one. A hold that is gone answers `payment_intent_unexpected_state`, which stays `PROVIDER_OUTCOME_UNKNOWN`.
 
 No mapping reads a free-text message. Error messages and Stripe request ids are not logged with personal data. Only the failure code and Stripe's error type appear in a log.
 
@@ -210,9 +213,9 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - The adapter has **no method that submits, updates or closes a dispute**. Neither the port nor the adapter can send evidence. A source scan in Part 2 holds that the adapter calls no dispute-writing endpoint.
 - Who responds to a dispute, and whether any evidence may be sent, stays with counsel (OD-W6-13).
 
-## Amendment, 2026-12-24 (accepted for test money, not built): what Stripe's memory of a key and its lists may be used for
+## Amendment, 2026-12-24 (accepted for test money; part A built, part B not): what Stripe's memory of a key and its lists may be used for
 
-**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); not built.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
+**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); part A built, part B not.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
 
 - **SC-4, with A or B.** Inside the window of that amendment (it ends an hour before 24 hours have passed since the first claim), a named person may repeat a payout that was not taken (A), or a customer-record or account call whose answer was lost (B), under the same key and with the same parameters. For A the key is a second guard: the failure already means, as far as the adapter can tell, that nothing was done. For B it is the main guard. "Key expiry alone is never the condition" for starting again stays true: after the window nothing is repeated. For the two calls of B, starting again needs Stripe's written confirmation; the 30-day event list is no longer enough for them, and stays as it is for every other call.
 - **SC-7, with B.** Two reads are added, for a person's use only: customers of one connected account, and connected accounts of the platform, both listed by creation time and compared with `metadata.fixora_operation_id`. Stripe's lists have no metadata filter, so Fixora reads every page of the time range; a list it could not read to the end counts as unclear. Finding none is still never proof.

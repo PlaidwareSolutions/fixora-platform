@@ -191,8 +191,20 @@ export const PRECONDITIONS = Object.freeze([
   'DISPUTE_REPORTED',
   // G-COM-005-4: this person closed an item about a dispute of the payment; another must act
   'SECOND_PERSON_NEEDED',
+  // FIX-COM-005 (a declined charge may be tried again): why a second try is refused
+  'CHARGE_REPORTED',
+  'DECLINE_NOT_PROVEN',
+  'RECONCILIATION_ITEM_OPEN',
+  'HOLD_LAPSED',
   // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
   'EARLIER_ANSWER_IN_CONFLICT',
+  // G-COM-005-9: the last release is not one the provider was too busy to take or not reached for, or
+  // it is already being repeated
+  'REPEAT_NOT_APPLICABLE',
+  // G-COM-005-9: the provider may have forgotten the first request, so the same id proves nothing
+  'REPEAT_WINDOW_OVER',
+  // G-COM-005-9: the provider reported on a request of this payout, so a person looks first
+  'PROVIDER_REPORTED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',
   // review m3: the provider names another payout object than the one recorded
