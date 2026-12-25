@@ -147,3 +147,13 @@ Run on 2026-12-25 on one machine, with `main` as of #859 joined:
 - 21 rules broken by hand, one at a time, each failing a named test. One was missed at first (a second charge for the same read not counted); a test was added, and it is now caught.
 - The first full run found three problems, fixed or explained: a test expected a constraint name without digits; the memory test compared two readings that differ by chance with one tiny photo, and now only shows that the measurement still works; and `least-privilege.integration.test.ts` needs a PostgreSQL that accepts local logins without a password, as CI's does. It failed the same way on another branch, and passes with that setting.
 - Not proven: a real provider, key, label or photo; memory in the deployed service; a first rollout, which nothing can approve yet (OD-DIAG-011-01).
+
+## 10. Evidence (step 3, part 2)
+
+Run on 2026-12-25 on one machine, on part 1's head. The provider was scripted at `fetch` in every test: no key, no real call, nothing spent.
+
+- Suites, all passed: `fixora-api` 1,773 unit and 126 on PostgreSQL and Redis (label reading, diagnosis, start-up); Diagnosis & AI 509 unit; the AI worker 207 unit, 1 skipped; the Railway manifest and release-gate suites 384. The repository checks passed: format, conflicts, contracts, secrets, migrations, lint, types, workspace and architecture.
+- The end-to-end test (`label-provider.integration.test.ts`) uses the configuration a deployment would set, the real adapter, the real counter in Redis and the real domain. It shows: the photo leaves once and cleaned, after a record that holds none of it; an answer that follows instructions in the photo is refused; a time-out and a cut-off answer are not repeated and are counted; the configured rate limit is the one that counts; and no photo, value, place or key is in a log, an error or a row.
+- 27 rules broken by hand, one at a time, each now failing a named check. Three were missed at first and got a stronger check: the time limit not passed to the call, a limit missing from the Railway rule, and a moved line in the release-gate register (found by the register's own check, not by its tests).
+- `REDIS_URL` on `fixora-api` is still a finding while label reading is off.
+- Not proven: that the provider accepts the request as sent, its own limit on one image, how long a real read takes, and how well it reads a real label.
