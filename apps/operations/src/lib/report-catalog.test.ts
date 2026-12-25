@@ -79,6 +79,13 @@ describe('the analytics catalogue', () => {
       ...Object.keys(ACTION_KEY)
         .filter((action) => action !== 'evidence' && action !== 'decide')
         .map((action) => `claim_${action}`),
+      // a payment command that is one of two (FIX-OPSW-008): the call's, and a payout's
+      ...found(
+        SOURCE,
+        /reportAs=\{[^}]*\? '([a-z_]+)' : '[a-z_]+'\}/g,
+        /reportAs=\{[^}]*\? '[a-z_]+' : '([a-z_]+)'\}/g,
+      ),
+      ...['release', 'retry'],
       ...['triage', 'investigate', 'propose', 'resolve', 'close'].map((s) => `complaint_${s}`),
     ];
     const listed = CATALOGUE.slice(
