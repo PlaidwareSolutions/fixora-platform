@@ -73,6 +73,7 @@ Decided by a part-owner of Fixora. Recorded later the same day; the engineering 
 | --- | --- |
 | Question | "Staff press Pay to send a contractor $400, but Stripe is down for a minute. Today that payment gets stuck for good, and no button can fix it. May staff send it again?" |
 | Answer | "Yes, once Stripe confirms (Recommended)" |
+| What the chosen option said | Staff give a reason, Fixora saves who did it, and it is for test money only |
 
 **What the answer covers.** Staff may send a stuck payout again once Stripe confirms that the first one never went out. Otherwise it stays blocked.
 
