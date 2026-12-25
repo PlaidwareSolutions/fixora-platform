@@ -267,9 +267,12 @@ export function createReconciliationRepository(): ReconciliationRepository {
         `SELECT EXISTS (
              SELECT 1 FROM commerce.reconciliation_items i
                LEFT JOIN commerce.provider_event_facts f ON f.provider_event_id = i.provider_event_id
-              WHERE i.payment_id = $1 AND i.resolved_by_user_id = $2
-                AND (i.kind IN ('DISPUTE_OPENED', 'DISPUTE_CLOSED', 'DISPUTE_NOT_RECORDED')
-                  OR (i.kind = 'PROVIDER_FACT_REFUSED' AND f.subject = 'DISPUTE'))
+              WHERE i.resolved_by_user_id = $2
+                AND ((i.payment_id = $1
+                    AND (i.kind IN ('DISPUTE_OPENED', 'DISPUTE_CLOSED', 'DISPUTE_NOT_RECORDED')
+                      OR (i.kind = 'PROVIDER_FACT_REFUSED' AND f.subject = 'DISPUTE')))
+                  OR (i.kind = 'UNMATCHED_DISPUTE'
+                    AND i.provider_event_id IN (${EVENTS_OF_PAYMENT})))
            ) AS found`,
         [paymentId, userId],
       );
@@ -533,6 +536,18 @@ const DISPUTE_OF_CAPTURE = `commerce.payment_captures c
   JOIN commerce.payments p ON p.id = c.payment_id
   JOIN commerce.provider_event_facts f ON f.disputed_reference = c.provider_reference
   JOIN commerce.provider_events e ON e.id = f.provider_event_id AND e.provider = p.provider`;
+/**
+ * The events a dispute of the payment `$1` can be reported by: those recorded for the payment, those
+ * that name one of its charges, and those about a dispute recorded for it.
+ */
+const EVENTS_OF_PAYMENT = `SELECT e.id FROM commerce.provider_events e WHERE e.payment_id = $1
+  UNION
+  SELECT f.provider_event_id FROM ${DISPUTE_OF_CAPTURE} WHERE c.payment_id = $1
+  UNION
+  SELECT e.id FROM commerce.disputes d
+    JOIN commerce.provider_events e ON e.provider = d.provider
+     AND e.provider_object_reference = d.provider_reference
+   WHERE d.payment_id = $1`;
 /** The item a person has for the report: the recorder's, or the provider sweep's. */
 const DISPUTE_ITEM = `LEFT JOIN commerce.provider_event_fact_sweeps s
     ON s.provider_event_id = f.provider_event_id
@@ -821,6 +836,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toEventFact));
     },
 
+    async appliedPayoutReferences(tx: Transaction, input) {
+      const operation = 'appliedPayoutReferences';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly reference: string | null } & QueryRow>(
+        `SELECT DISTINCT e.provider_object_reference AS reference
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND f.ask_operation_id = $2 AND f.disposition = 'APPLIED'`,
+        [input.provider, input.operationId],
+      );
+      return Object.freeze(rows.map((row) => row.reference));
+    },
+
     async countUnjoinedDisputes(tx: Transaction, input) {
       const operation = 'countUnjoinedDisputes';
       assertTransaction(tx, operation);
@@ -897,14 +929,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                   WHERE i.status = 'OPEN' AND (i.provider_event_id = e.id
                     OR i.id IN (f.reconciliation_item_id, s.reconciliation_item_id))) AS item_open
            FROM (
-             SELECT e.id FROM commerce.provider_events e WHERE e.payment_id = $1
-             UNION
-             SELECT f.provider_event_id FROM ${DISPUTE_OF_CAPTURE} WHERE c.payment_id = $1
-             UNION
-             SELECT e.id FROM commerce.disputes d
-               JOIN commerce.provider_events e ON e.provider = d.provider
-                AND e.provider_object_reference = d.provider_reference
-              WHERE d.payment_id = $1
+             ${EVENTS_OF_PAYMENT}
            ) held
            JOIN commerce.provider_events e ON e.id = held.id
            JOIN commerce.provider_event_facts f

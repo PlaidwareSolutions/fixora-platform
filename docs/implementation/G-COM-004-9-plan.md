@@ -133,7 +133,7 @@ The text above is unchanged. This says which proof is enough in which environmen
 - That the older worker has stopped. Only Railway's list shows that.
 - The live value of `PAYMENT_PROVIDER`. Only the committed manifest was read.
 
-The Production check is row Z-54 of `docs/execution/wave-11/paid-pilot-readiness-checklist.md`.
+The Production check is row Z-56 of `docs/execution/wave-11/paid-pilot-readiness-checklist.md`.
 
 ## 7. Built in step 2, and what stays open
 

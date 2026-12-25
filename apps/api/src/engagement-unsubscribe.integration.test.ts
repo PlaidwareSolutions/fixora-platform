@@ -200,7 +200,7 @@ describe('FIX-ENG-007 Part B: the unsubscribe routes over the real pipeline', ()
         authorizer: DENY_ALL_AUTHORIZER,
         settings: { bodyLimitBytes: 8192, requestTimeoutMs: 10_000 },
       });
-      return { api, at: `http://127.0.0.1:${String((await api.listen(0)).port)}` };
+      return { api, at: `http://127.0.0.1:${String((await api.listen(0, '127.0.0.1')).port)}` };
     };
     const composed = await serve(
       composeEngagementApplication({ database, logger, outbox, unsubscribeLinks }),
