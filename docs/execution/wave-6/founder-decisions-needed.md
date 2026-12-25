@@ -962,7 +962,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **The risk of 1 and 2:** small; no money moves in this step. **Not included:** when Stripe's fee is as large as the contractor's share or larger. On 2026-12-02 the owner decided that staff handle those case by case.
 
-**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Not built yet. After 24 hours the first rule holds.
+**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Built since (`docs/implementation/G-COM-005-9-repeat-plan.md`). After 24 hours the first rule holds.
 
 **Where a new id is still possible although an earlier attempt may have paid** (A, C, D and the ordinary retry read together, 2026-12-24):
 

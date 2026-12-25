@@ -40,6 +40,7 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 - One person with two logins cannot be detected.
 - **For question C:** a request with a repeat is never "clearly refused", whatever its last answer says.
 - Nothing was run against Stripe. That Stripe answers a repeated id with the first result is its documentation, not our proof.
+- **Before this is switched on anywhere,** the sandbox list in ADR-0019 (amendment 2026-12-24) must be run. Today every environment has `PAYMENT_PROVIDER=unselected`.
 
 ## 5. Acceptance mapped to tests
 
