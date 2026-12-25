@@ -852,10 +852,12 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 **When C applies (corrected 2026-12-24, review of #764).** Every condition must hold:
 
 - Stripe clearly refused the payout's last request, **and that request had exactly one attempt**. Example of why: a $400 release is recorded as "could not be reached", although Stripe received it. A second person repeats it, and Stripe refuses the repeat with `401`. The last result now reads "refused", but the first attempt may still pay. A new payout has a new id, so Stripe would pay twice.
-- Every earlier request of the payout is settled too: refused at its only attempt, or recorded as failed, which is what allowed the retry.
-- No provider report about the payout is recorded, no `PROVIDER_ANSWER_CONFLICT` item is open, and every check runs again.
+- Every earlier request of the payout is settled too: refused or declined at its only attempt, or a payout that Stripe made and then reported as failed. A repeat that was declined does not count: it says nothing about the first attempt.
+- No provider report about the payout is recorded. **The one exception** is the reports of an earlier payout that Stripe made and that ended as failed.
+- No `PROVIDER_ANSWER_CONFLICT` item is open, and the person is not the one who closed such an item about this payout (OD-COM-002-04).
+- Every check runs again.
 
-A refused repeat stays under the ending of question A: blocked until Stripe confirms. **C has nothing behind it** when a report carries neither Fixora's id nor a Stripe reference that Fixora knows: Fixora cannot link it to the payout, and the new id does not protect.
+A refused or declined repeat stays under the ending of question A: blocked until Stripe confirms. **C has nothing behind it** when a report carries neither Fixora's id nor a Stripe reference that Fixora knows: Fixora cannot link it to the payout, and the new id does not protect.
 
 **D. Fixora stopped the payout at the last second** (item 1 above). Staff press Pay to send a contractor $400. At the same moment a report arrives that the homeowner disputes the charge, so Fixora sends nothing. Later the bank decides for the contractor. May staff start that payout again?
 
@@ -867,6 +869,7 @@ A refused repeat stays under the ending of question A: blocked until Stripe conf
 - **No provider-call record exists for any request of this payout,** earlier ones included. "Not sent" as a result is not enough: it also stands for "too busy" and "could not be reached".
 - Its last request is closed.
 - No `PROVIDER_ANSWER_CONFLICT` item is open.
+- The person is not the one who closed such an item about this payout (OD-COM-002-04).
 - Every check runs again, the two-person dispute rule included.
 
 With exactly these conditions D also covers a payout withheld for another reason, such as a new claim, once that reason is settled.
@@ -890,6 +893,15 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Not built yet. After 24 hours the first rule holds.
 
+**Where a new id is still possible although an earlier attempt may have paid** (A, C, D and the ordinary retry read together, 2026-12-24):
+
+- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, which is not built yet.
+- **The conflict was never recorded** (G-COM-002-13). Nobody is told. Blocks live keys.
+- **A report that Fixora cannot link** to the payout (above).
+- **Stripe's confirmation is wrong,** or is read wrongly: the way after the window rests on it alone.
+
+No other answer, report or staff action was found that allows it.
+
 **The pull requests that build B, C, D and E, and #787, which comes before A and C** (read in the code and in the open pull requests on 2026-12-24; each builder checks it again). A is a build of its own and is not in this list.
 
 | Order | Pull request | Migration | Waits for |
@@ -906,7 +918,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 - **Migration numbers.** `main` ends at 0150, #770 holds 0151, A is planned as 0152, and card hold step 2 as 0153 and 0154. None of the six takes a number while it uses the existing permissions (`payout.release`, `payment.reconcile`, `payee.onboard`). A new permission needs a migration.
 - **1 (E).** The database lets only a named person close an item, so Fixora sets the payout up and a staff member closes the item. A capture that stays unreadable must not take the place of newer ones in each run; a stored "next check" time would need a migration. An item that a person already closed does not stop the checks. If a later read shows another amount, the item must show it and the checks stop.
 - **2 (D).** The command reads the call records inside its own transaction, under the lock of the payout's requests, and closes the old item under the person who acts. Item 3 above is not covered.
-- **3 (C).** After A is built, a repeat can be refused too. The command must then refuse: it reads the number of attempts on the call record and any repeat of A, and accepts one attempt only. A fix that needs another account at Stripe is not covered: a company's recorded account is never replaced.
+- **3 (C).** After A is built, a repeat can be refused or declined too. The command must then refuse: it reads the number of attempts on the call record and any repeat of A, and accepts one attempt only. The same holds for each earlier request, except a payout that Stripe made and then reported as failed. A fix that needs another account at Stripe is not covered: a company's recorded account is never replaced.
 - **6 (B, account).** The Stripe adapter still withholds this call, so it can be tested with the scripted provider only. Looking finds the account but gives no new setup address (G-COM-002-11, part a), and the contractor needs one to finish.
 - **Before B, C or A is switched on anywhere:** the sandbox list of the ADR-0019 amendment.
 

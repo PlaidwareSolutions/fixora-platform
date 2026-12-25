@@ -219,7 +219,7 @@ Something that changes in Trust & Risk between the two is not seen. An ordinary 
 - **The item.** The `PROVIDER_NOT_APPLIED` item stays open while the payout is stuck: pull request #778 refuses to close it and opens a new one where it was closed before. So the item is found by its request, never by the link stored on that request.
 - **Stripe takes the payout:** the answer is applied through the repeat's record exactly like a release, and the item is closed under the person who repeated.
 - **Not taken again:** the item stays open, and a person may repeat again inside the same window.
-- **The repeat is refused** (`400`, `401`, `403`, `404`): the refusal is about this attempt only and says nothing about the first one, which Stripe may have received after all. The item stays open, this rule repeats nothing more, and question C does not apply. The payout stays blocked until Stripe confirms that no attempt went out.
+- **The repeat is refused, or declined without a payout** (`400`, `401`, `403`, `404`; also `400` `balance_insufficient`, which the adapter answers as declined with no payout reference): the answer is about this attempt only and says nothing about the first one, which Stripe may have received after all. **The payout stays `RELEASE_PENDING`; it never becomes `FAILED` from this answer.** The build must add that rule, because Commerce today moves a declined release to `FAILED`. The item stays open, this rule repeats nothing more, and question C does not apply. The payout stays blocked until Stripe confirms that no attempt went out.
 - **Unclear:** PC-5 applies from then on. One `PROVIDER_OUTCOME_UNKNOWN` item takes over, the `PROVIDER_NOT_APPLIED` item is closed as replaced by it, and this rule never repeats the payout again.
 - **A report that arrives while the repeat is open** goes to the repeat's record, not to the closed request, and follows the ordinary rules for an open release. A report kept before it blocks the repeat (condition 2) and stays with a person. The claim also locks the original release request, as a report does, so a report arriving at that moment is either seen by condition 2 or waits for the claim.
 - **The process stops after the repeat is recorded and before the send:** nothing goes out later by itself. The sweep gives a person an item, and a person asks again inside the window.
@@ -238,7 +238,7 @@ After the window, or after an unclear or refused repeat, no repeat is possible a
 | The repeat goes out after Stripe forgot the id | The window, checked inside the claim |
 | Amount or payee account changed in between | Condition 4 and the fingerprint (PC-3); Stripe also refuses other parameters (S3) |
 | A claim, dispute or refund appears in between | Condition 6 and the table above |
-| Someone uses "failed payout, try again", which takes a **new** id | It stays refused for a payout that is `RELEASE_PENDING` |
+| Someone uses "failed payout, try again", which takes a **new** id | It stays refused for a payout that is `RELEASE_PENDING`. After a declined repeat this is the only thing that keeps it refused, so that answer must not move the payout to `FAILED` |
 
 **If both guards failed, the contractor would be paid twice.** That needs Fixora to misread the failure and Stripe not to honour the id.
 
@@ -287,13 +287,14 @@ None of this has been run against Stripe. Before the build is switched on in any
 3. A repeat after a `429` is executed and does not carry that header. A `429` is hard to cause on purpose: the check sends a short burst of parallel requests in the sandbox, whose limits are lower. If no `429` comes, the check counts as **not proven**, and the rule rests on S5.
 4. A new customer and a new account appear in their lists at once, with their metadata.
 5. The same key with another amount or other settings is refused.
+6. Whether a `400` `balance_insufficient` is saved under the key, or a repeat after it is executed again.
 
 The 24 hours are not tested; the rule relies on Stripe's documentation for them (S2, S6).
 
 ### Boxes that wait for A or B
 
 - **FIX-COM-002: none.** No acceptance box names a repeat. The box on `MISMATCH`, `IN_PROGRESS` and `RECONCILE` asks for a stable code and an item, which pull request #769 builds without this proposal. The stranded payout of A is still a known defect that the completing pull request must state.
-- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts need their own builds too (C, D and E of G-COM-005-9), so A and B alone do not complete that box.
+- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item stays open while the payout is stuck (#778), and the payout stays stuck until A is built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts need their own builds too (C, D and E of G-COM-005-9), so A and B alone do not complete that box.
 
 ### Questions for the owner
 

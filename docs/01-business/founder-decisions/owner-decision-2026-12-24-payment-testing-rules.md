@@ -142,7 +142,7 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 | **OD-COM-002-04.** May the person who closed a payout conflict retry that payout? | Option B: no, another staff member must | No |
 | **The unmatched dispute** (G-COM-005-7): may a contractor be paid while a dispute that Fixora cannot match is open? | Option B: staff see a warning before they release any payout while such an item is open. It does not block | No |
 
-**Told afterwards.** On 2026-12-24, after choosing them, the lead told the part-owner in the same session, in plain words, that the recommended option had been taken for D, E, the unmatched dispute (a warning) and a payout on which Stripe contradicts itself (a second person), for test money only, and that they can change any of them. No separate answer was given. The homeowner's customer record and D for another reason were not in that message.
+**Told afterwards.** On 2026-12-24, after choosing them, the lead told the part-owner in the same session, in plain words, that the recommended option had been taken for D, E, the unmatched dispute (a warning) and a payout on which Stripe contradicts itself (a second person), for test money only, and that they can change any of them. No separate answer was given. The homeowner's customer record and D for another reason were not in that message. The lead told the part-owner of those two in a later message the same evening, again with no separate answer given.
 
 **The unmatched dispute had no recommendation in the register.** The lead recommended B: with A a disputed job could be paid unnoticed, and with C one unknown report would stop every contractor.
 
