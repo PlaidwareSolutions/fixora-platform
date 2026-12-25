@@ -16,7 +16,7 @@ import {
   workbench,
 } from '../../lib/credentials/fixtures';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
-import type { WorkbenchData } from '../../lib/credentials/use-credential-data';
+import type { CompanyData, WorkbenchData } from '../../lib/credentials/use-credential-data';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
@@ -374,7 +374,14 @@ describe('the onboarding legs around the review (Part 2)', () => {
     onBlock: noop,
     onNotice: noop,
   });
-  const company = (permissions: readonly string[]): string => {
+  const company = (
+    permissions: readonly string[],
+    record: CompanyData['company'] = {
+      id: CONTRACTOR_ID,
+      legal_name: 'FIXTURE COMPANY',
+      version: 1,
+    },
+  ): string => {
     const { services } = testServices();
     return render(
       services,
@@ -382,7 +389,8 @@ describe('the onboarding legs around the review (Part 2)', () => {
         <CreateCompany context={contextOf(services)} />
         <CompanyBody
           data={{
-            company: { id: CONTRACTOR_ID, legal_name: 'FIXTURE COMPANY', version: 1 },
+            contractorId: CONTRACTOR_ID,
+            company: record,
             credentials: [],
             blocks: [],
             history: [],
@@ -407,6 +415,19 @@ describe('the onboarding legs around the review (Part 2)', () => {
     for (const control of controls) {
       expect(has(markup, control), control).toBe(control === action);
     }
+  });
+
+  it('a company this account may not read: said plainly, the rest is shown (G-OPSW-007-7)', () => {
+    const hidden = company(['ops-case.create'], 'not_permitted');
+    expect(hidden).toContain('data-testid="company-not-permitted"');
+    expect(hidden).toContain('its name is not shown');
+    expect(hidden).not.toContain('data-testid="company-name"');
+    expect(hidden).toContain(CONTRACTOR_ID);
+    expect(hidden).toContain('data-section="company-credentials"');
+    expect(has(hidden, 'open-case')).toBe(true);
+    const shown = company([]);
+    expect(shown).toContain('FIXTURE COMPANY');
+    expect(shown).not.toContain('data-testid="company-not-permitted"');
   });
 
   it('the skills need both the revision key and the key of the list, and a status that allows it', () => {

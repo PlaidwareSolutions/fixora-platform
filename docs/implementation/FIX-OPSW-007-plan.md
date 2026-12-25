@@ -186,10 +186,16 @@ Checks after the round: operations-web unit 330 of 330; typecheck and lint clean
 - Two legs run on other applications (P2-1). A reviewer confirms that they are rightly outside.
 - Clearing a block asks for a staff member who is independent of the company, not for a second person: the server refuses a member of that company. The runbook row says so now.
 - `overrideTechnicianAvailability`, the staff fallback in the runbook's skills section, is on no Operations screen. The staff script stays its path.
-- Found in review, on the server as it already was: a staff member who also belongs to the company can read its evidence (G-OPSW-007-5), inviting an administrator needs no recent sign-in (G-OPSW-007-6), and `ops_agent` does not hold `contractor.read` (G-OPSW-007-7). All three are to be settled before real use.
+- Found in review, on the server as it already was: a staff member who also belongs to the company can read its evidence (G-OPSW-007-5), inviting an administrator needs no recent sign-in (G-OPSW-007-6), and `ops_agent` does not hold `contractor.read` (G-OPSW-007-7; the screen part is closed in section 10.5). All three are to be settled before real use.
 - Part 3 is unchanged: live use waits for FIX-SEC-005 and the Staging proof. The staff script stays the current path until then (OD-W8-27 A).
 
 ### 10.4 Reviews (2026-12-25)
 
 - **Independent review** at `f1640ac45`: approved, all three acceptance boxes met. Its four text points are in this section and in the runbook.
 - **Security review** at `f1640ac45`: the `/security-review` skill ran over the 43 files of this part, by reading the code only. No finding.
+
+### 10.5 The company page for an operations agent (G-OPSW-007-7, 2026-12-25)
+
+The page needs four reads. An operations agent holds the keys of three; the company's own record needs `contractor.read`, so the whole page was closed, although the credential screens link to it. Now the page shows the rest by the identifier in the address and says that the account may not see the company's record. Without the key that record is not asked for, so normal work adds no refusals to the ones watched in an outage; the server still decides, and its refusal for exactly the missing permission is taken the same way. Any other failed read still closes the page, an unknown company included. No role, route or server rule changed.
+
+**Tests.** `credential-api.test.ts` ("the company page"), `credential-workbench.test.tsx`, `onboarding.spec.ts`. The role's keys were read in the migrations, not tried against a live server.
