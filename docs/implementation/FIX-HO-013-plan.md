@@ -96,6 +96,14 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 
 **Status of the hand-offs on 2026-12-02 (Part 2, section 9):** H-1 is on `main` (G-COM-002-1). H-2 is built by Part 2 except its staging smoke, which waits for Commerce's switch-on change (`PAYMENT_PROVIDER=stripe`) and the owner's webhook secret. H-3 (AC-1 evidence) stays open on the same two things. H-4 to H-7 are unchanged.
 
+**H-3, first half, built 2026-12-25 (tests only): the payment page against Fixora's real server.** `tests/e2e/src/specs/ho-013-payment-live.spec.ts` stubs no answer of Fixora's API. The page, the routes, Commerce, the provider-call record and PostgreSQL are real, and every outcome is compared with the server's own read. It shows:
+
+- the price of the confirmed scope is the amount held; the page says "Your card is authorized" only once the server has the hold; two taps ask the provider once;
+- a declined card holds nothing, and another card can be tried on a new payment;
+- when the provider's answer is lost, the page never says the card is authorized, also after a reload, and offers no second try by itself.
+
+**Two parts are stand-ins:** the card provider behind the server is the scripted fake (`apps/api/src/test-support/e2e-payments.ts`), and the provider's card form in the browser is a stand-in served at the provider's address. No card, no Stripe and no money are involved. **So AC-1 stays open:** it asks for the round trip in the provider's test mode, which is the Staging smoke of H-2 (G-HO-013-P2-1).
+
 ## 5. Contradictions with higher-authority sources
 
 - **C-1 (review round 2026-12-01, MINOR-6): the wording is client-held placeholder copy, not server data.** Requirement invariant 5 says "Wording is server data marked not for release until counsel approves (OD-W6-12)". No Commerce read serves payment wording, and this branch adds no route (scope: client only), so every payment sentence is a client constant (`lib/payment/status.ts` `STATUS_COPY`, `lib/payment/commands.ts` `COMMAND_WORDS`, the view's headings), marked not for release and shown only in development and staging (D-4). This contradicts the invariant as written. It is not resolved here: handed to the lead with OD-W6-12 (H-4), to decide whether counsel's wording arrives as server data (a Commerce read, its own requirement) or the invariant is amended to "client copy, gated by environment, until counsel approves".

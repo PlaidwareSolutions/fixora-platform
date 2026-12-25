@@ -105,3 +105,9 @@ export {
   servesMalformedOnPurpose,
   takeContractViolations,
 } from './contract-mocks.js';
+export {
+  type CardFormStandIn,
+  answerNextPayment,
+  cardFormStandIn,
+  holdsAsked,
+} from './payment-fixtures.js';
