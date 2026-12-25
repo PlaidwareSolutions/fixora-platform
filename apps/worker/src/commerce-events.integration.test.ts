@@ -9,6 +9,7 @@ import {
 } from '@fixora/domain-commerce/application';
 import { COMMERCE_PUBLISHED_EVENTS, RETIRED_COMMERCE_EVENTS } from '@fixora/domain-commerce/events';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { EventEnvelope } from '@fixora/event-types';
 import { type Money, money } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
@@ -19,7 +20,12 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { findRepositoryRoot, loadEventContracts, validateEvent } from '@fixora/platform-events';
+import {
+  findRepositoryRoot,
+  loadEventContracts,
+  systemActorId,
+  validateEvent,
+} from '@fixora/platform-events';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -606,6 +612,116 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     }
     await s.sweepReports();
     expect(await drain()).toEqual([]);
+  });
+
+  test("G-COM-004-11: the worker's payout job asks the REAL Trust & Risk for the release rule: none, a rule that says no, a rule that says yes", async () => {
+    const declared = createDeclaredPolicies([...COMMERCE_POLICY_DEFINITIONS]);
+    const risk = createTrustRiskApplication({
+      database: db(),
+      declared,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+    }).commands;
+    const user = () => ({ type: 'user' as const, id: randomUUID() });
+    /** An ACTIVE version of the release rule, through Trust & Risk's own commands. */
+    const activate = async (values: Readonly<Record<string, unknown>>): Promise<void> => {
+      const [creator, approver] = [user(), user()];
+      const created = await inTx((tx) =>
+        risk.createPolicyVersion(tx, {
+          policyName: payoutReleasePolicy.name,
+          scope: {},
+          values,
+          effectiveFrom: null,
+          effectiveTo: null,
+          actor: creator,
+        }),
+      );
+      const validated = await inTx((tx) =>
+        risk.validatePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: created.version,
+          actor: creator,
+        }),
+      );
+      const approved = await inTx((tx) =>
+        risk.approvePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: validated.version,
+          reason: 'fixture for the payout evaluation test',
+          environment: 'staging',
+          approverIsSoleHolder: false,
+          actor: approver,
+        }),
+      );
+      await inTx((tx) =>
+        risk.activatePolicyVersion(tx, {
+          environment: 'development' as const,
+          versionId: approved.policy_version_id,
+          expectedVersion: approved.version,
+          reason: 'fixture for the payout evaluation test',
+          actor: approver,
+        }),
+      );
+    };
+    const { payoutId } = await stage().payable();
+    const reconcile = createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      payoutEvaluation: { decisionDatabase: db(), declared, serviceVersion: 'test' },
+    }).reconcilePaymentsJob;
+    const run = () =>
+      reconcile.run({
+        signal: new AbortController().signal,
+        correlationId: randomUUID(),
+        runBoundMs: reconcile.runBoundMs,
+        boundReached: () => false,
+      });
+    const rows = async (sql: string) =>
+      (await inTx((tx) => tx.query<Record<string, unknown>>(sql, [payoutId]))).rows;
+    const stateOf = async () =>
+      (await rows('SELECT state FROM commerce.payouts WHERE id = $1')).map((row) => row.state);
+    const decisions = () =>
+      rows(
+        'SELECT outcome, actor_type, actor_id FROM risk.policy_decisions WHERE subject_id = $1 ORDER BY evaluated_at',
+      );
+    const asked = {
+      outcome: 'allow',
+      actor_type: 'system',
+      actor_id: systemActorId('commerce.reconcile-payments'),
+    };
+
+    // no active version: not configured, which is an answer and not a failure
+    expect(await run()).toMatchObject({
+      outcome: 'succeeded',
+      summary: { evaluation_reason_release_rule_unconfigured: 1 },
+    });
+    expect(await decisions()).toEqual([]);
+    expect(await stateOf()).toEqual(['NOT_ELIGIBLE']);
+
+    // the work was completed an hour ago and the rule asks for a day
+    await activate({ requireCustomerSignoff: false, reviewPeriodSeconds: 86_400 });
+    const waiting = await run();
+    expect(waiting).toMatchObject({
+      outcome: 'succeeded',
+      summary: { evaluation_reason_review_period_not_elapsed: 1 },
+    });
+    expect(waiting.summary).not.toHaveProperty('evaluation_failed');
+    expect(await decisions()).toEqual([asked]);
+    expect(await stateOf()).toEqual(['NOT_ELIGIBLE']);
+
+    // the rule holds: the payout waits in HOLD for a person, and nothing is sent
+    await activate({ requireCustomerSignoff: false, reviewPeriodSeconds: 0 });
+    expect(await run()).toMatchObject({ outcome: 'succeeded', summary: { evaluation_held: 1 } });
+    expect(await decisions()).toEqual([asked, asked]);
+    expect(await stateOf()).toEqual(['HOLD']);
+    expect(
+      await rows(
+        "SELECT actor_type, actor_id FROM platform.audit_events WHERE resource_id = $1 AND action = 'payout.eligibility.evaluate'",
+      ),
+    ).toEqual([{ actor_type: 'system', actor_id: asked.actor_id }]);
   });
 
   test('FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference', async () => {

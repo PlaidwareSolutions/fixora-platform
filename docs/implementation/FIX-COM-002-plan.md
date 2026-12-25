@@ -587,7 +587,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 ## P9-3. Acceptance mapped to tests
 
 - Commerce `payouts.integration.test.ts`, "Part 9": an eligible payout is held under the job's actor with both events and the audit row; a payout whose inputs do not hold stays put and the reasons are counted; no rule version; an unreadable risk hold is a counted failure and the payout stays; batches walk by id, start again after the end, and stop before a run when asked.
-- Worker `commerce-worker.integration.test.ts`: the job's summary carries `evaluation_examined`; with the Trust & Risk reads composed a created payout is held by a job run; an interrupted run.
+- Worker `commerce-worker.integration.test.ts`: the job's summary carries `evaluation_examined`; with the Trust & Risk reads composed a created payout is held by a job run; an interrupted run. **Corrected 2026-12-24 (G-COM-004-11):** the first two were run, the held payout was not: that test had no payout, so it did not show that Trust & Risk refused the job's actor. `commerce-events.integration.test.ts`, "G-COM-004-11", now runs the job over a real payout with the real Trust & Risk.
 - `transaction-required.test.ts`: 64 repository methods. `sources.test.ts`: no state literal in the repository (the query binds the machine's initial state).
 
 ## P9-4. Still open

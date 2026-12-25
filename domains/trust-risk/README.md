@@ -242,7 +242,7 @@ Part B, the commands, the queries and the facade:
   `policy-decision.record` for `deny` and `review`, commit. Counters
   `trust_risk.policy_decision.recorded` (`outcome`) and `trust_risk.policy_evaluation.failed`
   (`error_code`). A `system` actor is admitted only when listed in `EVALUATE_SYSTEM_ACTOR_KEYS`
-  (empty in Wave 1; ADR-0012), else `RISK_ACTOR_NOT_PERMITTED` before any statement (H-14).
+  (ADR-0012; two of them are limited to named policies in `evaluate-policy.ts`, and the requirement-set read to its own), else `RISK_ACTOR_NOT_PERMITTED` before any statement (H-14).
 - Queries (`application/queries/`, D11): `GetEffectivePolicy` (path check before any read, the
   resolver, `{ effective: null }` when none applies, values whole with placeholders as
   references), `GetPolicyDecision` (`POLICY_DECISION_NOT_FOUND`), `ListPolicies` (declared and
