@@ -527,7 +527,7 @@
       "kind": "job",
       "owner": "FIX-COM-004",
       "since": 24,
-      "description": "The ReconcilePayments sweep of fixora-worker, part 1 (FIX-COM-004 D-7; G-COM-002-4): advances unresolved provider-call intents with no reconciliation item from Fixora's own call record only, never calling the provider; the actor of the answers it applies, their audit rows and events, and the reconciliation items it opens."
+      "description": "The ReconcilePayments job of fixora-worker (FIX-COM-004 D-7; G-COM-002-4; FIX-COM-002 Part 9; G-COM-004-11): advances unresolved provider-call intents from Fixora's own call record, never calling the provider, and evaluates the payouts that wait. The actor of the answers it applies, the payouts it holds, the items it opens, and its question to Trust & Risk for the payout release rule, the only policy it may evaluate. It never releases a payout."
     },
     {
       "key": "commerce.claim-opened",

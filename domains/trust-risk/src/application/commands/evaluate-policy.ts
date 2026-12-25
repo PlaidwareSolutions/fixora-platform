@@ -312,7 +312,7 @@ export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
         }
         if (actor.type === 'system' && isReconcilePayments(actor.id, runtime.registry)) {
           // G-COM-004-11 (the same precedent): the payout evaluation reads the release rule and no
-          // other policy, so this actor can never decide a fee, a hold, a capture or a refund
+          // other policy, Commerce's own platform fee and refund rules included
           if (!COMMERCE_RECONCILE_PAYMENTS_POLICIES.includes(request.declared.definition.name)) {
             throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
               details: { operation: 'evaluate', actorType: 'system' },
