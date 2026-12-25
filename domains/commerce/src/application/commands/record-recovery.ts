@@ -33,6 +33,8 @@ export const RECOVERY_RESULTS = Object.freeze([
   'NONE',
   /** More than one was found: nothing here settles that. */
   'SEVERAL',
+  /** One was found, but Fixora already recorded it for another request: nothing here settles that. */
+  'TAKEN',
   /** The provider's list could not be read to its end. */
   'UNREADABLE',
   /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
@@ -43,7 +45,11 @@ export const RECOVERY_RESULTS = Object.freeze([
   'IN_PROGRESS',
   /** The repeat's answer was lost too: it may be looked for, or repeated, again. */
   'STILL_UNCLEAR',
-  /** Two different records were answered: a new item replaces this one. */
+  /** The repeat was not taken; the first request is as unclear as before. It may be repeated again. */
+  'REPEAT_NOT_TAKEN',
+  /** The provider refused the repeat; the first request is as unclear as before. */
+  'REPEAT_REFUSED',
+  /** Two records were answered, or one that another request holds: a new item replaces this one. */
   'CONFLICT',
   /** The record is stored and the item closed. */
   'RECORDED',
@@ -179,7 +185,8 @@ export async function recoverRecord(
         break;
     }
     if (sent.conflict) return outcome(await database.transaction((tx) => ask.conflict(tx)));
-    return sent.result.status === 'UNKNOWN' ? outcome('STILL_UNCLEAR') : applySettled(sent.result);
+    if (sent.result.status !== 'UNKNOWN') return applySettled(sent.result);
+    return outcome(sent.repeat === undefined ? 'STILL_UNCLEAR' : `REPEAT_${sent.repeat}`);
   }
 
   let search;
@@ -201,6 +208,7 @@ export async function recoverRecord(
         if (search.result.status === 'SUCCEEDED') return outcome('ANSWERED');
         return outcome(search.result.status === 'NOT_APPLIED' ? 'NOT_TAKEN' : 'IN_PROGRESS');
       }
+      if (search.conflict) return outcome(await database.transaction((tx) => ask.conflict(tx)));
       return applySettled(search.result);
     default:
       return outcome(search.kind);

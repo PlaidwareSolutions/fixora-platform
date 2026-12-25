@@ -56,6 +56,8 @@ import {
   LOCK_CALL_SQL,
   READ_CALL_SQL,
   IN_REPEAT_WINDOW_SQL,
+  LOCK_REFERENCE_SQL,
+  REFERENCE_HELD_SQL,
   READ_CALL_STANDING_SQL,
   RECLAIM_SQL,
   RECLAIM_UNCLEAR_SQL,
@@ -193,6 +195,11 @@ export type CallOutcome =
       readonly replayed: boolean;
       /** The answer disagrees with a settlement the record received meanwhile: to a person. */
       readonly conflict: boolean;
+      /**
+       * G-COM-002-9: only for a repeat of an unclear call that the provider did not take, or refused.
+       * The result stays `UNKNOWN`, because this says nothing about the earlier request.
+       */
+      readonly repeat?: 'NOT_TAKEN' | 'REFUSED';
     }
   | { readonly kind: 'MISMATCH' }
   | { readonly kind: 'IN_PROGRESS' }
@@ -560,6 +567,30 @@ export async function completePaymentCall(
 }
 
 /**
+ * G-COM-002-9: whether an answered customer or payee call names a reference that another call holds
+ * too. Its first answer said so once; a caller that stopped there must hear it again.
+ */
+async function isHeldElsewhere(
+  database: Database,
+  call: PaymentCallRequest,
+  provider: string,
+  result: PaymentCallResult,
+): Promise<boolean> {
+  if (!isRecordOperation(call.operation) || result.status !== 'SUCCEEDED') return false;
+  const { rows } = await database.transaction((tx) =>
+    tx.query(REFERENCE_HELD_SQL, [provider, result.providerReference, call.input.operationId]),
+  );
+  return rows.length > 0;
+}
+
+/** How a repeat of an unclear call ended when the provider did nothing with it (G-COM-002-9). */
+function repeatEnd(dispatched: DispatchedPaymentCall): 'NOT_TAKEN' | 'REFUSED' | undefined {
+  if (dispatched.kind !== 'FAILURE' || !dispatched.claim.afterUnclear) return undefined;
+  if (dispatched.code === 'PROVIDER_UNAVAILABLE') return 'NOT_TAKEN';
+  return dispatched.code === 'PROVIDER_REJECTED' ? 'REFUSED' : undefined;
+}
+
+/**
  * Second review m3: when the compare-and-set misses because the row was settled meanwhile (a joined
  * webhook or a bound read), the dispatched answer is compared with the record: a different state,
  * reference or amount is a conflict, which reaches a person (ADR-0019 PC-9 fallback).
@@ -604,6 +635,18 @@ export async function completeWithConflict(
   }
   const { claim } = dispatched;
   const settled = settledState(dispatched);
+  // G-COM-002-9: a person may have confirmed this very record for another call (its mark at the
+  // provider can be edited). The call keeps its own answer, and a person hears of both
+  let heldElsewhere = false;
+  if (isRecordOperation(claim.operation) && settled.reference !== null) {
+    await tx.query(LOCK_REFERENCE_SQL, [claim.provider, settled.reference]);
+    const held = await tx.query(REFERENCE_HELD_SQL, [
+      claim.provider,
+      settled.reference,
+      claim.operationId,
+    ]);
+    heldElsewhere = held.rows.length > 0;
+  }
   const updated = await tx.query(COMPLETE_CALL_SQL, [
     claim.operationId,
     claim.attempt,
@@ -619,8 +662,9 @@ export async function completeWithConflict(
   if (row === undefined) throw new Error('completePaymentCall: the claimed row is missing');
   const answer = updated.rowCount === 1 && dispatched.kind === 'ANSWER' ? dispatched.answer : null;
   const conflict =
-    updated.rowCount !== 1 &&
-    answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
+    heldElsewhere ||
+    (updated.rowCount !== 1 &&
+      answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered));
   if (updated.rowCount !== 1 && !conflict) {
     // G-COM-002-14: the answer says what the early webhook said, so the call has answered for itself.
     // The statement compares the state: an unknown or a pending answer says no such thing
@@ -708,7 +752,7 @@ export async function callPaymentProvider(
       kind: 'RESULT',
       result: claimed.result,
       replayed: true,
-      conflict: false,
+      conflict: await isHeldElsewhere(database, call, providers.provider, claimed.result),
     });
   }
   if (claimed.kind !== 'DISPATCH') return claimed;
@@ -721,7 +765,14 @@ export async function callPaymentProvider(
       );
       // final check m4: a completion whose update missed (a retry after a commit that did land, or
       // a row settled meanwhile) answers from the record, without the answer's unstored values
-      return Object.freeze({ kind: 'RESULT', result, replayed: !applied, conflict });
+      const repeat = repeatEnd(dispatched);
+      return Object.freeze({
+        kind: 'RESULT',
+        result,
+        replayed: !applied,
+        conflict,
+        ...(repeat === undefined || !applied ? {} : { repeat }),
+      });
     } catch (error) {
       failure = error;
       // third review minor 4: only a database failure is worth another try; a defect is not
@@ -863,8 +914,9 @@ export interface PaymentCallStanding {
   /** When the lease of the latest attempt ends (database clock). */
   readonly leaseEndsAt: Date;
   /**
-   * How many times the call was claimed: 1, and one more each time it was tried again after
-   * `PROVIDER_UNAVAILABLE`. `ownAnswer` is the answer to the latest attempt only.
+   * How many times the call was claimed: 1, and one more each time it was tried again: after
+   * `PROVIDER_UNAVAILABLE`, or because a person asked to repeat an unclear one (`repeatUnclear`).
+   * `ownAnswer` is the answer to the latest attempt only.
    */
   readonly attempts: number;
 }

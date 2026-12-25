@@ -236,15 +236,23 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
   });
 
   test.each([
-    ['its answer is lost too', () => fail(new Error('lost again'))],
-    ['it is not taken', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference')],
-    ['it is refused', () => scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference')],
+    ['its answer is lost too', 'STILL_UNCLEAR', () => fail(new Error('lost again'))],
+    [
+      'it is not taken',
+      'REPEAT_NOT_TAKEN',
+      () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
+    ],
+    [
+      'it is refused',
+      'REPEAT_REFUSED',
+      () => scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference'),
+    ],
   ])(
     'ask again when %s: the first request stays unclear, and may be asked again',
-    async (_, answer) => {
+    async (_, result, answer) => {
       const one = await held();
       fake.scripts.createCustomerReference.script(answer(), made(one.reference));
-      expect(await one.recover('REPEAT')).toMatchObject({ result: 'STILL_UNCLEAR' });
+      expect(await one.recover('REPEAT')).toMatchObject({ result });
       await unchanged(one);
       expect(await one.recover('REPEAT')).toMatchObject({ result: 'RECORDED' });
       await settled(one);
@@ -267,6 +275,39 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
     ).toMatchObject({ result });
     await unchanged(one);
+  });
+
+  test('a record that another homeowner already has is neither shown nor stored', async () => {
+    const holder = await held();
+    fake.scripts.createCustomerReference.script(made(holder.reference));
+    await holder.recover('REPEAT');
+    const one = await held();
+    fake.scripts.findCustomerReferences.script(listed(holder.reference), listed(holder.reference));
+    expect(await one.recover('LOOK')).toMatchObject({ result: 'TAKEN', provider_created_at: null });
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result: 'TAKEN' });
+    await unchanged(one);
+    await settled(holder);
+  });
+
+  test("the request's own answer names a record confirmed for another homeowner, and nobody was told: confirming tells a person", async () => {
+    const holder = await held();
+    fake.scripts.createCustomerReference.script(made(holder.reference));
+    await holder.recover('REPEAT');
+    const one = await held();
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: holder.reference }),
+    );
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result: 'CONFLICT' });
+    expect((await items(one.paymentId)).map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(one.job)).toEqual([]);
+    await settled(holder);
   });
 
   test('a confirmation of another time stores nothing and shows the time there is now', async () => {

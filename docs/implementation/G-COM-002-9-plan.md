@@ -25,6 +25,7 @@ Rule: ADR-0019, amendment 2026-12-24, part B; ADR-0021, amendment 2026-12-24. De
 | B-5 | Confirming looks again. It records the reference only if there is still exactly one record, created at the time the person was shown | Nobody types or sees a reference, and the answer is not older than the confirmation |
 | B-6 | A confirmed reference is recorded as settled by a read | The record shows that it did not come from the call's own answer |
 | B-7 | The search reads every page. A page that fails, or a list longer than 50 pages, is unclear, never "none" | "None" lets a person repeat |
+| B-8a | A record whose reference another call already holds is never confirmed (`TAKEN`). Whoever records a customer's or a payee's reference takes one lock on it first; if the call's own answer names a reference that was confirmed elsewhere, it is a conflict | The match rests on a mark that the holder of the Stripe account can edit. No unique index: it would need a migration, and the lock closes the same moment |
 | B-8 | The first attempt's late answer that names another record is a conflict | Then Stripe made two. The caller gets `conflict: true`, as for other calls |
 
 **Pull request 1 has no migration and no published contract change.** The two ports get one read each.
@@ -55,6 +56,8 @@ One new published operation, `POST /api/v1/manage/payments/{paymentId}/reconcili
 | B-14 | A stored record closes the item under the person who acted | The homeowner can go on, and nothing is left to settle |
 | B-15 | Two different answers close the item and open a `PROVIDER_ANSWER_CONFLICT` item, also when one of them is already stored | The provider made two records. The stored one is never replaced |
 | B-16 | It does not apply to a conflict or to an id used for another request (`NOT_RECOVERABLE`) | Looking again does not settle which is right |
+| B-17 | The answer keeps apart: a lost repeat (`STILL_UNCLEAR`), one that was not taken (`REPEAT_NOT_TAKEN`), one that was refused (`REPEAT_REFUSED`), and a record another request holds (`TAKEN`) | Staff do something else after each. None changes anything |
+| B-18 | An answered call whose reference another call holds is a conflict every time it is read, not only at its first answer | The process may stop before anyone was told; the next person must not get an error instead |
 
 **Limits.** No staff screen uses the operation yet, and the staff script (`scripts/staff/staff-call.mjs`) refuses it, as it refuses every change without an idempotency key. So staff have no ready tool for it until a screen is built. After 23 hours, when nothing is found, the homeowner stays held until Stripe confirms in writing, and no command records that confirmation.
 

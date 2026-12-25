@@ -5,7 +5,10 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { type MarketplacePayoutProvider, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type MarketplacePayoutProvider,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -153,9 +156,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
   type Held = Awaited<ReturnType<typeof held>>;
   /** Nothing changed: the company is still held by the same open item. */
   async function unchanged({ company, itemId }: Held) {
-    expect(await items(company)).toEqual([
-      expect.objectContaining({ id: itemId, status: 'OPEN' }),
-    ]);
+    expect(await items(company)).toEqual([expect.objectContaining({ id: itemId, status: 'OPEN' })]);
     expect((await asks(company)).map((ask) => ask.resolution)).toEqual([null]);
     expect(await stored(company)).toEqual([]);
   }
@@ -248,15 +249,22 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
   });
 
   test.each([
-    ['its answer is lost too', () => fail(new Error('lost again'))],
-    ['it is not taken', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee')],
-    ['it is refused', () => scriptedFailure(PROVIDER_REJECTED, 'onboardPayee')],
-  ])('ask again when %s: the first request stays unclear, and no address is shown', async (_, answer) => {
-    const one = await held();
-    fake.scripts.onboardPayee.script(answer());
-    expect(await one.recover('REPEAT')).toMatchObject({ result: 'STILL_UNCLEAR', onboarding: null });
-    await unchanged(one);
-  });
+    ['its answer is lost too', 'STILL_UNCLEAR', () => fail(new Error('lost again'))],
+    [
+      'it is not taken',
+      'REPEAT_NOT_TAKEN',
+      () => scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'),
+    ],
+    ['it is refused', 'REPEAT_REFUSED', () => scriptedFailure(PROVIDER_REJECTED, 'onboardPayee')],
+  ])(
+    'ask again when %s: the first request stays unclear, and no address is shown',
+    async (_, result, answer) => {
+      const one = await held();
+      fake.scripts.onboardPayee.script(answer());
+      expect(await one.recover('REPEAT')).toMatchObject({ result, onboarding: null });
+      await unchanged(one);
+    },
+  );
 
   test.each([
     ['none', 'NONE', () => listed()],
@@ -268,6 +276,27 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
     ).toMatchObject({ result });
     await unchanged(one);
+  });
+
+  test('an account that another company already has is not stored, and its own late answer goes to a person', async () => {
+    const holder = await held();
+    fake.scripts.onboardPayee.script(account(holder.reference));
+    await holder.recover('REPEAT');
+    const one = await held();
+    const confirm = () => one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() });
+    fake.scripts.findPayees.script(listed(holder.reference));
+    expect(await confirm()).toMatchObject({ result: 'TAKEN' });
+    await unchanged(one);
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: holder.reference }),
+    );
+    expect(await confirm()).toMatchObject({ result: 'CONFLICT' });
+    expect((await items(one.company)).map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(one.company)).toEqual([]);
+    await settled(holder);
   });
 
   test('two different answers: neither is stored, this item closes and a new one is announced', async () => {
