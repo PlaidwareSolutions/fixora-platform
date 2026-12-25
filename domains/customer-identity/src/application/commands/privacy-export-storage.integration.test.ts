@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
@@ -212,15 +213,16 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
     for (const name of FILES) if (await storage.exists(id, name, CONTEXT)) found.push(name);
     return found;
   };
-  const actions = async (id: string): Promise<string[]> =>
-    (
-      await db().transaction((tx) =>
-        tx.query<{ action: string }>(
-          'SELECT action FROM platform.audit_events WHERE resource_id = $1 ORDER BY occurred_at, audit_id',
-          [id],
-        ),
-      )
-    ).rows.map((event) => event.action);
+  /** What the export's two system actors recorded about one request. */
+  const actions = async (id: string): Promise<string[]> => {
+    const found: string[] = [];
+    for (const key of ['privacy-export-assembly', 'export-cleanup']) {
+      const actorId = systemActorId(`customer-identity.${key}`, SYSTEM_ACTORS);
+      const rows = await readAuditEvents(db(), { actorId });
+      found.push(...rows.filter((row) => row.resource_id === id).map((row) => row.action));
+    }
+    return found;
+  };
   const readyEvents = async (id: string): Promise<number> =>
     (await readOutboxEvents(db(), { aggregateId: id })).filter((e) => e.event_type === READY_EVENT)
       .length;
