@@ -697,3 +697,20 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+
+# Amendment 2026-12-24: starting a refused or withheld payout again (G-COM-005-9, rules C and D; section 7)
+
+**Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 16. It changes "no command moves it" in the amendments above for the cases below only.
+
+1. **`StartPayoutAgain` (Mutation).** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
+2. **A new request** is recorded under a new operation id before any call. The provider therefore cannot recognise a repeat, so the conditions below replace that protection.
+3. **Conditions.** The last request is closed without having moved the payout. Every request of the payout is one of these:
+   - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a send never claims a closed request;
+   - **refused or declined** at its only attempt;
+   - **a payout that the provider made and that ended as failed**, once that call has answered for itself.
+4. **The two kinds may mix** in one payout, for example withheld first and then refused.
+5. **Refused** (`COMMERCE_PRECONDITION_NOT_MET`): `EARLIER_ANSWER_IN_CONFLICT` while two answers about a request wait for a person; `EARLIER_REQUEST_UNDECIDED` when a request is open, unclear, was sent more than once, or was reported on by the provider (the reports of a payout that failed do not count); `SECOND_PERSON_NEEDED` for whoever closed such a conflict about this payout (OD-COM-002-04) or an item about a dispute of the payment.
+6. **Every release check runs again**, at the press and just before the send. What points 3 and 5 say about the earlier requests is read once more in the claim itself. When it no longer holds, nothing is sent and a person gets an item.
+7. **The old item is closed** under the person who starts the payout again. A later report about the replaced request then opens an item of its own.
+8. **`RetryFailedPayout`** asks the same of the earlier requests when one of them ended this way.
+9. **Who.** As for a release: staff with two factors within 15 minutes, a reason, never a member of the payee company. No job starts a payout again.

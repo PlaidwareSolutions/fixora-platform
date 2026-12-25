@@ -560,6 +560,11 @@ export interface ReconciliationRepository {
    * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /**
+   * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
+   * that names the payout, or names or is linked by any of its release requests.
+   */
+  closedPayoutConflict(tx: Transaction, payoutId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -779,6 +784,11 @@ export interface ProviderEventRepository {
       readonly providerReference: string;
     },
   ): Promise<readonly ProviderEventFact[]>;
+  /**
+   * G-COM-005-9: which requests of the payout any provider report is about, each once. `null` stands
+   * for a report that is joined to the payout and names none of its requests.
+   */
+  reportedPayoutRequests(tx: Transaction, payoutId: string): Promise<readonly (string | null)[]>;
   /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.

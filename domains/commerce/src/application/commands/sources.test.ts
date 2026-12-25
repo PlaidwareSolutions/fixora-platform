@@ -302,6 +302,19 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
     expect(callers).toEqual(['commands/payout-commands.ts']);
   });
 
+  test('G-COM-005-9: only the person-initiated StartPayoutAgain names startPayoutAgain; no job, sweep, report or advance does', () => {
+    const naming = (pattern: RegExp) =>
+      sources
+        .filter(({ text }) => pattern.test(text))
+        .map(({ name }) => name)
+        .sort();
+    expect(naming(/\bstartPayoutAgain\s*\(/)).toEqual(['commands/payout-commands.ts']);
+    expect(naming(/\bstartPayoutAgainCommand\b/)).toEqual(['commands/payout-commands.ts']);
+    expect(find('commands/payout-commands.ts').text).toMatch(
+      /startPayoutAgain\(payout, \{\s*facts,\s*rule,\s*now: runtime\.clock\(\),\s*actor: personOf\(actor\),\s*\}\)/,
+    );
+  });
+
   test('the release records its intent in the ask transaction and names no provider call', () => {
     const command = find('commands/payout-commands.ts');
     expect(command.text).not.toMatch(/callPaymentProvider|resolvePaymentCall/);

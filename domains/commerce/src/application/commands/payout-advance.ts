@@ -44,6 +44,7 @@ import {
   eligibilityFactsOf,
   releaseRuleOf,
 } from './payout-commands.js';
+import { earlierRequestsRefuse } from './payout-start-again.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
@@ -379,6 +380,13 @@ async function prepare(
   };
 }
 
+/** The request about to be sent, judged by the ones before it and by the person who asked for it. */
+const startedBy = (intent: PayoutReleaseIntent) => ({
+  payoutId: intent.payoutId,
+  userId: intent.askedByUserId,
+  except: intent.operationId,
+});
+
 /** Trust & Risk gave no answer: it may answer the next time it is asked. */
 const UNANSWERED: ReadonlySet<EligibilityReason> = new Set([
   'CLAIM_STATUS_UNKNOWN',
@@ -434,6 +442,10 @@ async function withholdIfNotEligible(
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
+      // G-COM-005-9 (C, D): what the start again relied on must still hold
+      if ((await earlierRequestsRefuse(runtime, tx, startedBy(intent))) !== undefined) {
+        return 'NOT_ELIGIBLE';
+      }
       // 4. G-COM-004-3: only reads that gave no answer are left
       return eligible ? 'ELIGIBLE' : 'UNKNOWN';
     });
@@ -554,6 +566,13 @@ async function advanceInContext(
         // Part 14 (P14-D3): once more in the claim itself, the last moment before the send
         const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
+          throw new SendWithheld();
+        }
+        // G-COM-005-9 (C, D): the same for the requests this one replaces
+        if (
+          intent !== undefined &&
+          (await earlierRequestsRefuse(runtime, tx, startedBy(intent))) !== undefined
+        ) {
           throw new SendWithheld();
         }
       },

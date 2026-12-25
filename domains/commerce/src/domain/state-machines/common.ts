@@ -193,6 +193,8 @@ export const PRECONDITIONS = Object.freeze([
   'SECOND_PERSON_NEEDED',
   // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
   'EARLIER_ANSWER_IN_CONFLICT',
+  // G-COM-005-9 (C, D): an earlier request of the payout may still have moved money
+  'EARLIER_REQUEST_UNDECIDED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',
   // review m3: the provider names another payout object than the one recorded

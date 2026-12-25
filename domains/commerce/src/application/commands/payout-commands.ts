@@ -26,6 +26,7 @@ import {
   placePayoutHold,
   requestPayoutRelease,
   retryPayoutRelease,
+  startPayoutAgain,
   usableReleaseRule,
 } from '../../domain/state-machines/payout-operations.js';
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
@@ -33,6 +34,11 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import {
+  closeItemsOfReplaced,
+  earlierRequestsRefuse,
+  lockReleaseRequests,
+} from './payout-start-again.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -497,17 +503,37 @@ export async function retryFailedPayoutCommand(
   return askRelease(runtime, tx, input, RETRY);
 }
 
+/**
+ * `StartPayoutAgain` (G-COM-005-9, rules C and D of 2026-12-24; test money only): a staff member asks
+ * for a payout again that the provider clearly refused, once its cause is fixed (C), or that Fixora
+ * itself withheld and never sent (D). The payout stays `RELEASE_PENDING`; everything a release checks
+ * is checked again, and a new request is recorded under a new operation id. Refused unless every
+ * earlier request is closed and provably moved nothing that still stands (`earlierRequestsRefuse`).
+ * The replaced request's item is closed under this person. Nothing starts a payout again on its own.
+ */
+export async function startPayoutAgainCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReleasePayoutInput,
+): Promise<PayoutCommandResult> {
+  return askRelease(runtime, tx, input, START_AGAIN);
+}
+
 interface ReleaseAsk {
-  readonly name: 'ReleasePayout' | 'RetryFailedPayout';
-  readonly action: 'payout.release' | 'payout.release.retry';
+  readonly name: 'ReleasePayout' | 'RetryFailedPayout' | 'StartPayoutAgain';
+  readonly action: 'payout.release' | 'payout.release.retry' | 'payout.release.start-again';
 }
 const RELEASE: ReleaseAsk = Object.freeze({ name: 'ReleasePayout', action: 'payout.release' });
 const RETRY: ReleaseAsk = Object.freeze({
   name: 'RetryFailedPayout',
   action: 'payout.release.retry',
 });
+const START_AGAIN: ReleaseAsk = Object.freeze({
+  name: 'StartPayoutAgain',
+  action: 'payout.release.start-again',
+});
 
-/** The ask of a release and of a retry: the same checks, the same record before any call. */
+/** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -530,9 +556,6 @@ async function askRelease(
     }
     const rule = await releaseRuleOf(runtime, payout, actor);
     const facts = await eligibilityFactsOf(runtime, tx, payout);
-    // the attempts before this one: a retry names the last, and none may still be open
-    const earlier =
-      ask === RETRY ? await runtime.releaseIntents.listReleaseIntents(tx, payoutId) : [];
     const asked =
       ask === RETRY
         ? retryPayoutRelease(payout, {
@@ -541,16 +564,28 @@ async function askRelease(
             now: runtime.clock(),
             actor: personOf(actor),
           })
-        : requestPayoutRelease(payout, {
-            facts,
-            rule,
-            now: runtime.clock(),
-            actor: personOf(actor),
-          });
-    if (earlier.some((intent) => intent.resolution === null)) {
+        : ask === START_AGAIN
+          ? startPayoutAgain(payout, {
+              facts,
+              rule,
+              now: runtime.clock(),
+              actor: personOf(actor),
+            })
+          : requestPayoutRelease(payout, {
+              facts,
+              rule,
+              now: runtime.clock(),
+              actor: personOf(actor),
+            });
+    // the attempts before this one: a later ask names the last, and none may still be open
+    const retried = ask === RELEASE ? undefined : await lockReleaseRequests(runtime, tx, payoutId);
+    if (ask === RETRY && retried?.resolution === null) {
       throw new Error('RetryFailedPayout: a failed payout with a release request still open');
     }
-    const retried = earlier.at(-1);
+    // G-COM-005-9: an open request may still be sent, and an applied one is not this command's
+    if (ask === START_AGAIN && retried?.resolution !== 'RECONCILIATION') {
+      throw precondition('EARLIER_REQUEST_UNDECIDED');
+    }
     // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
     if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
@@ -558,6 +593,10 @@ async function askRelease(
     // Part 14 (P14-D3): the provider may have made the payout it also reported failed
     if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
       throw precondition('EARLIER_ANSWER_IN_CONFLICT');
+    }
+    if (retried !== undefined) {
+      const refused = await earlierRequestsRefuse(runtime, tx, { payoutId, userId: actor.userId });
+      if (refused !== undefined) throw precondition(refused);
     }
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;
@@ -570,6 +609,10 @@ async function askRelease(
       throw new Error(`${name}: an eligible payout without its rule or payee reference`);
     }
     const saved = await runtime.payoutRecords.savePayout(tx, asked.change);
+    const closedItems =
+      ask === START_AGAIN && retried !== undefined
+        ? await closeItemsOfReplaced(runtime, tx, retried.operationId, actor.userId)
+        : [];
     const operationId = runtime.newId();
     const { recorded } = await runtime.operations.recordOperation(
       tx,
@@ -600,6 +643,7 @@ async function askRelease(
       extra: {
         operation_id: intent.operationId,
         ...(retried === undefined ? {} : { retry_of_operation_id: retried.operationId }),
+        ...(ask === START_AGAIN ? { closed_reconciliation_items: closedItems.join(',') } : {}),
         rule_policy_name: usedRule.policyName,
         rule_policy_version: usedRule.policyVersion,
       },

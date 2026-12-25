@@ -831,3 +831,47 @@ Two provider calls move no money but keep a request open: creating a payer's cus
 **Broken by hand, each caught and restored (16):** for a customer record and for an onboarding, no item for an unclear answer, for a call past its lease and for a conflict, a plain error for a `MISMATCH`, and the next request not refused by the open item; an item opened at every request; an item for a request already resolved; an item not announced; `ResolveReconciliationItem` closing the item; and the kind or the closing of a money call's `MISMATCH`. Two of the onboarding breaks were not caught at first; tests were added.
 
 **After the independent review (2026-12-24; approved, three minor findings), six more, each caught and restored:** a call still on its way answered as held (both calls); the onboarding request's lock removed, with eight requests at once; an onboarding request ended meanwhile not checked; and a new request sent after a late refusal while the item is open (both calls). The late answers, success and refusal, have a test for each call.
+
+# Part 16: staff start a refused or withheld payout again (`StartPayoutAgain`; G-COM-005-9, rules C and D; 2026-12-24)
+
+## P16-1. Check before building
+
+A payout whose last release request was refused or withheld stays `RELEASE_PENDING`. Release, retry and the read of the provider's answer were all refused, so no command moved it. The rules are in the register, G-COM-005-9. Test money only.
+
+## P16-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P16-D1 | **The command** | `StartPayoutAgain`, `POST /api/v1/manage/payouts/{payoutId}/start-again`, on the same ask as the release and the retry, so every check is the same code. The payout keeps its state and its version moves; a screen that is out of date is refused | A new arrow; the ordinary retry for a payout that is not `FAILED` |
+| P16-D2 | **What the earlier requests must have proven** | One function, `earlierRequestsRefuse`, asked at the press, in the check before the send and in the claim | A list of conditions in each place |
+| P16-D3 | **C and D in one payout** | Every request is judged by itself: never sent, or settled as C says. **Lead-adopted 2026-12-24 at the recommended option, under the part-owner's standing instruction; not a separate answer.** The register's two lists, read strictly, left such a payout stuck for good although no money can have left | Both cases refused |
+| P16-D4 | **A provider report blocks D too** | The register names it for C only. A report about a payout that Fixora never sent means that something is unclear. **Lead-approved 2026-12-24** | D as the register lists it |
+| P16-D5 | **The old item** | Closed by the command, under the person. Left open, a late report about the replaced request would only be kept with it, and nobody would be told | Leaving it for a person to close |
+| P16-D6 | **The ordinary retry** | Asks `earlierRequestsRefuse` only when an earlier request ended without moving the payout, which only happens after this command. Other retries are unchanged | The new rules for every retry; they belong to the payout change after G-COM-002-14 |
+| P16-D7 | **No migration** | The database already allows one open request per payout (0144), and the audit row names the replaced request | A column that names it |
+
+**Limits.**
+
+- A request that is still open is refused, also one that was never sent (item 3 of G-COM-005-9). Nothing here ends it.
+- A payout that the provider was too busy to take is question A, not this command.
+- A report that Fixora cannot link to the payout does not stop it (G-COM-004-9).
+- The staff payment screen has no button for it yet.
+
+## P16-3. Acceptance mapped to tests
+
+- `payouts.integration.test.ts`, "G-COM-005-9 (C, D)": both rules, both mixed chains, a failed payout before a refusal, each refusal, two people at once, news after the press and inside the claim, and both orders of a race with a send that is claiming the old request.
+- `dispute-facts.integration.test.ts`, "G-COM-005-9 (D)": a payout withheld for a dispute, the contractor wins, and only another person than the one who closed the alerts starts it again.
+- `commerce-matrix.integration.test.ts`: the route for every kind of person.
+
+## P16-4. Rules broken by hand
+
+Each rule was removed on its own and the payout tests of P16-3 were run; at least one failed each time, and the rule was put back.
+
+- What counts as settled: a refusal at its only attempt; "refused" and not "too busy"; a decline at its only attempt; an answer of the call's own.
+- Every earlier request is asked, not the last one only; the last one must be closed.
+- A report about a request that made no payout refuses; the reports of a payout that was made and failed do not.
+- The second person after a closed conflict, also when the item names only the request.
+- The lock on the earlier requests; the checks at the press, before the send and inside the claim.
+- The closing of the old item; the state; the provider's reference on the payout (a unit test).
+
+An open conflict has no rule of its own here: `earlierAnswerInConflict` refuses it first, in all three places. A first version repeated it, and breaking the copy changed no test, so the copy was removed.

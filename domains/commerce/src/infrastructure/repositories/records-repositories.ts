@@ -237,6 +237,27 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return rows[0]?.found === true;
     },
 
+    async closedPayoutConflict(tx: Transaction, payoutId, userId) {
+      const operation = 'closedPayoutConflict';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+             SELECT 1 FROM commerce.reconciliation_items i
+              WHERE i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.resolved_by_user_id = $2
+                AND (i.payout_id = $1 OR EXISTS (
+                  SELECT 1 FROM commerce.payout_release_intents r
+                    LEFT JOIN commerce.reconciliation_item_operations o
+                      ON o.operation_id = r.operation_id
+                   WHERE r.payout_id = $1
+                     AND i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)))
+           ) AS found`,
+        [payoutId, userId],
+      );
+      return rows[0]?.found === true;
+    },
+
     async resolveReconciliationItem(tx: Transaction, input) {
       const operation = 'resolveReconciliationItem';
       assertTransaction(tx, operation);
@@ -792,6 +813,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.provider, input.operationId, input.providerReference],
       );
       return Object.freeze(rows.map(toEventFact));
+    },
+
+    async reportedPayoutRequests(tx: Transaction, payoutId) {
+      const operation = 'reportedPayoutRequests';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly operation_id: string | null } & QueryRow>(
+        `SELECT DISTINCT r.operation_id
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.payout_release_intents r
+             ON r.payout_id = $1 AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+          WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND (e.payout_id = $1 OR r.operation_id IS NOT NULL)`,
+        [payoutId],
+      );
+      return Object.freeze(rows.map((row) => row.operation_id));
     },
 
     async appliedPayoutReferences(tx: Transaction, input) {
