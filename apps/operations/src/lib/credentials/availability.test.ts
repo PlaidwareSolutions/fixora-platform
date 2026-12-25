@@ -36,7 +36,7 @@ describe('a typed time', () => {
 
 describe('a time that is past', () => {
   it('is over from its last minute on, and has started before it is over', () => {
-    const at = (iso: string) => pastOf(day(28), Date.parse(iso));
+    const at = (iso: string) => pastOf(day(28), new Date(iso));
     expect(at('2026-12-28T15:00:00Z')).toBeUndefined();
     expect(at('2026-12-28T15:00:01Z')).toBe('started');
     expect(at('2026-12-28T22:59:59Z')).toBe('started');

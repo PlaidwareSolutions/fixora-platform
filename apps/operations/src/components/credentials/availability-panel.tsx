@@ -59,7 +59,7 @@ function ChangeAvailability({
   const typing = start !== '' || end !== '';
   const changed = plan.added.length > 0 || plan.removed.length > 0;
   const tooMany = plan.next.length > MAX_WINDOWS;
-  const now = Date.now();
+  const now = new Date();
   const past = typed === undefined ? undefined : pastOf(typed, now);
   const over = plan.added.filter((window) => pastOf(window, now) === 'over');
   const keep = (window: Window, on: boolean): void => {
