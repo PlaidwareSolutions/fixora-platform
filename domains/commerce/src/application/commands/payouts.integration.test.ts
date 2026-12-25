@@ -236,6 +236,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     return s;
   }
 
+  const wayOut = async (id: string) => (await app.queries.getPayoutAsStaff(id)).way_out;
+  const stuckStep = async (id: string) => (await app.queries.getPayoutAsStaff(id)).stuck_step;
+  const preconditionOf = (error: unknown): unknown => (error as AppError).details?.precondition;
+  const reasonOf = (error: unknown): unknown => (error as AppError).details?.reason;
   const payoutNow = async (id: string): Promise<Payout> => {
     const found = await inTx((tx) => payoutRepository.loadPayout(tx, id));
     if (found === undefined) throw new Error('no payout');
@@ -1491,7 +1495,6 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
-    const wayOut = async (id: string) => (await app.queries.getPayoutAsStaff(id)).way_out;
     /**
      * Presses "send again", and holds what the staff view said just before against the answer, in every
      * case below: the page offers it exactly when no rule about the payout itself refuses it (the lead's
@@ -4257,14 +4260,30 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         reason = 'account number fixed',
       ) => {
         const current = await payoutNow(id);
-        return inTx((tx) =>
-          app.commands.startPayoutAgain(tx, {
-            actor: person(actor),
-            payoutId: id,
-            expectedVersion: current.version,
-            reason,
-          }),
-        );
+        const hint = await stuckStep(id);
+        try {
+          const started = await inTx((tx) =>
+            app.commands.startPayoutAgain(tx, {
+              actor: person(actor),
+              payoutId: id,
+              expectedVersion: current.version,
+              reason,
+            }),
+          );
+          // FIX-OPSW-008 P-2: in every case below the page offers exactly what the command accepts
+          expect(hint).toBe('START_NEW');
+          return started;
+        } catch (error) {
+          const why = preconditionOf(error);
+          if ((error as AppError).code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE') {
+            expect(hint).toBe('START_NEW');
+          }
+          if (why !== undefined && why !== 'SECOND_PERSON_NEEDED') {
+            // read again: somebody else may have started it in between
+            expect(await stuckStep(id)).not.toBe('START_NEW');
+          }
+          throw error;
+        }
       };
       const REFUSED = () => scriptedFailure(PROVIDER_REJECTED, 'createPayout');
       const NOT_TAKEN = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
@@ -4409,6 +4428,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      test('while the new request is open, and once it was taken, the view offers no way out', async () => {
+        const { s } = await refusedPayout();
+        expect(await stuckStep(s.payout.id)).toBe('START_NEW');
+        const next = followUpOf(await startAgain(s.payout.id));
+        expect(await stuckStep(s.payout.id)).toBeNull();
+        await paysOnce(s, next);
+        expect(await stuckStep(s.payout.id)).toBeNull();
+      });
+
       test('mixed, withheld then refused: started again both times, and paid once', async () => {
         const { s } = await withheldPayout();
         await answered(followUpOf(await startAgain(s.payout.id)), REFUSED());
@@ -4533,6 +4561,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           const open = await refusedPayout();
           await conflictAbout(open.s, open.first.operationId, { namesPayout });
           await refuses(open.s, precondition('EARLIER_ANSWER_IN_CONFLICT'));
+          // both items are about the payout, also the one that names only its request
+          const { reconciliation_items: shown } = await app.queries.getPaymentAsStaff(
+            open.s.payout.paymentId,
+          );
+          expect(shown.map((item) => item.about)).toEqual(['PAYOUT', 'PAYOUT']);
 
           const { s, first } = await refusedPayout();
           await conflictAbout(s, first.operationId, { namesPayout, closedBy: OTHER_STAFF });
@@ -5248,17 +5281,41 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const current = await payoutNow(payoutId);
         const named =
           readId === undefined && action === 'CONFIRM' ? (await readShown(payoutId))?.id : readId;
-        return inTx((tx) =>
-          app.commands.reconcilePayout(tx, {
-            actor: person(actor),
-            payoutId,
-            operationId,
-            action,
-            reason: 'nobody reported on it',
-            expectedVersion: current.version,
-            ...(typeof named === 'string' ? { providerReadId: named } : {}),
-          }),
-        );
+        const before = await app.queries.getPayoutAsStaff(payoutId);
+        const last = before.release_requests.at(-1);
+        // FIX-OPSW-008 P-2: a stuck payout, whose view says what this command will accept
+        const stuck =
+          before.state === 'RELEASE_PENDING' &&
+          last?.operation_id === operationId &&
+          last.resolution === 'RECONCILIATION';
+        if (!stuck) expect(['ASK_PROVIDER', 'CONFIRM_FOUND']).not.toContain(before.stuck_step);
+        try {
+          const done = await inTx((tx) =>
+            app.commands.reconcilePayout(tx, {
+              actor: person(actor),
+              payoutId,
+              operationId,
+              action,
+              reason: 'nobody reported on it',
+              expectedVersion: current.version,
+              ...(typeof named === 'string' ? { providerReadId: named } : {}),
+            }),
+          );
+          if (stuck && action === 'CONFIRM') expect(before.stuck_step).toBe('CONFIRM_FOUND');
+          if (stuck && action === 'READ') {
+            expect(['ASK_PROVIDER', 'CONFIRM_FOUND']).toContain(before.stuck_step);
+          }
+          return done;
+        } catch (error) {
+          const why = reasonOf(error);
+          if (stuck && (why === 'NOTHING_TO_CONFIRM' || why === 'REPORT_SINCE_READ')) {
+            expect(await stuckStep(payoutId)).toBe('ASK_PROVIDER');
+          }
+          if (stuck && why === 'RESOLVED') {
+            expect(['ASK_PROVIDER', 'CONFIRM_FOUND']).not.toContain(await stuckStep(payoutId));
+          }
+          throw error;
+        }
       };
       type Shown = 'SUCCEEDED' | 'DECLINED' | 'PENDING';
       const shows = (
@@ -6002,7 +6059,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('paid at the provider: a person confirms it, RELEASED then PAID, the item closed, later reports agree', async () => {
           const { s, operationId, reference } = await reportedAnotherAmount();
+          expect(await stuckStep(s.payout.id)).toBe('ASK_PROVIDER');
           expect(await readAs(s, operationId, shows('SUCCEEDED', reference))).toBe('PAID');
+          expect(await stuckStep(s.payout.id)).toBe('CONFIRM_FOUND');
           // a finding moves nothing, and the item cannot be closed around it
           expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
           expect(await itemsOf(s.payout.id)).toHaveLength(1);
@@ -6356,6 +6415,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('confirmed failed, then the retry is refused: another person may start it again, until a report says it was paid', async () => {
           const refused = await retriedAfter(await reportedAnotherAmount(), REFUSED());
+          expect(await stuckStep(refused.s.payout.id)).toBe('START_NEW');
           await expect(
             inTx((tx) =>
               app.commands.startPayoutAgain(tx, { ...refused.input, actor: person(OTHER_STAFF) }),
@@ -6385,6 +6445,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await expect(
             inTx((tx) => app.commands.startPayoutAgain(tx, paid.input)),
           ).rejects.toMatchObject(inConflict);
+          expect(await stuckStep(paid.s.payout.id)).toBeNull();
         });
 
         test('confirmed failed, then a report says it was paid: a person is told and nothing is sent again', async () => {
@@ -7572,6 +7633,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           payment_id: s.payout.paymentId,
           difference_minor: '0',
         });
+        // no request is behind it: only the item's own payout says what it is about
+        const { reconciliation_items: read } = await app.queries.getPaymentAsStaff(
+          s.payout.paymentId,
+        );
+        expect(read.map((i) => [i.id, i.about])).toEqual([[item?.id, 'PAYOUT']]);
         expect(world.recorded.map((entry) => [entry.records, entry.facts, entry.actor.id])).toEqual(
           [
             [

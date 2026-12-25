@@ -171,6 +171,12 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       reference: `acct_payee/cus_${randomUUID()}`,
     };
   }
+  /** What each item of the payment is about, as staff read it (FIX-OPSW-008 P-7). */
+  const about = async (paymentId: string) =>
+    (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items.map((i) => [
+      i.kind,
+      i.about,
+    ]);
   /** Nothing changed: the homeowner is still held by the same open item. */
   async function unchanged({ job, paymentId, itemId }: Awaited<ReturnType<typeof held>>) {
     expect(await items(paymentId)).toEqual([
@@ -206,6 +212,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
   test('look, then confirm: the record is stored, the item closes under the person, and the homeowner can enter a card', async () => {
     const one = await held();
     fake.scripts.findCustomerReferences.script(listed(one.reference), listed(one.reference));
+    expect(await about(one.paymentId)).toEqual([['PROVIDER_OUTCOME_UNKNOWN', 'CUSTOMER_RECORD']]);
     const looked = await one.recover('LOOK');
     expect(looked).toEqual({
       payment_id: one.paymentId,
@@ -345,6 +352,11 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect((await items(one.paymentId)).map(({ kind, status }) => ({ kind, status }))).toEqual([
       { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
       { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    // opened at the same moment, so in either order
+    expect((await about(one.paymentId)).sort()).toEqual([
+      ['PROVIDER_ANSWER_CONFLICT', 'CUSTOMER_RECORD'],
+      ['PROVIDER_OUTCOME_UNKNOWN', 'CUSTOMER_RECORD'],
     ]);
     expect(await stored(one.job)).toEqual([]);
     await settled(holder);
