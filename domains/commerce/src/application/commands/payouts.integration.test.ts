@@ -2418,7 +2418,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       };
       /** Late enough that a report nobody joined yet is no longer waited for. */
       const sweepReports = () =>
-        app.jobs.reconcileProviderFacts({ now: new Date(world.now.getTime() + 3_600_000) });
+        app.jobs.reconcileProviderFacts({
+          now: new Date(world.now.getTime() + 3_600_000),
+          factBatch: 1000, // past the reports other tests left behind
+        });
 
       test('G-COM-002-20: a report names no request but a payout another report named: "paid" stops the retry, a later "failed" lets it go', async () => {
         const { s, other } = await twoFailed();
