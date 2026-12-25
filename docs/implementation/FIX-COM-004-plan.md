@@ -97,7 +97,7 @@ Records with no event: `requestAuthorization` and `requestCapture` (section 9 na
 
 | Criterion | Test |
 | --- | --- |
-| Each event is written in the same transaction as its state change | `apps/worker/src/commerce-events.integration.test.ts` (the real outbox: create, authorize, raise, decline, capture, declined capture, refund request and completion, an item, each event row present after the commit and validated by the outbox against its registered schema; a failing append rolls the payment back); `domains/commerce/src/application/commands/events.integration.test.ts` (a throwing sink leaves no payment, intent, item or audit row) |
+| Each event is written in the same transaction as its state change | `domains/commerce/src/application/commands/events.integration.test.ts`, with a stand-in for the outbox that checks no schema: created, authorized, raised, declined, captured, a declined capture, a refund asked and completed, and an item; a failing append leaves no payment, intent, item or audit row. **Through the real outbox, checked against the registered schema:** `apps/api/src/commerce-routes.integration.test.ts` (`payment_created`, `payment_authorized`) and `apps/api/src/commerce-matrix.integration.test.ts` (`dispute_opened`, `dispute_resolved`). **Corrected 2026-12-24:** this row named a worker test, `commerce-events.integration.test.ts`, that was never in the repository. No test names the other events through the real outbox; the completing pull request adds that |
 | No state moves unpublished; the table is complete | `outbox-sink.test.ts` (every record of every operation listed; unknown, `PART_2` and a `BY_FACT` without its fact throw) |
 | Duplicate delivery of each consumed event changes nothing | `consumers.integration.test.ts` (each consumer twice, the second `skipped` with row, audit and outbox counts unchanged; a conflicting copy throws); `apps/worker` (through `consumeOnce`: the second delivery is `duplicate`) |
 | An open claim holds the related payout; its close lifts only that hold | `consumers.integration.test.ts` (two claims on one work order: closing one leaves the other held; a close before its open; another work order untouched); `claim-hold-repository.integration.test.ts` (guards) |
@@ -130,6 +130,8 @@ Records with no event: `requestAuthorization` and `requestCapture` (section 9 na
 | `ProcessProviderWebhook` | Part 2 (the recorder) |
 | `EvaluatePayouts`, `ReleaseEligiblePayouts`, `RetryFailedPayout` | Part 2 (no payout exists; `FAILED` has no exit, OD-COM-003-03; nothing releases, OD-W6-07) |
 | `SubscriptionRenewalProjection` | Out (W6-C7) |
+
+**As built, 2026-12-24 (the table above is the plan of Part 1).** `ReconcilePayments` also has its provider-calling half (Part 3) and the payout half (FIX-COM-002 Part 6). `ProcessProviderWebhook` is built (Part 2). `EvaluatePayouts` is a job of `fixora-worker` (FIX-COM-002 Part 9). `RetryFailedPayout` is a staff command, not a job (FIX-COM-002 Part 10). `ReleaseEligiblePayouts` is not built: a person releases each payout (OD-W6-07 option A).
 
 ## 9. Out of scope
 
