@@ -33,10 +33,12 @@ export const payoutOffer = (state: PayoutState): PayoutAction | undefined => PAY
 
 /** The key each action's route states (presentation; `seed.contract.test.ts` ties them). */
 export const ACTION_KEY: Readonly<
-  Record<PaymentAction | PayoutAction | CallAction | 'close', string>
+  Record<PaymentAction | PayoutAction | CallAction | 'close' | 'refundAgain' | 'withdraw', string>
 > = Object.freeze({
   capture: 'payment.capture',
   refund: 'payment.refund',
+  refundAgain: 'payment.refund',
+  withdraw: 'payment.refund',
   ask: 'payment.reconcile',
   confirm: 'payment.reconcile',
   close: 'payment.reconcile',

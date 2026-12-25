@@ -1,0 +1,265 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Locator, type Page, expect } from '@playwright/test';
+
+import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  PAYMENTS_ME,
+  PaymentStub,
+  type StubIntent,
+  itemId,
+  operationId,
+  paymentId,
+  stubIntent,
+  stubItem,
+  stubPayment,
+  usd,
+} from '../payment-stub';
+
+/**
+ * A refund that did not go through, in a real browser (FIX-OPSW-008, the refund buttons): sent again,
+ * withdrawn, checked and confirmed. Rule R-1: stubs only, no provider.
+ */
+
+const REFUSED_STATUS = /Failed to load resource/;
+const REASON = 'Looked at the refund';
+const REFUND = operationId(70);
+const REFUND_PATH = `/api/v1/manage/payments/${paymentId(1)}/refunds/${REFUND}`;
+const RECONCILE = `/api/v1/manage/payments/${paymentId(1)}/reconcile`;
+
+function refunded(
+  status: StubIntent['provider_answer']['status'],
+  read: StubIntent['provider_read'] = null,
+): PaymentStub {
+  const ps = new PaymentStub();
+  ps.payments = [
+    stubPayment(1, {
+      state: 'CAPTURED',
+      version: 6,
+      capture: {
+        id: operationId(90),
+        amount: usd(30000),
+        captured_at: '2026-12-20T11:00:00.000Z',
+      },
+      refunds: [
+        {
+          id: REFUND,
+          payment_id: paymentId(1),
+          amount: usd(5000),
+          status: 'REQUESTED',
+          requested_at: '2026-12-21T09:00:00.000Z',
+          completed_at: null,
+        },
+      ],
+      intents: [
+        stubIntent(1, {
+          command: 'RefundPayment',
+          amount: usd(5000),
+          refund_id: REFUND,
+          resolution: 'RECONCILIATION',
+          resolved_at: '2026-12-21T09:01:00.000Z',
+          reconciliation_item_id: itemId(1),
+          provider_answer: { status, amount: null, needs_confirmation: false },
+          provider_read: read,
+        }),
+      ],
+      reconciliation_items: [stubItem(1, { kind: 'PROVIDER_CALL_NOT_SENT' })],
+    }),
+  ];
+  return ps;
+}
+
+async function open(page: Page, ps: PaymentStub): Promise<void> {
+  const stubs = await stub(page, PAYMENTS_ME);
+  stubs.handler = ps.handler;
+  await page.goto(`/ops/payments/${paymentId(1)}`);
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('payment-state')).toBeVisible();
+}
+
+const panel = (page: Page, step: string): Locator =>
+  page.locator(`[data-action="refund-${step}-${REFUND}"]`);
+const posts = (ps: PaymentStub) =>
+  ps.requests.filter((r) => r.method === 'POST').map((r) => [r.path, r.body]);
+
+async function review(page: Page, step: string): Promise<Locator> {
+  await panel(page, step).getByLabel('Reason (required)').fill(REASON);
+  await panel(page, step).getByRole('button', { name: 'Review and confirm' }).click();
+  return page.getByTestId(`refund-${step}-${REFUND}-statement`);
+}
+const confirm = (page: Page, step: string): Promise<void> =>
+  panel(page, step)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+
+async function axe(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations.map((v) => v.id),
+    'axe violations',
+  ).toEqual([]);
+}
+
+test('a declined refund is sent again: one new refund of the same amount, and no button for the old one', async ({
+  page,
+}) => {
+  const ps = refunded('DECLINED');
+  await open(page, ps);
+  await expect(panel(page, 'withdraw')).toHaveCount(0);
+  await expect(
+    panel(page, 'send-again').getByRole('button', { name: 'Review and confirm' }),
+  ).toBeDisabled();
+  const statement = await review(page, 'send-again');
+  await expect(statement).toContainText('exactly $50.00');
+  await expect(statement).toContainText('cannot be taken back');
+  await axe(page);
+  expect(posts(ps)).toEqual([]);
+  await confirm(page, 'send-again');
+  await expect(page.getByTestId('done')).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('refunds')).toContainText('$50.00: given up');
+  await expect(page.getByTestId('refunds')).toContainText('$50.00: asked for, not known');
+  await expect(panel(page, 'send-again')).toHaveCount(0);
+  expect(posts(ps)).toEqual([[`${REFUND_PATH}/retry`, { expected_version: 6, reason: REASON }]]);
+  expect(ps.payment(1).refunds).toHaveLength(2);
+  expect(ps.violations).toEqual([]);
+});
+
+test('sending again refused because the refund was reported paid: the words, and nothing is sent', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('DECLINED');
+  ps.refundReportedPaid = true;
+  await open(page, ps);
+  await review(page, 'send-again');
+  await confirm(page, 'send-again');
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'The provider reported that this refund was paid',
+  );
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a lost answer to sending again: pressed twice, or after a reload, one new refund only', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('DECLINED');
+  ps.loseAnswers = 1;
+  await open(page, ps);
+  await review(page, 'send-again');
+  await confirm(page, 'send-again');
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toBeVisible();
+  // the same press again uses the same request code
+  if ((await panel(page, 'send-again').count()) > 0) {
+    if ((await page.getByTestId(`refund-send-again-${REFUND}-statement`).count()) === 0) {
+      await review(page, 'send-again');
+    }
+    await confirm(page, 'send-again');
+    await expect(page.getByTestId('done')).toBeVisible();
+  }
+  const sent = ps.requestsTo(/\/retry$/);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  await page.reload();
+  await expect(page.getByTestId('refunds')).toContainText('$50.00: given up');
+  await expect(panel(page, 'send-again')).toHaveCount(0);
+  expect(ps.payment(1).refunds).toHaveLength(2);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a refund that was never sent is withdrawn: its item closes and the provider is not asked', async ({
+  page,
+}) => {
+  const ps = refunded('NOT_ASKED');
+  await open(page, ps);
+  await expect(panel(page, 'send-again')).toHaveCount(0);
+  await expect(panel(page, 'check')).toHaveCount(0);
+  const statement = await review(page, 'withdraw');
+  await expect(statement).toContainText('the customer does not get this $50.00');
+  await axe(page);
+  await confirm(page, 'withdraw');
+  await expect(page.getByTestId('done')).toContainText('Nothing was sent to the provider');
+  await expect(page.locator('[data-status="OPEN"]')).toHaveCount(0);
+  await expect(panel(page, 'withdraw')).toHaveCount(0);
+  expect(posts(ps)).toEqual([[`${REFUND_PATH}/withdraw`, { expected_version: 6, reason: REASON }]]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a refund the provider shows as paid: checked, then confirmed by naming exactly that read', async ({
+  page,
+}) => {
+  const ps = refunded('UNKNOWN');
+  ps.refundRead = 'SUCCEEDED';
+  await open(page, ps);
+  await expect(panel(page, 'check')).toContainText('No staff member has asked');
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  await expect(await review(page, 'check')).toContainText('nothing is sent again');
+  await confirm(page, 'check');
+  await expect(panel(page, 'confirm')).toContainText(
+    'showed this refund as paid, with exactly $50.00',
+  );
+  await expect(await review(page, 'confirm')).toContainText('It sends nothing to the provider');
+  await axe(page);
+  const read = ps.payment(1).intents[0]?.provider_read?.id;
+  expect(read).toBeDefined();
+  await confirm(page, 'confirm');
+  await expect(page.getByTestId('done')).toContainText('confirmed and applied');
+  await expect(page.getByTestId('refunds')).toContainText('$50.00: refunded');
+  await expect(page.locator('[data-action^="refund-"]')).toHaveCount(0);
+  const body = { expected_version: 6, operation_id: operationId(1), reason: REASON };
+  expect(posts(ps)).toEqual([
+    [RECONCILE, { ...body, action: 'READ' }],
+    [RECONCILE, { ...body, action: 'CONFIRM', provider_read_id: read }],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a read made since is never confirmed unseen', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('DECLINED', {
+    id: operationId(80),
+    found: 'SUCCEEDED',
+    read_at: '2026-12-21T10:00:00.000Z',
+  });
+  await open(page, ps);
+  await review(page, 'confirm');
+  // a colleague asks again meanwhile
+  const now = ps.payment(1);
+  now.intents = now.intents.map((i) => ({
+    ...i,
+    provider_read: {
+      id: operationId(81),
+      found: 'NOTHING' as const,
+      read_at: '2026-12-21T11:00:00.000Z',
+    },
+  }));
+  await confirm(page, 'confirm');
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'The provider was asked again after the answer you saw',
+  );
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  expect(ps.payment(1).refunds[0]?.completed_at).toBeNull();
+  expect(ps.violations).toEqual([]);
+});
+
+test('an old sign-in: sign in again in place, then the same request once', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('NOT_ASKED');
+  ps.recentSignIn = false;
+  await open(page, ps);
+  await review(page, 'withdraw');
+  await confirm(page, 'withdraw');
+  await expect(page.getByTestId('payment-state')).toHaveCount(0);
+  ps.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(panel(page, 'withdraw').getByLabel('Reason (required)')).toHaveValue(REASON);
+  await review(page, 'withdraw');
+  await confirm(page, 'withdraw');
+  await expect(page.getByTestId('done')).toBeVisible();
+  const sent = ps.requestsTo(/\/withdraw$/);
+  expect(sent).toHaveLength(2);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  expect(ps.violations).toEqual([]);
+});

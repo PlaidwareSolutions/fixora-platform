@@ -15,6 +15,7 @@ import {
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import { ACTION_KEY, callOffer, canClose, paymentOffer } from '../../lib/payments/offer';
 import { type Asker, isUuid } from '../../lib/payments/payment-api';
+import { refundInWords, refundOffer } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
@@ -29,6 +30,7 @@ import {
 } from './payment-actions';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
+import { RefundActions } from './refund-actions';
 
 /**
  * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
@@ -111,10 +113,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             <ul>
               {payment.refunds.map((refund) => (
                 <li key={refund.id}>
-                  {amountText(refund.amount)}:{' '}
-                  {refund.completed_at === null
-                    ? 'asked for, not known to be refunded'
-                    : `refunded ${when(refund.completed_at)}`}
+                  {amountText(refund.amount)}: {refundInWords(refund, when)}
                 </li>
               ))}
             </ul>
@@ -206,10 +205,23 @@ export function PaymentBody({
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
-  const offered = (moneyAction === undefined ? 0 : 1) + calls.length + items.length;
+  const refunds = payment.refunds.flatMap((refund) => {
+    const offer = refundOffer(payment, refund);
+    if (offer.request === undefined) return [];
+    // no refund is sent beside one that may be unanswered (D-15)
+    return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
+  });
+  const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
+  const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
+  const refundReads = count(
+    refunds.flatMap(({ offer }) => [offer.check, offer.confirm !== undefined]),
+  );
+  const offered =
+    (moneyAction === undefined ? 0 : 1) + calls.length + items.length + refundSteps + refundReads;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
-    (holds('ask') ? calls.length + items.length : 0);
+    (holds('ask') ? calls.length + items.length + refundReads : 0) +
+    (holds('refundAgain') ? refundSteps : 0);
   return (
     <>
       <Money payment={payment} />
@@ -241,6 +253,17 @@ export function PaymentBody({
               />
             ))
           : null}
+        {refunds.map(({ refund, offer }) => (
+          <RefundActions
+            key={`${refund.id}:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            refund={refund}
+            offer={offer}
+            mayRefund={holds('refundAgain')}
+            mayReconcile={holds('ask')}
+          />
+        ))}
         {holds('close')
           ? items.map((item) => (
               <CloseItemForm

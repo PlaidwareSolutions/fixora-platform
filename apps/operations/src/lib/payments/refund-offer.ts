@@ -1,0 +1,56 @@
+import type { StaffPaymentResponse } from '@fixora/api-client';
+
+import type { PaymentIntent } from './offer';
+
+/**
+ * What a refund that did not go through offers (FIX-OPSW-008, the refund buttons). Only the server
+ * decides: it also knows what the provider reported, who closed which item, and whether a call can
+ * still answer. A request that is still open keeps the ordinary offer (`callOffer`).
+ */
+
+export type Refund = StaffPaymentResponse['refunds'][number];
+
+export type RefundOffer =
+  | { readonly request: undefined }
+  | {
+      /** The closed request of this refund. */
+      readonly request: PaymentIntent;
+      /** The provider declined it: send the same amount once more, as a new refund. */
+      readonly again: boolean;
+      /** It was never sent: stop it, so that it no longer counts. */
+      readonly withdraw: boolean;
+      /** Ask the provider what it shows about it now. */
+      readonly check: boolean;
+      /** The latest read, which shows it as paid: record that. */
+      readonly confirm: NonNullable<PaymentIntent['provider_read']> | undefined;
+    };
+
+const NOTHING: RefundOffer = Object.freeze({ request: undefined });
+
+export function refundOffer(payment: StaffPaymentResponse, refund: Refund): RefundOffer {
+  const request = payment.intents.find((intent) => intent.refund_id === refund.id);
+  // paid, or its request is still open or was applied: nothing here is left to a person
+  if (refund.status !== 'REQUESTED' || request?.resolution !== 'RECONCILIATION') return NOTHING;
+  const { status } = request.provider_answer;
+  const waiting = refund.failed_at === undefined;
+  const paid = request.provider_read?.found === 'SUCCEEDED';
+  // a refund that was given up can still turn out to be paid, so it can still be checked
+  const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
+  const offer = {
+    request,
+    again: waiting && status === 'DECLINED' && !paid,
+    withdraw: waiting && status === 'NOT_ASKED',
+    check,
+    confirm: check && paid ? (request.provider_read ?? undefined) : undefined,
+  };
+  return offer.again || offer.withdraw || offer.check ? offer : NOTHING;
+}
+
+/** One refund in words. A refund that was given up is never shown as one that is still waited for. */
+export function refundInWords(refund: Refund, at: (instant: string) => string): string {
+  if (refund.completed_at !== null) return `refunded ${at(refund.completed_at)}`;
+  if (refund.failed_at !== undefined) {
+    return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
+  }
+  return 'asked for, not known to be refunded';
+}
