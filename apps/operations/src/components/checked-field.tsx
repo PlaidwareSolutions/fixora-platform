@@ -13,6 +13,7 @@ export function CheckedField({
   value,
   invalid,
   error,
+  hint,
   type = 'text',
   numeric = false,
   onChange,
@@ -23,11 +24,17 @@ export function CheckedField({
   readonly invalid: boolean;
   /** Shown only while the value is invalid. */
   readonly error: string;
+  /** What to write, or what was understood; always shown and tied to the field. */
+  readonly hint?: string;
   readonly type?: 'text' | 'datetime-local';
   /** A number pad on a touch screen. */
   readonly numeric?: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const described = [
+    ...(hint === undefined ? [] : [`${id}-hint`]),
+    ...(invalid ? [`${id}-error`] : []),
+  ];
   return (
     <>
       <label htmlFor={id}>{label}</label>
@@ -39,11 +46,16 @@ export function CheckedField({
         autoComplete="off"
         spellCheck={false}
         aria-invalid={invalid}
-        aria-describedby={invalid ? `${id}-error` : undefined}
+        aria-describedby={described.length === 0 ? undefined : described.join(' ')}
         onChange={(event) => {
           onChange(event.target.value);
         }}
       />
+      {hint === undefined ? null : (
+        <p id={`${id}-hint`} className="hint">
+          {hint}
+        </p>
+      )}
       {invalid ? (
         <p id={`${id}-error`} className="field-error">
           {error}

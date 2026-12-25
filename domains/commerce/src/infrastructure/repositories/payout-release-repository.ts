@@ -138,7 +138,8 @@ const RELEASES = `(SELECT i.operation_id, i.payout_id, i.currency, i.amount_mino
     CASE WHEN n.id IS NULL THEN i.reconciliation_item_id ELSE n.reconciliation_item_id END
       AS reconciliation_item_id,
     COALESCE(n.updated_at, i.updated_at) AS updated_at,
-    n.id AS repeat_id, n.asked_by_user_id AS repeat_asked_by_user_id, n.asked_at AS repeat_asked_at
+    n.id AS repeat_id, n.asked_by_user_id AS repeat_asked_by_user_id, n.asked_at AS repeat_asked_at,
+    n.after_attempt AS repeat_after_attempt
   FROM commerce.payout_release_intents i
   LEFT JOIN LATERAL (
     SELECT * FROM commerce.payout_release_repeats r
@@ -149,6 +150,7 @@ const INTENT_COLUMNS = `r.operation_id, r.payout_id, r.currency, r.amount_minor:
   r.payee_organization_id, r.provider, r.payee_provider_reference_id, r.rule_policy_name,
   r.rule_policy_version, r.asked_by_user_id, r.asked_at, r.resolution, r.resolved_at,
   r.reconciliation_item_id, r.repeat_id, r.repeat_asked_by_user_id, r.repeat_asked_at,
+  r.repeat_after_attempt,
   r.created_at, r.updated_at`;
 
 interface IntentRow extends QueryRow {
@@ -169,6 +171,7 @@ interface IntentRow extends QueryRow {
   readonly repeat_id: string | null;
   readonly repeat_asked_by_user_id: string | null;
   readonly repeat_asked_at: Date | null;
+  readonly repeat_after_attempt: number | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -191,12 +194,16 @@ const toIntent = (row: IntentRow): PayoutReleaseIntent =>
     resolvedAt: row.resolved_at,
     reconciliationItemId: row.reconciliation_item_id,
     repeat:
-      row.repeat_id === null || row.repeat_asked_by_user_id === null || row.repeat_asked_at === null
+      row.repeat_id === null ||
+      row.repeat_asked_by_user_id === null ||
+      row.repeat_asked_at === null ||
+      row.repeat_after_attempt === null
         ? null
         : Object.freeze({
             id: row.repeat_id,
             askedByUserId: row.repeat_asked_by_user_id,
             askedAt: row.repeat_asked_at,
+            afterAttempt: row.repeat_after_attempt,
           }),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -320,19 +327,26 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isUuid(input.askedByUserId), operation, 'askedByUserId', 'a lowercase uuid');
       assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(input.afterAttempt) && input.afterAttempt >= 1,
+        operation,
+        'afterAttempt',
+        'a positive integer',
+      );
       // who released is copied from the request, and the foreign key holds it there
       await insertOne(
         tx,
         operation,
         `INSERT INTO commerce.payout_release_repeats
-           (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
+           (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at,
+            after_attempt)
          SELECT i.operation_id,
                 1 + (SELECT count(*) FROM commerce.payout_release_repeats r
                       WHERE r.operation_id = i.operation_id),
-                i.asked_by_user_id, $2, $3
+                i.asked_by_user_id, $2, $3, $4
            FROM commerce.payout_release_intents i WHERE i.operation_id = $1
          RETURNING id`,
-        [operationId, input.askedByUserId, input.askedAt],
+        [operationId, input.askedByUserId, input.askedAt, input.afterAttempt],
       );
       return reload(tx, operationId, operation);
     },

@@ -158,6 +158,8 @@ const POWER_ACTIONS = [
   'resolveAttentionItem',
   // FIX-COM-002 Part 2 (P2-D3; OD-W6-08 option A, as reconcilePayment)
   'resolveReconciliationItem',
+  // G-COM-004-9 (plan D-8): as resolveReconciliationItem, for a report that matches no payment
+  'resolveUnmatchedReconciliationItem',
   'retirePolicyVersion',
   // FIX-SUP-007 (OD-W8-24 A, adopted and reported in founder round 23): retiring a trade or a skill
   // changes a governed value (what can be chosen), so it is a power action; the founder is told
@@ -165,6 +167,8 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-COM-005 (owner's answer of 2026-12-24): a declined charge tried again, as capturePayment
+  'retryDeclinedCapture',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
   'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit

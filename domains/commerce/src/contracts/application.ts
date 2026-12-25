@@ -34,6 +34,7 @@ import {
   adjustAuthorizationCommand,
   authorizePaymentCommand,
   capturePaymentCommand,
+  retryDeclinedCaptureCommand,
   createPaymentCommand,
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
@@ -68,7 +69,7 @@ import {
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   type PayoutCreationRun,
   type PayoutCreationSummary,
-  createCapturePayoutsSweep,
+  createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
@@ -103,6 +104,11 @@ import {
   reconcilePaymentCommand,
   resolveReconciliationItemCommand,
 } from '../application/commands/reconcile.js';
+import {
+  type ResolveUnmatchedItemData,
+  type ResolveUnmatchedItemInput,
+  resolveUnmatchedItemCommand,
+} from '../application/commands/unmatched-items.js';
 import {
   COMMERCE_SYSTEM_ACTORS,
   PROVIDER_ANSWER_ACTOR,
@@ -373,6 +379,8 @@ export type {
   RecoverCustomerRecordInput,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
+  ResolveUnmatchedItemData,
+  ResolveUnmatchedItemInput,
   RefundPaymentInput,
   StaffPaymentDto,
 };
@@ -439,6 +447,8 @@ export interface CommerceApplication {
     readonly authorizePayment: Command<AuthorizePaymentInput>;
     readonly adjustAuthorization: Command<PaymentCommandInput>;
     readonly capturePayment: Command<CapturePaymentInput>;
+    /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
+    readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
@@ -446,6 +456,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
+    readonly resolveUnmatchedReconciliationItem: (
+      tx: Transaction,
+      input: ResolveUnmatchedItemInput,
+    ) => Promise<CommandResult<ResolveUnmatchedItemData>>;
     /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
     readonly evaluatePayoutEligibility: (
       tx: Transaction,
@@ -701,10 +716,13 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       authorizePayment: (tx, input) => authorizePaymentCommand(runtime, tx, input),
       adjustAuthorization: (tx, input) => adjustAuthorizationCommand(runtime, tx, input),
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
+      retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      resolveUnmatchedReconciliationItem: (tx, input) =>
+        resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
@@ -798,8 +816,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
-      createCapturePayouts: (run?: PayoutCreationRun) =>
-        createCapturePayoutsSweep(payoutRuntime, run),
+      createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

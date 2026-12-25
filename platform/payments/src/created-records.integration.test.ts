@@ -299,7 +299,16 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
           succeed([{ reference: 'rec_2', occurredAt: new Date(PROVIDER_TIME.getTime() + 1000) }]),
         'FOUND',
       ],
-      ['something that is no record', () => succeed([{ reference: '' }]), 'UNREADABLE'],
+      [
+        'something with no usable reference',
+        () => succeed([{ reference: '', occurredAt: PROVIDER_TIME }]),
+        'UNREADABLE',
+      ],
+      [
+        'something with no usable time',
+        () => succeed([{ reference: 'rec_1', occurredAt: new Date(Number.NaN) }]),
+        'UNREADABLE',
+      ],
       [
         'a list it could not finish',
         () => scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, find),

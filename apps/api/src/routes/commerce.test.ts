@@ -36,11 +36,14 @@ const OPERATIONS = [
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
+  // FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again
+  'retryDeclinedCapture',
   'refundPayment',
   'reconcilePayment',
   'resolveReconciliationItem',
   // G-COM-002-9: a staff member settles a homeowner's unclear customer record
   'recoverCustomerRecord',
+  'resolveUnmatchedReconciliationItem',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
@@ -144,6 +147,11 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // FIX-COM-005: the second try of a declined charge requires one too
+    expect(requestSchema(operation('retryDeclinedCapture'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -154,6 +162,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'adjustAuthorization',
     'capturePayment',
     'capturePaymentV2',
+    'retryDeclinedCapture',
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
@@ -343,6 +352,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'releasePayout',
       // G-COM-005-9: the repeat's createPayout call, never re-sent on a replay
       'repeatPayoutRelease',
+      // FIX-COM-005: the second try's capture call, never re-sent on a replay
+      'retryDeclinedCapture',
       // FIX-COM-002 Part 10: the retry's createPayout call, never re-sent on a replay
       'retryFailedPayout',
     ]);
