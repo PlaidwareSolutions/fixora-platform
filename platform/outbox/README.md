@@ -191,8 +191,15 @@ correlation.
 | ----------- | ------------------------------------------- | ----------------------------------------------- |
 | `pending`   | `published_at` null, `attempt_count` 0      | the next tick                                   |
 | `retrying`  | `attempt_count` > 0, `next_attempt_at` set  | the first tick after `next_attempt_at`          |
-| `parked`    | `parked_at` set, an open `job_failures` row | an operator, through `retryParked(tx, eventId)` |
+| `parked`    | `parked_at` set, an open `job_failures` row | an operator, through `restartParkedEvent(tx, …)` |
 | `published` | `published_at` set                          | the retention expiry, 30 days after delivery    |
+
+`restartParkedEvent(tx, { eventId, now, markerWindow })` (G-PROD-006-2) is the operator's command: it
+locks the row, refuses an event that is missing, not parked, or recorded the marker window less one hour
+ago or earlier, then calls `retryParked`. The dispatcher, given the same `markerWindow`, parks a
+restarted event again (`EVENT_RESTART_EXPIRED`) when it passed that age before it could be published;
+an event that was never parked is published at any age. The API route `POST /api/v1/manage/event-restarts`
+authorises (`event.redeliver`) and audits.
 
 Visibility (AC-01): `readDispatchFailures(tx, { limit })` lists unpublished rows that have failed at
 least once with their attempts, code, due time and parked time; `readOpenJobFailures(tx, { limit })`
