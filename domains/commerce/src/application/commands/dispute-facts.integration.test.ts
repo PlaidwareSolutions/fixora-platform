@@ -2577,6 +2577,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           } else {
             // both people must be free of it, the one who released and the one who repeats
             await needsAnother(ready.repeat(THIRD_STAFF));
+            // G-COM-005-23: nor can anybody start it again, as the first request may have arrived
+            expect((await appRejection(ready.startAgain(THIRD_STAFF))).details).toEqual({
+              precondition: 'EARLIER_REQUEST_UNDECIDED',
+            });
           }
           expect(fake.scripts.createPayout.callCount).toBe(another ? 2 : 1);
         },
