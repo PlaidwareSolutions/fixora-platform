@@ -28,6 +28,7 @@ import {
   createComplianceRequirementsReader,
   createDeclaredPolicies,
   createEligibilityBlockStateReader,
+  createOpenClaimStateReader,
   createTrustRiskFacade,
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
@@ -127,6 +128,7 @@ import {
   createPaymentPartiesAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
+  createWorkOrderClaimsAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
@@ -1081,6 +1083,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               policy: createCommercePolicyAdapter(trustRiskFacade),
               riskHolds: createPayoutRiskAdapter(
                 createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+              ),
+              workOrderClaims: createWorkOrderClaimsAdapter(
+                createOpenClaimStateReader({ database: decisionDatabase, logger }),
               ),
               payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
               technicianWork: createTechnicianWorkAdapter({

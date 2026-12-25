@@ -26,6 +26,18 @@ export const WORK_ORDER_STATES = Object.freeze([
 ] as const);
 export type WorkOrderState = (typeof WORK_ORDER_STATES)[number];
 
+/**
+ * Why a work order became `CANCELLED`, one per path (G-COM-004-1 step 1): the confirmed choice to
+ * stop after a rejected scope change, the supersession by a new work order after a takeover, and the
+ * staff close after the assignment ended. Published on `WORK_ORDER_CANCELLED`; not stored.
+ */
+export const CANCELLATION_CAUSES = Object.freeze([
+  'REJECTED_SCOPE_CHANGE',
+  'SUPERSEDED',
+  'ASSIGNMENT_ENDED',
+] as const);
+export type CancellationCause = (typeof CANCELLATION_CAUSES)[number];
+
 /** Decision D-8: the outcomes of the section 5 scope-change branch and the section 9 events. */
 export const SCOPE_CHANGE_STATUSES = Object.freeze(['PENDING', 'APPROVED', 'REJECTED'] as const);
 export type ScopeChangeStatus = (typeof SCOPE_CHANGE_STATUSES)[number];

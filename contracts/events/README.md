@@ -167,6 +167,12 @@ published. Its consumers (Home Intelligence's `home-intelligence.part-installed`
 status and source, subject and attribute key, and the fact it superseded with its previous status;
 `INTERNAL`, never a value.
 
+**`WORK_ORDER_CANCELLED` (G-COM-004-1 step 1; owner decision 2026-12-24).** Version 1, the sixteenth
+event of `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id`,
+`state` (`CANCELLED`), `cause` (`REJECTED_SCOPE_CHANGE`, `SUPERSEDED` or `ASSIGNMENT_ENDED`) and
+`cancelled_at`. It is written in the transaction of every move into `CANCELLED`. It never carries the
+staff reason. Its one consumer is the Operations timeline (FIX-OPS-004 D-14).
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer
@@ -230,6 +236,15 @@ every close (`CloseClaim` with `DECIDED`, `WithdrawClaim` with `WITHDRAWN_IN_ERR
 only after Part A's worker is live (a worker that does not list a version records it as a contract
 violation and its sweep settles the row; `docs/runbooks/claim-withdrawal.md`). Version 1 is retired:
 no longer published (`RETIRED_TRUST_RISK_EVENTS`), still registered so delivered events validate.
+
+**Version 2 of `RECONCILIATION_EXCEPTION_CREATED` (G-COM-004-9).**
+`commerce/reconciliation_exception_created.v2.schema.json` is the version 1 payload with `payment_id`
+nullable and five more kinds for a provider report that matches no payment (`UNMATCHED_AUTHORIZATION`,
+`UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE`, `UNMATCHED_PAYOUT`), which always carry a
+null `payment_id`. `CONFIDENTIAL`, `delivered-outbox-event`. The Operations timeline reads versions 1
+and 2; an event with no payment names no case subject and adds no entry. Commerce still publishes
+version 1. It moves to version 2 only where the worker that reads it is already live: an older worker
+refuses the event and its sweep settles the row (`docs/implementation/G-COM-004-9-plan.md` section 6).
 
 ## Operations case events (FIX-OPS-004 Part A1)
 

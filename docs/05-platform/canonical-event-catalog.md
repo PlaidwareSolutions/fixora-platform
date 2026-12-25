@@ -263,6 +263,7 @@ Use IDs/object references.
 | `CUSTOMER_SIGNED_OFF` | `service-execution` | v1 | Business fact |
 | `SERVICE_OUTCOME_RECORDED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_CLOSED` | `service-execution` | v1 | Business fact |
+| `WORK_ORDER_CANCELLED` | `service-execution` | v1 | Business fact |
 | `PAYMENT_CREATED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZATION_FAILED` | `commerce` | v1 | Business fact |
@@ -565,3 +566,16 @@ Recorded under founder round 31, OD-RISK-009-05 option A (`docs/01-business/foun
 Recorded under founder round 34, item 5 (OD-ENG-001-01; `docs/01-business/founder-decisions/founder-round-34.md`), with the plan `docs/implementation/FIX-HO-014-plan.md`, section 12 (P4-4). The tables above are unchanged and read together with this note.
 
 - `REVIEW_SUBMITTED` (owner `engagement`) is registered at version 1 (from `pending`): the review, its work order and the instant of submission, never an answer; `INTERNAL`.
+
+# Amendment 2026-12-24: G-COM-004-1 step 1 (`WORK_ORDER_CANCELLED` registered)
+
+Recorded under the owner's decision of 2026-12-24, item 3 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`; `docs/implementation/G-COM-004-1-step-1-plan.md`). The one change to the tables above is the `WORK_ORDER_CANCELLED` row in section 11.
+
+- `WORK_ORDER_CANCELLED` (owner `service-execution`) is registered at version 1: the work order, its service request, the state, the cause (`REJECTED_SCOPE_CHANGE`, `SUPERSEDED` or `ASSIGNMENT_ENDED`) and the instant; `INTERNAL`. It carries no staff reason, person, price or address.
+
+# Amendment 2026-12-24: G-COM-004-9 (`RECONCILIATION_EXCEPTION_CREATED` version 2)
+
+Recorded under ADR-0019 PC-7 (a provider report that joins nothing reaches a person) and OD-W6-25 option A, with the plan `docs/implementation/G-COM-004-9-plan.md`. The tables above are unchanged and read together with this note.
+
+- `RECONCILIATION_EXCEPTION_CREATED` (owner `commerce`) gains version 2: the version 1 payload with `payment_id` nullable and the kinds `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`, each with a null `payment_id`; `CONFIDENTIAL`. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
+- Section 26 applied in two deployments. First the consumer (the Operations timeline) lists versions 1 and 2 while Commerce still publishes version 1. Then, only where that `fixora-worker` is live, Commerce publishes version 2 for every item. Version 1 stays registered, so delivered events still validate.

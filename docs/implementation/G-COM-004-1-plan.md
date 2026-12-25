@@ -1,6 +1,7 @@
-# G-COM-004-1: release the card hold when a job is cancelled (plan, not built)
+# G-COM-004-1: release the card hold when a job is cancelled (plan; step 1 built, not merged)
 
 **Status of this plan:** ready to build. An owner accepted ADR-0023 for test money on 2026-12-24 and allowed the cancellation message (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`).
+**Step 1:** built in pull request #753, not merged (`docs/implementation/G-COM-004-1-step-1-plan.md`). Steps 2 to 4 are not built.
 **Register:** G-COM-004-1 (b) and (c), OD-SVC-004-01, OD-W6-06, G-COM-006-1.
 **Review tier when built:** HIGH (it calls the payment provider and adds payment states).
 
@@ -35,6 +36,13 @@ Each step is its own pull request.
 | 4 | Homeowner and staff screens show a released hold | Text waits for OD-W6-12 |
 
 Step 3 is deployed after step 1 is live, and every screen that reads the payment status must accept the two new values before Commerce publishes them.
+
+**Hard condition of step 3 (lead, 2026-12-24).** In each environment, in this order:
+
+1. The `fixora-worker` that holds Commerce's consumer of `WORK_ORDER_CANCELLED` is live.
+2. Then the one-time read of section 2 runs: every payment still `AUTHORIZED` on a cancelled work order.
+
+A worker without that consumer marks the event finished, and it never reaches Commerce by itself. Without the read afterwards, a card hold from such a job would stay on the homeowner's card. Step 3 is not complete in an environment until the read has run there and each payment it found is released or with a person.
 
 ## 4. What the tests must prove
 

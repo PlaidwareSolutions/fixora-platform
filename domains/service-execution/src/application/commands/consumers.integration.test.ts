@@ -216,6 +216,49 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       expect(events).toHaveLength(1);
     });
 
+    test('G-COM-004-1 step 1: a reassignment after a takeover supersedes the old work order and announces its cancellation once, under the consumer actor', async () => {
+      fresh();
+      const first = seedAssignment(world);
+      const consumer = byName(TECHNICIAN_ASSIGNED_CONSUMER);
+      await deliver(consumer, assigned(first));
+      const [old] = await workOrdersOf(first.requestId);
+      if (old === undefined) throw new Error('seed');
+      endAssignment(world, first.assignmentId, new Date(Date.now() - 60_000), 'STAFF_TAKEOVER');
+      const second = seedAssignment(world, { requestId: first.requestId });
+      const event = assigned(second);
+      expect(await deliver(consumer, event)).toEqual({ outcome: 'applied', result: 'applied' });
+      const orders = await workOrdersOf(first.requestId);
+      expect(orders.map((w) => [w.assignmentId, w.state])).toEqual([
+        [first.assignmentId, 'CANCELLED'],
+        [second.assignmentId, 'CREATED'],
+      ]);
+      // a duplicate, a delivery whose marker is gone, and a second event for the assignment
+      expect((await deliver(consumer, event)).outcome).toBe('duplicate');
+      expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
+      expect(await deliver(consumer, assigned(second))).toEqual({
+        outcome: 'applied',
+        result: 'skipped',
+      });
+      const cancelled = (
+        await Promise.all(orders.map((w) => readOutboxEvents(db(), { aggregateId: w.id })))
+      )
+        .flat()
+        .filter((e) => e.event_type === 'fixora.service_execution.work_order_cancelled');
+      expect(cancelled).toHaveLength(1);
+      expect(cancelled[0]).toMatchObject({
+        aggregate_id: old.id,
+        actor_type: 'system',
+        actor_id: actorOf(TECHNICIAN_ASSIGNED_CONSUMER),
+      });
+      expect(cancelled[0]?.payload_json).toEqual({
+        work_order_id: old.id,
+        service_request_id: first.requestId,
+        state: 'CANCELLED',
+        cause: 'SUPERSEDED',
+        cancelled_at: orders[0]?.stateChangedAt.toISOString(),
+      });
+    });
+
     test('an open work order already in progress: acknowledged, recorded for a person once, and no supersession committed', async () => {
       fresh();
       const first = seedAssignment(world, { appointmentState: 'ARRIVED' });

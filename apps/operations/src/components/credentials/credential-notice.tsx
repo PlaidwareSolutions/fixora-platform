@@ -5,7 +5,7 @@ export function CredentialNotice({ refusal }: { readonly refusal: CredentialRefu
   const copy = credentialCopy(refusal.id);
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
-      <h3>{copy.title}</h3>
+      <p className="notice-title">{copy.title}</p>
       <p>{copy.body}</p>
       {refusal.reasonCodes === undefined ? null : (
         <ul aria-label="Reasons the server named" data-testid="refusal-reasons">

@@ -1,10 +1,13 @@
+import { RECONCILIATION_EXCEPTION_CREATED } from '@fixora/domain-commerce/events';
 import {
   createEquipmentFactConsumer,
   createServiceHistoryConsumers,
 } from '@fixora/domain-home-intelligence/application';
+import { createOperationsTimeline } from '@fixora/domain-operations/application';
 import { SERVICE_EVENTS } from '@fixora/domain-service-execution/events';
 import { CLAIM_CLOSED, CLAIM_OPENED } from '@fixora/domain-trust-risk/events';
 import type { Database } from '@fixora/platform-database';
+import { findRepositoryRoot, loadEventContracts, validateEvent } from '@fixora/platform-events';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
@@ -88,5 +91,49 @@ describe('FIX-RISK-009 withdrawal: Commerce lists the CLAIM_CLOSED versions', ()
     const [consumer] = consumerOf(CLAIM_CLOSED.eventType);
     expect(consumer?.name).toBe('commerce.claim-closed');
     expect([...(consumer?.versions ?? [])].sort()).toEqual([1, 2]);
+  });
+});
+
+/**
+ * G-COM-004-9: the Operations timeline reads both versions of the reconciliation exception before
+ * Commerce publishes version 2 (`docs/implementation/G-COM-004-9-plan.md` section 6).
+ */
+describe('G-COM-004-9: Operations lists the RECONCILIATION_EXCEPTION_CREATED versions', () => {
+  test('its one consumer reads versions 1 and 2, and so the version Commerce publishes', () => {
+    const readers = createOperationsTimeline().consumers.filter(
+      (c) => c.eventType === RECONCILIATION_EXCEPTION_CREATED.eventType,
+    );
+    expect(readers.map((c) => c.name)).toEqual([
+      'ops-timeline.commerce.reconciliation_exception_created',
+    ]);
+    expect([...(readers[0]?.versions ?? [])]).toEqual([1, 2]);
+    expect(readers[0]?.versions).toContain(RECONCILIATION_EXCEPTION_CREATED.version);
+  });
+
+  const contracts = loadEventContracts({ repositoryRoot: findRepositoryRoot(process.cwd()) ?? '' });
+  const version2 = contracts.byType
+    .get(RECONCILIATION_EXCEPTION_CREATED.eventType)
+    ?.versions.get(2);
+  const example = version2?.examples[0] as Record<string, unknown>;
+  const { payment_id: paymentId, ...withoutPayment } = example.payload as Record<string, unknown>;
+  const valid = (payload: Record<string, unknown>) =>
+    validateEvent(contracts, { ...example, payload }).ok;
+
+  test('version 2: an unmatched report never names a payment; any other kind may name one or none', () => {
+    const matched = ['PROVIDER_OUTCOME_UNKNOWN', 'PROVIDER_ANSWER_CONFLICT', 'DISPUTE_OPENED'];
+    const subjects = ['AUTHORIZATION', 'CAPTURE', 'REFUND', 'DISPUTE', 'PAYOUT'];
+    for (const kind of [...matched, ...subjects.map((s) => `UNMATCHED_${s}`)]) {
+      expect(valid({ ...withoutPayment, kind, payment_id: null }), kind).toBe(true);
+      expect(valid({ ...withoutPayment, kind, payment_id: paymentId }), kind).toBe(
+        matched.includes(kind),
+      );
+    }
+  });
+
+  test('version 2 states the payment, as an identifier or null, and lets nothing else in', () => {
+    expect(valid(withoutPayment)).toBe(false);
+    expect(valid({ ...withoutPayment, payment_id: 'pi_123' })).toBe(false);
+    expect(valid({ ...withoutPayment, payment_id: null, kind: 'SOMETHING_ELSE' })).toBe(false);
+    expect(valid({ ...withoutPayment, payment_id: null, provider_reference: 're_1' })).toBe(false);
   });
 });

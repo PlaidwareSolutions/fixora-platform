@@ -32,7 +32,9 @@ import {
   useExceptionList,
 } from '../../lib/exceptions/use-exception-data';
 import { useShell } from '../../lib/shell-context';
+import { useRefreshTriggers } from '../../lib/use-read';
 import { CaseNotice } from '../cases/case-notice';
+import { OfflineNotice } from '../offline-notice';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
 
@@ -422,10 +424,14 @@ export function JobFailureTable({
   );
 }
 
+/** Each list reads itself again when back online; the page only needs to know that it is offline. */
+const noRead = (): void => undefined;
+
 export function ExceptionLists() {
   const shell = useShell();
   const { permissions = [] } = shell;
   const { reporter } = useServices();
+  const offline = useRefreshTriggers(noRead);
   const [tick, setTick] = useState(0);
   const [statuses, setStatuses] = useState<Readonly<Record<string, ListStatus>>>({});
   const onStatus = useCallback((id: string, status: ListStatus) => {
@@ -472,6 +478,9 @@ export function ExceptionLists() {
           Refresh
         </button>
       </p>
+      {offline ? (
+        <OfflineNotice>The lists are read again when you are back online.</OfflineNotice>
+      ) : null}
       {serviceLists ? (
         <>
           <ListSection

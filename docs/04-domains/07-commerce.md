@@ -611,6 +611,14 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 - **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
 - **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.
 
+# Amendment 2026-12-24: a claim Commerce never heard of still holds the payout (G-COM-004-3; sections 6 and 11)
+
+- Payout eligibility asks Trust & Risk whether the work order has a claim that is not closed, beside Commerce's own record of the claim events. Either one saying yes blocks the payout (`CLAIM_OPEN`).
+- If Trust & Risk cannot answer, the claim status is unknown (`CLAIM_STATUS_UNKNOWN`) and the payout is not eligible.
+- It is asked at the evaluation, at the release or retry, and again just before the provider is called. There, no answer sends nothing, opens one item for a person and leaves the request open, so repeating the request asks again.
+- **Limit.** Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, no command moves the payout: it stays `RELEASE_PENDING` (G-COM-005-9).
+- **With the two-person rule (G-COM-005-4).** Just before the call, a known reason refuses first, then a dispute item closed by the person who released. Both end the request. Only when neither applies does a missing answer leave it open.
+
 # Amendment 2026-12-24: the payout after a dispute has ended (G-COM-005-2; sections 5 and 7)
 
 **Status: in force for test money only, decided by a part-owner on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). The owners look at it again with counsel before real money; this blocks live keys.** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "The payout after a dispute has ended". The text above is unchanged; this amendment adds to it. The provider names the outcome from the merchant's side: `WON` means the homeowner lost, `LOST` means the homeowner won.
@@ -628,3 +636,19 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+
+# Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
+
+**Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
+
+1. **Who is refused.** Whoever closed an item about a dispute of a payment may not release its payout (`ReleasePayout`) or retry it (`RetryFailedPayout`). The items are `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED`, and `PROVIDER_FACT_REFUSED` when the refused report is about a dispute.
+2. **Several closers.** Each person who closed one is refused. Someone who closed none must act.
+3. **Read from the record.** The server reads who closed the item from the item itself. Every closed item has always named its closer, so items closed before this rule count too.
+4. **The answer.** `COMMERCE_PRECONDITION_NOT_MET` with `details.precondition` `SECOND_PERSON_NEEDED`. It names no person. The other release checks are made first.
+5. **Before the call.** The check is repeated just before the provider is called, for the person who released. If that person closed an item about a dispute in between, nothing is sent and a person gets a `PROVIDER_CALL_NOT_SENT` item.
+6. **Not covered.** Evaluating the payout, and confirming what the provider shows about one already sent, stay open to the same person. One person with two logins cannot be detected.
+
+# Amendment 2026-12-24: old operation keys expire (FIX-COM-004 Part 4; section 14)
+
+- `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
+- No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.

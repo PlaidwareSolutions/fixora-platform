@@ -18,6 +18,7 @@ import type { ClaimRefusal } from '../../lib/claims/refusals';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { EVIDENCE_KIND } from './labels';
 
 /**
@@ -192,16 +193,13 @@ function EvidenceForm({
           </option>
         ))}
       </select>
-      <label htmlFor="claim-evidence-reference">Its identifier</label>
-      <input
+      <CheckedField
         id="claim-evidence-reference"
+        label="Its identifier"
         value={reference}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={reference !== '' && !isUuid(id)}
-        onChange={(event) => {
-          setReference(event.target.value);
-        }}
+        invalid={reference !== '' && !isUuid(id)}
+        error={NOT_AN_IDENTIFIER}
+        onChange={setReference}
       />
     </ClaimCommand>
   );

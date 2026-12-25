@@ -3,7 +3,7 @@ import { WORK_ORDER_STATES } from '@fixora/domain-service-execution';
 import { money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
-import { createApprovedScopeAdapter } from './commerce.js';
+import { createApprovedScopeAdapter, createWorkOrderClaimsAdapter } from './commerce.js';
 
 /**
  * FIX-COM-004 review MAJOR-1: the approved-scope adapter carries Service Execution's work-order state
@@ -36,6 +36,21 @@ describe('createApprovedScopeAdapter', () => {
       getApprovedScopeVersion: () => Promise.resolve(undefined),
     });
     expect(await adapter.approvedScope('x')).toBeUndefined();
+  });
+});
+
+/** G-COM-004-3: Trust & Risk's answer about the asked work order reaches Commerce unchanged. */
+describe('createWorkOrderClaimsAdapter', () => {
+  test.each(['NONE', 'OPEN', 'UNKNOWN'] as const)('passes %s on', async (state) => {
+    const asked: string[] = [];
+    const adapter = createWorkOrderClaimsAdapter({
+      stateOf: (id) => {
+        asked.push(id);
+        return Promise.resolve(state);
+      },
+    });
+    expect(await adapter.openClaimState('w')).toBe(state);
+    expect(asked).toEqual(['w']);
   });
 });
 
