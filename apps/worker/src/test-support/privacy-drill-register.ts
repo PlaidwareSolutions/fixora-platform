@@ -86,7 +86,6 @@ const ACCEPTED = {
 
 // why a table does not name the person directly
 const CATALOGUE = 'a list of kinds or settings';
-const JOB_RECORD = 'ids, dates, amounts and codes of a job; no person id and no written words';
 const MESSAGE_KEYS = 'the ids of commands already done';
 const TECHNICAL = 'technical state';
 const ORGANIZATION = "a company's settings";
