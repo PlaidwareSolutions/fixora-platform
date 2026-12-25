@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 231 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 273 lines below, **18 are met, 240 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 275 lines below, **18 are met, 242 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -134,7 +134,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | G-7 | The twelve incident guides | Engineering | blocking | Eleven are indexed in `docs/runbooks/README.md`; the payment provider outage guide is not written |
 | G-8 | Named people for incidents | Owner | blocking | "Not named" in every guide; FD-15, OD-W11-09 |
 | G-9 | Somewhere for alerts to go | Owner (vendor) | blocking | No monitoring vendor is chosen; OD-W11-06 |
-| G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is READY, not started; the volume is OD-W11-10 |
+| G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is IN PROGRESS: the scenarios run on a developer machine and in CI, not on Staging; the volume is OD-W11-10 |
 | G-11 | Threat model and open security reviews | Engineering; owner | blocking | The infrastructure half is written; the application half is not |
 | G-12 | No requirement names the beta | Owner | blocking | OD-W11-10 open |
 
@@ -313,7 +313,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-DEP-008 | Release and rollback | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | READY |
 | FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3 |
-| FIX-PROD-003 | Load test | Engineering | blocking | READY |
+| FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
 | FIX-PROD-005 | Export and erasure test | Engineering | blocking | READY |
 | FIX-PROD-006 | Incident guides | Engineering | blocking | IN PROGRESS, Part 1 of 2 |
@@ -340,7 +340,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | X-2 | A release approved by the owner, with its own database login and a rehearsed rollback | Owner; engineering | blocking | RG-08 |
 | X-3 | A timed restore from a real Production backup; recovery targets recorded | Owner; engineering | blocking | FIX-PROD-001 not started |
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
-| X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | FIX-PROD-003 not started |
+| X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
 | X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | FIX-PROD-005 not started |
 | X-8 | Every incident guide exists with a named person | Engineering; owner | blocking | One guide missing; no person named |
@@ -350,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 57 blocking, 5 not checked.
+3 met, 59 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -414,11 +414,13 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-58 | G-COM-002-16: a raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys" |
 | Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | met | Built and merged (#815). What real Stripe does is not tested |
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
-| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Only "too busy" and "could not be reached", within 23 hours, have a command (test money). A payout reported failed after a refused repeat has none (G-COM-005-19) |
+| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Commands (test money) exist for "too busy" and "could not be reached", within 23 hours, and for a payout that Stripe refused or Fixora withheld. A payout reported failed after a refused repeat has none (G-COM-005-19) |
 | Z-62 | G-COM-005-12: a charge that worked although its attempt reads declined or unknown cannot be recorded | Engineering | blocking | "Blocks live keys". Still needed: a staff read of the hold itself that a person confirms, with the changes to ADR-0019 and ADR-0021. Not built |
 | Z-63 | G-COM-005-13: what a declined refund does at the provider is not proven, and two of its outcomes have no command | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run, a step that records a refund that was paid after all, and one that withdraws a refund that was never sent |
 | Z-65 | G-COM-002-20: a payout report that names no request can go unnoticed when staff retry | Engineering | blocking | "Blocks live keys". Part 1 (a payout already known) is built; parts 2 and 3 are not |
 | Z-66 | G-COM-005-11: what a declined charge does at the provider is not proven | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run of its six steps, and the check of the hold's own status that follows from it |
+| Z-67 | G-COM-002-21: a payment after the work is completed, for the company that did it | Engineering | blocking | Built (#864). Still refused, although the work was done: a job the homeowner cancels, or staff take back, right after its completion and before the worker has passed that on. "Blocks live keys" |
+| Z-68 | G-COM-002-22: a payment made before a job was taken back or cancelled can still be held and charged | Engineering | blocking | Not built. "Blocks live keys" |
 
 ## 14. Refusals that stay
 

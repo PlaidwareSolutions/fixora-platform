@@ -1082,7 +1082,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               ),
               parties: createPaymentPartiesAdapter({
                 requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
-                technicianOfRequest: (id) => decisionFulfillmentLookups.technicianOfRequest(id),
+                assignmentContext: (id) => decisionFulfillmentLookups.assignmentContext(id),
                 supply: fulfillmentSupply,
               }),
               memberships: createOrganizationMembershipAdapter(identityFacade),
