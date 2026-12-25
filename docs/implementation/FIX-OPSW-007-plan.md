@@ -268,6 +268,9 @@ Tier HIGH, as the requirement says: the Operations client, and one server rule a
 - After "Add the time to the list" the pressed button was switched off and nothing had the focus. The focus now goes to the time's checkbox in the list. Taking out a time that was only added removed its checkbox with the focus; it now goes to the start field.
 - A time that is over, or whose start is past, is said under the fields, and one that is over again in the confirmation. The server accepts such a time, so the screen does not refuse it.
 - The Management app's date, time, and date and time fields keep the focus ring while their picker button has the focus.
+- After that pull request's review: the clock is read again when "Review and confirm" is pressed, and every 30 seconds while the page is open; the text is written only when it changes, so it is announced once. A time is judged when the person leaves a field, not while it is typed. The list says beside a time added here that it is over or that its start is past.
+- Correction: the rule of `globals.css` that gave the picker button a ring never applied (Chromium does not take an author's `:focus-visible` after that pseudo-element). The browser draws the button's ring itself. The rule is removed from both staff apps and a test checks the ring in Management.
+- The Technician app had the same missing ring on its date and time fields, now fixed. The Contractor app has it on its date fields and is not changed here. The Homeowner app does not have it.
 - The audit row is unchanged. That it holds counts and versions and not the times is a rule written in the command (`replaceAvailability`), and a reason would be a new field of the published request. Both need a decision.
 
 ## 14. Completion evidence (2026-12-25)
