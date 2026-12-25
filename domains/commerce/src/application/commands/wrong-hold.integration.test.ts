@@ -414,6 +414,19 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     expect((await paymentOf(agrees.paymentId)).state).toBe('AUTH_FAILED');
   });
 
+  test('the job was taken back meanwhile: the payment still ends, and no new card is held for that company', async () => {
+    // G-COM-002-22: only what charges a card asks about the job; ending a payment does not
+    const of = await wronglyHeld();
+    const parties = world.parties.get(of.job.serviceRequestId);
+    if (parties === undefined) throw new Error('no parties');
+    world.parties.set(of.job.serviceRequestId, { ...parties, assignmentStanding: 'TAKEN_BACK' });
+    const read = await look(of, shows(of, 'DECLINED'));
+    await confirm(of, read.id);
+    expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+    const error = await appRejection(asked(of.job));
+    expect(error.details).toMatchObject({ reason: 'ASSIGNMENT_TAKEN_BACK' });
+  });
+
   // two attempts of one call: the second answer is kept beside the call's record, which stays the first's
   test.each([
     ['exactly the amount asked', (of: Asked) => of.job.price, 'RESOLVED'],
