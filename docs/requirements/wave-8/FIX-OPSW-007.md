@@ -1,6 +1,6 @@
 # FIX-OPSW-007 - Credential review workbench
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 12 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P1
@@ -77,9 +77,11 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 
 ## Acceptance Criteria
 
-- [ ] Every onboarding leg of `docs/runbooks/staff-script.md` can be done from the screen against the stubbed API.
-- [ ] A reviewer from the technician's own company is refused by the server and the screen shows the refusal (`SUPPLY_SELF_APPROVAL_REFUSED` or the code the route answers).
-- [ ] Evidence is shown only after an explicit request and the read is audited by the server.
+- [x] Every onboarding leg of `docs/runbooks/staff-script.md` can be done from the screen against the stubbed API.
+- [x] A reviewer from the technician's own company is refused by the server and the screen shows the refusal (`SUPPLY_SELF_APPROVAL_REFUSED` or the code the route answers).
+- [x] Evidence is shown only after an explicit request and the read is audited by the server.
+
+Evidence, box by box: `docs/implementation/FIX-OPSW-007-plan.md`, section 14. DONE before the Staging proof follows a part-owner's decision of 2026-12-25 (OD-OPSW-006-01, which covers this requirement too); rule R-1 above still holds.
 
 ## Tests
 
@@ -105,4 +107,4 @@ Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the FIX-OPSW-001 and FIX-OPSW-005 records: plan recorded, independent review at tier HIGH (staff authority and protected data), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the FIX-OPSW-001 and FIX-OPSW-005 records: plan recorded, independent review at tier HIGH (staff authority and protected data), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. The pull request that completes it sets it DONE (owner decision of 2026-11-29).

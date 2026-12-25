@@ -262,3 +262,23 @@ Tier STANDARD: Operations client only, no server change, no migration. The runbo
 **Broken by hand, each found by a named unit test:** the typed time read in another time zone; an end before its start; the person's removals applied without looking at the list; a time already in the list added twice; only the added times sent; the section offered for a rejected technician; no version in the request; the operation not forwarded.
 
 **Found by the keyboard test of `baseline.spec.ts`, and fixed:** the calendar button inside a date and time field is a Tab stop, and it showed no focus. The browser draws that button inside the field. While it has the focus, the field matches neither `:focus` nor `:focus-visible`, only `:focus-within`, so the app's ring went out and a rule on `:focus` could not help. `globals.css` now keeps the ring on the field for `:focus-within` and gives the button a ring of its own, so the person sees which of the two is the stop. This holds for every date and time field of the app. The test is unchanged. Broken by hand (`:focus-within` put back to `:focus`): "/ops/credentials/[technicianId]: ready: accessible, reached by keyboard ..." failed. The Management app has date and time fields too and is not changed here.
+
+## 14. Completion evidence (2026-12-25)
+
+**FIX-OPSW-007 is DONE with this pull request**, by the reading of OD-OPSW-006-01 (A): built and tested in the repository is enough. Nothing here was run on Staging, and staff use no real data in the screens before FIX-SEC-005's live proof (rule R-1).
+
+### 14.1 The three acceptance boxes
+
+| Box | Proof (`apps/operations` unless named) |
+| --- | --- |
+| Every onboarding leg from the screen, against the stubbed API | `onboarding.spec.ts` "onboarding (AC-1): every staff leg of the runbook ..." (a new company to an active technician, with the bodies received, now with the working times); `credentials.spec.ts` "onboarding (AC-1): every review leg ..."; `onboarding.test.ts`: the runbook's legs against what the screen calls and the server forwards |
+| A reviewer of the technician's own company is refused, and the screen shows it | `credentials.spec.ts` "a reviewer of the technician's own company (AC-2) ..."; `onboarding.spec.ts` "skills: ... a person of the company is refused"; `refusals.test.ts`. That the real server refuses: Marketplace Supply's and the API's own tests of `SUPPLY_SELF_APPROVAL_REFUSED` |
+| Evidence only after a request, and the read is audited | `credentials.spec.ts` "documents and typed detail (AC-3): read on a click only ..."; `source-scan.test.ts` (the signed link in one file, no reporter there). The audit: `reviewer-reads.integration.test.ts` "... the read is audited first" and "when the audit row cannot be written, no link is issued"; API `supply-reviewer-retirement.integration.test.ts` |
+
+### 14.2 What DONE does not say
+
+- Two steps of the runbook are not staff steps and are on other applications: the technician's own two, and creating a trade or skill (Management).
+- No list of companies by name and none of a company's invitations (G-OPSW-007-4); no list of technicians across companies (G-OPSW-007-2, narrowed).
+- The working times can be changed by a staff member who belongs to the company (section 13, as the server was built).
+- **No screen-reader pass by a person is recorded** (OD-W8-26 A). It is due before the screens go live. It is not an acceptance box.
+- Live use waits for FIX-SEC-005. Until then the staff script stays the current path for every leg (OD-W8-27 A).
