@@ -898,7 +898,7 @@ With the payout code of `main` at 4b99c112e: a release is asked, a report says t
 - `report-races.integration.test.ts`: the known failure reported again at the moment of the retry, and after it.
 - The Part 14 tests that pressed retry before the first call had answered now let that call count as lost first. It is the only way left for an answer to arrive after the retry.
 
-@@BREAKS@@
+**Broken by hand:** each rule, one at a time; the pull request lists the result.
 
 ## P18-4. Limits
 
