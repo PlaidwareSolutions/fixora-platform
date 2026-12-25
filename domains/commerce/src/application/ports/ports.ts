@@ -19,6 +19,8 @@ import type { TransitionRecord } from '../../domain/state-machines/common.js';
 export interface ApprovedScopeView {
   readonly workOrderId: string;
   readonly serviceRequestId: string;
+  /** The work order's own assignment: the payee is read from it, never from the request alone. */
+  readonly assignmentId: string;
   /**
    * The work order's Service Execution state, as the facade answers it (FIX-COM-004 review MAJOR-1):
    * Commerce reads it only to refuse a charge on a cancelled work order, and an unknown or
@@ -39,9 +41,10 @@ export interface ApprovedScopePort {
 
 /**
  * Who pays and who is paid for a service request (plan D-8): the request's creator (Fulfillment;
- * OD-W6-18 option A) and the contractor company of the active assignment's technician row
- * (Fulfillment and Marketplace Supply; FD-11). `payeeOrganizationId` is `null` without a live
- * assignment. `null` for an unknown request.
+ * OD-W6-18 option A) and the contractor company of the technician of the work order's own assignment
+ * (Fulfillment and Marketplace Supply; FD-11). `payeeOrganizationId` is `null` unless that assignment
+ * is live or was ended by the completion of the work (G-COM-002-21): never the company of a
+ * takeover, a cancellation or another assignment of the request. `null` for an unknown request.
  */
 export interface PaymentParties {
   readonly serviceRequestId: string;
@@ -50,7 +53,7 @@ export interface PaymentParties {
 }
 
 export interface PaymentPartiesPort {
-  partiesOfRequest(serviceRequestId: string): Promise<PaymentParties | null>;
+  partiesOfRequest(serviceRequestId: string, assignmentId: string): Promise<PaymentParties | null>;
 }
 
 /** Customer & Identity's `GetOrganizationMemberships`: the organizations a user acts for. */
