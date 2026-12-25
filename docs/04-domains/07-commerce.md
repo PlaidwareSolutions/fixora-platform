@@ -637,6 +637,15 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
 
+# Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
+
+Three reads for the payment workbench, all on `payment.staff-read`. No command, event, state, table or key changes. Record: `docs/implementation/FIX-OPSW-008-commerce-reads.md`.
+
+- **`GetReconciliationStatus`** is built: `GET /api/v1/manage/reconciliation-items?status=OPEN`, oldest first, at most 50, and `truncated` when more exist. An item names a payment, a payout, both or neither (G-COM-004-9).
+- **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
+- **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline, and is also the answer when the provider reported another amount than was asked. `needs_confirmation` says that a person must still confirm the answer (ADR-0019 PC-5a); it is false once the request is resolved. It is the answer to the call itself: a later report about a call already answered (`PENDING`, then a webhook) shows in the state and the resolution, for payments and payouts alike.
+- **Never answered:** a provider reference, event or text, card data, a person's name.
+
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
 **Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
