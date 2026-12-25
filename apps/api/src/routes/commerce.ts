@@ -181,7 +181,10 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: input.operationId,
       auth: 'authenticated',
       ...(input.method === 'POST' && input.transactional === false
-        ? { body: 'json' as const }
+        ? {
+            body: 'json' as const,
+            ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+          }
         : input.method === 'POST'
           ? {
               body: 'json' as const,
@@ -726,6 +729,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: 'recoverCustomerRecord',
       permission: PAYMENT_RECONCILE,
       audience: 'staff',
+      versioned: true,
       transactional: false,
       errors: [
         REQUEST_INVALID,
@@ -751,7 +755,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
             actor: actingUser(request),
             paymentId: pathId(request, 'paymentId', 'payment_id'),
             reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
-            expectedVersion: body.expected_version,
+            expectedVersion: request.expectedVersion,
             action: body.action,
             reason: body.reason,
             providerCreatedAt: body.provider_created_at,

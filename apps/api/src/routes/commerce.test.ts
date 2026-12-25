@@ -874,12 +874,17 @@ describe('G-COM-002-9: recoverCustomerRecord (ADR-0019, amendment 2026-12-24, pa
     ({
       params: { paymentId: PAYMENT, reconciliationItemId },
       body,
+      expectedVersion: 1,
       actor: { kind: 'user', id: USER },
       signal,
     }) as never;
 
   test('no request transaction and no idempotency record, on payment.reconcile with two factors and a recent sign-in', () => {
-    expect(route).toMatchObject({ method: 'POST', idempotency: 'none', concurrency: 'none' });
+    expect(route).toMatchObject({
+      method: 'POST',
+      idempotency: 'none',
+      concurrency: 'expected-version',
+    });
     expect(route.access?.permission.key).toBe('payment.reconcile');
     expect(route.access?.recentAuthentication).toBe(true);
     expect(route.access?.requiredFactors).toBe('multi');
