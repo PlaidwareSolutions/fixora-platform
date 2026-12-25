@@ -1187,7 +1187,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       cors: parseCorsOrigins(webOrigin, 'development'),
     },
   });
-  await server.listen(port('E2E_API_PORT', 4310));
+  await server.listen(port('E2E_API_PORT', 4310), '127.0.0.1');
 
   const control = createServer((request, response) => {
     void (async () => {
