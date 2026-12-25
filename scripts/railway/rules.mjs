@@ -176,6 +176,12 @@ export function templateOfImage(image) {
  */
 export const REDIS_WEB_DIRS = Object.freeze(['operations', 'management']);
 
+/**
+ * Backends that may carry `REDIS_URL` although their bootstrap does not require it: `fixora-api` reads
+ * it only while label reading names a provider (FIX-DIAG-013 step 3; `checkCrossField` then requires it).
+ */
+export const REDIS_OPTIONAL_BACKENDS = Object.freeze(['fixora-api']);
+
 /** A Railway reference, `${{service.KEY}}` or `${{KEY}}`, assembled so no source line holds one. */
 export const reference = (target) => `$${'{{'}${target}}}`;
 
@@ -260,6 +266,8 @@ export const SECTION_SOURCES = Object.freeze({
   // FIX-COM-006 Part 2 (plan P2-D9): composed by fixora-api (the ports, the webhook and the
   // publishable key) and fixora-worker (the ports only)
   paymentsSection: 'platform/payments-stripe/src/config.ts',
+  // FIX-DIAG-013 step 3 (ADR-0016, amendment of 2026-12-25): off unless a provider is named
+  labelReadingSection: 'apps/api/src/label-reading/config.ts',
 });
 
 /**
@@ -298,6 +306,13 @@ export const SEALED_SELECTORS = Object.freeze([
       'PAYMENT_PUBLISHABLE_KEY',
     ]),
   }),
+  // FIX-DIAG-013 step 3: the API's own provider key, never the AI worker's, sealed by the owner before
+  // label reading is switched on
+  Object.freeze({
+    key: 'LABEL_READING_PROVIDER',
+    value: 'anthropic',
+    names: Object.freeze(['LABEL_READING_PROVIDER_API_KEY']),
+  }),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two
   Object.freeze({
@@ -314,6 +329,13 @@ export const STORAGE_MANIFEST_KEYS = Object.freeze([
   'R2_ACCOUNT_ID',
   'R2_BUCKET',
   'STORAGE_SIGNED_URL_TTL_SECONDS',
+]);
+/** What label reading needs in the manifest beside its sealed key (FIX-DIAG-013 step 3). */
+export const LABEL_READING_REQUIRED_KEYS = Object.freeze([
+  'REDIS_URL',
+  'LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD',
+  'LABEL_READING_RATE_LIMIT',
+  'LABEL_READING_RATE_WINDOW_MS',
 ]);
 /** The AI worker's processing settings (FIX-DIAG-009 D-4), set together or not at all. */
 export const PROCESSING_SETTING_KEYS = Object.freeze([
@@ -537,6 +559,7 @@ function serviceKeys(root, deployable) {
     allowed: new Set([
       ...fields.map((field) => field.key),
       ...(PLATFORM_KEYS[deployable.service] ?? []),
+      ...(REDIS_OPTIONAL_BACKENDS.includes(deployable.service) ? ['REDIS_URL'] : []),
     ]),
     fields: new Map(fields.map((field) => [field.key, field])),
   };
@@ -977,6 +1000,21 @@ function checkCrossField(service, variables) {
     if ((variables.DIAGNOSIS_AI_PROVIDER ?? 'none') !== 'none') {
       fail('DIAGNOSIS_PROCESSING is on with an AI provider selected (FIX-DIAG-009 D-5)');
     }
+  }
+  // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
+  if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
+    const absent = LABEL_READING_REQUIRED_KEYS.filter((key) => variables[key] === undefined);
+    if (absent.length > 0) {
+      fail(`LABEL_READING_PROVIDER is on without ${absent.join(', ')} (the API refuses to start)`);
+    }
+  } else if (REDIS_OPTIONAL_BACKENDS.includes(service.name) && variables.REDIS_URL !== undefined) {
+    findings.push(
+      finding(
+        'RAILWAY_VARIABLE_UNKNOWN',
+        service.name,
+        'REDIS_URL is set while label reading, the only reader of it, is off',
+      ),
+    );
   }
   // FIX-SVC-002 (OD-SVC-001-01): the two work-order evidence keys are set together or not at all,
   // with the same type-list rules. MIRROR: `limitPairFrom` in apps/api/src/config.ts.
@@ -1496,6 +1534,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   FULFILLMENT_MATCHING_ENABLED: 'false',
   // FIX-COM-006 Part 2: no payment provider in Production (OD-W6-09: no live key until Wave 11)
   PAYMENT_PROVIDER: 'unselected',
+  // FIX-DIAG-013: no customer photo reaches the provider before its signed terms (OD-W2-09)
+  LABEL_READING_PROVIDER: 'none',
 });
 
 /**

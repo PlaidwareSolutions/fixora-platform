@@ -46,6 +46,7 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
     account: money,
     maxPhotoBytes,
     maxPhotoPixels,
+    maxPhotoSidePixels,
     timeoutMs,
     subject,
     signal,
@@ -55,13 +56,21 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
     account: account(),
     maxPhotoBytes: 1000,
     maxPhotoPixels: 1000,
+    maxPhotoSidePixels: 50,
     timeoutMs: 1000,
     ...over,
   };
   return extractEquipmentIdentity(
     {
       access: access(),
-      reading: { reader, account: money, maxPhotoBytes, maxPhotoPixels, timeoutMs },
+      reading: {
+        reader,
+        account: money,
+        maxPhotoBytes,
+        maxPhotoPixels,
+        maxPhotoSidePixels,
+        timeoutMs,
+      },
       workOrderReads: 'REFUSED',
       checkTimeoutMs: 1000,
       ...rest,
@@ -245,13 +254,32 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     expect(reader.calls).toBe(0);
   });
 
-  test('a small file that declares a huge picture is refused before any provider call', async () => {
+  test.each([
+    ['a huge picture', { maxPhotoPixels: 999 }],
+    ['a picture with a side too long', { maxPhotoSidePixels: 49 }],
+  ])('a small file that declares %s is refused before any provider call', async (_name, limit) => {
     const reader = createScriptedLabelReader(() => GOOD);
-    expect(await run({ reader, maxPhotoPixels: 999 })).toEqual({
+    expect(await run({ reader, ...limit })).toEqual({
       kind: 'PHOTO_REFUSED',
       reason: 'TOO_LARGE',
     });
     expect(reader.calls).toBe(0);
+  });
+
+  test('the side limit holds for a tall picture as for a wide one', async () => {
+    // PICTURE is 50 wide and 20 high; this one is 20 wide and 50 high
+    const tall = Uint8Array.of(
+      ...[0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 50, 0, 20, 1],
+      ...[0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9],
+    );
+    const reader = createScriptedLabelReader(() => GOOD);
+    expect(await run({ reader, maxPhotoSidePixels: 49 }, tall)).toEqual({
+      kind: 'PHOTO_REFUSED',
+      reason: 'TOO_LARGE',
+    });
+    expect(reader.calls).toBe(0);
+    expect(await run({ reader }, tall)).not.toMatchObject({ kind: 'PHOTO_REFUSED' });
+    expect(reader.calls).toBe(1);
   });
 
   test('a provider failure, thrown or rejected, is a failed read', async () => {
@@ -298,6 +326,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
       const reader = createScriptedLabelReader(() => GOOD);
       await expect(run({ reader, maxPhotoBytes: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, maxPhotoPixels: limit })).rejects.toThrow(RangeError);
+      await expect(run({ reader, maxPhotoSidePixels: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, timeoutMs: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, checkTimeoutMs: limit })).rejects.toThrow(RangeError);
       expect(reader.calls).toBe(0);

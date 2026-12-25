@@ -188,6 +188,59 @@ describe('startApi', () => {
     });
   });
 
+  test('FIX-DIAG-013: label reading is off by default; with a provider named, half a configuration stops the start', async () => {
+    const key = 'test-key-not-real-0000';
+    const on = {
+      LABEL_READING_PROVIDER: 'anthropic',
+      LABEL_READING_PROVIDER_API_KEY: key,
+      LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: '20000000',
+      LABEL_READING_RATE_LIMIT: '7',
+      LABEL_READING_RATE_WINDOW_MS: '60000',
+      REDIS_URL: 'redis://127.0.0.1:1/0',
+    };
+    const run = async (extra: Record<string, string>) => {
+      const fake = refusingDatabase();
+      const error = await startApi({
+        source: {
+          APP_ENV: 'development',
+          NODE_ENV: 'test',
+          SERVICE_NAME: 'fixora-api',
+          SERVICE_VERSION: 'test',
+          DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(
+            ':',
+          ),
+          PORT: '0',
+          API_BODY_LIMIT_BYTES: '65536',
+          API_REQUEST_TIMEOUT_MS: '10000',
+          API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+          API_CORS_ALLOWED_ORIGINS: 'none',
+          ...extra,
+        },
+        signal: new AbortController().signal,
+        sink: createMemorySink(),
+        createDatabase: fake.create,
+        labelReaderFetch: () => Promise.reject(new Error('no call is expected')),
+      }).catch((e: unknown) => e);
+      const keys = error instanceof ConfigError ? error.findings.map((f) => f.key).sort() : [];
+      if (error instanceof ConfigError) expect(JSON.stringify(error.findings)).not.toContain(key);
+      return { keys, opened: fake.calls.length > 0 };
+    };
+    // off, and whole: both go on to the migration gate, which this fake refuses
+    expect(await run({})).toEqual({ keys: [], opened: true });
+    expect(await run(on)).toEqual({ keys: [], opened: true });
+    for (const missing of Object.keys(on).filter((name) => name !== 'LABEL_READING_PROVIDER')) {
+      expect(await run({ ...on, [missing]: '' }), missing).toEqual({
+        keys: [missing],
+        opened: false,
+      });
+    }
+    // no customer photo reaches a provider in production before its signed terms (OD-W2-09)
+    expect(await run({ ...on, APP_ENV: 'production' })).toEqual({
+      keys: ['LABEL_READING_PROVIDER'],
+      opened: false,
+    });
+  });
+
   test('FIX-RISK-002 D7: the declared policies are the two code policies, and an invalid entry is refused before anything opens', async () => {
     // FIX-DIAG-002 D-8: the submit-time safety check; FIX-RISK-013 D-2: the technician compliance policy
     expect(POLICY_DEFINITIONS.map((entry) => (entry.definition as { name: string }).name)).toEqual([
