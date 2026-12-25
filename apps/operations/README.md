@@ -287,9 +287,13 @@ only from `src/lib/payments/payment-api.ts`; none names a state. The list itself
 that matches no payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`). What is offered is
 `src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
 `offer.test.ts`: charge, refund, ask the provider, confirm its answer, close an item; check, send and
-retry a payout. Every action states its amount and effect before "Confirm". Every one but the payout
-check (whose contract takes none) needs a reason, and the server requires two factors and a sign-in from
-the last 15 minutes. On `AUTH_RECENT_SIGN_IN_REQUIRED` the gate shows the sign-in form in place, then the
+retry a payout. "Charge again" is beside it in `charge-again.ts`: shown when the newest charge request is
+over and the provider said it did not charge; whether the card may be charged again is the server's
+answer. "Read the charge again" (`charge-check.ts`) is shown while an item says that a payout is missing
+and shows a difference: the server sets the payout up only when the provider's amount equals the recorded
+one. Every action states its amount and effect before "Confirm". Every one but the payout check (whose
+contract takes none) needs a reason, and the server requires two factors and a sign-in from the last 15
+minutes. On `AUTH_RECENT_SIGN_IN_REQUIRED` the gate shows the sign-in form in place, then the
 same request is sent with the same key.
 
 - An answer that is not known yet is never shown as success: a 202 reads "Asked. The outcome is not known
@@ -497,8 +501,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `confirm_refund_paid`,
-`check_charge`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`.
+`ask_refund_again`, `charge_again`, `check_charge`, `send_refund_again`, `withdraw_refund`, `check_refund`,
+`confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

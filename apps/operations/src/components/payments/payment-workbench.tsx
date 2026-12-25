@@ -4,6 +4,8 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { chargeNotMade } from '../../lib/payments/charge-again';
+import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
   PAYMENT_STATE,
@@ -28,6 +30,8 @@ import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
+import { ChargeAgainForm } from './charge-again';
+import { CheckChargeForm } from './charge-check';
 import {
   CallForm,
   CaptureForm,
@@ -209,6 +213,11 @@ export function PaymentBody({
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
   const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
+  // a charge that may have been made after all, or a hold of another amount than asked
+  const toRead = readOffer(payment);
+  // a read that shows the charge as made is confirmed first: the server charges no card beside it
+  const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
+  const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
   const calls = payment.intents.flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
@@ -225,14 +234,17 @@ export function PaymentBody({
   const refundReads = count(
     refunds.flatMap(({ offer }) => [offer.check, offer.confirm !== undefined]),
   );
-  // a charge that may have been made after all, or a hold of another amount than asked
-  const toRead = readOffer(payment);
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const offered =
-    (moneyAction === undefined ? 0 : 1) + calls.length + items.length + refundSteps + reads;
+    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null]) +
+    calls.length +
+    items.length +
+    refundSteps +
+    reads;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
-    (holds('ask') ? calls.length + items.length + reads : 0) +
+    (notMade !== undefined && holds('capture') ? 1 : 0) +
+    (holds('ask') ? calls.length + items.length + reads + count([unsettled !== null]) : 0) +
     (holds('refundAgain') ? refundSteps : 0);
   return (
     <>
@@ -284,6 +296,14 @@ export function PaymentBody({
             mayReconcile={holds('ask')}
           />
         ))}
+        {unsettled !== null && holds('ask') ? (
+          <CheckChargeForm
+            key={`check-charge:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            charged={unsettled}
+          />
+        ) : null}
         {holds('close')
           ? items.map((item) => (
               <CloseItemForm
@@ -296,6 +316,14 @@ export function PaymentBody({
           : null}
         {moneyAction === 'capture' && holds('capture') ? (
           <CaptureForm key={payment.version} context={context} payment={payment} />
+        ) : null}
+        {notMade !== undefined && holds('capture') ? (
+          <ChargeAgainForm
+            key={`charge-again:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            earlier={notMade}
+          />
         ) : null}
         {held !== undefined && asker !== undefined && holds('refund') ? (
           <RefundAgainForm

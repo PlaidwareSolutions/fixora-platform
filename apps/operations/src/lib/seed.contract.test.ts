@@ -687,6 +687,8 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['getPaymentAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPayoutAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['capturePaymentV2', 'post', PAYMENT_ACTION_KEY.capture],
+    ['retryDeclinedCapture', 'post', PAYMENT_ACTION_KEY.capture],
+    ['checkCaptureAgain', 'post', PAYMENT_ACTION_KEY.ask],
     ['refundPayment', 'post', PAYMENT_ACTION_KEY.refund],
     ['retryDeclinedRefund', 'post', PAYMENT_ACTION_KEY.refundAgain],
     ['withdrawUnsentRefund', 'post', PAYMENT_ACTION_KEY.withdraw],
