@@ -3063,7 +3063,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             const { call } = seen;
             if (call !== undefined && !seen.ran) {
               const saved = await inTx((tx) => readPaymentCall(tx, call.operationId));
-              if (saved?.status === 'PENDING' && saved.providerReference !== null) {
+              if (saved?.status === 'PENDING' && saved.providerReference === call.reference) {
                 seen.ran = true;
                 await work(call);
               }
