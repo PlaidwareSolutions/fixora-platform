@@ -1674,6 +1674,17 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(await ready.stateNow()).toBe('RELEASE_PENDING');
       });
 
+      test('an update of an open second dispute does not contradict the win of the first: nobody is told', async () => {
+        const ready = await withPayout();
+        await ended(ready);
+        await ready.report('OPENED', CLOSED_AT + 5, secondOf(ready));
+        expect(await ready.report('UPDATED', CLOSED_AT + 6, secondOf(ready))).toMatchObject({
+          disposition: 'KEPT',
+          reconciliationItemId: null,
+        });
+        expect(await kindsOf(ready.paymentId)).not.toContain('PROVIDER_FACT_REFUSED');
+      });
+
       test('a second dispute that was lost keeps it refused, also after a check', async () => {
         const ready = await withPayout();
         await ended(ready);

@@ -985,6 +985,9 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
         dispute(5, 'needs_response'),
         dispute(6, 'a_new_status'),
         dispute(7, null),
+        // an inquiry the bank has not closed: only `warning_closed` has ended
+        dispute(8, 'warning_needs_response'),
+        dispute(9, 'warning_under_review'),
       ),
     ]);
     expect(await p.answer).toEqual({
@@ -997,6 +1000,8 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
         item(5, 'OPEN'),
         item(6, 'OPEN'),
         item(7, 'OPEN'),
+        item(8, 'OPEN'),
+        item(9, 'OPEN'),
       ],
     });
     expect(only(p.sent)).toMatchObject({
