@@ -553,7 +553,8 @@ The box asks that a refund **or reversal** made on the dashboard is never record
 | Act | Before | Now |
 | --- | --- | --- |
 | A payout taken back from the contractor's bank | A person was told only when the reversal was reported paid, days later | Told from its first event; the later ones join the same item |
+| Stripe's own debit of a company whose balance is below zero (after a refund or a dispute) | The same | The same item, from its first event. It names no earlier payout, so the runbook can tell it from a person's act |
 | A card hold cancelled | Refused as an unknown event; nobody was told | One item on its payment |
 | A hold Stripe ended after 7 days | Refused as an unknown event | Acknowledged only, so it does not look like a person's act (G-COM-006-1 stays open) |
 
-**Tests.** `verifier.test` ("a payout taken back on the dashboard", "a hold cancelled on the dashboard", and both through `readPaymentWebhook`); `unmatched-items.integration` ("box 11: a payout taken back"); `provider-webhook.integration` ("FIX-COM-004 box 11: a hold cancelled").
+**Tests.** `verifier.test` ("a payout taken back on the dashboard", "Stripe's own debit of a balance below zero", "a hold cancelled on the dashboard", and both through `readPaymentWebhook`); `unmatched-items.integration` ("box 11: a payout taken back"); `provider-webhook.integration` ("FIX-COM-004 box 11: a hold cancelled").

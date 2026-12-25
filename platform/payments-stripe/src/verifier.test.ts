@@ -385,17 +385,32 @@ describe('the mapping (SC-6)', () => {
       occurred_at: AT,
       operation_id: null,
     });
-    // each sign of a reversal is enough by itself
-    for (const only of [{ amount: 11900 }, { original_payout: null }]) {
-      expect(await payloadOf(event('payout.created', { ...reversal(), ...only }))).toMatchObject({
-        subject: 'PAYOUT_RELEASE',
-      });
-    }
+    // the named first payout is enough by itself
+    expect(
+      await payloadOf(event('payout.created', { ...reversal(), amount: 11900 })),
+    ).toMatchObject({ subject: 'PAYOUT_RELEASE', provider_reference: reversed });
     for (const type of ['payout.paid', 'payout.failed', 'payout.canceled']) {
       expect(await payloadOf(event(type, reversal())), type).toMatchObject({
         subject: 'PAYOUT_PAID',
         provider_reference: reversed,
         amount: null,
+      });
+    }
+  });
+
+  test("Stripe's own debit of a balance below zero names no first payout, and is told in the same way", async () => {
+    // docs.stripe.com/payouts, "Negative payouts": after a refund or a dispute; nobody reversed a payout
+    const debit = { ...reversal(), original_payout: null };
+    for (const [type, subject] of [
+      ['payout.created', 'PAYOUT_RELEASE'],
+      ['payout.paid', 'PAYOUT_PAID'],
+      ['payout.failed', 'PAYOUT_PAID'],
+    ] as const) {
+      expect(await payloadOf(event(type, debit)), type).toMatchObject({
+        subject,
+        provider_reference: `${ACCOUNT}/po_Fx000000Rev1`,
+        amount: null,
+        operation_id: null,
       });
     }
   });

@@ -48,9 +48,9 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  *   schedule), and a hold that Stripe itself ended (G-COM-006-1). Their payload is `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt,
  *   answers 2xx and changes nothing, so a redelivery storm cannot make Stripe disable the endpoint.
  *
- * - What a person did on Stripe's dashboard is told to a person and changes nothing (SC-6, amendment
- *   2026-12-25): a payout taken back from the contractor's bank, and a card hold cancelled there. Both
- *   carry no amount, which the port reads as an unclear fact, so no rule can apply them.
+ * - What was done outside Fixora is told to a person and changes nothing (SC-6, amendment 2026-12-25):
+ *   money taken back from the contractor's bank, by a person on the dashboard or by Stripe itself for a
+ *   balance below zero, and a card hold cancelled on the dashboard. They carry no amount, which the port reads as an unclear fact, so no rule can apply them.
  *
  * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
  * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
@@ -142,14 +142,21 @@ const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, PaymentDisputeStage>> = Obj
   'charge.dispute.funds_reinstated': 'FUNDS_REINSTATED',
 });
 
-/** The cancellation reasons Stripe gives by itself, so not a person's act on the dashboard. */
+/**
+ * The cancellation reasons that mean the hold lapsed, so not a person's act on the dashboard. Stripe
+ * writes two more by itself, `failed_invoice` and `void_invoice`. Fixora uses no invoices, so either
+ * of those is unexpected and tells a person.
+ */
 const ENDED_BY_STRIPE: ReadonlySet<unknown> = new Set(['automatic', 'expired']);
 
 /**
- * A payout that takes an earlier one back from the contractor's bank: a payout of its own, below zero,
- * that names the first one (`original_payout`).
+ * Money that goes from the company's bank back to its Stripe balance: a payout of its own. Two cases,
+ * told apart by `original_payout`:
+ * - set: a person reversed that payout (the dashboard, or the reverse call Fixora never sends);
+ * - not set, and below zero: Stripe's own debit, because the company's balance was below zero (a refund
+ *   or a dispute after its payout). Nobody took a payout back.
  */
-const isPayoutReversal = (payout: Record<string, unknown>): boolean =>
+const takesMoneyBack = (payout: Record<string, unknown>): boolean =>
   stringOf(payout.original_payout) !== null ||
   (typeof payout.amount === 'number' && payout.amount < 0);
 
@@ -299,8 +306,7 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         const payout = reference(['po']);
         // its own reference is new, so it joins no payout of Fixora's and a person is told. Its
         // `payout.paid` or `payout.failed` has the same reference and joins the same item
-        if (isPayoutReversal(object))
-          return fact('PAYOUT_RELEASE', 'CONFIRMED', payout, null, null);
+        if (takesMoneyBack(object)) return fact('PAYOUT_RELEASE', 'CONFIRMED', payout, null, null);
         return acknowledgedOnlyPayload('PAYOUT_NOT_ASKED');
       }
       return fact(
