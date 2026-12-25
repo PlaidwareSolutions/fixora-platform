@@ -119,7 +119,7 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
       ['DECLINED', 'DECLINED', null],
       ['SUCCEEDED', 'CONFIRMED', { amount_minor: 12_550, currency: 'USD' }],
     ] as const)(
-      'an early report (%s) is no answer while the call itself still runs; it is one when the call says so, or when its time is over',
+      'G-COM-002-15: an early report (%s) is no answer while the call itself still runs; it is one when the call says so, or when its time is over',
       async (status, outcome, amount) => {
         const { paymentId, followUp } = await asked();
         const reference = `pi_needle_${randomUUID().slice(0, 8)}`;
