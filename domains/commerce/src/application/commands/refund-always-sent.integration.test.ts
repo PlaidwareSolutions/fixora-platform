@@ -611,6 +611,48 @@ describe('G-COM-002-23: a refund is always sent', () => {
       }
     });
 
+    /**
+     * G-COM-002-29, not solved: nothing says it was paid, and nobody can give the money back in Fixora. It
+     * fails closed. This test shows the state as it is; whoever solves it changes it.
+     */
+    test('tried twice, and every item closed: the amount is stuck, with nothing open', async () => {
+      const { id } = await captured();
+      const first = await refund(id, 12_000);
+      fake.scripts.refund.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'),
+        scriptedFailure(PROVIDER_REJECTED, 'refund'),
+      );
+      await app.providerCalls.advance(followUpOf(first));
+      await app.providerCalls.advance(followUpOf(first));
+      await closeItems(id);
+      expect((await itemsOf(id)).filter((item) => item.status === 'OPEN')).toEqual([]);
+
+      expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+      const { version } = await paymentOf(id);
+      const about = {
+        actor: person(STAFF),
+        paymentId: id,
+        refundId: String(first.data.refund_id),
+        expectedVersion: version,
+        reason: 'the customer still waits',
+      };
+      expect(
+        (await appRejection(inTx((tx) => app.commands.withdrawUnsentRefund(tx, about)))).details,
+      ).toEqual({ precondition: 'REFUND_SENT' });
+      expect(
+        (await appRejection(inTx((tx) => app.commands.retryDeclinedRefund(tx, about)))).details,
+      ).toEqual({ precondition: 'DECLINE_NOT_PROVEN' });
+      fake.scripts.getPaymentStatus.script(succeed({ found: false }));
+      const reads = fake.scripts.getPaymentStatus.callCount;
+      await app.providerCalls.advance(
+        { ...followUpOf(first), read: true },
+        { resolverUserId: STAFF },
+      );
+      expect(fake.scripts.getPaymentStatus.callCount).toBe(reads + 1);
+      expect(fake.scripts.refund.callCount).toBe(2);
+      expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+    });
+
     test('unclear, then the report: it still counts', async () => {
       const { id } = await captured();
       const asked = followUpOf(await refund(id, 12_000));

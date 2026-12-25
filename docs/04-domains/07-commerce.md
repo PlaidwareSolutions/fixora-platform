@@ -959,5 +959,5 @@ No state, arrow, event, permission or table changes.
 No state, arrow, event, permission or table changes. It replaces the second point of the amendment "a refund is always sent" (G-COM-002-23).
 
 - **A refund that ended and took nothing no longer counts** when it was never sent, or its only try was refused by the provider, no report about it says anything other than declined, and the provider's own record never showed it paid. Before, a report that said "declined" made it count for good.
-- **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal.
+- **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal. No command frees such an amount yet (G-COM-002-29).
 - **A report is about a refund** also when it names only a reference that another report of that refund named.
