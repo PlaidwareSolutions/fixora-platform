@@ -204,6 +204,58 @@ test('evidence is read on a click only; the links stay in memory and out of the 
   noViolations(rs);
 });
 
+/** Twenty seconds of silence: 8-bit mono PCM at 8 kHz, a format every browser build can play. */
+function silence(): Buffer {
+  const samples = 160_000;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + samples, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // one channel
+  header.writeUInt32LE(8_000, 24);
+  header.writeUInt32LE(8_000, 28);
+  header.writeUInt16LE(1, 32);
+  header.writeUInt16LE(8, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(samples, 40);
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
+
+test('AC-04 (FIX-OPSW-015): a video and an audio element play from the storage origin, and both are dropped at the expiry the server named', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  rs.evidence.set(caseId(1), [
+    { asset_id: assetId(1), content_type: 'video/mp4' },
+    { asset_id: assetId(2), content_type: 'audio/wav' },
+  ]);
+  rs.evidenceLifeMs = 8_000;
+  await enter(page, rs, open(1));
+  // the media element is what is proved, not a codec: both links answer with the same sound
+  await page.route(`${STORAGE_ORIGIN}/**`, (route) =>
+    route.fulfill({ status: 200, contentType: 'audio/wav', body: silence() }),
+  );
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  const media = page.locator('main video, main audio');
+  await expect(media).toHaveCount(2);
+  for (const element of [page.locator('main video'), page.locator('main audio')]) {
+    await element.evaluate((el: HTMLMediaElement) => el.play());
+    await expect
+      .poll(() => element.evaluate((el: HTMLMediaElement) => el.currentTime))
+      .toBeGreaterThan(0);
+  }
+  await axe(page);
+  await expect(page.getByText('The links expired and were dropped.')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(media).toHaveCount(0);
+  expect(await page.content()).not.toContain('secret-signature');
+  noViolations(rs);
+});
+
 test('evidence refused once the case is no longer under review', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();

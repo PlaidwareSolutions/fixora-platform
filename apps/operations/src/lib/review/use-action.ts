@@ -49,7 +49,14 @@ export interface ActionReportNames {
 const REVIEW_REPORTS: ActionReportNames = Object.freeze({
   ok: 'review_action',
   failed: 'review_action',
-  route: '/ops',
+  route: '/ops/ai-review',
+});
+
+/** The section 15 name of an action that ends the review; the state says which one. */
+export const REVIEW_COMPLETED_REPORTS: ActionReportNames = Object.freeze({
+  ok: 'ai_review_completed',
+  failed: 'review_action',
+  route: '/ops/ai-review',
 });
 
 export function useAction<R extends ActionRefusal = Refusal>(
