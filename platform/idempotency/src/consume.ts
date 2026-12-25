@@ -1,5 +1,6 @@
 import type { EventEnvelope } from '@fixora/event-types';
 import type { Transaction } from '@fixora/platform-database';
+import { AppError, defineError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import { CONSUMER_MARKER_WINDOW } from './retention.js';
@@ -150,6 +151,20 @@ export interface EventConsumer {
   readonly around?: ConsumerAround;
 }
 
+/**
+ * A consumer's step failed after the event was applied and recorded, such as removing a file that is no
+ * longer wanted. The consumer's marker does not cover it: a failure record with this code stays open until a
+ * delivery of the event ends well.
+ */
+export const EVENT_CONSUMER_FOLLOW_UP_FAILED = defineError({
+  code: 'EVENT_CONSUMER_FOLLOW_UP_FAILED',
+  category: 'QUEUE',
+  status: 503,
+  retryable: true,
+  message: 'An event was applied, but the work after it did not finish.',
+  owner: 'G-PROD-004-1',
+});
+
 /** One short transaction, opened by the caller of `deliverEvent` with its own time limits. */
 export type RunTransaction = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
 
@@ -205,7 +220,8 @@ export function defineEventConsumer(consumer: EventConsumer): EventConsumer {
 
 /**
  * Delivers one event to one consumer: its transaction under `consumeOnce`, and around it the
- * consumer's optional step. A consumer without the step gets that one transaction and nothing else.
+ * consumer's optional step. A consumer without the step gets that one transaction and nothing else. A step
+ * that fails after the event was applied is `EVENT_CONSUMER_FOLLOW_UP_FAILED`.
  */
 export async function deliverEvent(
   transaction: RunTransaction,
@@ -220,10 +236,19 @@ export async function deliverEvent(
     );
   if (consumer.around === undefined) return apply();
   let applied: ConsumeOutcome<ConsumerEffect> | undefined;
-  const outcome = await consumer.around(event, {
-    transaction,
-    apply: async () => (applied = await apply()),
-  });
+  let outcome: ConsumeOutcome<ConsumerEffect>;
+  try {
+    outcome = await consumer.around(event, {
+      transaction,
+      apply: async () => (applied = await apply()),
+    });
+  } catch (error) {
+    // the marker is there, so it no longer says that everything is done: the failure must say so itself
+    if (applied !== undefined) {
+      throw new AppError(EVENT_CONSUMER_FOLLOW_UP_FAILED, { cause: error });
+    }
+    throw error;
+  }
   // a step that never applied, or answers something else, must not read as a delivery
   if (applied === undefined || outcome !== applied) {
     throw new TypeError(`${consumer.name}: around must return the outcome of apply`);
