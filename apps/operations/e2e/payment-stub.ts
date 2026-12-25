@@ -1,0 +1,544 @@
+import type { StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+
+import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+
+/**
+ * A real-shaped stand-in for Commerce's staff payment routes (FIX-OPSW-008; rule R-1). It keeps state,
+ * answers with the contract's envelopes and codes, and applies the server's rules where the screens
+ * depend on them: the state each command needs, the expected version (the item's own for a close), the
+ * fresh sign-in checked before the key is read, idempotency by key and body, the second person after a
+ * dispute, and a release that stays pending until the same request is sent again. It checks what it is
+ * sent: the bearer, the `Idempotency-Key`, the closed body fields and the query; anything else is a
+ * violation a test asserts is empty. It proves this app against the contract; it does not prove the
+ * server or any provider.
+ */
+
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+export type StubPayment = Writable<StaffPaymentResponse>;
+export type StubPayout = Writable<StaffPayoutResponse>;
+export type StubItem = StaffPaymentResponse['reconciliation_items'][number];
+export type StubIntent = StaffPaymentResponse['intents'][number];
+export type StubRelease = StaffPayoutResponse['release_requests'][number];
+
+export const ME_ID = '11111111-1111-4111-8111-111111111111';
+const NIL = '00000000-0000-4000-8000-000000000000';
+const uuid = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+export const paymentId = (n: number): string => uuid(9100 + n);
+export const payoutId = (n: number): string => uuid(9200 + n);
+export const itemId = (n: number): string => uuid(9300 + n);
+export const operationId = (n: number): string => uuid(9400 + n);
+export const caseId = (n: number): string => uuid(9500 + n);
+export const COMPANY_ID = uuid(9600);
+const PAYER_ID = uuid(9601);
+const QUEUE_ID = uuid(9602);
+const AT = '2026-12-20T10:00:00.000Z';
+export const usd = (amount_minor: number) => ({ amount_minor, currency: 'USD' });
+
+export const PAYMENT_KEYS = [
+  'payment.staff-read',
+  'payment.capture',
+  'payment.refund',
+  'payment.reconcile',
+  'payout.evaluate',
+  'payout.release',
+  'ops-queue.read',
+] as const;
+
+export const meWith = (permissions: readonly string[]): MeAnswer => ({
+  status: 200,
+  body: {
+    data: {
+      registered: true,
+      user_id: ME_ID,
+      account_status: 'ACTIVE',
+      version: 1,
+      households: [],
+      permissions: ['diagnostic.review.read', ...permissions],
+    },
+    meta: {},
+  },
+});
+export const PAYMENTS_ME = meWith(PAYMENT_KEYS);
+
+export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): StubPayment => ({
+  id: paymentId(n),
+  work_order_id: uuid(9700 + n),
+  state: 'AUTHORIZED',
+  version: 3,
+  currency: 'USD',
+  state_changed_at: AT,
+  created_at: '2026-12-20T09:00:00.000Z',
+  authorizations: [
+    {
+      id: uuid(9710 + n),
+      sequence_number: 1,
+      scope_version_id: uuid(9720 + n),
+      amount: usd(30000),
+      authorized_at: AT,
+    },
+  ],
+  capture: null,
+  refunds: [],
+  requests: [],
+  payer_user_id: PAYER_ID,
+  payee_organization_id: COMPANY_ID,
+  fee_splits: [],
+  intents: [],
+  reconciliation_items: [],
+  disputes: [],
+  payouts: [],
+  payouts_truncated: false,
+  ...overrides,
+});
+
+export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): StubPayout => ({
+  id: payoutId(n),
+  payment_id: paymentId(n),
+  payment_capture_id: uuid(9730 + n),
+  payee_organization_id: COMPANY_ID,
+  payee_share: usd(27000),
+  processing_fee: usd(900),
+  amount: usd(26100),
+  state: 'HOLD',
+  version: 3,
+  state_changed_at: AT,
+  created_at: AT,
+  release_requests: [],
+  ...overrides,
+});
+
+export const stubItem = (n: number, overrides: Partial<StubItem> = {}): StubItem => ({
+  id: itemId(n),
+  kind: 'DISPUTE_NOT_RECORDED',
+  status: 'OPEN',
+  difference: usd(0),
+  detected_at: '2026-12-21T10:00:00.000Z',
+  resolved_by_user_id: null,
+  resolved_at: null,
+  version: 1,
+  ...overrides,
+});
+
+export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): StubIntent => ({
+  operation_id: operationId(n),
+  command: 'CapturePayment',
+  amount: usd(30000),
+  asked_by_user_id: ME_ID,
+  asked_at: '2026-12-21T09:00:00.000Z',
+  resolution: null,
+  resolved_at: null,
+  reconciliation_item_id: null,
+  provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  ...overrides,
+});
+
+export const stubRelease = (n: number, overrides: Partial<StubRelease> = {}): StubRelease => ({
+  operation_id: operationId(n),
+  asked_at: '2026-12-21T09:00:00.000Z',
+  resolution: null,
+  resolved_at: null,
+  reconciliation_item_id: null,
+  provider_read: null,
+  provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
+  ...overrides,
+});
+
+export interface Recorded {
+  readonly method: string;
+  readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
+  readonly key: string | undefined;
+  readonly body: unknown;
+}
+
+const err = (status: number, code: string, details: Record<string, unknown> = {}): ApiAnswer => ({
+  status,
+  body: {
+    error: { code, message: 'SERVER PROSE THAT MUST NOT BE SHOWN', retryable: false, details },
+  },
+});
+const ok = (data: unknown, status = 200): ApiAnswer => ({
+  status,
+  body: { data, meta: { request_id: NIL, correlation_id: NIL } },
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const FIELDS: Readonly<Record<string, readonly string[]>> = {
+  capture: ['expected_version', 'reason'],
+  refund: ['amount', 'expected_version', 'reason'],
+  'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
+  resolve: ['expected_version', 'reason'],
+  evaluate: ['expected_version'],
+  release: ['expected_version', 'reason'],
+  retry: ['expected_version', 'reason'],
+  'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
+};
+const ROUTES: readonly (readonly [string, RegExp])[] = [
+  ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
+  ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
+  ['payment-reconcile', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconcile$/],
+  [
+    'resolve',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/,
+  ],
+  ['evaluate', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/evaluate$/],
+  ['release', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/release$/],
+  ['retry', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/retry$/],
+  ['payout-reconcile', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/reconcile$/],
+];
+
+export class PaymentStub {
+  payments: StubPayment[] = [];
+  payouts: StubPayout[] = [];
+  /** Items tied to no payment, listed beside the payments' own open items. */
+  looseItems: StubItem[] = [];
+  truncated = false;
+  cases: { id: string; subject_type: 'PAYMENT' | 'PAYOUT'; subject_id: string }[] = [];
+  recentSignIn = true;
+  /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
+  providerAnswers = false;
+  /** The server's safety reads give no answer, so a release stays pending and is not sent. */
+  safetyReadsFail = false;
+  ineligible: string[] = [];
+  /** Every matching request gets this answer, before anything is done. */
+  failAll: { match: RegExp; answer: ApiAnswer } | undefined;
+  /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
+  loseAnswers = 0;
+  readonly requests: Recorded[] = [];
+  readonly violations: string[] = [];
+  private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
+  private counter = 50;
+
+  requestsTo(pattern: RegExp): Recorded[] {
+    return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
+  }
+
+  payment(n: number): StubPayment {
+    const found = this.payments.find((p) => p.id === paymentId(n));
+    if (found === undefined) throw new Error('payment stub: no such payment');
+    return found;
+  }
+
+  payout(n: number): StubPayout {
+    const found = this.payouts.find((p) => p.id === payoutId(n));
+    if (found === undefined) throw new Error('payment stub: no such payout');
+    return found;
+  }
+
+  handler = (request: ApiRequestView): ApiAnswer | undefined => {
+    const { method, path, query } = request;
+    if (path === '/api/v1/me' || path === '/api/v1/manage/diagnostic-reviews') return undefined;
+    const key = request.headers['idempotency-key'];
+    this.requests.push({ method, path, query, key, body: request.body });
+    if (!/^Bearer [A-Za-z0-9._-]+$/.test(request.headers.authorization ?? '')) {
+      this.violations.push(`${method} ${path}: no bearer credential`);
+    }
+    if (this.failAll?.match.test(`${method} ${path}`) === true) return this.failAll.answer;
+    const answer = method === 'GET' ? this.read(request) : this.write(request, key);
+    if (answer === undefined) this.violations.push(`${method} ${path}: not a payment route`);
+    if (method === 'POST' && this.loseAnswers > 0) {
+      this.loseAnswers -= 1;
+      return err(503, 'SERVICE_UNAVAILABLE');
+    }
+    return answer;
+  };
+
+  private read({ path, query }: ApiRequestView): ApiAnswer | undefined {
+    if (path === '/api/v1/manage/reconciliation-items') {
+      if (JSON.stringify(query) !== '{"status":"OPEN"}') {
+        this.violations.push(`${path}: query ${JSON.stringify(query)}`);
+      }
+      const view = (item: StubItem, payment_id: string | null, payout_id: string | null) => ({
+        id: item.id,
+        kind: item.kind,
+        status: item.status,
+        difference: item.difference,
+        detected_at: item.detected_at,
+        version: item.version,
+        payment_id,
+        payout_id,
+      });
+      return ok({
+        items: [
+          ...this.payments.flatMap((p) =>
+            p.reconciliation_items
+              .filter((i) => i.status === 'OPEN')
+              .map((i) => view(i, p.id, null)),
+          ),
+          ...this.looseItems.map((i) => view(i, null, null)),
+        ],
+        truncated: this.truncated,
+      });
+    }
+    if (path === '/api/v1/manage/ops/queues') {
+      return ok({
+        queues: [
+          {
+            id: QUEUE_ID,
+            queue_key: 'PAYMENT',
+            open_case_count: this.cases.length,
+            oldest_opened_at: null,
+            my_case_count: 0,
+          },
+        ],
+      });
+    }
+    if (path === `/api/v1/manage/ops/queues/${QUEUE_ID}/cases`) {
+      return ok({
+        queue: { id: QUEUE_ID, queue_key: 'PAYMENT' },
+        cases: this.cases.map((c) => ({
+          ...c,
+          case_kind: 'PAYMENT',
+          ops_queue_id: QUEUE_ID,
+          state: 'OPEN',
+          state_changed_at: AT,
+          opened_at: AT,
+          version: 1,
+        })),
+        has_more: false,
+      });
+    }
+    if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+    const id = /^\/api\/v1\/manage\/(payments|payouts)\/([^/]+)$/.exec(path);
+    if (id === null) return undefined;
+    if (id[1] === 'payments') {
+      const found = this.payments.find((p) => p.id === id[2]);
+      return found === undefined ? err(404, 'COMMERCE_PAYMENT_NOT_FOUND') : ok(found);
+    }
+    const found = this.payouts.find((p) => p.id === id[2]);
+    return found === undefined ? err(404, 'COMMERCE_PAYOUT_NOT_FOUND') : ok(found);
+  }
+
+  private write(request: ApiRequestView, key: string | undefined): ApiAnswer | undefined {
+    const { path, body } = request;
+    for (const [name, pattern] of ROUTES) {
+      const match = pattern.exec(path);
+      if (match === null) continue;
+      // the pipeline checks the fresh sign-in before the key is read: nothing is stored
+      if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      if (key === undefined || !UUID.test(key)) {
+        this.violations.push(`${path}: no Idempotency-Key`);
+        return err(400, 'IDEMPOTENCY_KEY_REQUIRED');
+      }
+      const fields = body as Record<string, unknown>;
+      const allowed = FIELDS[name] ?? [];
+      const sent = Object.keys(fields).sort();
+      const extra = sent.filter((f) => !allowed.includes(f));
+      const confirmsRead = name === 'payout-reconcile' && fields.action === 'CONFIRM';
+      if (
+        allowed.some((f) => !sent.includes(f)) ||
+        extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
+      ) {
+        this.violations.push(`${path}: body fields ${JSON.stringify(sent)}`);
+        return err(400, 'COMMERCE_REQUEST_INVALID', { fields: sent });
+      }
+      const reason = fields.reason;
+      if (allowed.includes('reason')) {
+        if (typeof reason !== 'string' || reason.trim() === '' || reason.length > 500) {
+          this.violations.push(`${path}: a reason the server would refuse`);
+        } else if (reason.includes('4111')) {
+          return err(400, 'COMMERCE_REQUEST_INVALID', {
+            fields: ['reason'],
+            problem: 'REASON_LOOKS_LIKE_CARD_NUMBER',
+          });
+        }
+      }
+      const fingerprint = `${path}|${JSON.stringify(body)}`;
+      const earlier = this.stored.get(key);
+      if (earlier !== undefined) {
+        if (earlier.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
+        // the stored answer, and the release is advanced again (review of #749)
+        if (name === 'release' || name === 'retry') this.advance(match[1] ?? '');
+        return { ...earlier.answer, headers: { 'idempotency-replayed': 'true' } };
+      }
+      const answer = this.run(name, match[1] ?? '', match[2] ?? '', fields);
+      if (answer.status < 300) this.stored.set(key, { fingerprint, answer });
+      return answer;
+    }
+    return undefined;
+  }
+
+  /** What the server does after its answer: the safety reads, then the provider. */
+  private advance(id: string): void {
+    const payout = this.payouts.find((p) => p.id === id);
+    const latest = payout?.release_requests.at(-1);
+    if (payout === undefined || latest?.resolution !== null) return;
+    if (this.safetyReadsFail) return;
+    const rest = payout.release_requests.slice(0, -1);
+    payout.release_requests = [
+      ...rest,
+      {
+        ...latest,
+        provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+        ...(this.providerAnswers ? { resolution: 'APPLIED' as const, resolved_at: AT } : {}),
+      },
+    ];
+    if (this.providerAnswers) {
+      payout.state = 'RELEASED';
+      payout.version += 1;
+    }
+  }
+
+  private readonly waiting = (view: Record<string, unknown>): ApiAnswer =>
+    ok({ ...view, request: { operation_id: operationId(this.counter), status: 'WAITING' } }, 202);
+
+  private run(name: string, id: string, inner: string, fields: Record<string, unknown>): ApiAnswer {
+    if (['evaluate', 'release', 'retry', 'payout-reconcile'].includes(name)) {
+      return this.runPayout(name, id, fields);
+    }
+    const payment = this.payments.find((p) => p.id === id);
+    if (payment === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
+    if (name === 'resolve') return this.resolve(payment, inner, fields);
+    if (fields.expected_version !== payment.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: payment.version });
+    }
+    this.counter += 1;
+    if (name === 'capture') {
+      if (payment.state !== 'AUTHORIZED') return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');
+      const amount = payment.authorizations.at(-1)?.amount ?? usd(0);
+      payment.state = this.providerAnswers ? 'CAPTURED' : 'CAPTURE_PENDING';
+      payment.version += this.providerAnswers ? 2 : 1;
+      if (this.providerAnswers) payment.capture = { id: uuid(9800), amount, captured_at: AT };
+      payment.intents = [
+        ...payment.intents,
+        stubIntent(this.counter, {
+          amount,
+          ...(this.providerAnswers
+            ? {
+                resolution: 'APPLIED' as const,
+                resolved_at: AT,
+                provider_answer: {
+                  status: 'CONFIRMED' as const,
+                  amount,
+                  needs_confirmation: false,
+                },
+              }
+            : {}),
+        }),
+      ];
+      return this.waiting({ payment });
+    }
+    if (name === 'refund') {
+      if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
+        return err(409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
+      }
+      const amount = fields.amount as { amount_minor: number; currency: string };
+      if (amount.amount_minor > (payment.capture?.amount.amount_minor ?? 0)) {
+        return err(409, 'COMMERCE_AMOUNT_NOT_ALLOWED', { rule: 'REFUND_EXCEEDS_REFUNDABLE' });
+      }
+      payment.version += 1;
+      payment.refunds = [
+        ...payment.refunds,
+        {
+          id: uuid(9810 + this.counter),
+          payment_id: payment.id,
+          amount,
+          status: 'REQUESTED',
+          requested_at: AT,
+          completed_at: null,
+        },
+      ];
+      payment.intents = [
+        ...payment.intents,
+        stubIntent(this.counter, { command: 'RefundPayment', amount }),
+      ];
+      return this.waiting({ payment, refund_id: uuid(9810 + this.counter) });
+    }
+    const intent = payment.intents.find((i) => i.operation_id === fields.operation_id);
+    if (intent === undefined) return err(404, 'COMMERCE_INTENT_NOT_FOUND');
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (intent.resolution !== null) return refused('RESOLVED');
+    const replace = (change: Partial<StubIntent>): void => {
+      payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
+    };
+    if (fields.action === 'READ') {
+      replace({
+        provider_answer: { status: 'CONFIRMED', amount: intent.amount, needs_confirmation: true },
+      });
+      return this.waiting({ payment });
+    }
+    if (!intent.provider_answer.needs_confirmation) return refused('NOTHING_TO_CONFIRM');
+    replace({ resolution: 'APPLIED', resolved_at: AT });
+    payment.state = 'CAPTURED';
+    payment.version += 1;
+    payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
+    return ok({ payment, result: 'APPLIED' });
+  }
+
+  private resolve(payment: StubPayment, id: string, fields: Record<string, unknown>): ApiAnswer {
+    const item = payment.reconciliation_items.find((i) => i.id === id);
+    if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
+    if (fields.expected_version !== item.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    const closed: StubItem = {
+      ...item,
+      status: 'RESOLVED',
+      resolved_by_user_id: ME_ID,
+      resolved_at: AT,
+      version: item.version + 1,
+    };
+    payment.reconciliation_items = payment.reconciliation_items.map((i) =>
+      i === item ? closed : i,
+    );
+    return ok({ payment, reconciliation_item: closed });
+  }
+
+  private runPayout(name: string, id: string, fields: Record<string, unknown>): ApiAnswer {
+    const payout = this.payouts.find((p) => p.id === id);
+    if (payout === undefined) return err(404, 'COMMERCE_PAYOUT_NOT_FOUND');
+    if (fields.expected_version !== payout.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: payout.version });
+    }
+    if (name === 'evaluate') {
+      if (payout.state !== 'NOT_ELIGIBLE') return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');
+      const eligible = this.ineligible.length === 0;
+      if (eligible) {
+        payout.state = 'HOLD';
+        payout.version += 2;
+      }
+      return ok({ payout, eligibility: { eligible, reasons: this.ineligible, rule: null } });
+    }
+    if (name === 'release' || name === 'retry') {
+      if (payout.state !== (name === 'release' ? 'HOLD' : 'FAILED')) {
+        return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');
+      }
+      if (this.ineligible.length > 0) {
+        return err(409, 'COMMERCE_PAYOUT_NOT_ELIGIBLE', { reasons: this.ineligible });
+      }
+      const payment = this.payments.find((p) => p.id === payout.payment_id);
+      if (
+        payment?.reconciliation_items.some(
+          (i) => i.kind.startsWith('DISPUTE_') && i.resolved_by_user_id === ME_ID,
+        ) === true
+      ) {
+        return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' });
+      }
+      this.counter += 1;
+      payout.state = 'RELEASE_PENDING';
+      payout.version += 1;
+      payout.release_requests = [...payout.release_requests, stubRelease(this.counter)];
+      const answer = this.waiting({ payout: { ...payout } });
+      this.advance(id);
+      return answer;
+    }
+    const latest = payout.release_requests.at(-1);
+    if (latest === undefined || latest.operation_id !== fields.operation_id) {
+      return err(404, 'COMMERCE_INTENT_NOT_FOUND');
+    }
+    if (fields.action === 'READ') {
+      payout.release_requests = [
+        ...payout.release_requests.slice(0, -1),
+        { ...latest, provider_read: { id: uuid(9900), found: 'PAID', read_at: AT } },
+      ];
+      return this.waiting({ payout });
+    }
+    if (fields.provider_read_id !== latest.provider_read?.id) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'READ_REPLACED' });
+    }
+    payout.state = 'PAID';
+    payout.version += 1;
+    return ok({ payout, result: 'APPLIED' });
+  }
+}

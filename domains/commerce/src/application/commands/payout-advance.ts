@@ -44,7 +44,12 @@ import {
   eligibilityFactsOf,
   releaseRuleOf,
 } from './payout-commands.js';
-import { isLaterAttemptTurnedDown, repeatRefusal } from './payout-repeat.js';
+import {
+  isLaterAttemptTurnedDown,
+  isRepeatSent,
+  isRepeatsOwnAttempt,
+  repeatRefusal,
+} from './payout-repeat.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import { closeRepeatedItem, resolveApplied } from './payout-stuck.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
@@ -288,16 +293,53 @@ async function answerDisagrees(
   }
 }
 
+/**
+ * G-COM-005-9: "not taken" is the one answer a call may be sent again after, so the one that can be
+ * out of date when it is applied. Under the request's lock, which the claim of every send takes too,
+ * the call record is read again: what it says now counts. `undefined`, and nothing is changed, when
+ * - the call was sent again since: that attempt's answer is still to come, or has its own advance; or
+ * - a person asked for a repeat that did not go out yet, and "not taken" is still the earlier
+ *   attempt's answer. Only the sweep (`recordOnly`), after its margin, ends such a repeat.
+ */
+async function notTakenNow(
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  recordOnly: boolean,
+): Promise<CallOutcome | undefined> {
+  if (outcome.kind !== 'RESULT' || outcome.conflict || outcome.result.status !== 'NOT_APPLIED') {
+    return outcome;
+  }
+  const { operationId, repeat, resolution } = intent;
+  const now = await readPaymentCall(tx, operationId);
+  if (now?.status !== 'NOT_APPLIED') return undefined;
+  if (
+    !recordOnly &&
+    resolution === null &&
+    repeat !== null &&
+    !(await isRepeatSent(tx, repeat, operationId))
+  ) {
+    return undefined;
+  }
+  return Object.freeze({ ...outcome, result: now });
+}
+
 async function applyPayoutOutcome(
   runtime: PayoutRuntime,
   tx: Transaction,
   operationId: string,
-  outcome: CallOutcome,
+  settled: CallOutcome,
   actor: CommerceEventActor,
   recordOnly = false,
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
   if (intent === undefined) throw new Error('payout advance: the intent vanished');
+  const outcome = await notTakenNow(tx, intent, settled, recordOnly);
+  if (outcome === undefined) {
+    return intent.resolution === null
+      ? IN_PROGRESS_ELSEWHERE
+      : Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
+  }
   // a later answer about a resolved intent reaches a person only (G-COM-002-8; Part 14)
   if (intent.resolution !== null) {
     await answerOnResolvedRelease(runtime, tx, intent, outcome, actor);
@@ -593,7 +635,11 @@ async function advanceInContext(
         // G-COM-005-9: the window and every other condition of a repeat, on Fixora's own records
         if (intent !== undefined && intent.repeat !== null) {
           const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
-          if (payout === undefined || (await repeatRefusal(runtime, tx, intent, payout)) !== null) {
+          if (
+            payout === undefined ||
+            !(await isRepeatsOwnAttempt(tx, intent.repeat, operationId)) ||
+            (await repeatRefusal(runtime, tx, intent, payout)) !== null
+          ) {
             throw new SendWithheld();
           }
         }

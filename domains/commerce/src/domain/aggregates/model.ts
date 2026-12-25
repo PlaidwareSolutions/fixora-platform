@@ -1321,6 +1321,8 @@ export interface PayoutReleaseRepeat {
   readonly id: string;
   readonly askedByUserId: string;
   readonly askedAt: Date;
+  /** The call's attempts when it was asked; once the call has more, this repeat was sent. */
+  readonly afterAttempt: number;
 }
 
 export interface NewPayoutReleaseIntent {
@@ -1349,7 +1351,11 @@ export interface PayoutReleaseIntentRepository {
   recordReleaseRepeat(
     tx: Transaction,
     operationId: string,
-    input: { readonly askedByUserId: string; readonly askedAt: Date },
+    input: {
+      readonly askedByUserId: string;
+      readonly askedAt: Date;
+      readonly afterAttempt: number;
+    },
   ): Promise<PayoutReleaseIntent>;
   /**
    * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item

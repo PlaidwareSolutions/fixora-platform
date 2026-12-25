@@ -22,6 +22,8 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 | R-7 | **A repeat that did not go out** | It ends, and a person asks again. It never waits and goes out later | |
 | R-8 | **A repeat that is refused, or declined with no payout made** | Decided by the number of attempts on the call record, so it holds for any second attempt. The payout stays `RELEASE_PENDING` with its item; the request stays open. No repeat, retry or release is possible. A later report of the payout is applied once, and the item is left for a person to close | `FAILED`: a retry would send a new id while the first request may still pay |
 | R-9 | **The item** | Found by its request, because the sweep may have opened it again | The link stored on the request |
+| R-10 | **An answer "not taken" that is out of date** (review of #814, HIGH) | Before it is applied, the call record is read again under the request's lock, which every send's claim takes too. If the call was sent again since, nothing changes | Trusting the answer an advance read earlier: it closed a repeat already on its way, and the "paid" answer was dropped |
+| R-11 | **A repeat that was not sent yet** | Only the sweep ends it, after its margin. The repeat keeps the number of attempts made before it (`after_attempt`), so "sent" is a fact and not a guess; the claim sends it only as the next attempt, so once | Ending it from a repeated key or a `READ`: either could cancel it just before the send |
 
 **Why the report in R-8 is applied and not held as a conflict.** ADR-0019 PC-9 holds a report that contradicts the call's own answer. Here that answer is the repeat's. It is no statement about the first request, so nothing contradicts. Without a repeat the older rule stands.
 
@@ -30,6 +32,7 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 - **Published contract:** one new operation, `POST /manage/payouts/{payoutId}/repeat`. Nothing existing changes shape.
 - **Migration:** one new table and one new key. Its number may change when this is merged.
 - **Deployment order:** migration, then worker, then API. An older worker does not know repeats: if one is asked while it runs, it still sees the request as ended and leaves it alone.
+- **While an old API instance still runs,** it does not know repeats either: if the provider's "paid" report reaches it, it sees the request as ended and only keeps the report, and the payout stays `RELEASE_PENDING`. So staff repeat a payout only after every API instance runs this version. Nothing is live today (`PAYMENT_PROVIDER=unselected`).
 - `getPayoutAsStaff` does not show whether a payout can be repeated. A staff screen needs that.
 
 ## 4. Limits
@@ -44,4 +47,4 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 
 ## 5. Acceptance mapped to tests
 
-`payouts.integration.test.ts`, "a second person sends a release again": the full path to `PAID`; each refusal; the window just inside, just after, and between the button and the send; a report, a closed dispute item and the window's end landing between the last check and the claim; two people at once, five rounds; each answer of the repeat; and the sequence of R-8, for a refusal and for a decline, with the late "paid" and the late "failed" report. `calls.integration.test.ts` (payments): the window. `commerce-matrix.integration.test.ts` (API): the route. `schema.integration.test.ts`: the table.
+`payouts.integration.test.ts`, "a second person sends a release again": the full path to `PAID`; each refusal; the window just inside, just after, and between the button and the send; a report, a closed dispute item and the window's end landing between the last check and the claim; two people at once, five rounds; each answer of the repeat; an old "not taken" from a repeated key, a person's `READ` or the first request's own advance, before the send, during it and after the answer; one send for each repeat; and the sequence of R-8, for a refusal and for a decline, with the late "paid" and the late "failed" report. `calls.integration.test.ts` (payments): the window. `commerce-matrix.integration.test.ts` (API): the route. `schema.integration.test.ts`: the table.
