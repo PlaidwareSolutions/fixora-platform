@@ -213,7 +213,8 @@ function isStripesOwn(error: Stripe.errors.StripeError): boolean {
  * | --- | --- |
  * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
- * | any status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered) |
+ * | `429` `lock_timeout` without a request id | `PROVIDER_UNAVAILABLE` (Stripe did not process it, so it has no request id) |
+ * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered) |
  * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted) |
  * | `429` | `PROVIDER_UNAVAILABLE` |
@@ -242,8 +243,13 @@ export function meaningOf(error: unknown): StripeErrorMeaning {
           : 'PROVIDER_OUTCOME_UNKNOWN',
     };
   }
-  if (!isStripesOwn(error)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   const status = error.statusCode;
+  // Stripe's rate-limits page: a request that could not get an object's lock is not processed, "which
+  // means they're not assigned a request ID". The code is Stripe's, so this one needs no request id
+  if (status === 429 && error.code === 'lock_timeout' && error.requestId === undefined) {
+    return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
+  }
+  if (!isStripesOwn(error)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   if (error.rawType === 'idempotency_error' || error.type === 'StripeIdempotencyError') {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }

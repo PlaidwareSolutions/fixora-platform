@@ -690,6 +690,25 @@ describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', 
     });
   }
 
+  const lockTimeout = {
+    error: { type: 'invalid_request_error', code: 'lock_timeout', message: 'fixture message' },
+  };
+  test.each(calls)(
+    '%s: a lock timeout was not processed, and carries no request id',
+    async (_call, run) => {
+      const p = ports([{ status: 429, body: lockTimeout, requestId: null }]);
+      expect(await failureCode(run(p))).toBe('PROVIDER_UNAVAILABLE');
+      // the exception is that code with that status only
+      for (const status of [400, 403, 409, 500]) {
+        const other = ports([{ status, body: lockTimeout, requestId: null }]);
+        expect([status, await failureCode(run(other))]).toEqual([
+          status,
+          'PROVIDER_OUTCOME_UNKNOWN',
+        ]);
+      }
+    },
+  );
+
   test('a card decline that Stripe did not sign is not a decline', async () => {
     const declined = error('card_declined');
     if ('throws' in declined) throw new Error('no fixture');

@@ -18,7 +18,7 @@ A homeowner enters a card for a $300 repair and Stripe is down for a minute. The
 | D-5 | **What a person sees** | One item, as before. The payment ends without waiting for it | No item: Fixora could be wrong, and a hold could sit on the card |
 | D-6 | **A late report of the first hold** | One `PROVIDER_ANSWER_CONFLICT` item. Later reports are kept with it. No hold is recorded, so nothing can be charged | Adding the hold to the ended payment |
 | D-7 | **Trust & Risk** | No event: `PAYMENT_AUTHORIZATION_FAILED` counts against the homeowner | Publishing it with a reason |
-| D-8 | **What counts as Stripe's answer** | Only one with Stripe's request id and error type; "no route" only when the connect failed (ADR-0021, amendment 2026-12-24) | The status alone: a proxy can answer `403` or `429` too |
+| D-8 | **What counts as Stripe's answer** | Only one with Stripe's request id and error type, or a `429` `lock_timeout`, which Stripe sends without a request id; "no route" only when the connect failed (ADR-0021, amendment 2026-12-24) | The status alone: a proxy can answer `403` or `429` too |
 
 No migration, no published contract change, no new item kind, no new homeowner wording. The payment page already says that the card was not authorized, that nothing was charged and that they can try again.
 
@@ -41,6 +41,7 @@ The two network errors are tested with the errors Node reports, not with a real 
 ## 4. Limits
 
 - **Two holds are possible** if Fixora is wrong. The first one ends when the bank drops it, about 7 days. Fixora does not release it.
+- **More than two are possible, and nothing limits it.** Each further try that Fixora wrongly records as not taken can add one more hold. The part-owner was told of two. No limit exists today: not for one booking, and not as a rate limit on the payment routes. How many failed tries count is an open founder question (OD-RISK-011-01). **Proposed, not built:** use the two holds that the part-owner accepted. After two holds that were not taken for one booking, a new card entry waits until a person has looked.
 - **A report that came before the answer** leaves the payment stuck with a person, as today.
 - **A never-sent request that a staff member looks at in its first ten minutes** gets an item then, and the sweep no longer reaches it. It stays with a person.
 - **Payments already stuck** before this change are not repaired.
