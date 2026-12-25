@@ -281,22 +281,29 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
       expect(fake.scripts.authorize.callCount).toBe(sent);
     };
 
-    test('after two, a third card entry and a third hold wait until staff closed both items; so does a fourth after a third', async () => {
-      const { job, paymentId: first } = await untaken();
-      const second = await tryAgain(job);
-      const third = await newPayment(job);
-      await waits(job, third);
-      await close(first);
-      await waits(job, third);
-      await close(second);
-      const { followUp } = { followUp: followUpOf(await authorize(job, third)) };
-      fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
-      await app.providerCalls.advance(followUp);
-      const fourth = await newPayment(job);
-      await waits(job, fourth);
-      await close(third.id);
-      expect((await authorize(job, fourth)).outcome).toBe('changed');
-    });
+    test.each([
+      ['the older', 0],
+      ['the newer', 1],
+    ] as const)(
+      'after two, a third card entry and a third hold wait until staff closed both items (%s one first); so does a fourth after a third',
+      async (_name, closedFirst) => {
+        const { job, paymentId: first } = await untaken();
+        const second = await tryAgain(job);
+        const third = await newPayment(job);
+        await waits(job, third);
+        const items = closedFirst === 0 ? [first, second] : [second, first];
+        await close(items[0] ?? '');
+        await waits(job, third);
+        await close(items[1] ?? '');
+        const followUp = followUpOf(await authorize(job, third));
+        fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
+        await app.providerCalls.advance(followUp);
+        const fourth = await newPayment(job);
+        await waits(job, fourth);
+        await close(third.id);
+        expect((await authorize(job, fourth)).outcome).toBe('changed');
+      },
+    );
 
     test('a refused request does not count, and neither does another booking', async () => {
       const { job } = await untaken();
