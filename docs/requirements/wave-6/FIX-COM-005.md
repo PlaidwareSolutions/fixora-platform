@@ -71,17 +71,19 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 
 ## Acceptance Criteria
 
-- [ ] The matrix passes for every route; every refusal returns the non-participant answer where the specification requires it.
+- [x] The matrix passes for every route; every refusal returns the non-participant answer where the specification requires it.
 - [ ] No retry, replay or concurrent request creates a second authorization, capture, refund or payout.
-- [ ] An unknown outcome is never reported as success, in the API, the event stream or the audit.
+- [x] An unknown outcome is never reported as success, in the API, the event stream or the audit.
 - [ ] Each exception kind is resolved by the fallback through commands only.
 - [ ] No log line, event or audit row contains a card number, payment credential or provider secret (a scan test).
+
+Evidence, box by box, 2026-12-24: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
 Acceptance item added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, D-14). It adds to the criteria above.
 
-- [ ] The person who captures, refunds or releases a payout is staff with the money-action sign-in (two factors, within 15 minutes, OD-W6-08). The FIX-COM-003 rules already refuse a job and the payment's payer; the staff check is this requirement's. Whether a second person confirms stays open.
+- [x] The person who captures, refunds or releases a payout is staff with the money-action sign-in (two factors, within 15 minutes, OD-W6-08). The FIX-COM-003 rules already refuse a job and the payment's payer; the staff check is this requirement's. Whether a second person confirms stays open. (Decided 2026-12-24 for a disputed payout: two people.)
 
 ## Tests
 
@@ -108,4 +110,4 @@ As the Wave 3 to Wave 5 domain requirement files: plan approved, independent rev
 
 ## Part 1 and Part 2 (lead scope decision, 2026-12-01)
 
-Part 1 is built on the scope that exists on `main` (plan `docs/implementation/FIX-COM-005-plan.md`, section 0, a recorded deviation: FIX-COM-002 and FIX-COM-004 are still IN PROGRESS, waiting on OD-W6-17, OD-W6-05 and OD-COM-003-03). Part 2 adds the cases of payout creation (G-COM-002-6), `RecordPayoutStatus`, `PAYOUT_PAID` and the payout sweep (G-COM-002-8), `RetryFailedPayout` (OD-COM-003-03) and dispute events and resolution (G-COM-004-7) when they land. This requirement stays IN PROGRESS until Part 2. Update 2026-12-24: the dispute cases are written (Part 2b; plan section P2b), and `RetryFailedPayout` was covered by FIX-COM-002 Part 10. What remains is in plan section P2b-5.
+Part 1 is built on the scope that exists on `main` (plan `docs/implementation/FIX-COM-005-plan.md`, section 0, a recorded deviation: FIX-COM-002 and FIX-COM-004 are still IN PROGRESS, waiting on OD-W6-17, OD-W6-05 and OD-COM-003-03). Part 2 adds the cases of payout creation (G-COM-002-6), `RecordPayoutStatus`, `PAYOUT_PAID` and the payout sweep (G-COM-002-8), `RetryFailedPayout` (OD-COM-003-03) and dispute events and resolution (G-COM-004-7) when they land. This requirement stays IN PROGRESS until Part 2. Update 2026-12-24: the dispute cases are written (Part 2b; plan section P2b), and `RetryFailedPayout` was covered by FIX-COM-002 Part 10. What remains is in plan part "Completion evidence".
