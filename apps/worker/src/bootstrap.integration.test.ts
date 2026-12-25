@@ -558,6 +558,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        // G-COM-005-9 (migration 0153)
+        'commerce-payout-release-repeat',
         // G-COM-002-1 (migration 0127)
         'commerce-customer-reference-intent',
         // FIX-COM-002 Part 11 (migration 0146)

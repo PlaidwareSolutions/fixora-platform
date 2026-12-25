@@ -692,7 +692,7 @@ export interface ProviderEventFact {
   readonly amount: Money | null;
   readonly echoedOperationId: string | null;
   /**
-   * G-COM-002-20 (migration 0153): the request a payout report's own data names, when it belongs to
+   * G-COM-002-20 (migration 0154): the request a payout report's own data names, when it belongs to
    * the company whose account sent the report; `UNCLEAR` otherwise, `null` when it names none. It
    * stops a retry and is shown to a person; it never applies the report.
    */
@@ -1385,8 +1385,23 @@ export interface PayoutReleaseIntent {
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
   readonly reconciliationItemId: string | null;
+  /**
+   * G-COM-005-9: the last time a second person asked for this request to be sent again. When there is
+   * one, `resolution`, `resolvedAt` and `reconciliationItemId` are the repeat's: an open repeat makes
+   * the request open again for everything that applies an answer. The request's own row never changes.
+   */
+  readonly repeat: PayoutReleaseRepeat | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/** Who asked for a release request to be sent again, and when. */
+export interface PayoutReleaseRepeat {
+  readonly id: string;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  /** The call's attempts when it was asked; once the call has more, this repeat was sent. */
+  readonly afterAttempt: number;
 }
 
 export interface NewPayoutReleaseIntent {
@@ -1407,6 +1422,20 @@ export interface PayoutReleaseIntentRepository {
   /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
   lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
   listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-9: records that a person asked for an ended request to be sent again. The caller holds
+   * the request's lock. The schema refuses the person who released, a second open repeat and a request
+   * that did not end with a person.
+   */
+  recordReleaseRepeat(
+    tx: Transaction,
+    operationId: string,
+    input: {
+      readonly askedByUserId: string;
+      readonly askedAt: Date;
+      readonly afterAttempt: number;
+    },
+  ): Promise<PayoutReleaseIntent>;
   /**
    * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item
    * asked before the margin, oldest first.

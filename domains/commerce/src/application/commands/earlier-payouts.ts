@@ -101,6 +101,17 @@ async function payoutsNamedByCalls(
   return named;
 }
 
+/** Every report about one of the payout's requests, or about a provider payout known for one. */
+export async function reportsAboutPayout(
+  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'providerEvents'>,
+  tx: Transaction,
+  payoutId: string,
+): Promise<readonly PayoutRequestReport[]> {
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, payoutId);
+  const named = await payoutsNamedByCalls(tx, requests);
+  return runtime.providerEvents.listPayoutRequestReports(tx, payoutId, named);
+}
+
 /**
  * Why a payout that failed may not be asked for or sent again, or `undefined` when it may. Asked when
  * staff press retry, again before the send and in its claim, because news can arrive in between.

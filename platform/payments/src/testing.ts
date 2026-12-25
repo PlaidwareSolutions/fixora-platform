@@ -267,6 +267,21 @@ export async function lapseTestPaymentCall(tx: Transaction, operationId: string)
 }
 
 /**
+ * TEST-ONLY (G-COM-005-9): makes the first claim of an operation id `seconds` old, for the window in
+ * which the same request may be sent again.
+ */
+export async function ageTestPaymentCall(
+  tx: Transaction,
+  operationId: string,
+  seconds: number,
+): Promise<void> {
+  await tx.query(
+    'UPDATE platform.payment_provider_calls SET created_at = clock_timestamp() - make_interval(secs => $2::integer) WHERE operation_id = $1::uuid',
+    [operationId, seconds],
+  );
+}
+
+/**
  * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
  * through the port.
  * - `STALLED`: the call went out again and its process stopped; its lease has passed.
