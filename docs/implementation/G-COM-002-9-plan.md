@@ -90,3 +90,30 @@ One new published operation, `POST /api/v1/manage/reconciliation-items/{reconcil
 **Limits.** The Stripe adapter still withholds the onboarding call, so this works with the scripted provider only. After `CONFIRM` there is no address, and the company needs one to finish (G-COM-002-11 a, not built). As in section 5, no staff screen or script uses the operation yet, a different late answer can be lost (G-COM-002-28), and a conflict has no way out: neither command applies to it, so the company stays refused until an engineer acts. **Order at deployment:** the worker that reads version 2 first, then the API (`G-COM-004-9-plan.md`, section 6).
 
 **Tests.** `payee-account.integration.test.ts`: the announcement and the list; each action; the address; the window; two people at the same moment; two different answers, also while a confirmation is being stored; an account stored without a provider call; a request that was not taken; every refusal; closing by hand before and after the request ended. `payee-onboarding.integration.test.ts`: the company is asked for again after a late refusal and a close.
+
+## 7. A new setup address for a company that has its account (G-COM-002-11 a)
+
+**PLAN ONLY, 2026-12-25. Nothing of this section is built.** Tier HIGH, test money only. Merges after #891 and #895.
+
+**Example.** Stripe has an account for Ali's Plumbing, but its setup address was lost or ran out before Ali finished. Ana presses "Make a new setup address", gives a reason, and hands the new address to Ali.
+
+**What exists.** `StartPayeeOnboarding` answers an address only with the account it creates, and refuses a company that has one (`COMMERCE_PAYEE_ALREADY_ONBOARDED`). `RecoverPayeeAccount` answers one only with a stored repeat. The port has no method for another address. The adapter already asks Stripe for one (an Account Link), inside `onboardPayee`.
+
+| # | Proposed | Why |
+| --- | --- | --- |
+| B-33 | A new port method, `createOnboardingAddress`: in, the recorded payee reference; out, the address and the time it ends. An answer without a usable address is an error | The remedy of the register entry |
+| B-34 | It is not one of the recorded calls: no operation id, no idempotency key, no row in `provider_payment_calls`, so no migration. ADR-0019 PC-1 gets a dated note | It makes no account, moves no money and stores nothing in Fixora. A recorded call could never answer its address again (PC-8) |
+| B-35 | One press is one request to the provider for an address, and nothing is sent again by itself. After a lost answer staff press again and get another address. Fixora does not claim that the earlier one stopped working | A lost address does no lasting harm. Whether Stripe ends the earlier one is to be checked in the sandbox |
+| B-36 | A new command, `RenewPayeeOnboardingAddress`, and route, `POST /api/v1/manage/payees/{organizationId}/onboarding-address`, body `reason`. No replay is stored | As `StartPayeeOnboarding` (P11-D5) |
+| B-37 | Permission `payee.onboard`, two factors, a sign-in within 15 minutes, a reason. Members of the company are refused. There is no payer to refuse: the request names no payment | As `RecoverPayeeAccount` |
+| B-38 | Refused before the provider is asked for an address: no recorded account (a new refusal code); an open item about the company's account (`COMMERCE_PAYEE_ONBOARDING_HELD`); an account whose setup is finished (`ACTIVE`, from the existing read `getPayeeStatus`); a status that could not be read | Two accounts may exist; a finished company needs no setup address, and an address lets its holder enter bank details |
+| B-39 | The audit row (`payee.onboarding.address`: who, the company, the reason) is committed before the request goes out. A second row says whether an address was answered. Neither holds the address or the reference | PC-8, and a request that was sent is never unrecorded |
+| B-40 | The page: a panel on the company's page in Operations, for holders of the permission. After "confirm" the payments page links to it in place of "tell the commerce lead". The address is shown by the existing `setup-address.tsx`, unchanged in its rules | One place that also serves a company without an open item. It keeps clear of the payout pages |
+
+**Limits.** The Stripe adapter withholds setup until the account configuration is decided (P2-O4). The new method is withheld with it, so it works with the scripted provider only.
+
+**Tests planned.** `port-suite.ts` cases for the new method, run by the scripted provider and the Stripe adapter against recorded answers; Commerce on PostgreSQL: each refusal before any request, two presses, a lost answer, the audit rows, no address in a row or a log; the API's route and role tests; the page in the browser.
+
+**Questions for the lead.** B-34 (the note to PC-1); B-38 (refuse a finished company). `StartPayeeOnboarding` does not refuse members of the company today: correct it here or separately?
+
+**Not decided here.** OD-COM-002-06 stays open and unchanged. This command gives the same person more occasions to receive an address, which the owner should know when answering.
