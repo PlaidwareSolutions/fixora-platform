@@ -17,6 +17,7 @@ import {
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { useAction } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
+import { takeFocus } from '../../lib/use-confirm-focus';
 import { ActionPanel } from '../review/action-panel';
 import { shortRef, when } from '../review/labels';
 import { type DecisionContext, ONBOARDING_REPORTS, useRefusalHandler } from './decision-forms';
@@ -231,7 +232,7 @@ export function InvitationPanel({
         </p>
       ) : null}
       {view.kind === 'done' ? (
-        <p role="status" data-testid="invitation-done">
+        <p role="status" tabIndex={-1} ref={takeFocus} data-testid="invitation-done">
           Invitation {shortRef(view.invitationId)} is open until {when(view.expiresAt)}. Its link is
           no longer shown. If it was not copied, or it reached the wrong person, cancel it and
           create a new one.
