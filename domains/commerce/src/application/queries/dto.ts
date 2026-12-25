@@ -43,6 +43,8 @@ export interface RefundDto {
   readonly status: string;
   readonly requested_at: string;
   readonly completed_at: string | null;
+  /** FIX-COM-005: only a refund that failed and was replaced carries it. */
+  readonly failed_at?: string;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -178,14 +180,19 @@ export interface StaffPaymentFacts extends PaymentFacts {
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value === null ? null : iso(value));
 
+/**
+ * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
+ * built before it reads a third status as a broken answer.
+ */
 export const toRefundDto = (refund: Refund): RefundDto =>
   Object.freeze({
     id: refund.id,
     payment_id: refund.paymentId,
     amount: toWire(refund.amount),
-    status: refund.status,
+    status: refund.status === 'FAILED' ? 'REQUESTED' : refund.status,
     requested_at: iso(refund.requestedAt),
     completed_at: isoOrNull(refund.completedAt),
+    ...(refund.failedAt === null ? {} : { failed_at: iso(refund.failedAt) }),
   });
 
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
@@ -220,7 +227,8 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
             amount: toWire(capture.amount),
             captured_at: iso(capture.capturedAt),
           }),
-    refunds: Object.freeze(facts.refunds.map(toRefundDto)),
+    // the payer sees the refund that replaced a failed one, not both
+    refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
     requests: Object.freeze(
       facts.intents.map((intent) =>
         Object.freeze({
@@ -248,6 +256,7 @@ const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_r
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
   return Object.freeze({
     ...toPaymentDto(facts),
+    refunds: Object.freeze(facts.refunds.map(toRefundDto)),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

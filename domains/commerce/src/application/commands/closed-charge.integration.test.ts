@@ -7,10 +7,10 @@ import {
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import { readPaymentCall, readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -457,7 +457,10 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       }
     });
 
-    test('while the charge is still on its way, nobody asks about it', async () => {
+    test.each([
+      ['its request is open', false],
+      ['a report that it was declined closed its request', true],
+    ])('while the charge is still on its way, nobody asks about it: %s', async (_name, closed) => {
       const of = await asked();
       let started: () => void = () => undefined;
       let answerNow: () => void = () => undefined;
@@ -478,12 +481,19 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       fake.scripts.capture.script(answer('SUCCEEDED', of.hold, of.job.price));
       const running = composeFor(db(), world, paused, { outbox }).providerCalls.advance(of.ask);
       await sending;
-      await look(of);
+      if (closed) {
+        await report(of, 'DECLINED');
+        expect((await intentOf(of))?.resolution).toBe('RECONCILIATION');
+        expect(await refused(of, () => reconcile(of, 'READ'))).toEqual(notApplicable('OPEN'));
+      } else {
+        await look(of);
+      }
       const whileOut = await readOf(of);
       answerNow();
       await running;
       expect(whileOut).toBeNull();
       expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+      if (closed) await confirm(of, await seenCharged(of));
       await chargedOnce(of, 1);
     });
   });
@@ -526,6 +536,38 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         );
       },
     );
+
+    test('an answer that was recorded since and not applied yet goes the ordinary way, not by the read', async () => {
+      let recorded = false;
+      // the process stops after each transaction of the check in turn, until it stops right in between
+      for (let stopAfter = 1; !recorded && stopAfter < 10; stopAfter += 1) {
+        const of = await unknown();
+        const readId = await seenCharged(of);
+        fake.scripts.getPaymentStatus.script(shows(of, 'DECLINED'));
+        const again = followUpOf(await reconcile(of, 'READ'));
+        let done = 0;
+        const stopping: Database = Object.freeze({
+          ...db(),
+          transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+            done += 1;
+            if (done > stopAfter) return Promise.reject(new Error('the process stopped'));
+            return db().transaction(work);
+          },
+        });
+        await composeFor(stopping, world, fake.providers, { outbox })
+          .providerCalls.advance(again, { resolverUserId: STAFF })
+          .catch(() => undefined);
+        const call = await inTx((tx) => readPaymentCall(tx, of.ask.operationId));
+        recorded = call?.status === 'DECLINED' && (await intentOf(of))?.resolution === null;
+        if (recorded) {
+          expect(await refused(of, () => confirm(of, readId))).toEqual(
+            notApplicable('READ_REPLACED'),
+          );
+        }
+        fake.scripts.getPaymentStatus.reset();
+      }
+      expect(recorded).toBe(true);
+    });
 
     test('a payment that moved meanwhile is a stale version', async () => {
       const of = await declined();

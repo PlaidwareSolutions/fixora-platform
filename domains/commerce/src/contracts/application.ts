@@ -39,6 +39,10 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type RetryDeclinedRefundInput,
+  retryDeclinedRefundCommand,
+} from '../application/commands/refund-retry.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -65,6 +69,7 @@ import {
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -440,6 +445,8 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
+    readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
@@ -601,7 +608,10 @@ export interface CommerceApplication {
     ) => Promise<ProviderWebhookOutcome>;
     /** The same record in the route's `PaymentWebhookRecorder` shape. */
     readonly recorder: {
-      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+      readonly record: (
+        transaction: Transaction,
+        delivery: PaymentWebhookFact,
+      ) => Promise<ProviderWebhookOutcome['kind']>;
     };
   };
 }
@@ -687,6 +697,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
@@ -772,12 +783,21 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
       reconcilePayments: async (run?: SweepRun) => {
+        // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
+        // before a later step finds the same request undecided
+        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
-        if (payments.interrupted) return payments;
+        const both = Object.freeze({
+          examined: answers.examined + payments.examined,
+          outcomes: Object.freeze({ ...answers.outcomes, ...payments.outcomes }),
+          interrupted: payments.interrupted,
+        });
+        if (both.interrupted) return both;
         const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
         return Object.freeze({
-          examined: payments.examined + releases.examined,
-          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          examined: both.examined + releases.examined,
+          outcomes: Object.freeze({ ...both.outcomes, ...releases.outcomes }),
           interrupted: releases.interrupted,
         });
       },
@@ -797,13 +817,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(
+          const recorded = await recordProviderWebhook(
             runtime,
             runtime.providerEvents,
             transaction,
             delivery,
             payoutRuntime,
           );
+          return recorded.kind;
         },
       }),
     }),

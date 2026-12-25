@@ -33,7 +33,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
-import { answerOnResolvedIntent } from './advance.js';
+import { compareOnResolvedIntent } from './advance.js';
 import {
   type Job,
   type World,
@@ -41,6 +41,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   composeFor,
+  failingDatabase,
   followUpOf,
   newWorld,
   person,
@@ -49,6 +50,7 @@ import {
   seedJob,
   seedPayeeReference,
   seedProfile,
+  sweepLater,
   usd,
 } from './application.test-support.js';
 
@@ -711,11 +713,14 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     });
 
     test.each([
-      ['the same refund opens nothing', undefined, false],
-      ['another refund reaches a person', 're_a_different_one', true],
+      ['the same refund opens nothing', undefined, false, false],
+      ['another refund reaches a person', 're_a_different_one', true, false],
+      ['the same refund, compared by the next check after a stop', undefined, false, true],
+      ['another refund, compared by the next check after a stop', 're_a_different_one', true, true],
     ] as const)(
       "the call's own late answer that it was made: %s",
-      async (_name, reference, conflict) => {
+      async (_name, reference, conflict, stops) => {
+        const failing = failingDatabase(db(), 'STOP');
         const of = await asked();
         let answerNow: () => void = () => undefined;
         let started: () => void = () => undefined;
@@ -734,14 +739,28 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
           payouts,
         });
         fake.scripts.refund.script(answer('SUCCEEDED', reference ?? of.reference, FIFTY));
-        const sent = composeFor(db(), world, slow, { outbox }).providerCalls.advance(of.ask);
+        const sent = composeFor(failing.database, world, slow, { outbox })
+          .providerCalls.advance(of.ask)
+          .then(
+            () => 'finished',
+            () => 'stopped',
+          );
         await sending;
+        if (stops) failing.arm();
         await report(of, 'DECLINED');
         await inTx((tx) => lapseTestPaymentCall(tx, of.ask.operationId));
         await confirm(of, await seenPaid(of));
         const before = await kindsOf(of);
         answerNow();
-        await sent;
+        expect(await sent).toBe(stops ? 'stopped' : 'finished');
+        if (stops) {
+          // G-COM-002-13: the answer is kept, and the next run compares it once
+          expect(await kindsOf(of)).toEqual(before);
+          world.now = sweepLater();
+          for (let i = 0; i < 2; i += 1) {
+            await app.jobs.reconcilePayments({ now: world.now, batch: 1_000 });
+          }
+        }
         expect(await kindsOf(of)).toEqual(
           conflict ? [...before, 'PROVIDER_ANSWER_CONFLICT:OPEN'].sort() : before,
         );
@@ -755,7 +774,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       await inTx(async (tx) => {
         const intent = await runtime.intents.lockIntent(tx, of.ask.operationId);
         if (intent === undefined) throw new Error('no intent');
-        await answerOnResolvedIntent(
+        await compareOnResolvedIntent(
           runtime,
           tx,
           intent,
@@ -839,6 +858,68 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
     await confirm(of, await seenPaid(of));
     expect((await refundOf(of))?.status).toBe('COMPLETED');
+  });
+
+  describe('a declined refund that may be sent again', () => {
+    const again = async (of: Asked) => {
+      const version = await versionOf(of.paymentId);
+      return inTx((tx) =>
+        app.commands.retryDeclinedRefund(tx, {
+          actor: person(STAFF),
+          paymentId: of.paymentId,
+          refundId: of.refundId,
+          expectedVersion: version,
+          reason: 'the account works again',
+        }),
+      );
+    };
+    // the stored statuses: the staff screen shows a failed refund as asked for
+    const statuses = (of: Asked) =>
+      inTx(async (tx) =>
+        (await runtimeFor(db(), world, fake.providers).payments.listRefunds(tx, of.paymentId))
+          .map((r) => r.status)
+          .sort(),
+      );
+
+    test('is not sent again once the record showed it paid, whatever a later read says; recorded, it is over', async () => {
+      const of = await declined();
+      const readId = await seenPaid(of);
+      const paid = {
+        code: 'COMMERCE_PRECONDITION_NOT_MET',
+        details: { precondition: 'REFUND_REPORTED_PAID' },
+      };
+      expect(await refused(of, () => again(of))).toEqual(paid);
+      await confirm(of, readId);
+      await appRejection(again(of));
+      expect(await statuses(of)).toEqual(['COMPLETED']);
+      expect(fake.scripts.refund.callCount).toBe(1);
+    });
+
+    test('sent again already: the read of the first one stops the second before the send, and the first is recorded', async () => {
+      const of = await declined();
+      const second = await again(of);
+      expect(await statuses(of)).toEqual(['FAILED', 'REQUESTED']);
+      const readId = await seenPaid(of);
+      expect(await statuses(of)).toEqual(['REQUESTED', 'REQUESTED']);
+      expect(await app.providerCalls.advance(followUpOf(second))).toMatchObject({
+        kind: 'RECONCILIATION',
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+      await confirm(of, readId);
+      expect((await refundOf(of))?.status).toBe('COMPLETED');
+      expect(completions()).toHaveLength(1);
+    });
+
+    test('sent again and paid as well: both were paid, so both are recorded, each once', async () => {
+      const of = await declined();
+      const second = await again(of);
+      fake.scripts.refund.script(answer('SUCCEEDED', `${of.reference}_2`, FIFTY));
+      await app.providerCalls.advance(followUpOf(second));
+      expect(await statuses(of)).toEqual(['COMPLETED', 'FAILED']);
+      await confirm(of, await seenPaid(of));
+      expect(await statuses(of)).toEqual(['COMPLETED', 'COMPLETED']);
+      expect(completions()).toHaveLength(2);
+    });
   });
 
   test('a refund whose answer was lost keeps the ordinary way: its request is open, and its CONFIRM names no read', async () => {

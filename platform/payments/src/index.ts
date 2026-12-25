@@ -121,6 +121,8 @@ export type {
 } from './webhook-facts.js';
 export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
 export type { ClosedCallFinding, ClosedCallRead, ClosedCallReadOutcome } from './closed-calls.js';
+export { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
+export type { UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
 export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 export type {
   SilentPayoutFinding,
@@ -130,6 +132,7 @@ export type {
 export {
   PAYMENT_CALLS_TABLE,
   PAYMENT_CALL_AMOUNTS_TABLE,
+  PAYMENT_CALL_ANSWERS_TABLE,
   PAYMENT_CLOSED_CALL_READS_TABLE,
   PAYMENT_PAYOUT_READS_TABLE,
 } from './sql.js';

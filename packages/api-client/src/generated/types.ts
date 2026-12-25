@@ -3012,6 +3012,7 @@ export type RefundResponse = {
   readonly status: "REQUESTED" | "COMPLETED";
   readonly requested_at: string;
   readonly completed_at: string | null;
+  readonly failed_at?: string;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -5890,6 +5891,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: RefundPaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly retryDeclinedRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: RetryDeclinedRefundRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getPayoutAsStaff: {
