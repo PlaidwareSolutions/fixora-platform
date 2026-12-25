@@ -857,6 +857,31 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **`AuthorizePayment`, `AdjustAuthorization` and `RefundPayment`** are refused with `EARLIER_ANSWER_IN_CONFLICT` also when the contradiction about the earlier request is saved and the item is not open yet. A person's check of that request counts from the moment its call answered.
 - **`RetryFailedPayout`** is refused (`EARLIER_ANSWER_IN_CONFLICT`) also when the contradicting answer is saved and the item is not open yet. Staff then see no item until the sweep has run. An answer that agrees delays nothing.
 
+# Amendment 2026-12-24: a staff member settles an unclear customer record (G-COM-002-9; sections 7 and 15)
+
+**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the next amendment adds the one for a company's account.
+
+- **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation): a staff member settles the open item of a customer record whose answer was lost, by the rules below.
+- **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees; when the request has its answer meanwhile, it stores that one, needs no time and has no time limit. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
+- **Finding nothing proves nothing.** `NONE`, `SEVERAL`, `TAKEN` (Fixora already holds the record for someone else, or another one for this homeowner, however it was stored; a `REPEAT` then sends nothing) and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
+- **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.
+- **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item, also when it arrives while a confirmation is being stored.
+- **A request that was not taken.** If the provider's own answer says so after the item was opened, nothing was made. For 23 hours the way on is `REPEAT`, under the same id, and closing the item is refused (`INTENT_OPEN`). After that, or at once when the provider refused the request, `ResolveReconciliationItem` ends the request with the item, and the homeowner's next try is a new request. Any other open request keeps its item (`INTENT_OPEN`), also one with two different answers: no command settles that one yet.
+- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `payment.customer-reference.record`, `payment.customer-reference.conflict` when a new item replaced this one, and `payment.customer-reference.close` when the provider had refused, or never took, the request. No provider reference in any of them, nor in the answer.
+
+# Amendment 2026-12-24: a staff member settles an unclear company account (G-COM-002-11 b; sections 7, 8, 14 and 15)
+
+**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`, section 6. It replaces the sentence about an onboarding item in "Event" of the amendment "an unclear customer-record or onboarding request reaches a person": the item is announced, shown and closed as follows.
+
+- **Section 7, Command contract.** `RecoverPayeeAccount` (Mutation): a staff member settles the open item of a company's account whose answer was lost, with the three actions and the rules of `RecoverCustomerRecord`.
+- **Who.** The permission `payee.onboard`, because a repeat may create the account; two factors, a sign-in within 15 minutes and a reason; never a member of that company. Route `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`.
+- **The hosted address** comes only with the answer to a `REPEAT` that is stored. It is shown once and never stored, logged or audited. After `CONFIRM` there is none (G-COM-002-11 a).
+- **`ResolveUnmatchedReconciliationItem`** also closes the item of an onboarding request that has ended, for example by a late refusal, or that the provider's own answer says was not taken; that one ends with its item, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it). The company can then be asked for again. Any other open request, also one with two different answers, is refused with `INTENT_OPEN`. A member of the company is refused always.
+- **Two different answers** always open a `PROVIDER_ANSWER_CONFLICT` item, also when the first one is already stored.
+- **Section 8.** `ListReconciliationItems` names the company of an onboarding item (`payee_organization_id`).
+- **Section 14.** An onboarding item is announced by version 2 of `RECONCILIATION_EXCEPTION_CREATED`, in the item's own transaction.
+- **Section 15.** `payee.onboarding.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `.record`, `.conflict` and `.close`.
+
 # Amendment 2026-12-25: a rejected charge may be tried again, and a stuck request stays in sight (FIX-COM-005 box 4, G-COM-005-12 c; section 7)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.** Record: `docs/implementation/FIX-COM-005-plan.md`, section "Box 4". No state, arrow, event or permission changes. It replaces "a rejection for another reason" in condition a of the amendment on a declined charge.
@@ -878,3 +903,18 @@ Recorded under the delegated authority of the engineering lead. No state, arrow,
 # Amendment 2026-12-25: who is paid after the work is completed (section 11; G-COM-002-21)
 
 This supersedes the words "the contractor company of the live assignment" in the amendment of 2026-11-27, section 11. The payee is the contractor company of the technician of the work order's **own** assignment, while it is live or once the completion of the work ended it. An assignment ended by a takeover, a cancellation, or an unrecorded or unknown reason names no payee, and `CreatePayment` is refused with `COMMERCE_PARTIES_UNAVAILABLE`. No other assignment of the request is read.
+
+# Amendment 2026-12-25: no new charge once a job is taken from a company (sections 7 and 11; G-COM-002-22)
+
+- **The rule.** `PreparePaymentEntry`, `AuthorizePayment`, `AdjustAuthorization`, `CapturePayment` and `RetryDeclinedCapture` are refused once the work order's own assignment ended by a takeover or a cancellation before the work was completed. The refusal is `COMMERCE_APPROVED_PRICE_UNAVAILABLE` with the reason `ASSIGNMENT_TAKEN_BACK`, or `ASSIGNMENT_END_UNKNOWN` when the end is unrecorded or unknown. Nothing is written.
+- **Before the send.** The same is asked again just before the provider is called. A job taken back sends nothing: the request is closed with a `WORK_ORDER_NOT_CHARGEABLE` item. An unknown end leaves it open for a person. Refunds, reads, confirmations and the answer of a request already sent never ask.
+- **Completed work stays payable.** This supersedes one sentence of the amendment for G-COM-002-21 above. While the work order is `COMPLETED` or `CUSTOMER_REVIEW`, an assignment ended by a takeover or a cancellation still names its company: Fulfillment had not yet heard of the completion. `CLOSED` refuses as before (OD-COM-004-01).
+
+# Amendment 2026-12-25: a refund is always sent (G-COM-002-23; sections 7 and 16)
+
+No state, arrow, event, permission or table changes.
+
+- **`RefundPayment`** and **`RetryDeclinedRefund`** are sent whatever became of the work order. Only a hold, a raise and a charge are checked against the work order just before the send.
+- **A refund that ended and took nothing no longer counts** against what may still be refunded: its request is closed, no provider report is about it, and it was never sent, or its only attempt was answered as not taken. Staff may then ask for the same amount again. The audit row of the new refund names the ones left out. A declined refund still counts, and is sent again by `RetryDeclinedRefund`. This settles the refund that was not sent in G-COM-005-13.
+- **Asked again in the claim, just before the send, under the payment's lock.** This refund and every other one that was paid or may be paid must fit in the captured amount. If a report about an earlier refund arrived since staff asked, that refund counts again: the new one is closed as not sent (`PROVIDER_CALL_NOT_SENT`) and a person gets the item. When both would fit, the new one waits until a person has closed the item about the report.
+- **A report that such a refund was paid opens its own item** (`PROVIDER_ANSWER_CONFLICT`), also when the refund was not taken or never sent. Before, it was kept silently under the item that says nothing was paid.

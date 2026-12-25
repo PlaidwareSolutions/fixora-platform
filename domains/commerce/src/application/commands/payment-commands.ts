@@ -27,12 +27,11 @@ import {
 import { isProviderReference } from '../../domain/value-objects/checks.js';
 import { PLATFORM_FEE_POLICY_NAME } from '../../policies/platform-fee.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
-import type { ApprovedScopeView, PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
-import { requireNoEarlierRequest } from './earlier-requests.js';
+import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
@@ -43,6 +42,7 @@ import {
   approvedPriceFrom,
   approvedPriceOf,
   approvedScopeOf,
+  partiesOf,
   auditPayment,
   claimOperation,
   handOver,
@@ -131,18 +131,6 @@ export async function recordIntent(
 export interface CreatePaymentInput {
   readonly actor: unknown;
   readonly workOrderId: unknown;
-}
-
-async function partiesOf(
-  runtime: CommerceRuntime,
-  scope: ApprovedScopeView,
-): Promise<PaymentParties | null> {
-  if (runtime.parties === undefined) throw portUnavailable();
-  try {
-    return await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
-  } catch {
-    throw portUnavailable();
-  }
 }
 
 /**
@@ -599,11 +587,13 @@ export async function refundPaymentCommand(
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
+    // G-COM-002-23: one that ended without reaching the provider does not block its own repeat
+    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
     const now = runtime.clock();
     const asked = prepareRefund(payment, {
       actor: personOf(actor),
       captures,
-      refunds,
+      refunds: refunds.filter((refund) => !tookNothing.has(refund.id)),
       amount,
       requestedAt: now,
     });
@@ -637,6 +627,9 @@ export async function refundPaymentCommand(
         refund_id: refund.id,
         refund_policy_name: REFUND_POLICY_NAME,
         refund_policy_version: decided.policyVersion,
+        ...(tookNothing.size === 0
+          ? {}
+          : { refunds_that_took_nothing: [...tookNothing].join(',') }),
       },
     });
     return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });

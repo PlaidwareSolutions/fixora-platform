@@ -15,7 +15,24 @@ describe('G-COM-002-21: how the end of the assignment counts', () => {
     ['a reason Commerce does not know', { endedAt, endReason: 'NEW_REASON' }, 'UNKNOWN', false],
     ['no assignment', undefined, 'UNKNOWN', false],
   ] as const)('%s', (_, facts, standing, payable) => {
-    expect(assignmentStandingOf(facts)).toBe(standing);
-    expect(isPayable(assignmentStandingOf(facts))).toBe(payable);
+    expect(assignmentStandingOf(facts, false)).toBe(standing);
+    expect(isPayable(assignmentStandingOf(facts, false))).toBe(payable);
+  });
+
+  test('G-COM-002-22: completed work counts over a takeover or a cancellation, and over nothing Commerce does not know', () => {
+    const standing = (endReason: string | null) =>
+      assignmentStandingOf({ endedAt, endReason }, true);
+    expect(['STAFF_TAKEOVER', 'REQUEST_CANCELLED', 'WORK_COMPLETED'].map(standing)).toEqual([
+      'COMPLETED',
+      'COMPLETED',
+      'COMPLETED',
+    ]);
+    expect(['UNRECORDED', null, 'NEW_REASON'].map(standing)).toEqual([
+      'UNKNOWN',
+      'UNKNOWN',
+      'UNKNOWN',
+    ]);
+    expect(assignmentStandingOf(undefined, true)).toBe('UNKNOWN');
+    expect(assignmentStandingOf({ endedAt: null, endReason: null }, true)).toBe('LIVE');
   });
 });

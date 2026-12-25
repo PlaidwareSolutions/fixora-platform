@@ -264,12 +264,21 @@ export function createReconciliationRepository(): ReconciliationRepository {
         'limit',
         'an integer from 1 to 51',
       );
-      const { rows } = await tx.query<ItemRow>(
-        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE status = 'OPEN'
-           ORDER BY detected_at, id LIMIT $1`,
+      const { rows } = await tx.query<ItemRow & { readonly payee_organization_id: string | null }>(
+        `SELECT ${ITEM_COLUMNS},
+                (SELECT n.payee_organization_id
+                   FROM commerce.reconciliation_item_operations o
+                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+           FROM commerce.reconciliation_items WHERE status = 'OPEN'
+          ORDER BY detected_at, id LIMIT $1`,
         [limit],
       );
-      return Object.freeze(rows.map(toItem));
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ item: toItem(row), payeeOrganizationId: row.payee_organization_id }),
+        ),
+      );
     },
 
     async hasUnmatchedDispute(tx: Transaction) {
@@ -1503,6 +1512,26 @@ export function createCustomerPaymentProfileRepository(): CustomerPaymentProfile
           `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
            WHERE payer_user_id = $1 AND provider = $2 AND payee_organization_id = $3`,
           [payerUserId, provider, payeeOrganizationId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toProfile(row);
+    },
+
+    async loadProfileByReference(tx: Transaction, provider, providerCustomerReference) {
+      const operation = 'loadProfileByReference';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerCustomerReference),
+        operation,
+        'providerCustomerReference',
+        'a provider reference',
+      );
+      const row = (
+        await tx.query<ProfileRow>(
+          `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
+           WHERE provider = $1 AND provider_customer_reference = $2`,
+          [provider, providerCustomerReference],
         )
       ).rows[0];
       return row === undefined ? undefined : toProfile(row);

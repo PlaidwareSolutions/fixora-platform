@@ -99,7 +99,8 @@ describe('payment refusals (D-8)', () => {
     ...source('application/commands/unmatched-items.ts').matchAll(/refused\('([A-Z_]+)'\)/g),
   ].map((m) => m[1] ?? '');
   it('the refusals of closing an unmatched report are read from the command', () => {
-    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED']);
+    // INTENT_OPEN: the item of a company's onboarding request that is still unclear (G-COM-002-11 b)
+    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED', 'INTENT_OPEN']);
   });
   it.each([
     ...listOf(COMMON, 'PRECONDITIONS').map(
@@ -113,6 +114,8 @@ describe('payment refusals (D-8)', () => {
     ),
     ...[
       'WORK_ORDER_UNKNOWN',
+      'ASSIGNMENT_TAKEN_BACK',
+      'ASSIGNMENT_END_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
       'PRICE_NOT_RECORDED',
       'CHANGE_PENDING',
