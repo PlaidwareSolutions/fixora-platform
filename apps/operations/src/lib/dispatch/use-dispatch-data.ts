@@ -7,7 +7,9 @@ import type {
 } from '@fixora/api-client';
 import { useCallback } from 'react';
 
+import { WORK_ORDER_STAFF_READ_PERMISSION, holdsAny } from '../access';
 import { useReviewDeps } from '../review/use-review-data';
+import { useShell } from '../shell-context';
 import {
   type Loaded as SharedLoaded,
   type ReadState as SharedReadState,
@@ -68,30 +70,40 @@ export interface DispatchWorkbenchData {
   /** The request as the server read it now, whatever its state and whether or not it is listed. */
   readonly request: DispatchRequestResponse;
   readonly candidates: readonly MatchCandidate[];
-  readonly workOrders: readonly WorkOrderResponse[];
+  /** The work orders, or `not_permitted` when this account may not see them. */
+  readonly workOrders: readonly WorkOrderResponse[] | 'not_permitted';
 }
 
-/** Every read of one request's workbench, all or nothing (D-3). */
+/**
+ * Every read of one request's workbench, all or nothing (D-3), with one exception (G-OPSW-006-6, A):
+ * an account without `work-order.staff-read` still gets the request and the candidates, and is told
+ * that the work orders are hidden. Without the key they are not asked for: a request known to be
+ * refused would count among the server's denials. The server still decides: its refusal for exactly the
+ * missing permission is taken the same way, for a key withdrawn meanwhile. Any other failed read, a
+ * refusal of the other two included, still fails the workbench.
+ */
 export async function readDispatchWorkbench(
   deps: DispatchDeps,
   requestId: string,
+  /** Whether the server's list for this session holds `work-order.staff-read`. */
+  mayReadWorkOrders: boolean,
 ): Promise<DispatchResult<DispatchWorkbenchData>> {
   const [request, candidates, workOrders] = await Promise.all([
     readRequest(deps, requestId),
     readCandidates(deps, requestId),
-    readWorkOrders(deps, requestId),
+    mayReadWorkOrders ? readWorkOrders(deps, requestId) : undefined,
   ]);
   // the first refusal wins, in a fixed order, so the screen names one cause
   if (!request.ok) return request;
   if (!candidates.ok) return candidates;
-  if (!workOrders.ok) return workOrders;
+  if (workOrders?.ok === false && workOrders.refusal.permissionMissing !== true) return workOrders;
   return {
     ok: true,
     replayed: false,
     data: {
       request: request.data,
       candidates: candidates.data.candidates,
-      workOrders: workOrders.data.work_orders,
+      workOrders: workOrders?.ok === true ? workOrders.data.work_orders : 'not_permitted',
     },
   };
 }
@@ -101,6 +113,8 @@ export function useDispatchWorkbench(
   requestId: string | undefined,
 ): ReadState<DispatchWorkbenchData> {
   const deps = useDispatchDeps();
+  const { permissions = [] } = useShell();
+  const mayReadWorkOrders = holdsAny(permissions, WORK_ORDER_STAFF_READ_PERMISSION);
   const read = useCallback(
     (d: DispatchDeps) =>
       requestId === undefined
@@ -108,8 +122,8 @@ export function useDispatchWorkbench(
             ok: false,
             refusal: { id: 'request_not_found', effect: 'keep', reference: '' },
           })
-        : readDispatchWorkbench(d, requestId),
-    [requestId],
+        : readDispatchWorkbench(d, requestId, mayReadWorkOrders),
+    [requestId, mayReadWorkOrders],
   );
   return useRead(deps, read);
 }

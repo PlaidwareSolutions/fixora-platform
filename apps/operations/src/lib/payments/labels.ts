@@ -170,21 +170,38 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
-    'Close it only when you have found out at the provider which charge the dispute is about.',
+    'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',
     true,
   ),
 });
 
+/**
+ * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has two causes, and in one of them the money
+ * may have left. The payment's page cannot tell which: only the payout lists the items of its requests.
+ */
+const PAYOUT_STEP_FAILED = kind(
+  'Fixora could not finish something about a payout',
+  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
+);
+
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
-export const itemKind = (code: string): ItemKindText =>
+export const itemKind = (code: string, aboutPayout = false): ItemKindText =>
+  (aboutPayout && code === 'SWEEP_ADVANCE_FAILED' ? PAYOUT_STEP_FAILED : undefined) ??
   (Object.hasOwn(ITEM_KIND, code) ? ITEM_KIND[code] : undefined) ??
   kind(`Another kind of item (${code})`, LOOKED, true);
 
 /** What to do or check before this item is closed. */
-export const beforeClosing = (item: { readonly kind: string; readonly difference: unknown }) => {
-  const text = itemKind(item.kind);
+export const beforeClosing = (
+  item: { readonly kind: string; readonly difference: unknown },
+  aboutPayout = false,
+) => {
+  const text = itemKind(item.kind, aboutPayout);
   return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
 };
+
+/** The same for a dispute that matches no payment: there is no payment here to look at (G-COM-004-9). */
+export const UNMATCHED_DISPUTE_CLOSE_EFFECT =
+  'If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
 
 export const DISPUTE_CLOSE_EFFECT =
   'Closing an item about a dispute can let the payout be sent, even when the dispute is real. The server then does not let you send that payout yourself: another staff member must.';

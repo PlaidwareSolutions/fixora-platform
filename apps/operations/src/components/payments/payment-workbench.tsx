@@ -15,7 +15,13 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { amountText, isNoAmount } from '../../lib/payments/money';
-import { ACTION_KEY, callOffer, canClose, paymentOffer } from '../../lib/payments/offer';
+import {
+  ACTION_KEY,
+  callOffer,
+  canClose,
+  isAboutPayout,
+  paymentOffer,
+} from '../../lib/payments/offer';
 import { type Asker, isUuid } from '../../lib/payments/payment-api';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
@@ -51,7 +57,8 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul>
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {itemKind(item.kind).label}, opened {when(item.detected_at)}
+          {itemKind(item.kind, isAboutPayout(payment, item)).label} (item {shortRef(item.id)}),
+          opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
             <strong>Open.</strong>

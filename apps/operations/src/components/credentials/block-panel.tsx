@@ -8,13 +8,21 @@ import {
   isClearReason,
   reasonTextValid,
 } from '../../lib/credentials/bodies';
-import { overrideBlock } from '../../lib/credentials/credential-api';
+import { overrideBlock, placeBlock } from '../../lib/credentials/credential-api';
+import { BLOCK_CREATE_PERMISSION } from '../../lib/credentials/permissions';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
+import { useShell } from '../../lib/shell-context';
+import { CheckedField } from '../checked-field';
 import { ActionPanel } from '../review/action-panel';
 import { shortRef, when } from '../review/labels';
-import { DECISION_REPORTS, type DecisionContext, useRefusalHandler } from './decision-forms';
+import {
+  DECISION_REPORTS,
+  Decision,
+  type DecisionContext,
+  useRefusalHandler,
+} from './decision-forms';
 import { BLOCK_REASON, BLOCK_STATUS, CLEAR_REASON, OVERRIDE_KIND } from './labels';
 
 /**
@@ -95,6 +103,67 @@ function ClearBlock({
         licence or policy number or anyone’s contact details.
       </p>
     </ActionPanel>
+  );
+}
+
+export const PLACE_STATEMENT = {
+  technician:
+    'This places a staff block on the technician now. While it is active the technician is not eligible and is offered no work. Your reason is recorded with your account and audited, and is never shown back. It needs a sign-in from the last 15 minutes. It ends only when a staff member independent of the company clears it.',
+  company:
+    'This places a staff block on the company now. While it is active none of its technicians is eligible and none is offered work. Your reason is recorded with your account and audited, and is never shown back. It needs a sign-in from the last 15 minutes. It ends only when a staff member independent of the company clears it.',
+} as const;
+
+/**
+ * Places a staff block (`createEligibilityBlock`, FIX-RISK-014; Part 2, P2-5). The server keeps one
+ * active staff block per subject and refuses a second; the control is shown only with its key.
+ */
+export function PlaceBlock({
+  context,
+  subject,
+  subjectId,
+}: {
+  readonly context: DecisionContext;
+  readonly subject: 'technician' | 'company';
+  readonly subjectId: string;
+}) {
+  const { deps, scope } = context;
+  const { permissions = [] } = useShell();
+  const id = `place-block-${subject}`;
+  const [reason, setReason] = useDraft(`${scope}:${id}-text`);
+  if (!permissions.includes(BLOCK_CREATE_PERMISSION)) return null;
+  const textValid = reasonTextValid(reason);
+  return (
+    <Decision
+      context={context}
+      id={id}
+      reportAs="place_block"
+      title={`Place a staff block on the ${subject}`}
+      statement={PLACE_STATEMENT[subject]}
+      valid={textValid}
+      send={() =>
+        placeBlock(
+          deps,
+          scope,
+          subject === 'technician' ? 'technician' : 'contractor',
+          subjectId,
+          reason,
+        )
+      }
+      done={(block) => {
+        setReason('');
+        return `Block ${shortRef(block.eligibility_block_id)} is placed on the ${subject}.`;
+      }}
+    >
+      <CheckedField
+        id={`${id}-reason`}
+        label={`Your reason for blocking the ${subject} (one line, up to 1,000 characters)`}
+        value={reason}
+        invalid={reason !== '' && !textValid}
+        error="Use one line of at most 1,000 characters, not only spaces."
+        hint="Recorded and audited, never shown back. Do not paste a licence or policy number or anyone’s contact details."
+        onChange={setReason}
+      />
+    </Decision>
   );
 }
 

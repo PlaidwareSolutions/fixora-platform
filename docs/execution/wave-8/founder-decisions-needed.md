@@ -559,6 +559,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### G-OPSW-007-2 No staff read lists active or suspended technicians, or states a background check outside the queue (lead; raised by the FIX-OPSW-007 plan, F8)
 
+**Narrowed 2026-12-24 (FIX-OPSW-007 Part 2):** the company page lists the technicians of one company, also active and suspended ones. A list across companies, and the background check outside the queue, are still missing.
+
 - **Gap.** `listTechnicianActivationReview` lists `IDENTITY_PENDING` to `APPROVED` only, and no staff read lists `ACTIVE` or `SUSPENDED` technicians across companies; `background_check_recorded` is only on the queue's items. Suspending an active technician, or clearing an active technician's block, needs the technician's identifier.
 - **What would close it.** The search of FIX-OPSW-004 (OD-W8-19), or a Supply staff read of one technician's review facts.
 - **Placeholder.** The workbench opens by identifier (a deep link or the queue's "Open a technician" field); the background check is shown only as the server's answer to a record.
@@ -567,6 +569,32 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 - **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
 - **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
+- **Closed on the screen by FIX-OPSW-007 Part 2 (2026-12-24, on stubs).** All three legs, and a reviewed technician's skills, are on the credential screens. The script stays the current path until those are live on Staging (OD-W8-27 A).
+
+### G-OPSW-007-4 Staff cannot look up a company by name, or list a company's invitations (lead; raised by the FIX-OPSW-007 plan, section 10.3)
+
+- **Gap.** `createContractor` accepts the same name twice, and no staff read finds a company by its name. Example: a staff member creates "Ali's Plumbing", the browser reloads before the answer is seen, and they create it again. Now there are two. In the same way no staff read lists the invitations of a company, so a lost link cannot be found again after a reload.
+- **What would close it.** A staff search of companies by name, and a list of a company's open invitations (Supply and Identity; no founder value).
+- **Placeholder (as built).** The form warns that a company may already exist. A repeat on the same open page is safe, because it keeps its key. An invitation that cannot be found stays open until it expires.
+
+### G-OPSW-007-5 A staff member who belongs to a company can read its evidence and start its verification (lead, Supply; LOW; raised by the review of FIX-OPSW-007 Part 2)
+
+- **Gap.** The requirement says the reviewer is never a member of the technician's company. The server refuses such a person when they decide (`SUPPLY_SELF_APPROVAL_REFUSED`), but not when they read the evidence (`getCredentialEvidence`) or start the verification (`startCredentialVerification`). Example: a staff member who also works for Ali's Plumbing can open its insurance papers, but cannot approve them.
+- **Why LOW.** Every decision is refused, and every evidence read is audited.
+- **What would close it.** The server refuses both for a member of the company, with the check the decisions use. Recommended, before real use.
+- **Placeholder (as built).** Both are allowed.
+
+### G-OPSW-007-6 Inviting a company's administrator needs no recent sign-in (lead, Identity; raised by the security review of FIX-OPSW-007 Part 2; ADR-0014, OD-W8-24)
+
+- **Gap.** `inviteToOrganization` can give a person the `contractor_admin` role, and it does not ask for a sign-in within the last 15 minutes, as other sensitive staff actions do. The new screen makes it easier to reach. Example: somebody finds a staff member's open session and invites themselves to a company.
+- **What would close it.** The server asks staff for the recent sign-in on this action. Recommended, before real use. The same route also serves a company's own administrator, so the change decides what applies to them.
+- **Placeholder (as built).** The permission and the staff sign-in rules, without the 15 minutes.
+
+### G-OPSW-007-7 `ops_agent` cannot open the company page (lead, Identity seed; raised by the security review of FIX-OPSW-007 Part 2; OD-W8-03)
+
+- **Gap.** The company page reads the company with `contractor.read`. Migration 0102 does not give that key to `ops_agent`, and no later one does. The server should therefore refuse the page to that role; this was read in the code, not tried.
+- **What would close it.** A decision whether an operations agent works on companies; if so, a migration that adds the key. To settle before real use.
+- **Placeholder (as built, fails closed).** Only `platform_admin` can use the page.
 
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 
@@ -733,10 +761,11 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 ### G-OPSW-006-6 An operations agent cannot open the dispatch workbench (lead for the screen, part-owner for the role; raised by the security review of FIX-OPSW-006 Part 3a, 2026-12-25)
 
-- **Gap.** The role `ops_agent` holds the four dispatch keys (migration `0102`; OD-W8-03 B gives it dispatch), but not `work-order.staff-read`, which only `platform_admin` holds (`0056`). The workbench needs three reads and shows nothing when one is refused (plan D-3); its third read, `listWorkOrdersForServiceRequestAsStaff`, asks for that key. Example: an agent opens a request from the list of open problems and sees a refusal instead of the request, although the server would let them assign it. This was so since Part 1. Confirmed by reading the migrations, the route and the read; `dispatch-api.test.ts` proves that one refused read fails the workbench.
+- **Closed for the workbench by option A (2026-12-25, FIX-OPSW-006 plan section 13; a lead decision, no role changed).** The other Operations screens were read against the seeds. What an operations agent holds covers every read of the credential queue and the technician's workbench, the queues, the case workspace and its staff picker. The screens for AI review, service exceptions, claims, complaints, incidents and payments, and the audit section of a case, are not shown to an agent at all: their keys were not given to the role, so nothing there closes half way. The search needs only the key an agent holds for cases, and the server leaves out each kind of result the person may not read. One screen does close in the same way: the company page of FIX-OPSW-007 Part 2 (`/ops/credentials/companies/:id`, pull request #829) needs `getContractor` (`contractor.read`, migration `0032`), which the role lacks, although links on the credential screens lead an agent to it. It is listed here and not changed.
+- **Gap (as found).** The role `ops_agent` holds the four dispatch keys (migration `0102`; OD-W8-03 B gives it dispatch), but not `work-order.staff-read`, which only `platform_admin` holds (`0056`). The workbench needs three reads and shows nothing when one is refused (plan D-3); its third read, `listWorkOrdersForServiceRequestAsStaff`, asks for that key. Example: an agent opens a request from the list of open problems and sees a refusal instead of the request, although the server would let them assign it. This was so since Part 1. Confirmed by reading the migrations, the route and the read; `dispatch-api.test.ts` proves that one refused read fails the workbench.
 - **Options.** (A) The screen shows what the account may read: when only the work orders are refused for the missing key, the rest is shown and that section says the account cannot see them. Any other failed read still fails the workbench whole. (B) Give `ops_agent` the key `work-order.staff-read`: a change of a role, so it needs a part-owner's yes and a migration, and the key opens more staff reads than this list.
 - **Engineering recommendation.** A. It changes no authority, and the server still refuses what it must, for example a takeover while a visit is under way.
-- **Placeholder (fails closed).** The workbench stays closed to `ops_agent`; an administrator dispatches, or the staff script is used. No role changes here.
+- **As built.** A. "May not see" is never shown as "none exists", and the takeover says that a visit under way cannot be seen. Option B stays a part-owner's to choose.
 
 ### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
 

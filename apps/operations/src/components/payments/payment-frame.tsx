@@ -33,6 +33,63 @@ export function SecondFactorNeeded({ reference }: { readonly reference: string }
   );
 }
 
+/** The server's last answer, shown where the focus can go to, and what the actions tell the page. */
+export function useAnswers(refresh: () => void): {
+  readonly blocked: PaymentRefusal | undefined;
+  readonly done: ReactNode;
+  readonly notice: ReactNode;
+  readonly handlers: Omit<PaymentContext, 'deps'>;
+} {
+  const [blocked, setBlocked] = useState<PaymentRefusal | undefined>(undefined);
+  const [notice, setNotice] = useState<PaymentRefusal | undefined>(undefined);
+  const [done, setDone] = useState<string | undefined>(undefined);
+  /** Counts the server's answers, also two with the same words. */
+  const [answers, setAnswers] = useState(0);
+  const answer = useRef<HTMLDivElement>(null);
+
+  // An answer can take the panel that was used away (a charge that was made, a request to ask again).
+  // The focus then goes to the answer, unless it went back to a button or the person moved on.
+  useEffect(() => {
+    if (answers === 0) return;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      answer.current?.focus();
+    }
+  }, [answers]);
+
+  return {
+    blocked,
+    done:
+      done === undefined ? null : (
+        <div ref={answer} tabIndex={-1}>
+          <p role="status" data-testid="done">
+            {done}
+          </p>
+        </div>
+      ),
+    notice:
+      notice === undefined ? null : (
+        <div ref={answer} tabIndex={-1}>
+          <PaymentNotice refusal={notice} />
+        </div>
+      ),
+    handlers: {
+      onDone: (message) => {
+        setDone(message);
+        setAnswers((count) => count + 1);
+        refresh();
+      },
+      onRefetch: refresh,
+      onBlock: setBlocked,
+      onNotice: (refusal) => {
+        setNotice(refusal);
+        if (refusal === undefined) return;
+        setDone(undefined);
+        setAnswers((count) => count + 1);
+      },
+    },
+  };
+}
+
 export function RecordPage<T>({
   heading,
   recordId,
@@ -50,23 +107,8 @@ export function RecordPage<T>({
   const deps: PaymentDeps | undefined = usePaymentDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<PaymentRefusal | undefined>(undefined);
-  const [notice, setNotice] = useState<PaymentRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
-  /** Counts the server's answers, also two with the same words. */
-  const [answers, setAnswers] = useState(0);
-  const answer = useRef<HTMLDivElement>(null);
+  const { blocked, done, notice, handlers } = useAnswers(refresh);
   const valid = isUuid(recordId);
-
-  // An answer can take the panel that was used away (a charge that was made, a request to ask again).
-  // The focus then goes to the answer, unless it went back to a button or the person moved on.
-  useEffect(() => {
-    if (answers === 0) return;
-    if (document.activeElement === null || document.activeElement === document.body) {
-      answer.current?.focus();
-    }
-  }, [answers]);
-
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/payments' });
   }, [reporter]);
@@ -103,13 +145,7 @@ export function RecordPage<T>({
           online. What you typed is kept.
         </p>
       ) : null}
-      {done === undefined ? null : (
-        <div ref={answer} tabIndex={-1}>
-          <p role="status" data-testid="done">
-            {done}
-          </p>
-        </div>
-      )}
+      {done}
       {valid ? null : (
         <p role="status" data-testid="not-found">
           That is not a {noun} identifier.
@@ -122,30 +158,7 @@ export function RecordPage<T>({
       ) : null}
       {valid && state.phase === 'ready' && deps !== undefined ? (
         <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-          {children(
-            state.data,
-            {
-              deps,
-              onDone: (message) => {
-                setDone(message);
-                setAnswers((count) => count + 1);
-                refresh();
-              },
-              onRefetch: refresh,
-              onBlock: setBlocked,
-              onNotice: (refusal) => {
-                setNotice(refusal);
-                if (refusal === undefined) return;
-                setDone(undefined);
-                setAnswers((count) => count + 1);
-              },
-            },
-            notice === undefined ? null : (
-              <div ref={answer} tabIndex={-1}>
-                <PaymentNotice refusal={notice} />
-              </div>
-            ),
-          )}
+          {children(state.data, { ...handlers, deps }, notice)}
         </ShellContext.Provider>
       ) : null}
     </>
