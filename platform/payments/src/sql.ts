@@ -117,11 +117,15 @@ export const IN_REPEAT_WINDOW_SQL =
 
 /** G-COM-002-13: the provider's own answer to an attempt, kept once (`call-answers.ts`). */
 export const INSERT_CALL_ANSWER_SQL =
-  'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference, amount_minor, currency) VALUES ($1::uuid, $2, $3, $4, $5, $6::bigint, $7) ON CONFLICT (operation_id, attempt) DO NOTHING';
+  'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
+
+/** G-COM-005-13: the amount that answer named, if any. */
+export const INSERT_CALL_ANSWER_AMOUNT_SQL =
+  'INSERT INTO platform.payment_call_answer_amounts (operation_id, attempt, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, attempt) DO NOTHING';
 
 /** Every own answer the call gave, compared or not, by attempt. */
 export const LIST_CALL_ANSWERS_SQL =
-  'SELECT state, conflict, provider_reference, amount_minor::text AS amount_minor, currency FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt';
+  'SELECT a.state, a.conflict, a.provider_reference, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
 
 const NO_LATER_ANSWER =
   'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';
