@@ -40,6 +40,7 @@ import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
+import { replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -1187,6 +1188,17 @@ export function intentStillOpen(
 }
 
 /**
+ * A refund sent in place of a failed one that must not be sent (FIX-COM-005, plan F-8): since the
+ * staff member asked, something said that an earlier one was paid.
+ */
+export class RefundRetryBlocked extends Error {
+  constructor() {
+    super('advance: the declined refund may no longer be sent again');
+    this.name = 'RefundRetryBlocked';
+  }
+}
+
+/**
  * A second try of a declined charge that must not be sent (FIX-COM-005, plan R-9): since the staff
  * member asked, something said that an earlier attempt charged the card, or the hold reached the age at
  * which the provider ends it.
@@ -1353,10 +1365,15 @@ async function advanceInContext(
       beforeSend: async (tx) => {
         await stillOpen(tx);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
+        if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked();
+        }
         await withholdBehindEarlierRequest(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
-      error instanceof CaptureRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
+      error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
+        ? ('RETRY_BLOCKED' as const)
+        : answerWithheld(error),
     );
     if (sent === 'RETRY_BLOCKED') {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
