@@ -537,6 +537,27 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 (owner's answer of 2026-12-24, OD-COM-003-03): a staff member asks again for a
+      // charge the provider declined; nothing tries again on its own
+      method: 'POST',
+      path: '/manage/payments/:paymentId/capture/retry',
+      operationId: 'retryDeclinedCapture',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.retryDeclinedCapture(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
       method: 'POST',
       path: '/manage/payments/:paymentId/refunds',
       operationId: 'refundPayment',
@@ -612,6 +633,33 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         const result = await commands.resolveReconciliationItem(transactionOf(request), {
           ...onPayment(request),
           reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      // G-COM-004-9 (plan D-8): the item of a provider report that matches no payment; an item of a
+      // payment keeps the route above, which checks the payment first
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/resolve',
+      operationId: 'resolveUnmatchedReconciliationItem',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.resolveUnmatchedReconciliationItem(transactionOf(request), {
+          actor: actingUser(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          expectedVersion: request.expectedVersion,
           reason: body.reason,
         });
         return ok(result.data);

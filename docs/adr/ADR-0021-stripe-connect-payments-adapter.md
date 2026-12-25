@@ -167,6 +167,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | What Stripe answers | Port result | Why |
 | --- | --- | --- |
 | A card declined on `authorize` or `adjustAuthorization` (`card_error`, HTTP 402) | Answer `DECLINED` (not a failure) | The provider answered: no hold |
+| A card refused on `capture` (`card_error`, HTTP 402) whose error names the PaymentIntent being captured (row added 2026-12-24, see the note below) | Answer `DECLINED` (not a failure) | The provider answered: this capture took no money. It does not say that the hold still stands |
 | `requires_action` on `authorize` (the bank wants the homeowner) | Answer `DECLINED`, with the reason kept for a person | The homeowner is not present when Fixora authorizes. The payment entry (SC-3) runs the bank's check with the homeowner first, so this is rare. The Part 2 plan confirms it with FIX-HO-013 |
 | `429` rate limited | `PROVIDER_UNAVAILABLE` | Stripe did not process it |
 | The connection failed before the request was written (DNS, connection refused) | `PROVIDER_UNAVAILABLE` | Provably not sent (PC-3's strict reading) |
@@ -174,6 +175,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | `409` (a concurrent request with the same key), `idempotency_error` | `PROVIDER_OUTCOME_UNKNOWN` | An earlier request under the key may have acted |
 | `500` or any other `5xx`, a timeout, a connection dropped after sending, any unexpected throw | `PROVIDER_OUTCOME_UNKNOWN` | It may have acted (PC-4) |
 | An answer whose shape the adapter cannot map (no amount on a success, an unknown status) | `PROVIDER_INVALID_RESPONSE` | Unclear by rule (Part 1 D-4) |
+
+**Note on the capture row.** Adopted by the lead on 2026-12-24 to carry out the owner's answer of that day (staff may try a declined charge again); the mapping itself was not put to the owner; to verify in the sandbox before live keys (G-COM-005-11). Until then a capture refused this way answered `PROVIDER_REJECTED`. These keep that answer or the one their own row gives: a 402 of another type, a `card_error` with another status, and an error that names no PaymentIntent or a different one. A hold that is gone answers `payment_intent_unexpected_state`, which stays `PROVIDER_OUTCOME_UNKNOWN`.
 
 No mapping reads a free-text message. Error messages and Stripe request ids are not logged with personal data. Only the failure code and Stripe's error type appear in a log.
 

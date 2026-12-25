@@ -1,4 +1,4 @@
--- 0151_commerce-payout-release-repeat.sql (G-COM-005-9)
+-- 0152_commerce-payout-release-repeat.sql (G-COM-005-9)
 -- owner: commerce
 --
 -- A second staff member asks the provider again for a payout it was too busy to take or could not be
@@ -31,6 +31,9 @@ CREATE TABLE commerce.payout_release_repeats (
   asked_by_user_id uuid NOT NULL,
   asked_at timestamptz NOT NULL CONSTRAINT payout_release_repeats_asked_at_check
     CHECK (isfinite(asked_at)),
+  -- how often the call was sent before this repeat: it is this repeat's turn when one more is recorded
+  after_attempt integer NOT NULL CONSTRAINT payout_release_repeats_after_attempt_check
+    CHECK (after_attempt >= 1),
   resolution text CONSTRAINT payout_release_repeats_resolution_check
     CHECK (resolution IN ('APPLIED', 'RECONCILIATION')),
   resolved_at timestamptz,
@@ -74,6 +77,7 @@ BEGIN
     OR NEW.released_by_user_id IS DISTINCT FROM OLD.released_by_user_id
     OR NEW.asked_by_user_id IS DISTINCT FROM OLD.asked_by_user_id
     OR NEW.asked_at IS DISTINCT FROM OLD.asked_at
+    OR NEW.after_attempt IS DISTINCT FROM OLD.after_attempt
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'commerce.payout_release_repeats what was asked is fixed'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'payout_release_repeats_ask_fixed';
