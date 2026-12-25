@@ -248,7 +248,11 @@ export function createCommerceWorker(deps: {
         // bound; the eligible ones are held for a person's release and nothing is released. A run
         // told to stop reads and evaluates nothing there, and its summary says so
         const evaluated = await commerce.jobs.evaluatePayouts({ shouldStop });
-        const failed = (summary.outcomes.failed ?? 0) + (evaluated.outcomes.evaluation_failed ?? 0);
+        const failed =
+          (summary.outcomes.failed ?? 0) +
+          // G-COM-002-13: an answer nobody could compare is not a succeeded run
+          (summary.outcomes.answer_failed ?? 0) +
+          (evaluated.outcomes.evaluation_failed ?? 0);
         const interrupted = summary.interrupted || evaluated.interrupted;
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',

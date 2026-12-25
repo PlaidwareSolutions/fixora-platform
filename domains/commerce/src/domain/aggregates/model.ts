@@ -618,6 +618,8 @@ export interface ReconciliationRepository {
     operationId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
+  hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
 }
 
 // provider event --------------------------------------------------------------------------------

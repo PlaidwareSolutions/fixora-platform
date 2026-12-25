@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  listOwnAnswers,
+  readPaymentCall,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
 
 import type { PayoutRequestReport } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
@@ -25,36 +29,52 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
 }
 
 /**
- * Whether what the provider reported about this request still allows a new one (the rule of
- * G-COM-005-9). `reports` are in the order the provider says they happened. A person who closed the
- * alert about a report does not make the report go away:
+ * Whether what the provider said about this request still allows a new one: its reports, in the order
+ * it dates them, and the call's own answers. A person who closed the alert about a statement does not
+ * make the statement go away:
  *
  * - a request that was never sent or was not taken: any report speaks against that;
- * - one its own call declined: only reports that also say declined;
+ * - one its own call declined: only statements that also say declined;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
- *   payout, and one reported as made only by a failure of its own once a failure names a payout. One
- *   request can turn out to have two payouts; the failure of one says nothing about the other.
+ *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
+ *   names it, or when it is the only one and no failure names any. One request can turn out to have
+ *   two payouts; the failure of one says nothing about the other.
  */
-async function reportsAllow(
+async function statementsAllow(
   tx: Transaction,
   operationId: string,
   reports: readonly PayoutRequestReport[],
 ): Promise<boolean> {
-  if (reports.length === 0) return true;
   const call = await readPaymentCallStanding(tx, operationId);
-  if (call === undefined || call.ownAnswer === 'NOT_APPLIED') return false;
-  if (call.ownAnswer === 'DECLINED') return reports.every((r) => r.outcome === 'DECLINED');
-  const failed = reports.filter((r) => r.outcome === 'DECLINED' && r.providerReference !== null);
-  return reports.every((report, at) => {
-    if (report.outcome === 'DECLINED') return true;
-    const { subject, providerReference } = report;
-    if (subject === 'PAYOUT_PAID') {
-      return reports
-        .slice(at + 1)
-        .some((r) => r.outcome === 'DECLINED' && r.providerReference === providerReference);
+  if (call === undefined || call.ownAnswer === 'NOT_APPLIED') return reports.length === 0;
+  const made = new Set<string | null>();
+  for (const { state, providerReference } of await listOwnAnswers(tx, operationId)) {
+    if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);
+  }
+  if (call.ownAnswer === 'DECLINED') {
+    return made.size === 0 && reports.every((report) => report.outcome === 'DECLINED');
+  }
+  const failed = new Set<string>();
+  // read at the provider and confirmed by a person, or reported: the record names what failed
+  const recorded = await readPaymentCall(tx, operationId);
+  const named = recorded?.status === 'DECLINED' ? recorded.fact.providerReference : null;
+  if (named !== null) failed.add(named);
+  for (const { outcome, providerReference } of reports) {
+    if (outcome === 'DECLINED' && providerReference !== null) failed.add(providerReference);
+  }
+  for (const [at, { outcome, subject, providerReference }] of reports.entries()) {
+    if (outcome === 'DECLINED') continue;
+    if (subject !== 'PAYOUT_PAID') {
+      made.add(providerReference);
+      continue;
     }
-    return failed.length === 0 || failed.some((r) => r.providerReference === providerReference);
-  });
+    const failedLater = reports
+      .slice(at + 1)
+      .some((r) => r.outcome === 'DECLINED' && r.providerReference === providerReference);
+    if (providerReference === null || !failedLater) return false;
+  }
+  if (failed.size === 0) return made.size <= 1;
+  return [...made].every((reference) => reference !== null && failed.has(reference));
 }
 
 /**
@@ -85,7 +105,7 @@ export async function earlierPayoutInTheWay(
   }
   for (const { operationId } of earlier) {
     const about = reports.filter((r) => r.operationId === operationId);
-    if (!(await reportsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
+    if (!(await statementsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
   }
   // OD-COM-002-04: whoever closed a conflict about this payout does not also send it again
   if (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId)) {

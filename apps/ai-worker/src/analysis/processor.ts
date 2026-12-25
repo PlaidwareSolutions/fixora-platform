@@ -1,4 +1,9 @@
 import type { EventEnvelope } from '@fixora/event-types';
+import {
+  CASE_DELIVERY,
+  ORCHESTRATOR_JOB_TYPE,
+  ORCHESTRATOR_ROUTER_JOB_TYPE,
+} from '@fixora/domain-diagnosis-ai/application';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import type { EventContracts } from '@fixora/platform-events';
@@ -9,6 +14,7 @@ import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { isRecord } from '@fixora/shared-types';
 
 import { createEventJobReader } from '../event-job.js';
+import { isFinished, markFinished } from '../finished.js';
 import { AI_ORCHESTRATOR_NO_PROVIDER } from './errors.js';
 import {
   type Orchestrator,
@@ -17,11 +23,8 @@ import {
 } from './orchestrator.js';
 
 /** The consumed event (specification section 10, amendment A-19): its machine type. */
-export const CASE_SUBMITTED_EVENT_TYPE = 'fixora.diagnosis_ai.diagnostic_case_submitted';
-/** The `job_type` of a terminal failure of the orchestrator job. */
-export const ORCHESTRATOR_JOB_TYPE = 'ai-media:RunOrchestrator';
-/** The `job_type` of a job that is not a valid `DIAGNOSTIC_CASE_SUBMITTED` dispatch. */
-export const ORCHESTRATOR_ROUTER_JOB_TYPE = 'ai-orchestrator-router';
+export const CASE_SUBMITTED_EVENT_TYPE = CASE_DELIVERY.eventType;
+export { ORCHESTRATOR_JOB_TYPE, ORCHESTRATOR_ROUTER_JOB_TYPE };
 
 /** True for a dispatch of the event the orchestrator consumes: the router of the queue worker uses it. */
 export function isCaseSubmittedJob(job: EventJob): boolean {
@@ -57,7 +60,8 @@ const codeOf = (error: unknown): string => (isAppError(error) ? error.code : 'IN
  * its back-off and timeout (including the retryable wait for unfinished media). The last attempt's
  * failure, or the stall limit, reaches `onExhausted`: it records one job failure (`ai-media:
  * RunOrchestrator`, the event id, the case, the cause's stable code) and, if the case is still
- * `ANALYZING`, sends it to review with a recorded failure. A later success resolves the row. One
+ * `ANALYZING`, sends it to review with a recorded failure. A later success resolves the row and
+ * writes the finished marker of the delivery (G-OPS-004-7); a delivery that has it runs nothing. One
  * log line per outcome carries closed values only, never a payload, key, link or text.
  */
 export function createCaseJobProcessor(options: CaseJobProcessorOptions): CaseJobProcessor {
@@ -102,6 +106,13 @@ export function createCaseJobProcessor(options: CaseJobProcessorOptions): CaseJo
     async process(job: EventJob): Promise<void> {
       const event = await read(job);
       if (event === undefined) return;
+      if (await isFinished(database, CASE_DELIVERY, event)) {
+        logger.info('orchestrator job already finished', {
+          event_id: event.event_id,
+          outcome: 'duplicate',
+        });
+        return;
+      }
       const { caseId, eventId } = ids(event);
       const attempt: Attempt = {};
       inflight.set(job.id, attempt);
@@ -155,8 +166,12 @@ export function createCaseJobProcessor(options: CaseJobProcessorOptions): CaseJo
       }
       if (inflight.get(job.id) === attempt) inflight.delete(job.id);
       logger.info('orchestrator job processed', { event_id: event.event_id, outcome });
-      // a success resolves the failure row of an earlier, parked run of the same delivery
-      await database.transaction((tx) => resolveJobFailure(tx, ORCHESTRATOR_JOB_TYPE, eventId));
+      // a success resolves the failure row of an earlier, parked run of the same delivery, and records
+      // in the same transaction that the delivery is finished
+      await database.transaction(async (tx) => {
+        await resolveJobFailure(tx, ORCHESTRATOR_JOB_TYPE, eventId);
+        await markFinished(tx, CASE_DELIVERY, event);
+      });
     },
 
     async onExhausted(job: EventJob, error: unknown): Promise<void> {

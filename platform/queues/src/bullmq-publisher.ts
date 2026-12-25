@@ -8,7 +8,7 @@ import type { Redis } from 'ioredis';
 
 import { QUEUE_PUBLISH_FAILED, normalizeRedisFailure } from './errors.js';
 import type { QueueConnection } from './queue-connection.js';
-import { EVENT_DISPATCH_JOB, type QueueName, queueFor, queuePrefix } from './topology.js';
+import { EVENT_DISPATCH_JOB, type QueueName, queuePrefix, queuesFor } from './topology.js';
 
 /** The two things the publisher needs from a queue; the BullMQ `Queue` satisfies it, a test stand-in too. */
 export interface QueueLike {
@@ -34,18 +34,25 @@ export interface BullmqEventPublisherOptions {
 
 /** The `EventPublisher` of `@fixora/platform-outbox` over BullMQ, plus the close the bootstrap calls. */
 export interface EventQueuePublisher {
-  publish(envelope: EventEnvelope): Promise<void>;
+  /**
+   * Adds the event's job to every queue its type routes to, or to the one `queue` named (the
+   * redispatch sweep, for the queue that lost it; G-OPS-004-7). A queue outside the type's route is a
+   * `TypeError`. A failure part way leaves the jobs already added; publishing again is safe, since a
+   * queue ignores an id it holds.
+   */
+  publish(envelope: EventEnvelope, queue?: QueueName): Promise<void>;
   /** `false` while the connection is reconnecting or ended, so a dispatcher can skip a tick instead of burning attempts. */
   isAvailable(): boolean;
-  /** The queue a given event type is published to, for assertions and operators. */
-  queueNameFor(eventType: string): QueueName;
+  /** The queues a given event type is published to, for assertions and operators. */
+  queueNamesFor(eventType: string): readonly QueueName[];
   /**
-   * Whether Redis still holds the job of `envelope` in any state (waiting, delayed, active,
-   * completed or failed within the retention): a read-only lookup by the event id. `false` is a lost
+   * Whether Redis still holds the job of `envelope` on `queue` in any state (waiting, delayed, active,
+   * completed or failed within the retention): a read-only lookup by the event id. Each queue of the
+   * event's route holds a job of its own, so the queue is always named. `false` is a lost
    * job (FIX-EVT-003B D1). A Redis failure is `REDIS_UNAVAILABLE` or `REDIS_COMMAND_FAILED`, never
    * `false`.
    */
-  hasJob(envelope: EventEnvelope): Promise<boolean>;
+  hasJob(envelope: EventEnvelope, queue: QueueName): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -111,8 +118,15 @@ export function observeQueueErrors<
 /** Connection states in which a publish would only burn an attempt. */
 const UNAVAILABLE_STATES: ReadonlySet<string> = new Set(['reconnecting', 'close', 'end']);
 
+/** Refuses a queue the event's type is not routed to: a job there would have no reader. */
+function assertRouted(envelope: EventEnvelope, queue: QueueName, where: string): void {
+  if (!queuesFor(envelope.event_type).includes(queue)) {
+    throw new TypeError(`${where}: the queue is not on the route of the event type`);
+  }
+}
+
 /**
- * Publishes a validated envelope as one `event.dispatch` job on the queue its type routes to, with
+ * Publishes a validated envelope as one `event.dispatch` job on each queue its type routes to, with
  * the event id as the job id: BullMQ ignores an id it already holds, so the outbox dispatcher's
  * republish after an interrupted tick is a no-op (FIX-EVT-003, decisions D3 and D5). A queue is
  * opened on first use under the `fixora:{environment}:queue` prefix. Any failure is
@@ -147,24 +161,27 @@ export function createBullmqEventPublisher(
     return created;
   };
   const publisher: EventQueuePublisher = {
-    queueNameFor: (eventType) => queueFor(eventType),
+    queueNamesFor: (eventType) => queuesFor(eventType),
     isAvailable: () => !closed && !UNAVAILABLE_STATES.has(connection.client.status),
-    async publish(envelope) {
+    async publish(envelope, only) {
       if (closed) throw new TypeError('publish: the publisher is closed');
       assertEnvelopeIdentity(envelope, 'publish');
+      if (only !== undefined) assertRouted(envelope, only, 'publish');
+      const names = only === undefined ? queuesFor(envelope.event_type) : [only];
       try {
-        await queue(queueFor(envelope.event_type)).add(EVENT_DISPATCH_JOB, envelope, {
-          jobId: envelope.event_id,
-        });
+        for (const name of names) {
+          await queue(name).add(EVENT_DISPATCH_JOB, envelope, { jobId: envelope.event_id });
+        }
       } catch (error) {
         throw new AppError(QUEUE_PUBLISH_FAILED, { cause: error });
       }
     },
-    async hasJob(envelope) {
+    async hasJob(envelope, on) {
       if (closed) throw new TypeError('hasJob: the publisher is closed');
       assertEnvelopeIdentity(envelope, 'hasJob');
+      assertRouted(envelope, on, 'hasJob');
       try {
-        const job = await queue(queueFor(envelope.event_type)).getJob(envelope.event_id);
+        const job = await queue(on).getJob(envelope.event_id);
         return job !== undefined && job !== null;
       } catch (error) {
         throw normalizeRedisFailure(error);

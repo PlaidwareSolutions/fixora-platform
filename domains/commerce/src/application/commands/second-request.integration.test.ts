@@ -43,6 +43,7 @@ import {
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { RECONCILE_PAYMENTS_SETTINGS } from './sweep.js';
 
 /**
  * G-COM-002-14: no second hold, raise or refund while the first may still succeed. A real PostgreSQL,
@@ -54,6 +55,7 @@ const SUBJECT = {
   authorize: 'AUTHORIZATION',
   adjustAuthorization: 'AUTHORIZATION_ADJUSTMENT',
   refund: 'REFUND',
+  capture: 'CAPTURE',
 } as const;
 const AT = new Date('2026-11-27T09:59:58.000Z');
 const PART = 500n;
@@ -134,6 +136,9 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     await inTx((tx) => lapseTestPaymentCall(tx, operationId));
   };
   const sweep = () => app.jobs.reconcilePayments({ now: world.now, batch: 1000 });
+  /** A run whose margin is over although the call's lease still runs. */
+  const sweepWithinLease = () =>
+    app.jobs.reconcilePayments({ now: new Date(Date.now() + 1000), marginMs: 0, batch: 1000 });
 
   const createPayment = async (job: Job) =>
     (
@@ -146,7 +151,8 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     ).data.payment.id;
 
   /** The request itself; for a hold on a payment that ended, on a new payment, as in the app. */
-  async function ask(kind: Kind, job: Job, paymentId: string, amount = PART) {
+  async function ask(kind: Kind | 'capture', job: Job, paymentId: string, amount = PART) {
+    if (kind === 'capture') return askCapture(paymentId);
     if (kind === 'authorize') {
       const state = (await app.queries.getPaymentAsStaff(paymentId)).state;
       const id = state === 'AUTH_FAILED' ? await createPayment(job) : paymentId;
@@ -178,9 +184,9 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     );
   }
 
-  async function capture(job: Job, paymentId: string) {
+  async function askCapture(paymentId: string) {
     const expectedVersion = await versionOf(paymentId);
-    const asked = await inTx((tx) =>
+    return inTx((tx) =>
       app.commands.capturePayment(tx, {
         actor: person(STAFF),
         paymentId,
@@ -188,6 +194,10 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
         reason: 'the work is done',
       }),
     );
+  }
+
+  async function capture(job: Job, paymentId: string) {
+    const asked = await askCapture(paymentId);
     fake.scripts.capture.script(
       succeed(answered('SUCCEEDED', `ch_${randomUUID()}`, job.price) as never),
     );
@@ -195,7 +205,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   }
 
   /** A job whose payment is ready for a first request of this kind. */
-  async function ready(kind: Kind) {
+  async function ready(kind: Kind | 'capture') {
     const job = seedJob(world);
     await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const paymentId = await createPayment(job);
@@ -205,6 +215,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       succeed(answered('SUCCEEDED', `pi_${randomUUID()}`, job.price) as never),
     );
     expect((await app.providerCalls.advance(followUpOf(held))).kind).toBe('APPLIED');
+    if (kind === 'capture') return { job, paymentId, amount: job.price };
     if (kind === 'adjustAuthorization') {
       approveChange(world, job, usd(RAISED));
       return { job, paymentId, amount: usd(RAISED) };
@@ -258,7 +269,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   type Call = Awaited<ReturnType<typeof inFlight>>;
 
   async function report(
-    call: Pick<Call, 'kind' | 'operationId' | 'reference' | 'amount'>,
+    call: Pick<Call, 'operationId' | 'reference' | 'amount'> & { readonly kind: Kind | 'capture' },
     outcome: 'CONFIRMED' | 'DECLINED',
     settles: boolean,
   ) {
@@ -505,8 +516,15 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     expect(await again(call)).toBe(1);
   });
 
-  /** The first request; its own "succeeded" is saved, and Commerce has not compared it yet. */
-  async function savedNotCompared(kind: Kind, stops: boolean) {
+  /**
+   * The first request; its own "succeeded" is saved, and Commerce has not compared it yet. The report
+   * that it was declined comes before that answer, and may settle the call record; or not at all.
+   */
+  async function savedNotCompared<K extends Kind | 'capture'>(
+    kind: K,
+    stops: boolean,
+    declined: 'FIRST' | 'SETTLES' | 'NO' = 'FIRST',
+  ) {
     const { job, paymentId, amount } = await ready(kind);
     const followUp = followUpOf(await ask(kind, job, paymentId));
     const point = () => {
@@ -553,17 +571,40 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       .catch(() => 'stopped' as const);
     await sent.passed;
     const call = { kind, job, paymentId, amount, reference, operationId: followUp.operationId };
-    await report(call, 'DECLINED', false);
+    if (declined !== 'NO') await report(call, 'DECLINED', declined === 'SETTLES');
     reported.pass();
     await saved.passed;
     return {
-      call: { ...call, answer: () => advancing } as unknown as Call,
+      call: { ...call, answer: () => advancing } as unknown as Omit<Call, 'kind'> & {
+        readonly kind: K;
+      },
       finish: () => {
         compare.pass();
         return advancing;
       },
     };
   }
+
+  test.each([false, true])(
+    'a charge a report said was declined, whose own answer says it was made (a stop in between: %s): a person is told once',
+    async (stops) => {
+      const { call, finish } = await savedNotCompared('capture', stops);
+      expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_DECLINED']);
+      await finish();
+      if (stops) {
+        await anHourLater(call.operationId);
+        await sweep();
+      }
+      expect(await openKinds(call.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+        'PROVIDER_DECLINED',
+      ]);
+      await closeItems(call.paymentId);
+      await anHourLater(call.operationId);
+      await sweep();
+      expect(await openKinds(call.paymentId)).toEqual([]);
+    },
+  );
 
   for (const kind of KINDS) {
     const ofReport = kind === 'refund' ? ['PROVIDER_DECLINED'] : [];
@@ -581,15 +622,54 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       const { call, finish } = await savedNotCompared(kind, true);
       expect(await finish()).toBe('stopped');
       await refusedAgain(call, UNDECIDED);
-      await anHourLater(call.operationId);
-      await sweep();
-      expect(await openKinds(call.paymentId)).toEqual(
-        kind === 'refund' ? ofReport : ['PROVIDER_OUTCOME_UNKNOWN'],
-      );
+      // G-COM-002-13: a run that is past the margin for the request and not yet for its answer, which
+      // was saved a moment later, opens nothing: one cause does not give two items
+      await app.jobs.reconcilePayments({
+        now: new Date(world.now.getTime() + RECONCILE_PAYMENTS_SETTINGS.marginMs + 1),
+        batch: 1000,
+      });
+      expect(await openKinds(call.paymentId)).toEqual(ofReport);
       await refusedAgain(call, UNDECIDED);
+      await anHourLater(call.operationId);
+      await Promise.all([sweep(), sweep()]);
+      expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT', ...ofReport]);
+      await refusedAgain(call, CONFLICT);
       await closeItems(call.paymentId);
+      await sweep();
+      expect(await openKinds(call.paymentId)).toEqual([]);
       expect(await again(call)).toBe(1);
     });
+
+    test(`${kind}: its own "succeeded" is saved and the process stops, then a decline is reported: one item, and none after a person closed it`, async () => {
+      const { call, finish } = await savedNotCompared(kind, true, 'NO');
+      expect(await finish()).toBe('stopped');
+      expect(await report(call, 'DECLINED', true)).toBe('RECONCILIATION');
+      expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      await closeItems(call.paymentId);
+      const before = (await itemsOf(call.paymentId)).map((item) => item.id);
+      await anHourLater(call.operationId);
+      await sweep();
+      await sweep();
+      expect((await itemsOf(call.paymentId)).map((item) => item.id)).toEqual(before);
+    });
+
+    for (const stops of [false, true]) {
+      test(`${kind}: a report that settled the call, then "succeeded"${stops ? ' and a stop' : ''}: refused as a conflict, and a check before the lease ends counts`, async () => {
+        const { call, finish } = await savedNotCompared(kind, stops, 'SETTLES');
+        await refusedAgain(call, CONFLICT);
+        await finish();
+        if (stops) await sweepWithinLease();
+        expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT', ...ofReport]);
+        await refusedAgain(call, CONFLICT);
+        await closeItems(call.paymentId);
+        // the lease still runs: the kept answer proves that the call has answered
+        await sweepWithinLease();
+        world.now = new Date(Date.now() + 60 * 60_000);
+        await sweep();
+        expect(await openKinds(call.paymentId)).toEqual([]);
+        expect(await again(call)).toBe(1);
+      });
+    }
   }
 
   test.each([

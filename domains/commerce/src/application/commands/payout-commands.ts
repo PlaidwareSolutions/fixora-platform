@@ -5,6 +5,8 @@ import {
   type SilentPayoutFinding,
   type SilentPayoutRead,
   latestSilentPayoutRead,
+  readPaymentCall,
+  readUncomparedAnswer,
 } from '@fixora/platform-payments';
 import { isNoActiveVersion } from '@fixora/platform-policy';
 
@@ -34,6 +36,7 @@ import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { earlierPayoutInTheWay } from './earlier-payouts.js';
+import { answerDisagrees } from './payout-advance.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -329,8 +332,44 @@ export async function earlierAnswerInConflict(
       'PROVIDER_ANSWER_CONFLICT',
     );
     if (open !== undefined) return true;
+    if (await savedAnswerDisagrees(runtime, tx, payoutId, operationId)) return true;
   }
   return false;
+}
+
+/**
+ * G-COM-002-13: whether an answer from before answers were kept was saved before its request was
+ * closed. Both times are the database's: a closed request is never written again, so `updated_at` is
+ * its closing. A server clock (`resolved_at`) that runs behind would judge a settled answer again.
+ */
+export const closedAfterAnswer = (
+  request: { readonly resolution: string | null; readonly updatedAt: Date },
+  answer: { readonly carriedOver: boolean; readonly savedAt: Date },
+): boolean =>
+  answer.carriedOver && request.resolution !== null && request.updatedAt >= answer.savedAt;
+
+/**
+ * G-COM-002-13: the provider's own answer is saved, but the step that compares it and opens the item was
+ * lost or has not run yet. It is judged here, from the record, so a contradiction holds the retry
+ * before anyone was told, and an answer that agrees delays nobody. The sweep opens the item.
+ */
+async function savedAnswerDisagrees(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+  operationId: string,
+): Promise<boolean> {
+  const saved = await readUncomparedAnswer(tx, operationId);
+  if (saved === undefined) return false;
+  if (saved.conflict) return true;
+  const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+  const payout = await runtime.payoutRecords.loadPayout(tx, payoutId);
+  const result = await readPaymentCall(tx, operationId);
+  if (intent?.resolution !== 'APPLIED' || payout === undefined || result === undefined)
+    return false;
+  // answered before the request was closed: what closed it was compared with this answer then
+  if (closedAfterAnswer(intent, saved)) return false;
+  return answerDisagrees(runtime, tx, { intent, payout }, result);
 }
 
 export async function loadPayoutForStaff(
