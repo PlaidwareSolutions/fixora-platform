@@ -54,6 +54,22 @@ export const RECLAIM_SQL =
 export const RECLAIM_UNCLEAR_SQL =
   "UPDATE platform.payment_provider_calls SET state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, answered_at = NULL, lease_expires_at = clock_timestamp() + make_interval(secs => $3::int), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND operation IN ('createCustomerReference', 'onboardPayee') AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp())) AND attempt = $2 AND created_at > clock_timestamp() - make_interval(secs => $4::int) RETURNING attempt";
 
+/**
+ * G-COM-002-9: whoever records the reference of a customer or a payee takes this lock first, so two calls
+ * that name one reference are recorded one after the other and the second sees the first.
+ */
+export const LOCK_REFERENCE_SQL =
+  "SELECT pg_advisory_xact_lock(hashtextextended('payment-reference:' || $1::text || ':' || $2::text, 0))";
+/** Whether another call of the provider holds the reference: `$1` provider, `$2` reference, `$3` this call. */
+export const REFERENCE_HELD_SQL =
+  'SELECT 1 AS found FROM platform.payment_provider_calls WHERE provider = $1 AND provider_reference = $2 AND operation_id <> $3::uuid LIMIT 1';
+/**
+ * The settlement of an unclear customer or payee call by the record a person confirmed (`$2`, made at
+ * `$3`): never a reference another call holds, whatever the provider's list says.
+ */
+export const SETTLE_CREATED_RECORD_SQL =
+  "UPDATE platform.payment_provider_calls c SET state = 'SUCCEEDED', failure_code = NULL, provider_reference = $2, provider_occurred_at = $3, settled_by = 'READ', settled_event_source = NULL, settled_event_id = NULL, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE c.operation_id = $1::uuid AND (c.state = 'UNKNOWN' OR (c.state = 'IN_FLIGHT' AND c.lease_expires_at < clock_timestamp())) AND NOT EXISTS (SELECT 1 FROM platform.payment_provider_calls o WHERE o.provider = c.provider AND o.provider_reference = $2 AND o.operation_id <> c.operation_id)";
+
 /** An amount; nothing when the role is recorded already (the caller then compares, review minor). */
 export const INSERT_AMOUNT_SQL =
   'INSERT INTO platform.payment_provider_call_amounts (operation_id, role, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, role) DO NOTHING';

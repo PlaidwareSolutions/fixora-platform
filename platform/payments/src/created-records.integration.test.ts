@@ -17,7 +17,7 @@ import {
 } from '@fixora/platform-database/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { money } from '@fixora/money';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import {
   PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
@@ -97,6 +97,13 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
     return database;
   };
 
+  // the database is shared by these tests, and a reference belongs to one call
+  let run = '';
+  beforeEach(() => {
+    run = randomUUID();
+  });
+  const rec = (n: number): string => `rec_${run}_${String(n)}`;
+
   beforeAll(async () => {
     const logger = createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -133,6 +140,42 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
   const found = (...references: string[]) =>
     succeed(references.map((reference) => ({ reference, occurredAt: PROVIDER_TIME })));
 
+  /**
+   * One database per caller, each stopping before its third transaction (the one that records) until
+   * all `callers` are there.
+   */
+  const meeting = (callers: number): (() => Database) => {
+    let open = (): void => undefined;
+    const all = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let there = 0;
+    return () => {
+      let transactions = 0;
+      return {
+        ...db(),
+        transaction: async (fn, ...rest) => {
+          transactions += 1;
+          if (transactions === 3) {
+            there += 1;
+            if (there === callers) open();
+            await all;
+          }
+          return db().transaction(fn, ...rest);
+        },
+      };
+    };
+  };
+
+  /** Providers whose search always lists this one record. */
+  const listing = (fake: ScriptedPaymentProvider, reference: string) => {
+    const list = () => Promise.resolve([{ reference, occurredAt: PROVIDER_TIME }]);
+    return registerPaymentProviders({
+      gateway: { ...fake.gateway, findCustomerReferences: list },
+      payouts: { ...fake.payouts, findPayees: list },
+    });
+  };
+
   describe.each(KINDS)('$operation', ({ operation, find, call: request, made }) => {
     /** A call whose answer was lost. */
     async function lost(fake: ScriptedPaymentProvider): Promise<RecordCallRequest> {
@@ -147,12 +190,12 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       const call = await lost(fake);
       expect(await ask(fake, call)).toMatchObject({ kind: 'RECONCILE' });
       expect(fake.scripts[operation].callCount).toBe(1);
-      fake.scripts[operation].script(made('rec_1'));
+      fake.scripts[operation].script(made(rec(1)));
       expect(await ask(fake, call, true)).toMatchObject({
         kind: 'RESULT',
         replayed: false,
         conflict: false,
-        result: { status: 'SUCCEEDED', providerReference: 'rec_1' },
+        result: { status: 'SUCCEEDED', providerReference: rec(1) },
       });
       const { operationId } = call.input;
       expect(fake.sentOperationIds(operation)).toEqual([operationId, operationId]);
@@ -170,7 +213,7 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       );
       expect(await ask(fake, call, true)).toEqual({ kind: 'IN_PROGRESS' });
       await db().transaction((tx) => lapseTestPaymentCall(tx, call.input.operationId));
-      fake.scripts[operation].script(made('rec_1'));
+      fake.scripts[operation].script(made(rec(1)));
       expect(await ask(fake, call, true)).toMatchObject({ result: { status: 'SUCCEEDED' } });
     });
 
@@ -186,17 +229,20 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
     });
 
     test.each([
-      ['not taken', PROVIDER_UNAVAILABLE],
-      ['refused', PROVIDER_REJECTED],
-      ['unreadable', PROVIDER_INVALID_RESPONSE],
-      ['lost again', PROVIDER_OUTCOME_UNKNOWN],
+      ['not taken', PROVIDER_UNAVAILABLE, 'NOT_TAKEN'],
+      ['refused', PROVIDER_REJECTED, 'REFUSED'],
+      ['unreadable', PROVIDER_INVALID_RESPONSE, undefined],
+      ['lost again', PROVIDER_OUTCOME_UNKNOWN, undefined],
     ])(
       'a repeat that is %s leaves the call unknown: it never goes out by itself or after the window',
-      async (_name, code) => {
+      async (_name, code, repeat) => {
         const fake = createScriptedPaymentProvider();
         const call = await lost(fake);
         fake.scripts[operation].script(scriptedFailure(code, operation));
-        expect(await ask(fake, call, true)).toMatchObject({ result: { status: 'UNKNOWN' } });
+        const outcome = await ask(fake, call, true);
+        expect(outcome).toMatchObject({ kind: 'RESULT', result: { status: 'UNKNOWN' } });
+        // the caller can say how the repeat ended; without one, only that it is still unknown
+        expect('repeat' in outcome ? outcome.repeat : undefined).toBe(repeat);
         expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
         // the ordinary path would send a call that was "not taken" again, whatever its age
         expect(await ask(fake, call)).toMatchObject({ kind: 'RECONCILE' });
@@ -209,11 +255,11 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
     test('two people at once: one request goes out', async () => {
       const fake = createScriptedPaymentProvider();
       const call = await lost(fake);
-      fake.scripts[operation].script(made('rec_1'), made('rec_2'));
+      fake.scripts[operation].script(made(rec(1)), made(rec(2)));
       const both = await Promise.all([ask(fake, call, true), ask(fake, call, true)]);
       expect(fake.scripts[operation].callCount).toBe(2);
       expect(both.filter((o) => o.kind === 'RESULT' && !o.replayed)).toHaveLength(1);
-      expect(await recorded(call)).toMatchObject({ providerReference: 'rec_1' });
+      expect(await recorded(call)).toMatchObject({ providerReference: rec(1) });
     });
 
     test('another request under the id, or a check that says no, sends nothing', async () => {
@@ -240,8 +286,8 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
     });
 
     test.each([
-      ['names another record: a conflict', 'rec_2', true],
-      ['names the same record: no conflict', 'rec_1', false],
+      ['names another record: a conflict', 2, true],
+      ['names the same record: no conflict', 1, false],
     ])('the first attempt answers late and %s', async (_name, late, conflict) => {
       const fake = createScriptedPaymentProvider();
       const call = request();
@@ -249,16 +295,16 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         claimPaymentCall(tx, { provider: fake.providers.provider, call }),
       );
       if (claimed.kind !== 'DISPATCH') throw new Error('not claimed');
-      fake.scripts[operation].script(made(late), made('rec_1'));
+      fake.scripts[operation].script(made(rec(late)), made(rec(1)));
       const first = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
       await db().transaction((tx) => lapseTestPaymentCall(tx, call.input.operationId));
       expect(await ask(fake, call, true)).toMatchObject({
-        result: { providerReference: 'rec_1' },
+        result: { providerReference: rec(1) },
       });
       expect(await db().transaction((tx) => completeWithConflict(tx, first))).toMatchObject({
         applied: false,
         conflict,
-        result: { providerReference: 'rec_1' },
+        result: { providerReference: rec(1) },
       });
     });
 
@@ -266,10 +312,10 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       const fake = createScriptedPaymentProvider();
       const call = await lost(fake);
       await age(call, 30 * 24 * HOUR);
-      fake.scripts[find].script(found('rec_1'), found('rec_1'));
+      fake.scripts[find].script(found(rec(1)), found(rec(1)));
       expect(await findCreatedRecord(db(), fake.providers, call, CONTEXT)).toEqual({
         kind: 'FOUND',
-        reference: 'rec_1',
+        reference: rec(1),
         occurredAt: PROVIDER_TIME,
       });
       expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
@@ -281,7 +327,7 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({
         kind: 'RECORDED',
-        result: { status: 'SUCCEEDED', providerReference: 'rec_1' },
+        result: { status: 'SUCCEEDED', providerReference: rec(1) },
       });
       // a recorded reference is never replaced
       expect(
@@ -292,11 +338,11 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
 
     test.each([
       ['none', () => found(), 'NONE'],
-      ['two', () => found('rec_1', 'rec_2'), 'SEVERAL'],
+      ['two', () => found(rec(1), rec(2)), 'SEVERAL'],
       [
         'one created at another time',
         () =>
-          succeed([{ reference: 'rec_2', occurredAt: new Date(PROVIDER_TIME.getTime() + 1000) }]),
+          succeed([{ reference: rec(2), occurredAt: new Date(PROVIDER_TIME.getTime() + 1000) }]),
         'FOUND',
       ],
       [
@@ -306,7 +352,7 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       ],
       [
         'something with no usable time',
-        () => succeed([{ reference: 'rec_1', occurredAt: new Date(Number.NaN) }]),
+        () => succeed([{ reference: rec(1), occurredAt: new Date(Number.NaN) }]),
         'UNREADABLE',
       ],
       [
@@ -330,10 +376,10 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
     test('an answer that lands while the provider is being read stays', async () => {
       const fake = createScriptedPaymentProvider();
       const call = await lost(fake);
-      fake.scripts[operation].script(made('rec_9'));
+      fake.scripts[operation].script(made(rec(9)));
       const answered = async () => {
         await ask(fake, call, true);
-        return [{ reference: 'rec_1', occurredAt: PROVIDER_TIME }];
+        return [{ reference: rec(1), occurredAt: PROVIDER_TIME }];
       };
       const providers = registerPaymentProviders({
         gateway: { ...fake.gateway, findCustomerReferences: answered },
@@ -343,8 +389,117 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         await confirmCreatedRecord(db(), providers, call, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({
         kind: 'NOT_CONFIRMED',
-        search: { kind: 'NOT_OPEN', result: { providerReference: 'rec_9' } },
+        search: { kind: 'NOT_OPEN', result: { providerReference: rec(9) } },
       });
+    });
+
+    test('a first attempt that is not taken or refused is no repeat', async () => {
+      for (const code of [PROVIDER_UNAVAILABLE, PROVIDER_REJECTED]) {
+        const fake = createScriptedPaymentProvider();
+        fake.scripts[operation].script(scriptedFailure(code, operation));
+        const outcome = await ask(fake, request());
+        expect(outcome.kind).toBe('RESULT');
+        expect(outcome).not.toHaveProperty('repeat');
+      }
+    });
+
+    test('a record another call holds is not found and not confirmed', async () => {
+      const fake = createScriptedPaymentProvider();
+      const holder = request();
+      fake.scripts[operation].script(made(rec(1)));
+      await ask(fake, holder);
+      const call = await lost(fake);
+      fake.scripts[find].script(found(rec(1)), found(rec(1)));
+      expect(await findCreatedRecord(db(), fake.providers, call, CONTEXT)).toEqual({
+        kind: 'TAKEN',
+      });
+      expect(
+        await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT),
+      ).toEqual({ kind: 'NOT_CONFIRMED', search: { kind: 'TAKEN' } });
+      expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
+      expect(await recorded(holder)).toMatchObject({ providerReference: rec(1) });
+    });
+
+    test('two calls confirmed with one record at the same moment: one gets it', async () => {
+      for (let round = 1; round <= 8; round += 1) {
+        const fake = createScriptedPaymentProvider();
+        const calls = [await lost(fake), await lost(fake)];
+        // both have looked, and found it free, before either records it
+        const connect = meeting(2);
+        const outcomes = await Promise.all(
+          calls.map((call) =>
+            confirmCreatedRecord(
+              connect(),
+              listing(fake, rec(round)),
+              call,
+              PROVIDER_TIME,
+              CONTEXT,
+            ),
+          ),
+        );
+        expect(outcomes.map((o) => o.kind).sort()).toEqual(['NOT_CONFIRMED', 'RECORDED']);
+        expect(outcomes.find((o) => o.kind === 'NOT_CONFIRMED')).toEqual({
+          kind: 'NOT_CONFIRMED',
+          search: { kind: 'TAKEN' },
+        });
+        const states = await Promise.all(calls.map(recorded));
+        expect(states.map((s) => s?.status).sort()).toEqual(['SUCCEEDED', 'UNKNOWN']);
+      }
+    });
+
+    test('the call that made the record answers after it was confirmed for another: a conflict', async () => {
+      const fake = createScriptedPaymentProvider();
+      const other = await lost(fake);
+      fake.scripts[find].script(found(rec(1)));
+      expect(
+        await confirmCreatedRecord(db(), fake.providers, other, PROVIDER_TIME, CONTEXT),
+      ).toMatchObject({ kind: 'RECORDED' });
+      fake.scripts[operation].script(made(rec(1)));
+      expect(await ask(fake, request())).toMatchObject({
+        kind: 'RESULT',
+        conflict: true,
+        result: { status: 'SUCCEEDED', providerReference: rec(1) },
+      });
+    });
+
+    test('a confirmation waits for the answer that is being recorded, and is then refused', async () => {
+      const fake = createScriptedPaymentProvider();
+      const other = await lost(fake);
+      const own = request();
+      const claimed = await db().transaction((tx) =>
+        claimPaymentCall(tx, { provider: fake.providers.provider, call: own }),
+      );
+      if (claimed.kind !== 'DISPATCH') throw new Error('not claimed');
+      fake.scripts[operation].script(made(rec(1)));
+      const answer = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
+      let written = (): void => undefined;
+      const answerWritten = new Promise<void>((resolve) => {
+        written = resolve;
+      });
+      const confirming = answerWritten.then(() =>
+        confirmCreatedRecord(db(), listing(fake, rec(1)), other, PROVIDER_TIME, CONTEXT),
+      );
+      const completed = await db().transaction(async (tx) => {
+        const outcome = await completeWithConflict(tx, answer);
+        // not committed yet: the confirmation finds the reference free, and has time to record it
+        written();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return outcome;
+      });
+      expect(completed).toMatchObject({ conflict: false, result: { providerReference: rec(1) } });
+      expect(await confirming).toEqual({ kind: 'NOT_CONFIRMED', search: { kind: 'TAKEN' } });
+      expect(await recorded(other)).toMatchObject({ status: 'UNKNOWN' });
+    });
+
+    test("a defect of Fixora's own is thrown, not called an unreadable list", async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = await lost(fake);
+      const broken = () => Promise.reject(new TypeError('a defect'));
+      const providers = registerPaymentProviders({
+        gateway: { ...fake.gateway, findCustomerReferences: broken },
+        payouts: { ...fake.payouts, findPayees: broken },
+      });
+      await expect(findCreatedRecord(db(), providers, call, CONTEXT)).rejects.toThrow('a defect');
     });
 
     test('it asks the provider outside any transaction, and only about a recorded call', async () => {

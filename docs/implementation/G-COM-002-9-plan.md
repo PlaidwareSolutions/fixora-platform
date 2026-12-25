@@ -27,6 +27,7 @@ Until 3 exists, nobody can settle a company's account.
 | B-5 | Confirming looks again. It records the reference only if there is still exactly one record, created at the time the person was shown | Nobody types or sees a reference, and the answer is not older than the confirmation |
 | B-6 | A confirmed reference is recorded as settled by a read | The record shows that it did not come from the call's own answer |
 | B-7 | The search reads every page. A page that fails, or a list longer than 50 pages, is unclear, never "none" | "None" lets a person repeat |
+| B-8a | A record whose reference another call already holds is never confirmed (`TAKEN`). Whoever records a customer's or a payee's reference takes one lock on it first; if the call's own answer names a reference that was confirmed elsewhere, it is a conflict | The match rests on a mark that the holder of the Stripe account can edit. No unique index: it would need a migration, and the lock closes the same moment |
 | B-8 | The first attempt's late answer that names another record is a conflict | Then Stripe made two. The caller gets `conflict: true`, as for other calls |
 
 **Pull request 1 has no migration and no published contract change.** The two ports get one read each.
