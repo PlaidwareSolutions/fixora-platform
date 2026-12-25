@@ -5,6 +5,7 @@ import {
   type AiRolloutStaffGrants,
   type DiagnosisApplication,
   type DiagnosisApplicationOptions,
+  type LabelReadingComposition,
   type MediaConsentPort,
   type RetentionHoldPort,
   type SafetyPolicyPort,
@@ -143,6 +144,8 @@ export interface DiagnosisCompositionDependencies {
    * Absent or `null` keeps the placeholder: uploads refuse with `DIAGNOSIS_MEDIA_LIMITS_NOT_SET`.
    */
   readonly mediaLimits?: MediaLimits | null;
+  /** FIX-DIAG-013: only where a deployment names a provider; absent, no label is ever read. */
+  readonly labelReading?: LabelReadingComposition;
 }
 
 /**
@@ -179,6 +182,7 @@ export function diagnosisApplicationOptions(
     environment: deps.environment,
     rolloutStaffGrants: composeRolloutStaffGrants(deps.staffGrants),
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
+    ...(deps.labelReading === undefined ? {} : { labelReading: deps.labelReading }),
   });
 }
 

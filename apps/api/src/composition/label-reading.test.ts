@@ -52,10 +52,10 @@ describe('the facts of a technician label read (FIX-DIAG-013)', () => {
     await expect(down.isAssignedTechnician('user', 'order')).rejects.toThrow('down');
   });
 
-  test('O-2, OD-W12-04: the deployed composition names no label reader and no synthetic read', () => {
-    for (const file of ['../bootstrap.ts', './diagnosis.ts']) {
+  test('OD-W12-04: no composition asks for a synthetic read, so a technician’s read stays refused', () => {
+    for (const file of ['../bootstrap.ts', './diagnosis.ts', '../label-reading/index.ts']) {
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-      expect(source).not.toMatch(/labelReading\b|syntheticWorkOrderReads|LabelReader/);
+      expect(source).not.toContain('syntheticWorkOrderReads');
     }
     // the instance that carries the technicians port: the lookups instance would answer "unknown"
     const bootstrap = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
