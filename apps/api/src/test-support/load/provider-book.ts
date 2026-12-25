@@ -25,6 +25,7 @@ export interface BookEntry {
   readonly operationId: string;
   readonly kind: MoneyKind;
   readonly amountMinor: number;
+  readonly currency: string;
   /** The provider's own name of what it made or changed. */
   readonly reference: string;
   /** What it acted on: the hold of a raise or a charge, the charge of a refund, the payee. */
@@ -109,6 +110,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       operationId,
       kind,
       amountMinor: Number(amount.amountMinor),
+      currency: amount.currency,
       reference: String(answer.providerReference),
       on,
       ...(platformFee === undefined ? {} : { platformFeeMinor: Number(platformFee.amountMinor) }),

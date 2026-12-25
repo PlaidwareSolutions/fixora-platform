@@ -7,6 +7,7 @@ import { type AskedMoney, type JobMoney, type ReportRecord, moneyProblems } from
 import {
   type BookEntry,
   CARD_FEE_MINOR,
+  PAYEE_ACCOUNT,
   type ProviderReport,
   createProviderBook,
 } from './provider-book.js';
@@ -16,6 +17,7 @@ import {
  * problem, and each broken record or book entry below names its own.
  */
 const ASKED: AskedMoney = {
+  currency: 'USD',
   jobs: 2,
   firstPrice: 100,
   approvedPrice: 1_000,
@@ -33,6 +35,7 @@ const entry = (
   operationId: `${kind}-${reference}`,
   kind,
   amountMinor,
+  currency: 'USD',
   reference,
   on,
   ...(platformFeeMinor === undefined ? {} : { platformFeeMinor }),
@@ -47,7 +50,7 @@ const SHARE = 900;
 const PAID = SHARE - CARD_FEE_MINOR;
 const BOOK: readonly BookEntry[] = [
   ...charged('paid'),
-  entry('createPayout', PAID, 'payout', 'payee'),
+  entry('createPayout', PAID, 'payout', PAYEE_ACCOUNT),
   ...charged('returned'),
   entry('refund', 50, 'refund', 'returned'),
 ];
@@ -162,8 +165,29 @@ describe('FIX-PROD-003 Part 1b: the money check of a load run', () => {
     ['a refund too few', { asked: { ...ASKED, refundedJobs: 2 } }, 'the asked jobs were refunded'],
     [
       'a second payout at the provider',
-      { book: [...BOOK, entry('createPayout', PAID, 'payout-2', 'payee')] },
+      { book: [...BOOK, entry('createPayout', PAID, 'payout-2', PAYEE_ACCOUNT)] },
       'paid out other amounts',
+    ],
+    [
+      'a payout to another company',
+      changed('createPayout-payout', { on: 'acct_someone_else' }),
+      'another company',
+    ],
+    [
+      'a charge on a hold of no job',
+      { book: [...BOOK, entry('capture', 1_000, 'unknown', 'unknown', 100)] },
+      'something else than the jobs asked',
+    ],
+    [
+      'a refund on a charge of no job',
+      { book: [...BOOK, entry('refund', 50, 'refund-3', 'unknown')] },
+      'something else than the jobs asked',
+    ],
+    ['a payment in another currency', paid({ currency: 'EUR' }), 'another currency'],
+    [
+      'a charge in another currency',
+      changed('capture-paid', { currency: 'EUR' }),
+      'another currency',
     ],
     ['a lost report', { reports: { ...REPORTS, recorded: 8 } }, 'recorded exactly once'],
     ['a report not applied', { reports: { ...REPORTS, not_applied: 1 } }, 'was not applied'],

@@ -97,6 +97,7 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
     expect(
       moneyProblems(
         {
+          currency: 'USD',
           jobs: volume.iterations,
           firstPrice: FIRST_PRICE,
           approvedPrice: APPROVED_PRICE,

@@ -135,6 +135,8 @@ export interface LoadWorld {
     path: string,
     principal: Principal,
     body?: unknown,
+    /** Asked again, for at most 10 seconds, on exactly this refusal: one the API means as "try again". */
+    tryAgainOn?: string,
   ): Promise<CallResult>;
   /** Waits for the worker, timed as a step of its own: how long the event path took. */
   until<T>(journey: string, what: string, read: () => Promise<T | undefined>): Promise<T>;
@@ -392,19 +394,22 @@ export async function startLoadWorld(
       },
       sql: world.sql,
       inTx,
-      step: (journey, operationId, method, path, principal, body) =>
-        recorder.time(journey, operationId, async () =>
-          expectOk(
-            await api.call({
+      step: (journey, operationId, method, path, principal, body, tryAgainOn) =>
+        recorder.time(journey, operationId, async () => {
+          const until = Date.now() + 10_000;
+          for (;;) {
+            const answer = await api.call({
               operationId,
               method,
               path: `/api/v1${path}`,
               principal,
               ...(method === 'POST' ? { body: body ?? {} } : {}),
-            }),
-            `${journey}: ${operationId}`,
-          ),
-        ),
+            });
+            const again = tryAgainOn !== undefined && answer.code === tryAgainOn;
+            if (!again || Date.now() > until) return expectOk(answer, `${journey}: ${operationId}`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        }),
       until: (journey, what, read) =>
         recorder.time(journey, `worker: ${what}`, async () => {
           const deadline = Date.now() + 60_000;

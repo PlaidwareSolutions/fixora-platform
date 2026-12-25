@@ -17,6 +17,7 @@ import type { LoadRecorder } from './measure.js';
 import {
   type BookEntry,
   CARD_FEE_MINOR,
+  PAYEE_ACCOUNT,
   type ProviderBook,
   type ProviderReport,
   createProviderBook,
@@ -229,9 +230,10 @@ export async function readReports(database: Database, made: number): Promise<Rep
   const { rows } = await database.transaction((tx) =>
     tx.query<Omit<ReportRecord, 'made'> & Record<string, unknown>>(
       `SELECT (SELECT count(*)::int FROM commerce.provider_events) AS recorded,
-              (SELECT count(*)::int FROM commerce.provider_event_facts f
-                 LEFT JOIN commerce.provider_event_fact_sweeps s USING (provider_event_id)
-                WHERE COALESCE(s.outcome, f.disposition) NOT IN ('APPLIED', 'ALREADY_APPLIED', 'SETTLEMENT_CHECKED')) AS not_applied,
+              (SELECT count(*)::int FROM commerce.provider_events e
+                 LEFT JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+                 LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
+                WHERE COALESCE(s.outcome, f.disposition, 'NO_FACT') NOT IN ('APPLIED', 'ALREADY_APPLIED', 'SETTLEMENT_CHECKED')) AS not_applied,
               (SELECT count(*)::int FROM commerce.reconciliation_items WHERE status = 'OPEN') AS open_items,
               (SELECT count(*)::int FROM platform.payment_provider_calls
                 WHERE state NOT IN ('SUCCEEDED')) AS unanswered_calls`,
@@ -244,6 +246,7 @@ export async function readReports(database: Database, made: number): Promise<Rep
 
 /** What each job was approved to pay, and what the run asked to give back on a refunded one. */
 export interface AskedMoney {
+  readonly currency: string;
   readonly jobs: number;
   readonly firstPrice: number;
   readonly approvedPrice: number;
@@ -279,6 +282,22 @@ export function moneyProblems(
   must(
     book.every((entry) => entry.calls === 1),
     'a request reached the provider more than once',
+  );
+  must(
+    jobs.every((job) => job.currency === asked.currency) &&
+      book.every((entry) => entry.currency === asked.currency),
+    'an amount is in another currency',
+  );
+  // whatever is on a hold or a charge that belongs to no job is missed by the check of each job
+  must(
+    of('adjustAuthorization').length === asked.jobs &&
+      of('capture').length === asked.jobs &&
+      of('refund').length === asked.refundedJobs,
+    'the provider raised, charged or gave back something else than the jobs asked',
+  );
+  must(
+    of('createPayout').every((entry) => entry.on === PAYEE_ACCOUNT),
+    'a payout went to another company',
   );
   let refunded = 0;
   for (const job of jobs) {

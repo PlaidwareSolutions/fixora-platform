@@ -154,7 +154,9 @@ the scenarios work and nothing else.
 | The product tells the provider another platform fee | the run fails: "the shares of a charge do not add up to it" |
 | Staff refund the same part twice | the run fails: "a refund is not the one that was asked, once" |
 | The provider's refund report never arrives | the run fails: "a provider report was not recorded exactly once" |
-| Each rule of `moneyProblems`, and the provider's book | 22 cases and 1 test in `payments.test.ts` |
+| A payout sent to another company (found by the review of #861) | the run fails: "a payout went to another company" |
+| 4 jobs at once, twelve runs in a row | all passed, after the first card entries of two jobs were allowed to meet (see below) |
+| Each rule of `moneyProblems`, and the provider's book | 27 cases and 1 test in `payments.test.ts` |
 
 - **Found by this run, a real fault: G-COM-004-11.** Trust & Risk refused the worker's payout
   evaluation, so no payout could be held by the job. Fixed in its own pull request (#860).
@@ -162,6 +164,9 @@ the scenarios work and nothing else.
   `WEBHOOK_DELIVERY_IN_PROGRESS` and must be sent again, as a real provider does. The card fee is
   recorded a moment after the charge and moves the payment's version, so a refund asked with the
   version read before it is refused as stale.
+- **Two first card entries at once.** The jobs share one homeowner. While one job's entry creates the
+  customer at the provider, another's is answered `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE`, "try again".
+  The scenario asks again on exactly that code, for at most 10 seconds, as the app would.
 - **Not covered:** a provider that is slow, declines or is down; the fault suites of Commerce cover
   those one at a time. The worker's own evaluation joins this run only by chance, every five minutes.
 

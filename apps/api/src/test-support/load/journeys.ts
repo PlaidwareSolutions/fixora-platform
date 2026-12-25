@@ -399,7 +399,17 @@ async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
     w.owner,
   );
   const { id, version } = made.data.payment as MoneyRecord;
-  await w.step(j, 'preparePaymentEntry', 'POST', `/payments/${id}/payment-entry`, w.owner);
+  // the homeowner's jobs share one customer record at the provider: while one job's first card entry
+  // is creating it, another's is told to try again
+  await w.step(
+    j,
+    'preparePaymentEntry',
+    'POST',
+    `/payments/${id}/payment-entry`,
+    w.owner,
+    undefined,
+    'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+  );
   await w.step(j, 'authorizePayment', 'POST', `/payments/${id}/authorize`, w.owner, {
     expected_version: version,
     payment_method_reference: 'pm_load_fixture',
