@@ -1346,6 +1346,54 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     );
   const DAY = 60 * 24 + 1;
 
+  test('G-COM-005-7: the staff view of any payout says while an unmatched dispute is open; the release is not stopped', async () => {
+    const openOnes = () =>
+      rows<{ id: string; version: number }>(
+        "SELECT id, version FROM commerce.reconciliation_items WHERE kind = 'UNMATCHED_DISPUTE' AND status = 'OPEN'",
+      );
+    // what the tests before left open would answer for this one
+    for (const left of await openOnes()) await closeUnmatched(left);
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    await answered();
+    const { evaluated, release, stateNow } = await payable(job, paymentId, charge);
+    const warned = async () =>
+      (await app.queries.getPayoutAsStaff(evaluated.data.payout.id)).unmatched_dispute_open;
+    expect(await warned()).toBe(false);
+    // a dispute of a charge that Fixora does not know, reported about another job
+    const unknown = refs();
+    await dispute(unknown.evt, {
+      reference: unknown.reference,
+      charge: unknown.charge,
+      stage: 'OPENED',
+      amount: usd(500n),
+    });
+    expect(await warned()).toBe(false);
+    // an open item of another kind is no dispute; the test writes it
+    const other = await inTx(async (tx) =>
+      reconciliationRepository.createReconciliationItem(tx, {
+        id: randomUUID(),
+        kind: 'UNMATCHED_REFUND',
+        providerEventId: (await eventRow(unknown.evt))?.id ?? '',
+        difference: usd(0n),
+        detectedAt: world.now,
+      }),
+    );
+    expect(await warned()).toBe(false);
+    await closeUnmatched(other);
+
+    await sweepAfter(DAY);
+    expect(await openOnes()).toHaveLength(1);
+    expect(await warned()).toBe(true);
+    await release();
+    expect(await stateNow()).toBe('RELEASE_PENDING');
+    expect(await warned()).toBe(true);
+    await closeUnmatched((await openOnes())[0]);
+    expect(await warned()).toBe(false);
+  });
+
   test.each([true, false])(
     'G-COM-004-9 D-4: the item of an unmatched dispute (closed before a late capture: %s) never lets that payout go',
     async (closed) => {

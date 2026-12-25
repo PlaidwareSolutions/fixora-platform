@@ -110,6 +110,11 @@ export interface PayoutReleaseRequestDto {
 
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
+  /**
+   * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has closed its item.
+   * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
+   */
+  readonly unmatched_dispute_open: boolean;
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -176,6 +181,10 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
+      unmatched_dispute_open: await runtime.reconciliation.hasOpenItemOfKind(
+        tx,
+        'UNMATCHED_DISPUTE',
+      ),
     });
   });
 }

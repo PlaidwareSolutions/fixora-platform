@@ -49,7 +49,7 @@ One report can therefore never open two items. A new report about the same objec
 - **D-7. One staff list.** `listReconciliationItems` (FIX-OPSW-008, on `main` with pull request #761) is the only list. It holds both ids empty for these items.
 - **D-8. The staff close.** A new command on the item's id and version, for items with no payment only; an item of a payment keeps today's close. `ResolveUnmatchedReconciliationItem`, `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/resolve`. It needs a reason, the payment permission today's close uses (`payment.reconcile`), and a sign-in with two steps in the last 15 minutes. It writes one audit row. It changes the item and nothing else. The checks "not the payer" and "not a member of the company being paid" cannot run, because no payment is known; the audit row names the person.
 
-## 4. May a contractor be paid while such an item is open? (decided for test money, not built)
+## 4. May a contractor be paid while such an item is open? (decided for test money; the screen's half is not built)
 
 **May a contractor be paid while such an item is open?** Example: the provider reports a $300 dispute that Fixora cannot match to a job. Meanwhile a staff member presses Pay on a $300 job. It may be the same job, and Fixora cannot tell.
 
@@ -61,7 +61,7 @@ One report can therefore never open two items. A new report about the same objec
 
 **Decided 2026-12-24: option B, for test money only.** Staff see a warning before they release any payout while an `UNMATCHED_DISPUTE` item is open. It does not block. This is the recommended option, taken under a part-owner's standing instruction of 2026-12-24 to take recommended options; it was not a separate answer. Pull request #764 holds the decision record.
 
-**Not built.** It is a separate pull request after this one: the server tells the release screen that such an item is open, and the screen shows it. Until then the behaviour is A: a person presses Pay for every payout and sees no warning. **G-COM-005-7 blocks live keys until the warning is built.**
+**Half built (2026-12-24).** The staff payout view now says `unmatched_dispute_open` while any such item is open, for every payout, because Fixora cannot tell which one it is about. The release screen does not show it yet. Until it does, the behaviour is A: a person presses Pay for every payout and sees no warning. **G-COM-005-7 blocks live keys until the screen shows the warning.**
 
 ## 5. Tests
 
@@ -150,7 +150,7 @@ The Production check is row Z-56 of `docs/execution/wave-11/paid-pilot-readiness
 - **A report of a known payment that the sweep fails on opens nothing here.** It was applied when it arrived, or its payment already has the item; only a repeated settlement was owed.
 - **Open: staff cannot see which record at the provider an item is about.** The list shows the kind and the time. The provider's own reference is never shown, and the reported amount is not on the list. A later read could add the amount and the provider's time. Registered at G-COM-004-9.
 - **Open: staff are not told which item holds a payout.** When a dispute is joined late and has ended, the payment's own items may all be closed while the `UNMATCHED_DISPUTE` item is still open. The refusal says only `DISPUTE_RECORDED`, and the open item is on the general list, which names no payment. The runbook tells staff to look there.
-- **Decided, not built: the payout question of section 4.**
+- **Decided, and built on the server only: the payout question of section 4.**
 - **Open: a contractor's onboarding item is not announced yet.** FIX-COM-002 Part 15 (pull request #769) opens such an item without a payment and waits for version 2 before it announces it. Version 2 can carry it, but this step does not add that announcement: it belongs to G-COM-002-11 (b). The staff list shows the item, and `ResolveUnmatchedReconciliationItem` refuses it.
 - **A guard removed.** `itemOfUnmatched` also asked whether the recorder had opened an item. Every such item comes with the payment, so asking for the payment is enough.
 - **Two runs at once.** The re-check under the lock ("already swept") is held by a test that gives one run an older list than the other, not by racing two runs.

@@ -555,6 +555,8 @@ export interface ReconciliationRepository {
     tx: Transaction,
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
+  /** G-COM-005-7: whether any item of this kind is open. */
+  hasOpenItemOfKind(tx: Transaction, kind: string): Promise<boolean>;
   /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.

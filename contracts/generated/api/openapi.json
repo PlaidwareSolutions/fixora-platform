@@ -56650,7 +56650,7 @@
         }
       },
       "StaffPayoutResponse": {
-        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference.",
+        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and its reconciliation item is open (G-COM-005-7): it may be about this payout, and it stops no release.",
         "type": "object",
         "required": [
           "id",
@@ -56664,7 +56664,8 @@
           "version",
           "state_changed_at",
           "created_at",
-          "release_requests"
+          "release_requests",
+          "unmatched_dispute_open"
         ],
         "additionalProperties": false,
         "properties": {
@@ -56722,6 +56723,9 @@
             "items": {
               "$ref": "#/components/schemas/PayoutReleaseRequestStatus"
             }
+          },
+          "unmatched_dispute_open": {
+            "type": "boolean"
           }
         }
       },

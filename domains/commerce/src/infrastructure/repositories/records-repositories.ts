@@ -228,6 +228,18 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return Object.freeze(rows.map(toItem));
     },
 
+    async hasOpenItemOfKind(tx: Transaction, kind) {
+      const operation = 'hasOpenItemOfKind';
+      assertTransaction(tx, operation);
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (SELECT 1 FROM commerce.reconciliation_items
+            WHERE status = 'OPEN' AND kind = $1) AS found`,
+        [kind],
+      );
+      return rows[0]?.found === true;
+    },
+
     async lockProviderObject(tx: Transaction, provider, providerReference) {
       const operation = 'lockProviderObject';
       assertTransaction(tx, operation);

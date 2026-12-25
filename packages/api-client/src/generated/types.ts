@@ -3074,7 +3074,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and its reconciliation item is open (G-COM-005-7): it may be about this payout, and it stops no release. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3088,6 +3088,7 @@ export type StaffPayoutResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
+  readonly unmatched_dispute_open: boolean;
 };
 
 /** The newest payment of a work order the caller's request created, or null. */
