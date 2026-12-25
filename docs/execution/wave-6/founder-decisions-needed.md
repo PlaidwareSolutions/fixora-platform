@@ -194,6 +194,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
 
+**2026-12-24 (a part-owner), one table only:** the codes in `commerce.aggregate_operations`, saved so that a request for a charge, refund or payout is not done twice, are deleted after 30 days (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). FD-14 statement 8 names stored HTTP idempotency keys, not these; treating them alike was engineering's reading until this decision. Every other Commerce class stays open here.
+
 - **Question.** How long are payment, refund, payout, dispute, reconciliation and claims records kept, and what happens to them when a homeowner or technician erases their account (FD-14 statement 2 keeps records "the law or finance requires" with personal data removed)?
 - **Blocks.** The retention classes of the `commerce` tables and the claims tables; Commerce's part in account erasure (W6-C6).
 - **Recommendation.** Commerce stores no personal data beyond internal identifiers and provider references, so erasure needs no rewrite of financial rows; each table gets a deferred retention class until counsel and the CPA name periods.
@@ -686,6 +688,8 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 - **Residual risk:** a hold already placed on a work order that is cancelled later is not released: it stays `AUTHORIZED` until a person acts, and from then on only new asks and sends are refused (create, authorize, raise, capture, and any send or re-send of their calls); a call already sent when the work order was cancelled is still applied when its answer arrives, so such a hold or capture can be recorded after the cancellation and reaches a person only through the payment's own state. **Deadline:** (b) and (c) before any deployable composes a payment provider. Owner: the lead.
 
 **Drafted 2026-12-24, not built:** `docs/implementation/G-COM-004-1-plan.md` and the proposed ADR-0023. Proposal: when a job is cancelled before the card is charged, the whole hold is released and nothing is charged (test money). **Decided 2026-12-24 (owner; `docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`):** the whole hold is released with nothing charged, Fixora does it by itself, and the cancellation may be announced to Commerce. ADR-0023 is accepted for test money. A cancellation fee stays open under OD-W6-06, and no amount is proposed.
+
+**Step 1 built, not merged (2026-12-24, pull request #753):** Service Execution publishes `WORK_ORDER_CANCELLED` version 1 (`docs/implementation/G-COM-004-1-step-1-plan.md`). (b) stays open until Commerce consumes it (step 3), and (c) until step 2. The residual risk above is unchanged: a hold already placed is still not released.
 
 ### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 review fix round, MAJOR-1; DECIDED 2026-11-28)
 

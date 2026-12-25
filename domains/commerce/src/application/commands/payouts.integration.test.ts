@@ -60,6 +60,7 @@ import {
   person,
   usd,
 } from './application.test-support.js';
+import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
 /**
  * FIX-COM-002 Part 3 on a real PostgreSQL with the scripted provider (plan P3-3; OD-W6-07 option A,
@@ -521,6 +522,53 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         }),
       ]);
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+    });
+
+    test('FIX-COM-004 Part 4: a release replayed after its key was deleted pays nothing more', async () => {
+      const s = await held();
+      const version = (await payoutNow(s.payout.id)).version;
+      const ask = (expectedVersion: number) =>
+        inTx((tx) =>
+          app.commands.releasePayout(tx, {
+            actor: person(STAFF),
+            payoutId: s.payout.id,
+            expectedVersion,
+            reason: 'test release',
+          }),
+        );
+      fake.scripts.createPayout.script(
+        released('SUCCEEDED', 8_700n),
+        released('SUCCEEDED', 8_700n),
+      );
+      const followUp = followUpOf(await ask(version));
+      expect((await app.payoutCalls.advance(followUp)).kind).toBe('APPLIED');
+      const after = await payoutNow(s.payout.id);
+      // the retention job, 31 days on: every key of this domain is gone
+      const asOf = new Date(Date.now() + 31 * 86_400_000);
+      await inTx((tx) =>
+        COMMERCE_AGGREGATE_OPERATION_RETENTION.expire(tx, {
+          actor: { type: 'system', id: RETENTION_EXPIRY_ACTOR_ID },
+          asOf,
+          cutoff: new Date(asOf.getTime() - 30 * 86_400_000),
+          batchSize: 1000,
+        }),
+      );
+      expect(
+        await rows('SELECT 1 FROM commerce.aggregate_operations WHERE aggregate_id = $1', [
+          s.payout.id,
+        ]),
+      ).toEqual([]);
+      // the same request again; the same one naming today's version; the same operation again
+      expect((await appRejection(ask(version))).code).toBe('VERSION_CONFLICT');
+      expect((await appRejection(ask(after.version))).code).toBe(
+        'COMMERCE_INVALID_STATE_TRANSITION',
+      );
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'APPLIED',
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      expect(await payoutNow(s.payout.id)).toEqual(after);
     });
 
     test('FIX-COM-002 Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it', async () => {

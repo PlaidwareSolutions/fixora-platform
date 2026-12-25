@@ -1,3 +1,4 @@
+import * as commerce from '@fixora/domain-commerce/application';
 import * as identity from '@fixora/domain-customer-identity/application';
 import * as ecosystem from '@fixora/domain-ecosystem/application';
 import * as engagement from '@fixora/domain-engagement/application';
@@ -25,6 +26,7 @@ import { activeRetentionBindings } from './retention.js';
 
 /** The owner packages whose exports the registry names, by the registry's `owner`. */
 const OWNER_EXPORTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  '@fixora/domain-commerce': commerce,
   '@fixora/domain-customer-identity': identity,
   '@fixora/domain-ecosystem': ecosystem,
   '@fixora/domain-engagement': engagement,
@@ -52,6 +54,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'fulfillment-aggregate-operation',
       'identity-privacy-export',
       'service-aggregate-operation', // FIX-SVC-004 D-12
+      'commerce-aggregate-operation', // FIX-COM-004 Part 4
       'engagement-aggregate-operation', // FIX-ENG-004 D-13
       'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
       'growth-aggregate-operation', // FIX-GROW-004 D-14

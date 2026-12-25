@@ -166,7 +166,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
   const state = async (s: Staged) =>
     (await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)).state;
 
-  test('the stranded work order is listed with only what a person needs, closed with the row version, audited, no event; it leaves the list', async () => {
+  test('the stranded work order is listed with only what a person needs, closed with the row version, audited, announced once; it leaves the list', async () => {
     fresh();
     const s = await stranded();
     const first = await page(app, STAFF);
@@ -201,8 +201,10 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     expect(closed.outcome).toBe('changed');
     expect((closed.data.work_order as { state: string }).state).toBe('CANCELLED');
     expect(await state(s)).toBe('CANCELLED');
-    // section 9 names no event for a cancelled work order (OD-SVC-004-01)
-    expect(await readOutboxEvents(db(), { aggregateId: s.workOrderId })).toHaveLength(outboxBefore);
+    // G-COM-004-1 step 1: one WORK_ORDER_CANCELLED (work-order-cancelled.integration.test.ts)
+    expect(await readOutboxEvents(db(), { aggregateId: s.workOrderId })).toHaveLength(
+      outboxBefore + 1,
+    );
     const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
       (r) => r.resource_id === s.workOrderId && r.action === 'work-order.ended-assignment.close',
     );
@@ -331,7 +333,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       await close(s, { expectedVersion: row?.work_order_version });
       expect(await state(s), from).toBe('CANCELLED');
       expect(await readOutboxEvents(db(), { aggregateId: s.workOrderId }), from).toHaveLength(
-        outboxBefore,
+        outboxBefore + 1,
       );
       const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
         (r) => r.resource_id === s.workOrderId && r.action === 'work-order.ended-assignment.close',
