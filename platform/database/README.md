@@ -149,9 +149,11 @@ A lost connection never ends the process. `pg` raises an `error` event on a clie
 is lost, and Node ends the process when nobody listens; the pool itself listens only while a client
 is idle. The adapter listens on every client for its whole life. A connection lost while a
 transaction holds it makes the running or next statement reject (`DATABASE_UNAVAILABLE`, or
-`DATABASE_COMMIT_UNKNOWN` when it was the `COMMIT`), leaves the pool, and is logged once as
+`DATABASE_COMMIT_UNKNOWN` when it was the `COMMIT`), leaves the pool, and is logged at most once as
 `database connection lost while in use`; one lost in the pool stays `database idle connection
-failed`. Proof with real cut connections: `src/connection-loss.integration.test.ts`.
+failed`. One case has no `lost while in use` line: when PostgreSQL itself ends the session while the
+`COMMIT` runs, the `COMMIT` receives the error and the log line is `database transaction outcome
+unknown: reconcile before any retry`, with `connection_discarded: true`. Proof with real cut connections: `src/connection-loss.integration.test.ts`.
 
 ## Transactions (FIX-DATA-003)
 

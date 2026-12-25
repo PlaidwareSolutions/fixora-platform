@@ -54,6 +54,28 @@ async function appRejection(promise: Promise<unknown>): Promise<AppError> {
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** How long a close may take: a pool waits for ever for a connection that was never given back. */
+const CLOSE_BOUND_MS = 5_000;
+
+/** Fails with a clear message, instead of hanging, when a lost connection was never given back. */
+async function closeInTime(what: string, close: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new Error(
+          `${what} did not close within ${String(CLOSE_BOUND_MS)} ms: a connection was never given back to the pool`,
+        ),
+      );
+    }, CLOSE_BOUND_MS);
+  });
+  try {
+    await Promise.race([close(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** What the proxy does with one message from the client. */
 type Verdict = 'forward' | 'cut' | 'forward-then-cut-the-reply';
 
@@ -204,8 +226,11 @@ describe('PostgreSQL drops a connection that is in use', () => {
       }
     } finally {
       vi.restoreAllMocks();
-      await database?.close();
-      await proxy?.close();
+      try {
+        await closeInTime('the database', () => db().close());
+      } finally {
+        await proxy?.close();
+      }
     }
   });
 
@@ -317,7 +342,7 @@ describe('PostgreSQL drops a connection that is in use', () => {
       connection.release(true);
       expect(losses).toEqual(['in-use']);
     } finally {
-      await driver.end();
+      await closeInTime('the driver', () => driver.end());
     }
   });
 
