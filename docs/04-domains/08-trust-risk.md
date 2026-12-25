@@ -597,3 +597,8 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 # Amendment 2026-12-24: the open-claim read (G-COM-004-3; section 8)
 
 - **Section 8, Query contract.** `GetOpenClaimState` answers `OPEN`, `NONE` or `UNKNOWN` for one work order. `OPEN` is a claim in any state but `CLOSED`; a withdrawn claim is `CLOSED`. It names no claim, person or outcome, runs in a transaction of its own and never throws: any failure is `UNKNOWN`. Commerce asks it before a payout. It has no route.
+
+# Amendment 2026-12-24: the payout evaluation asks for the release rule (G-COM-004-11; section 7)
+
+- **Section 7, Command contract.** EvaluatePolicy admits the system actor commerce.reconcile-payments (Commerce's EvaluatePayouts job) for the policy commerce.payout-release and for no other policy. It is refused for every other one (RISK_ACTOR_NOT_PERMITTED), and nothing is recorded. The line of the 2026-11-09 amendment that names trust-risk.compliance-requirements "and no other" was already out of date: Fulfillment's matching job (its own three policies) and Growth's two recipient jobs were admitted after it. The full list is EVALUATE_SYSTEM_ACTOR_KEYS; every other system actor stays refused (ADR-0012).
+- **Not a new decision about money.** The job holds an eligible payout for a person and never releases one (OD-W6-07 option A). No value of the rule changes. It is the recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.
