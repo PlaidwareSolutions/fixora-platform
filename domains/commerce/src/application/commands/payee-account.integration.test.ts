@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
-import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
@@ -52,12 +52,15 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
   let insideAtCall: boolean[];
   /** What happens elsewhere while the next provider call is on its way. */
   let duringCall: (() => Promise<void>) | undefined;
+  /** What happens elsewhere right after the command's own n-th transaction from now has committed. */
+  let afterTransaction: { left: number; readonly work: () => Promise<unknown> } | undefined;
 
   beforeEach(() => {
     world = newWorld();
     fake = createScriptedPaymentProvider();
     insideAtCall = [];
     duringCall = undefined;
+    afterTransaction = undefined;
     const observed = (name: 'onboardPayee' | 'findPayees') => {
       const method = fake.payouts[name].bind(fake.payouts) as (...a: unknown[]) => unknown;
       return async (...args: unknown[]) => {
@@ -74,9 +77,24 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       onboardPayee: observed('onboardPayee'),
       findPayees: observed('findPayees'),
     }) as unknown as MarketplacePayoutProvider;
-    app = composeFor(db(), world, registerPaymentProviders({ gateway: fake.gateway, payouts }), {
-      payeeCompanies: { contractorExists: () => Promise.resolve(true) },
-    });
+    const transaction: Database['transaction'] = async (work) => {
+      const value = await db().transaction(work);
+      if (afterTransaction !== undefined && (afterTransaction.left -= 1) === 0) {
+        const { work: elsewhere } = afterTransaction;
+        afterTransaction = undefined;
+        await elsewhere();
+      }
+      return value;
+    };
+    const database: Database = Object.freeze({ ...db(), transaction });
+    app = composeFor(
+      database,
+      world,
+      registerPaymentProviders({ gateway: fake.gateway, payouts }),
+      {
+        payeeCompanies: { contractorExists: () => Promise.resolve(true) },
+      },
+    );
   });
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
@@ -245,6 +263,12 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       details: { precondition: 'REPEAT_WINDOW_OVER' },
     });
     expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    // and the audit does not say that it was asked again
+    expect(
+      (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (row) => row.resource_id === one.company,
+      ),
+    ).toEqual([]);
     await unchanged(one);
   });
 
@@ -297,6 +321,39 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     ]);
     expect(await stored(one.company)).toEqual([]);
     await settled(holder);
+  });
+
+  test('another account was stored just before this one: it is never replaced, and a person is told', async () => {
+    const one = await held();
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: one.reference }),
+    );
+    const other = `acct_${randomUUID()}`;
+    afterTransaction = {
+      left: 2,
+      work: () =>
+        inTx(async (tx) => {
+          await tx.query(
+            `INSERT INTO commerce.payee_provider_references
+               (payee_organization_id, provider, provider_payee_reference, recorded_at)
+             VALUES ($1, $2, $3, now())`,
+            [one.company, fake.providers.provider, other],
+          );
+          await tx.query(
+            `UPDATE commerce.payee_onboarding_intents
+                SET resolution = 'RECORDED', resolved_at = asked_at WHERE operation_id = $1`,
+            [one.operationId],
+          );
+        }),
+    };
+    expect(
+      await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
+    ).toMatchObject({ result: 'CONFLICT' });
+    expect((await items(one.company)).map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+    expect(await stored(one.company)).toEqual([other]);
   });
 
   test('two different answers: neither is stored, this item closes and a new one is announced', async () => {
