@@ -920,3 +920,12 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 # Amendment 2026-12-25: who is paid after the work is completed (section 11; G-COM-002-21)
 
 This supersedes the words "the contractor company of the live assignment" in the amendment of 2026-11-27, section 11. The payee is the contractor company of the technician of the work order's **own** assignment, while it is live or once the completion of the work ended it. An assignment ended by a takeover, a cancellation, or an unrecorded or unknown reason names no payee, and `CreatePayment` is refused with `COMMERCE_PARTIES_UNAVAILABLE`. No other assignment of the request is read.
+
+# Amendment 2026-12-25: a refund is always sent (G-COM-002-23; sections 7 and 16)
+
+No state, arrow, event, permission or table changes.
+
+- **`RefundPayment`** and **`RetryDeclinedRefund`** are sent whatever became of the work order. Only a hold, a raise and a charge are checked against the work order just before the send.
+- **A refund that ended and took nothing no longer counts** against what may still be refunded: its request is closed, no provider report is about it, and it was never sent, or its only attempt was answered as not taken. Staff may then ask for the same amount again. The audit row of the new refund names the ones left out. A declined refund still counts, and is sent again by `RetryDeclinedRefund`. This settles the refund that was not sent in G-COM-005-13.
+- **Asked again in the claim, just before the send, under the payment's lock.** This refund and every other one that was paid or may be paid must fit in the captured amount. If a report about an earlier refund arrived since staff asked, that refund counts again: the new one is closed as not sent (`PROVIDER_CALL_NOT_SENT`) and a person gets the item. When both would fit, the new one waits until a person has closed the item about the report.
+- **A report that such a refund was paid opens its own item** (`PROVIDER_ANSWER_CONFLICT`), also when the refund was not taken or never sent. Before, it was kept silently under the item that says nothing was paid.

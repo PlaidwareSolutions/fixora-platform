@@ -421,6 +421,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-66 | G-COM-005-11: what a declined charge does at the provider is not proven | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run of its six steps, and the check of the hold's own status that follows from it |
 | Z-67 | G-COM-002-21: a payment after the work is completed, for the company that did it | Engineering | blocking | Built (#864). Still refused, although the work was done: a job the homeowner cancels, or staff take back, right after its completion and before the worker has passed that on. "Blocks live keys" |
 | Z-68 | G-COM-002-22: a payment made before a job was taken back or cancelled can still be held and charged | Engineering | blocking | Not built. "Blocks live keys" |
+| Z-69 | G-COM-002-23: a refund of a closed or cancelled job was recorded and never sent | Engineering | blocking | Built; "Blocks live keys" until its pull request is merged. Not tried with real Stripe |
 
 ## 14. Refusals that stay
 
