@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Page } from '@playwright/test';
 
+import { cardFormStandIn } from '../harness/card-form-stand-in.js';
 import {
   FIXTURE_SESSION_KEY,
   WEB_ORIGIN,
@@ -9,7 +10,6 @@ import {
   activateSchedulingFixture,
   answerNextPayment,
   api,
-  cardFormStandIn,
   createHouseholdFor,
   createPropertyFor,
   data,
