@@ -741,6 +741,10 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 - **Checked again before the send,** and in its claim. When it fails there, nothing is sent and the new request is closed with an item (`PROVIDER_CALL_NOT_SENT`).
 - **A known failure reported again is no news.** The report that the payout failed, about the same call and with the same provider reference as one already applied, changes nothing and no longer holds back the retry. Any other report about a replaced request still goes to a person.
 
+# Amendment 2026-12-25: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; sections 7 and 17)
+
+Test money only. A payout report that carries no request id is about a request when it names a provider payout that the request's own answer, its call record or another report named. It counts in the check before a retry, and it never moves a payout. The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, instead of an `UNMATCHED_PAYOUT` item. Closing that item does not free the retry.
+
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
 Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.

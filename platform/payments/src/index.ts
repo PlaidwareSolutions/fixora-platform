@@ -120,6 +120,7 @@ export type {
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
 export {
+  findCallOfAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,

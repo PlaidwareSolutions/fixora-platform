@@ -78,6 +78,30 @@ async function statementsAllow(
 }
 
 /**
+ * The provider payouts that the calls themselves name, by any kept answer or by their record. The
+ * provider's own "paid" and "failed" reports carry no request, so they are recognised by the payout
+ * (G-COM-002-20).
+ */
+async function payoutsNamedByCalls(
+  tx: Transaction,
+  requests: readonly { readonly operationId: string }[],
+): Promise<readonly { readonly operationId: string; readonly providerReference: string }[]> {
+  const named = [];
+  for (const { operationId } of requests) {
+    const recorded = await readPaymentCall(tx, operationId);
+    const ofRecord =
+      recorded?.status === 'SUCCEEDED' || recorded?.status === 'DECLINED'
+        ? (recorded.fact?.providerReference ?? null)
+        : null;
+    const ofAnswers = (await listOwnAnswers(tx, operationId)).map((one) => one.providerReference);
+    for (const providerReference of new Set([ofRecord, ...ofAnswers])) {
+      if (providerReference !== null) named.push({ operationId, providerReference });
+    }
+  }
+  return named;
+}
+
+/**
  * Why a payout that failed may not be asked for or sent again, or `undefined` when it may. Asked when
  * staff press retry, again before the send and in its claim, because news can arrive in between.
  * `except` is the request about to be sent; `userId` is who asked for it. A first release has no
@@ -98,8 +122,12 @@ export async function earlierPayoutInTheWay(
   for (const { operationId } of earlier) {
     if (!(await isSettled(tx, operationId))) return 'EARLIER_REQUEST_UNDECIDED';
   }
-  // a report that names none of these requests is unexplained
-  const reports = await runtime.providerEvents.listPayoutRequestReports(tx, payoutId);
+  // a report that names none of these requests, nor a payout known for one, is unexplained
+  const reports = await runtime.providerEvents.listPayoutRequestReports(
+    tx,
+    payoutId,
+    await payoutsNamedByCalls(tx, earlier),
+  );
   if (reports.some((r) => !earlier.some((request) => request.operationId === r.operationId))) {
     return 'EARLIER_REQUEST_UNDECIDED';
   }
