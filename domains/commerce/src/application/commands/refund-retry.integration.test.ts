@@ -6,11 +6,16 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  readPaymentWebhook,
+  registerPaymentProviders,
+  settleCallFromWebhook,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
@@ -22,6 +27,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { providerEventRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type Job,
   type World,
@@ -54,6 +60,8 @@ const answer = (
   reference: string | null,
   amount: Money | null,
 ) => succeed({ status, providerReference: reference, amount, occurredAt: ANSWERED });
+
+const newReference = (): string => `re_${randomUUID().slice(0, 12)}`;
 
 function deferred() {
   let resolve: () => void = () => undefined;
@@ -159,8 +167,8 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     return { ...paid, refundId: String(asked.data.refund_id), ask: followUpOf(asked) };
   }
 
-  async function decline(asked: Asked): Promise<Asked> {
-    fake.scripts.refund.script(answer('DECLINED', null, null));
+  async function decline(asked: Asked, reference: string | null = null): Promise<Asked> {
+    fake.scripts.refund.script(answer('DECLINED', reference, null));
     expect(await app.providerCalls.advance(asked.ask)).toMatchObject({
       reconciliationKind: 'PROVIDER_DECLINED',
       resolved: true,
@@ -206,27 +214,62 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
   async function report(
     of: Asked,
     outcome: 'CONFIRMED' | 'DECLINED',
-    input: { readonly operationId?: string; readonly beforeCommit?: () => Promise<void> } = {},
+    input: {
+      readonly operationId?: string;
+      readonly beforeCommit?: () => Promise<void>;
+      readonly reference?: string;
+      /** The report's own step after its commit: it settles the call that has not answered. */
+      readonly settles?: true;
+      /** The report names only this provider object, and no operation of Fixora. */
+      readonly onlyReference?: string;
+    } = {},
   ) {
+    const eventId = `evt_${randomUUID().slice(0, 12)}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID().slice(0, 12)}`,
+      eventId,
       paymentWebhookData({
         subject: 'REFUND',
         outcome,
-        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        providerReference: input.onlyReference ?? input.reference ?? newReference(),
         amount: FIFTY,
         occurredAt: REPORTED,
-        operationId: input.operationId ?? of.ask.operationId,
+        ...(input.onlyReference === undefined
+          ? { operationId: input.operationId ?? of.ask.operationId }
+          : {}),
       }),
     );
-    return inTx(async (tx) => {
-      const recorded = await app.providerWebhooks.record(
-        tx,
-        await readPaymentWebhook(tx, verified, fake.providers.provider),
-      );
+    const { recorded, delivery } = await inTx(async (tx) => {
+      // the sweep joins a report only through its receipt
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+      const received = await readPaymentWebhook(tx, verified, fake.providers.provider);
+      const written = await app.providerWebhooks.record(tx, received);
       await input.beforeCommit?.();
-      return recorded;
+      return { recorded: written, delivery: received };
     });
+    if (input.settles) expect(await settleCallFromWebhook(db(), delivery)).toBe('SETTLED');
+    return recorded;
+  }
+
+  /** The refund's call is with the provider, and its answer waits until `open`. */
+  async function pausedRefund(asked: Asked, answers: ReturnType<typeof answer>) {
+    const started = deferred();
+    const gate = deferred();
+    const { gateway, payouts } = fake.providers;
+    const paused = registerPaymentProviders({
+      gateway: Object.freeze({
+        ...gateway,
+        refund: async (...args: Parameters<typeof gateway.refund>) => {
+          started.resolve();
+          await gate.promise;
+          return gateway.refund(...args);
+        },
+      }),
+      payouts,
+    });
+    fake.scripts.refund.script(answers);
+    const sending = composeFor(db(), world, paused).providerCalls.advance(asked.ask);
+    await started.promise;
+    return { sending, open: gate.resolve };
   }
 
   async function closeItems(paymentId: string, actor = STAFF): Promise<void> {
@@ -425,26 +468,10 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
 
     test('a decline known only from a report', async () => {
       const asked = await askRefund(await captured());
-      const started = deferred();
-      const gate = deferred();
-      const { gateway, payouts } = fake.providers;
-      const paused = registerPaymentProviders({
-        gateway: Object.freeze({
-          ...gateway,
-          refund: async (...args: Parameters<typeof gateway.refund>) => {
-            started.resolve();
-            await gate.promise;
-            return gateway.refund(...args);
-          },
-        }),
-        payouts,
-      });
-      fake.scripts.refund.script(answer('PENDING', null, null));
-      const sending = composeFor(db(), world, paused).providerCalls.advance(asked.ask);
-      await started.promise;
+      const { sending, open } = await pausedRefund(asked, answer('PENDING', null, null));
       await report(asked, 'DECLINED');
       const whileOut = await refused(asked);
-      gate.resolve();
+      open();
       await sending;
       expect(whileOut).toEqual(precondition('DECLINE_NOT_PROVEN'));
       await closeItems(asked.paymentId);
@@ -518,6 +545,129 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await report(asked, 'CONFIRMED')).toMatchObject({ disposition: 'HELD' });
       await decline(asked);
       expect(await refused(asked)).toEqual(precondition('REFUND_REPORTED_PAID'));
+    });
+
+    describe('when that report named only the provider\u2019s reference, and the call then answered "declined" with it', () => {
+      /** Reported paid while the call had not answered: Fixora cannot join it yet, so it is held. */
+      const reportedFirst = async (asked: Asked) => {
+        const reference = newReference();
+        expect(await report(asked, 'CONFIRMED', { onlyReference: reference })).toMatchObject({
+          disposition: 'HELD',
+        });
+        await decline(asked, reference);
+        return reference;
+      };
+      const sweep = async () => {
+        const { outcomes } = await app.jobs.reconcileProviderFacts({
+          now: new Date(world.now.getTime() + 60_000),
+          factBatch: 1000,
+        });
+        return outcomes;
+      };
+
+      test('before the sweep joined it: found by the reference', async () => {
+        const asked = await askRefund(await captured());
+        await reportedFirst(asked);
+        expect(await refused(asked)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      });
+
+      test('after the sweep joined it and another person closed its alert: found by the operation', async () => {
+        const asked = await askRefund(await captured());
+        const reference = await reportedFirst(asked);
+        await sweep();
+        expect(
+          await rows(
+            `SELECT s.restored_operation_id AS operation FROM commerce.provider_event_fact_sweeps s
+               JOIN commerce.provider_events e ON e.id = s.provider_event_id
+              WHERE e.provider_object_reference = $1`,
+            [reference],
+          ),
+        ).toEqual([{ operation: asked.ask.operationId }]);
+        expect(await kindsOf(asked.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+        await closeItems(asked.paymentId, OTHER_STAFF);
+        expect(await refused(asked)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      });
+
+      test('about a refund that replaced a declined one: no third refund either', async () => {
+        const second = await retried(await declined());
+        await reportedFirst(second);
+        expect(await refused(second)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      });
+
+      test('the other way round, declined first: the reference joins the report at once', async () => {
+        const reference = newReference();
+        const asked = await decline(await askRefund(await captured()), reference);
+        expect(await report(asked, 'CONFIRMED', { onlyReference: reference })).toMatchObject({
+          disposition: 'RECONCILIATION',
+        });
+        await closeItems(asked.paymentId);
+        expect(await refused(asked, { actor: OTHER_STAFF })).toEqual(
+          precondition('REFUND_REPORTED_PAID'),
+        );
+      });
+
+      test.each(['record', 'own answer'] as const)(
+        'when an early report and the answer named different references: the one in its %s counts',
+        async (where) => {
+          const asked = await askRefund(await captured());
+          const recorded = newReference();
+          const answered = newReference();
+          const { sending, open } = await pausedRefund(asked, answer('DECLINED', answered, null));
+          const held = await report(asked, 'CONFIRMED', {
+            onlyReference: where === 'record' ? recorded : answered,
+          });
+          expect(held).toMatchObject({ disposition: 'HELD' });
+          await report(asked, 'DECLINED', { reference: recorded, settles: true });
+          open();
+          await sending;
+          expect(
+            await inTx((tx) =>
+              providerEventRepository.hasReportedRefund(tx, asked.ask.operationId),
+            ),
+          ).toBe(true);
+        },
+      );
+
+      test('the same reference at another payment provider does not count', async () => {
+        const reference = newReference();
+        const asked = await decline(await askRefund(await captured()), reference);
+        const reportedAt = (provider: string) =>
+          inTx(async (tx) => {
+            const event = await providerEventRepository.recordProviderEvent(tx, {
+              provider,
+              providerEventId: `evt_${randomUUID().slice(0, 12)}`,
+              eventKind: 'REFUND_CONFIRMED',
+              providerObjectReference: reference,
+              occurredAt: REPORTED,
+              receivedAt: REPORTED,
+            });
+            await providerEventRepository.recordProviderEventFact(tx, {
+              providerEventId: event.id,
+              subject: 'REFUND',
+              outcome: 'CONFIRMED',
+              amount: FIFTY,
+              echoedOperationId: null,
+              ask: { kind: 'HELD' },
+              dispute: null,
+              needsConfirmation: false,
+              disposition: 'HELD',
+              reconciliationItemId: null,
+              recordedAt: world.now,
+            });
+            return providerEventRepository.hasReportedRefund(tx, asked.ask.operationId);
+          });
+        expect(await reportedAt('another')).toBe(false);
+        expect(await reportedAt(fake.providers.provider)).toBe(true);
+      });
+
+      test('a held report that it was declined, or about another refund, holds nothing back', async () => {
+        const asked = await askRefund(await captured());
+        const reference = newReference();
+        await report(asked, 'DECLINED', { onlyReference: reference });
+        await report(asked, 'CONFIRMED', { onlyReference: newReference() });
+        await decline(asked, reference);
+        await expect(retried(asked)).resolves.toBeDefined();
+      });
     });
 
     test('while another alert about the payment is open; and for the person who closed a conflict about this refund', async () => {
@@ -676,6 +826,30 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       gate.resolve();
       await reporting;
       expect(await sending).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+    });
+
+    test('a held report that names only the reference, committed after the retry was asked: the new refund is not sent', async () => {
+      const asked = await askRefund(await captured());
+      const reference = newReference();
+      const recorded = deferred();
+      const gate = deferred();
+      const reporting = report(asked, 'CONFIRMED', {
+        onlyReference: reference,
+        beforeCommit: async () => {
+          recorded.resolve();
+          await gate.promise;
+        },
+      });
+      await recorded.promise;
+      await decline(asked, reference);
+      const second = await retried(asked);
+      gate.resolve();
+      expect(await reporting).toMatchObject({ disposition: 'HELD' });
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({
         reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
         resolved: true,
       });
