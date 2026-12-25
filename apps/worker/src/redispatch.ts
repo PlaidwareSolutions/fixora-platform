@@ -19,7 +19,12 @@ import {
   recordJobFailure,
   settleRedispatch,
 } from '@fixora/platform-outbox';
-import { EVENT_REDISPATCH_EXPIRED, type EventQueuePublisher } from '@fixora/platform-queues';
+import {
+  DEFAULT_EVENT_QUEUE,
+  EVENT_REDISPATCH_EXPIRED,
+  type EventQueuePublisher,
+  type QueueName,
+} from '@fixora/platform-queues';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 import { isRecord } from '@fixora/shared-types';
 
@@ -33,6 +38,11 @@ import { isRecord } from '@fixora/shared-types';
  * are owed and Redis no longer holds the job (`hasJob`), the stored envelope is published again
  * through the normal path with the event id as the job id, so the consumers apply it under
  * `consumeOnce`; a job that is still in Redis (waiting, delayed, active, or retained) is left alone.
+ * An event may be routed to more than one queue (G-OPS-004-7: the two Diagnosis events go to the main
+ * worker and to the AI worker). Each queue is judged alone: the AI worker's half is a
+ * `RemoteDelivery`, done when its finished marker exists and owned while one of its failure records
+ * is open. The job is looked up on, and sent again to, only the queue whose half is owed, so a lost
+ * AI job comes back and a finished one is never sent again. The row is settled when no half is owed.
  * A row older than the redelivery cutoff (the marker window less the redelivery horizon of
  * `assertRedeliveryHorizon`) is never redispatched: it is recorded in `platform.job_failures`
  * (`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`) for an operator check and settled. Nothing is
@@ -64,6 +74,25 @@ export const EVENTS_REDISPATCH_EXPIRED = defineCounter({
   labels: [],
 });
 
+/**
+ * A delivery another deployable makes from a queue of its own (G-OPS-004-7): what the sweep must know
+ * of it. `name` is the consumer name of its finished marker; `failureJobTypes` are the job types of
+ * the failure records that own it (the event id as the job id).
+ */
+export interface RemoteDelivery {
+  readonly name: string;
+  readonly eventType: string;
+  readonly queue: QueueName;
+  readonly failureJobTypes: readonly string[];
+}
+
+/** Who an event is owed to: a consumer of this worker, or another deployable's delivery. */
+interface Reader {
+  readonly name: string;
+  readonly queue: QueueName;
+  readonly failureJobTypes: readonly string[];
+}
+
 export interface RedispatchSettings {
   readonly intervalMs: number;
   readonly runBoundMs: number;
@@ -75,6 +104,8 @@ export interface RedispatchJobOptions {
   readonly database: Pick<Database, 'transaction'>;
   readonly publisher: Pick<EventQueuePublisher, 'publish' | 'hasJob' | 'isAvailable'>;
   readonly consumers: readonly EventConsumer[];
+  /** The deliveries other deployables make from their own queues (the AI worker's). */
+  readonly remoteDeliveries: readonly RemoteDelivery[];
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   readonly settings: RedispatchSettings;
@@ -149,12 +180,20 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
     byType.set(consumer.eventType, [...(byType.get(consumer.eventType) ?? []), consumer]);
   }
   const keepOut = options.keepOutBefore;
-  const readers = (event: WatchedEvent): EventConsumer[] =>
-    (byType.get(event.envelope.event_type) ?? []).filter(
-      (c) =>
-        c.versions.includes(event.envelope.event_version) &&
-        !isKeptOut(keepOut, c.name, event.envelope.recorded_at),
-    );
+  const readers = (event: WatchedEvent): Reader[] => [
+    ...(byType.get(event.envelope.event_type) ?? [])
+      .filter(
+        (c) =>
+          c.versions.includes(event.envelope.event_version) &&
+          !isKeptOut(keepOut, c.name, event.envelope.recorded_at),
+      )
+      .map((c) => ({
+        name: c.name,
+        queue: DEFAULT_EVENT_QUEUE,
+        failureJobTypes: [consumerOperation(c.name)],
+      })),
+    ...options.remoteDeliveries.filter((d) => d.eventType === event.envelope.event_type),
+  ];
 
   async function run(context: JobRunContext): Promise<JobRunResult> {
     const totals = { scanned: 0, settled: 0, redispatched: 0, expired: 0, in_flight: 0 };
@@ -184,26 +223,25 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
         if (last === undefined) break;
         after = { publishedAt: last.publishedAt, eventId: last.envelope.event_id };
         const ids = page.map((e) => e.envelope.event_id);
-        const names = [...new Set(page.flatMap((e) => readers(e).map((c) => c.name)))];
+        const reading = page.flatMap((e) => readers(e));
+        const names = [...new Set(reading.map((c) => c.name))];
         const [processed, owned] = await database.transaction(async (tx) => [
           await readProcessedEvents(tx, { consumers: names, eventIds: ids }),
           await readOpenJobFailureKeys(tx, {
-            jobTypes: names.map(consumerOperation),
+            jobTypes: [...new Set(reading.flatMap((c) => c.failureJobTypes))],
             jobIds: ids,
           }),
         ]);
         // who is still owed each event: reads the version, no marker, no open record
-        const owedBy = (event: WatchedEvent): string[] =>
-          readers(event)
-            .filter(
-              (c) =>
-                !processed.has(pair(c.name, event.envelope.event_id)) &&
-                !owned.has(`${consumerOperation(c.name)}|${event.envelope.event_id}`),
-            )
-            .map((c) => c.name);
+        const owedBy = (event: WatchedEvent): Reader[] =>
+          readers(event).filter(
+            (c) =>
+              !processed.has(pair(c.name, event.envelope.event_id)) &&
+              !c.failureJobTypes.some((type) => owned.has(`${type}|${event.envelope.event_id}`)),
+          );
         const settle: string[] = [];
-        const candidates: { event: WatchedEvent; owed: string[] }[] = [];
-        const toRecord: { event: WatchedEvent; owed: string[] }[] = [];
+        const candidates: { event: WatchedEvent; owed: Reader[] }[] = [];
+        const toRecord: { event: WatchedEvent; owed: Reader[] }[] = [];
         for (const event of page) {
           const owed = owedBy(event);
           if (owed.length === 0) settle.push(event.envelope.event_id);
@@ -237,30 +275,34 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
           logger.warn('event past the redelivery cutoff recorded for an operator check', {
             event_id: event.envelope.event_id,
             event_type: event.envelope.event_type,
-            consumers: owed,
+            consumers: owed.map((c) => c.name),
             correlation_id: event.envelope.correlation_id,
             outcome: 'expired',
             error_code: EVENT_REDISPATCH_EXPIRED.code,
           });
         }
-        // then Redis: a row whose job is gone is published again; one whose job is there is left
+        // then Redis, one queue at a time: a job that is gone is published again on the queue that
+        // lost it; one that is there is left
         for (const { event, owed } of candidates) {
           if (stop()) return { outcome: 'interrupted', summary: summary('bound') };
-          if (await publisher.hasJob(event.envelope)) {
-            totals.in_flight += 1;
-            continue;
-          }
-          await publisher.publish(event.envelope);
-          totals.redispatched += owed.length;
-          for (const consumer of owed) {
-            redispatched.add(1, { consumer });
-            logger.info('event redispatched', {
-              event_id: event.envelope.event_id,
-              event_type: event.envelope.event_type,
-              consumer,
-              correlation_id: event.envelope.correlation_id,
-              outcome: 'redispatched',
-            });
+          for (const queue of new Set(owed.map((c) => c.queue))) {
+            if (await publisher.hasJob(event.envelope, queue)) {
+              totals.in_flight += 1;
+              continue;
+            }
+            await publisher.publish(event.envelope, queue);
+            for (const { name: consumer } of owed.filter((c) => c.queue === queue)) {
+              totals.redispatched += 1;
+              redispatched.add(1, { consumer });
+              logger.info('event redispatched', {
+                event_id: event.envelope.event_id,
+                event_type: event.envelope.event_type,
+                consumer,
+                queue,
+                correlation_id: event.envelope.correlation_id,
+                outcome: 'redispatched',
+              });
+            }
           }
         }
         if (page.length < settings.pageSize) break;

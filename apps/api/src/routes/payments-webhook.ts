@@ -15,9 +15,11 @@ import { type RouteDefinition, defineRoute } from '../http/router.js';
  * provider event, with the fact's `occurredAt` as the provider's own time, and applies the fact, in
  * the receipt's transaction. A delivery the domain rejects for good is recorded as rejected and
  * returns normally; a thrown error rolls the receipt back and the provider retries (FIX-API-005 D7).
+ * `DUPLICATE` is an event the domain already holds: a replay that came after its receipt marker expired
+ * (G-COM-006-2). It changed nothing, so the route settles nothing for it either.
  */
 export interface PaymentWebhookRecorder {
-  record(transaction: Transaction, delivery: PaymentWebhookFact): Promise<void>;
+  record(transaction: Transaction, delivery: PaymentWebhookFact): Promise<'RECORDED' | 'DUPLICATE'>;
 }
 
 /** What the bootstrap composes once a payment provider is configured (FIX-COM-006 Part 2). */
@@ -112,7 +114,9 @@ export function paymentWebhookRoutes(
         }
         // second review B1: the join is a read on the receipt's own connection, never a second one
         const delivery = await readPaymentWebhook(transaction, webhook, provider);
-        await recorder.record(transaction, delivery);
+        if ((await recorder.record(transaction, delivery)) === 'DUPLICATE') {
+          return { status: 202, data: { event_id: delivery.eventId, duplicate: true } };
+        }
         // the settlement of a call whose answer was lost is written once the receipt has committed
         afterCommit(async () => {
           await settleCallFromWebhook(database, delivery);

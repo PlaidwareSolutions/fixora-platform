@@ -115,6 +115,7 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
                   delivery.fact.occurredAt,
                 ],
               );
+              return 'RECORDED';
             },
           },
         }),
@@ -286,7 +287,7 @@ describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated poo
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database,
-          recorder: { record: () => Promise.resolve() },
+          recorder: { record: () => Promise.resolve('RECORDED') },
         }),
       ),
       logger,
@@ -397,7 +398,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
             record: (_tx, delivery) =>
               delivery.eventId === 'evt_throw'
                 ? Promise.reject(new Error('the owning domain refused to record'))
-                : Promise.resolve(),
+                : Promise.resolve('RECORDED'),
           },
         }),
       ),
@@ -414,7 +415,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database: { transaction: () => Promise.reject(new Error('settlement down')) } as never,
-          recorder: { record: () => Promise.resolve() },
+          recorder: { record: () => Promise.resolve('RECORDED') },
         }),
       ),
       logger,

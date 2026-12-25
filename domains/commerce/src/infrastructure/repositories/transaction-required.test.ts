@@ -49,7 +49,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-COM-002 Part 14: the payouts the applied reports of a release named (one)
     // G-COM-005-9, rule E: the captures whose fee could not be read (one)
     // G-COM-002-2: whether a report about a call is recorded (one)
-    expect(entries).toHaveLength(81);
+    expect(entries).toHaveLength(84);
   });
 
   test.each(entries)('$name', async ({ call }) => {
