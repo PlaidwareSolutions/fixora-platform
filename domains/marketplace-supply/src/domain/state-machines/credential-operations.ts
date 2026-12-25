@@ -82,8 +82,23 @@ function result(
   });
 }
 
-export function startVerification(c: Credential): CredentialOperationResult {
-  return result(c, 'startVerification', targetOf(c, 'startVerification'));
+/**
+ * G-3 (G-OPSW-007-5): it opens the documents to a reviewer and names who took the review up, so a
+ * person of the company does not start it either, although it decides nothing yet.
+ */
+export function startVerification(
+  c: Credential,
+  input: { readonly decider: Decider; readonly technicianUserId: string | null },
+): CredentialOperationResult {
+  const operation = 'startVerification';
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const to = targetOf(c, operation);
+  requireIndependentDecider(
+    input.decider,
+    { contractorId: c.contractorId, technicianUserId: input.technicianUserId },
+    operation,
+  );
+  return result(c, operation, to);
 }
 
 function decide(c: Credential, input: CredentialDecision, operation: CredentialOperation): void {
