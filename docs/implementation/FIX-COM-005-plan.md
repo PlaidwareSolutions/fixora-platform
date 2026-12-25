@@ -697,13 +697,13 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 | --- | --- | --- |
 | H-1 | `ReconcilePayment` serves it, on the reads of G-COM-005-13 | A new command, or closing the item: both would rest on a person's word |
 | H-2 | Only "cancelled" counts. Still held, charged and failed reads are all nothing | Keeping "charged" as a finding: nobody may record a charge that was never asked for |
-| H-3 | The wrong hold must be exactly one, with a reference, by the answer and every report together | Taking the newest report: a second hold would be left behind unseen |
+| H-3 | The wrong hold must be exactly one, with a reference, by every kept answer (a pending one too) and every report together | Taking the newest report: a second hold would be left behind unseen |
 | H-4 | An open request counts only while its answer is lost. The confirmation closes it with a person | Closing it as applied: nothing was applied |
 | H-5 | The payment ends by the existing step for a hold that was never taken (`AUTH_FAILED`), with a reason of its own | A new state |
-| H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the record of reads and items | The item's time alone: request and item change in one transaction and get the same time |
+| H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the latest read (a newer one that shows the hold again counts) and the items | The item's time alone: request and item change in one transaction and get the same time |
 | H-7 | Fixora does not cancel the hold | An automatic cancel: it would be a new kind of call to the provider, not decided |
 
-**Tests:** `wrong-hold.integration` (12) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
+**Tests:** `wrong-hold.integration` (18) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
 
 **Broken by hand, each caught and restored** (`wrong-hold.integration` unless named otherwise):
 
@@ -715,5 +715,7 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 | H-4 | An open request counts always; it is left open | "a hold that only a report told of, its own answer lost ..." |
 | H-5 | A payment that no longer waits is read; the items stay open | "READ sees the hold gone and moves nothing ..." |
 | H-6 | The new card refused | "a hold that only a report told of, its own answer lost ..." |
+
+**After the first review of part 2 (2026-12-25).** One mistake: a report told of hold A while the request was out, and the request itself then answered "pending" about hold B. Only A was looked at, so the payment could end and a new card be held while B might still be made. Every kept answer now counts (H-3), and the test failed before the change ("the call's own answer is still pending ..."). The staff way of the runbook, a hold cancelled on the provider's dashboard, now has its own tests: reported before and after the read, with the request's own answer kept and lost. H-6 now looks at the latest read instead of the last one that found something. Not covered, before live keys: a second hold reported without the request or the first hold (G-COM-005-15). An answer that cannot be read ("pending" without a reference) counts as lost, as for every other call.
 
 **Joined with part 1.** The last item about a wrong hold cannot be closed by hand (`REQUEST_STUCK`); confirming the read closes it. For a charge that the provider's record shows as made, `CONFIRMATION_WAITING` is answered before `REQUEST_STUCK`, because it names the way out (`closed-charge.integration`).

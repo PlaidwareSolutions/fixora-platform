@@ -895,4 +895,4 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Fixora does not cancel the hold.** Staff cancel it at the provider, or wait until it lapses.
 - **Later reports** about that hold move nothing and open an alert.
 - **Section 8 and section 15.** As in the amendments above. The audit record names the read and who confirmed it.
-- **Not covered.** A hold the provider reported without a reference, two different holds for one request, and a raise of a hold: a person keeps the item.
+- **Not covered.** A hold the provider reported without a reference, two different holds for one request (also when the call's own answer names the second one as still pending), and a raise of a hold: a person keeps the item. A second hold reported without naming the request or the first hold is not seen, so the payment can end beside it (register G-COM-005-15, before live keys).

@@ -1,7 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
-  closedCallLastShown,
+  latestClosedCallRead,
   readPaymentCallStanding,
   readUncomparedAnswer,
 } from '@fixora/platform-payments';
@@ -38,8 +38,8 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
  * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
  *   first: G-COM-005-9). A request that was never sent took nothing. Failing that, a person must have
- *   checked it (`isCheckByPerson`), with no item left open. For a hold, Fixora's own read that it is
- *   gone counts as well (G-COM-005-15).
+ *   checked it (`isCheckByPerson`), with no item left open. For a hold, Fixora's own latest read that
+ *   it is gone counts as well (G-COM-005-15).
  *
  * The call's own "succeeded" is no proof while a decline was reported: the request then ended as
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
@@ -72,11 +72,13 @@ export async function requestInTheWay(
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
   if (tookNothing && call.attempts === 1) return undefined;
-  // G-COM-005-15: Fixora itself read that this hold is gone, and a person confirmed it
+  // G-COM-005-15: Fixora's latest read shows this hold gone. A confirmation that also closed the request
+  // gives request and item one time, so `isCheckByPerson` cannot see it; what is asked here is the read,
+  // not who confirmed it. One kept since that does not show the hold gone counts against it
   if (
     open.length === 0 &&
     request.providerOperation === 'authorize' &&
-    (await closedCallLastShown(tx, operationId)) === 'DECLINED'
+    (await latestClosedCallRead(tx, operationId))?.finding === 'DECLINED'
   ) {
     return undefined;
   }

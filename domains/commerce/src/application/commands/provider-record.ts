@@ -1,3 +1,4 @@
+import type { Money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
@@ -35,6 +36,9 @@ export const AWAITS_PERSON: ReadonlySet<string> = new Set([
   'CONFIRMATION_REQUIRED',
   'PROVIDER_ANSWER_CONFLICT',
 ]);
+
+const sameAmount = (a: Money, b: Money): boolean =>
+  a.currency === b.currency && a.amountMinor === b.amountMinor;
 
 async function refundOf(
   runtime: Pick<CommerceRuntime, 'payments'>,
@@ -108,11 +112,12 @@ async function chargeStanding(
 
 /**
  * The provider's reference of the hold this request got, when the provider made it for another amount
- * than asked and the payment still waits: by the call's own answer, by its reports, or both. The request
- * is closed, or open because its own answer was lost.
+ * than asked and the payment still waits: by every answer of the call that was kept, by its reports, or
+ * both. The request is closed, or open because its own answer was lost.
  * `undefined` for every other request, and when what is known is not one hold of another amount: a hold
  * without a reference, two different ones, or one that somewhere reads as exactly what was asked. A
- * person who saw one hold gone would then say nothing about the other.
+ * person who saw one hold gone would then say nothing about the other. An answer that the request is
+ * still pending names a hold too: that hold may yet be made.
  */
 export async function wrongHoldReference(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
@@ -134,12 +139,18 @@ export async function wrongHoldReference(
   const holds = [...answered, ...reported.filter((report) => report.outcome === 'CONFIRMED')];
   const held = holds[0]?.providerReference ?? null;
   if (held === null) return undefined;
+  for (const own of await listOwnAnswers(tx, intent.operationId)) {
+    if (own.state !== 'SUCCEEDED' && own.state !== 'PENDING') continue;
+    if (own.providerReference !== held) return undefined;
+    // a pending answer made no hold yet; a made one whose amount nobody kept is in the call's record,
+    // unless it contradicts that record
+    if (own.state === 'PENDING') continue;
+    if (own.amount === null ? own.conflict : sameAmount(own.amount, intent.amount))
+      return undefined;
+  }
   const oneWrongHold = holds.every(
     ({ providerReference, amount }) =>
-      providerReference === held &&
-      amount !== null &&
-      (amount.currency !== intent.amount.currency ||
-        amount.amountMinor !== intent.amount.amountMinor),
+      providerReference === held && amount !== null && !sameAmount(amount, intent.amount),
   );
   return oneWrongHold ? held : undefined;
 }
