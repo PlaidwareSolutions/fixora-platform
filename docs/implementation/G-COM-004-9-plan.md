@@ -1,6 +1,6 @@
 # G-COM-004-9: a provider report that matches no payment reaches a person (plan)
 
-**Status:** both halves built, not merged. Step 1 is pull request #760. Step 2 (this branch) must not be released before section 6 is satisfied.
+**Status:** step 1 (pull request #760) is on `main` as commit `32d340d64`. Step 2 (this branch) is built and must not be released before section 6 is satisfied.
 **Register:** G-COM-004-9 and G-COM-005-7. **Decisions it follows:** ADR-0019 PC-7 and PC-9, ADR-0021 SC-11, OD-W6-08 option A, OD-W6-25 option A.
 **Review tier:** HIGH for both (a money record and its event contract). Money is test money only. No deployed service composes a payment provider and the webhook address is off, so no such report exists in any environment.
 
@@ -104,7 +104,7 @@ This is a money rule for an owner. Until it is answered the behaviour stays as i
    ```
 
 2. Take the newest entry whose state is `SUCCESS` or `SLEEPING`. If a newer one is `CRASHED`, the check fails. If any older entry is still `SUCCESS`, `SLEEPING` or `REMOVING`, an old worker may be running: wait and read the list again. The entry's commit is `meta.commitHash`.
-3. With `<step-1>` the commit that merged step 1 into `main`, run:
+3. `<step-1>` is `32d340d64`, the commit that merged step 1 into `main`. Run:
 
    ```sh
    git merge-base --is-ancestor <step-1> <meta.commitHash> && echo "step 1 is live"

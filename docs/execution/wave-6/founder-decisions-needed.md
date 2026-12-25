@@ -194,6 +194,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
 
+**2026-12-24 (a part-owner), one table only:** the codes in `commerce.aggregate_operations`, saved so that a request for a charge, refund or payout is not done twice, are deleted after 30 days (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). FD-14 statement 8 names stored HTTP idempotency keys, not these; treating them alike was engineering's reading until this decision. Every other Commerce class stays open here.
+
 - **Question.** How long are payment, refund, payout, dispute, reconciliation and claims records kept, and what happens to them when a homeowner or technician erases their account (FD-14 statement 2 keeps records "the law or finance requires" with personal data removed)?
 - **Blocks.** The retention classes of the `commerce` tables and the claims tables; Commerce's part in account erasure (W6-C6).
 - **Recommendation.** Commerce stores no personal data beyond internal identifiers and provider references, so erasure needs no rewrite of financial rows; each table gets a deferred retention class until counsel and the CPA name periods.
