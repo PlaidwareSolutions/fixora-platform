@@ -43,7 +43,7 @@ No migration, no new item kind, no event change and no new permission. The publi
 
 **Broken by hand:** ten rules, each caught by a test and restored. Two were missed at first, because the search and the check under the lock cover for each other; the last two tests of the list (not listed, several at once) were added for them.
 
-**Not covered here:** a payout that was never created. Its `PAYOUT_NOT_CREATED` item can still be closed, and then nothing shows it (register, item 2).
+**Not covered here:** a payout that was never created. Its `PAYOUT_NOT_CREATED` item can still be closed. **Corrected 2026-12-24 (rule E, `G-COM-005-9-fee-read-again-plan.md`):** when only the card fee could not be read, the next read that fails opens a new item. In the other cases nothing shows it once its items are closed (register, item 2).
 
 ## 5. The way out: what every answer to question A needs
 
