@@ -2458,9 +2458,23 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect((await retry(s.payout.id)).outcome).toBe('changed');
       });
 
+      test('G-COM-002-20: reported paid before a person confirmed that the payout failed: no retry', async () => {
+        const call = await inFlight();
+        expect(await withoutRequest(call.reference, 'CONFIRMED', 1)).toEqual(HELD);
+        await staffSettle(call, 'DECLINED');
+        await closeAll(call.s);
+        await giveUpOn(call);
+        await expect(retry(call.s.payout.id)).rejects.toMatchObject(undecided);
+      });
+
       test('G-COM-002-20: the sweep tells a person once, on the payout; closing the item does not free the retry', async () => {
         const { s, other } = await twoFailed();
-        await sweepReports(); // reports other tests left behind
+        // with its request's id too, a report about another payout joins nothing: a person is told of it
+        await sweepReports();
+        expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+          'PROVIDER_ANSWER_CONFLICT',
+        ]);
+        await closeAll(s);
         const moved = await payoutNow(s.payout.id);
         const known = (await itemsOf(s.payout.id)).length;
         await withoutRequest(other, 'CONFIRMED', 1);
