@@ -37,7 +37,11 @@ No migration, no new item kind, no event change and no new permission. The publi
 
 ## 4. Acceptance mapped to tests
 
-`payouts.integration.test.ts`, "G-COM-005-9: a stuck payout never disappears": four ways to get stuck, each with the refusal, and each with an item closed earlier that the sweep shows again exactly once; a retry; an item about an earlier release; and a payout that has moved.
+`payouts.integration.test.ts`, "G-COM-005-9: a stuck payout never disappears": four ways to get stuck, each with the refusal, and each with an item closed earlier that the sweep shows again exactly once; a retry; an item about an earlier release; a payout that has moved; a payout already shown, which is not listed; and several sweeps at once, which show it once.
+
+`proofs.integration.test.ts`, D-11, "a failed payout release": this older proof expected staff to close the item. It now expects the refusal, with the item still open and no audit row of a closing.
+
+**Broken by hand:** nine rules, each caught by a test and restored. Two were missed at first, because the search and the check under the lock cover for each other; the last two tests above were added for them.
 
 **Not covered here:** a payout that was never created. Its `PAYOUT_NOT_CREATED` item can still be closed, and then nothing shows it (register, item 2).
 

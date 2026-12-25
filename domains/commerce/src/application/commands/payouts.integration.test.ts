@@ -2683,6 +2683,31 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(listed.map((one) => one.operationId)).not.toContain(followUp.operationId);
     });
 
+    test('a payout already shown is not listed for the sweep', async () => {
+      const { s, followUp } = await stuck('not taken by the provider');
+      const listed = async () =>
+        (
+          await inTx((tx) =>
+            payoutReleaseIntentRepository.listUnshownStuckReleases(tx, { limit: 1000 }),
+          )
+        ).map((one) => one.operationId);
+      expect(await listed()).not.toContain(followUp.operationId);
+      await closedBefore((await itemsOf(s.payout.id))[0]?.id);
+      expect(await listed()).toContain(followUp.operationId);
+    });
+
+    test('several sweeps at once show it once', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const { s } = await stuck('not taken by the provider');
+        await closedBefore((await itemsOf(s.payout.id))[0]?.id);
+        await Promise.all([sweep(), sweep(), sweep(), sweep()]);
+        expect((await itemsOf(s.payout.id)).map((item) => item.status).sort()).toEqual([
+          'OPEN',
+          'RESOLVED',
+        ]);
+      }
+    });
+
     test('an item about an earlier release closes, and once the payout has moved so does the last one', async () => {
       const s = await held();
       const first = followUpOf(await release(s.payout.id));
