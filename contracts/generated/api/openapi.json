@@ -57951,7 +57951,8 @@
               "id",
               "state",
               "version",
-              "state_changed_at"
+              "state_changed_at",
+              "hold_raise"
             ],
             "additionalProperties": false,
             "properties": {
@@ -57980,6 +57981,20 @@
               "state_changed_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "hold_raise": {
+                "description": "Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "NEEDED",
+                  "WAITING",
+                  "NOT_RAISED",
+                  "CHECKING",
+                  null
+                ]
               }
             }
           }
