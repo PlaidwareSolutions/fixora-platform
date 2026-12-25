@@ -504,7 +504,7 @@ Tests are in `commands.integration.test.ts`, under "two overlapping advances". N
 
 # Completion evidence (2026-12-24)
 
-**FIX-COM-004 is not DONE.** This part lists the proof of each of the 16 acceptance boxes, read test by test at `main` `dcf42524a`. **14 are ticked, 2 stay open** (11 and 13); box 5 since 2026-12-25, at `main` `6788b2b49`. A box is ticked only on what is on `main` or in this pull request. Nothing here is proven against a real provider.
+**FIX-COM-004 is DONE with this pull request.** This part lists the proof of each of the 16 acceptance boxes, first read test by test at `main` `dcf42524a`. All 16 are ticked, each proven by a named test on `main` or in this pull request. The last three were box 5 (#818), box 11 (#838) and box 13 (#837), read at `main` `89442d066` on 2026-12-25. **DONE is for test money only:** nothing here is proven against a real provider, and "What must be settled before live keys" below stays open.
 
 Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.integration`, **P** `payouts.integration`, **PS** `provider-sweep.integration`, **PW** `provider-webhook.integration`, **D** `dispute-facts.integration`, **S** `sweep.integration`, **SRC** `sources.test`, **U** `unmatched-items.integration`, **PCR** `payout-creation.integration` (all in `domains/commerce/src/application/commands/`); **WE** `commerce-events.integration`, **WW** `commerce-worker.integration` (`apps/worker/src/`); **WH** `payments-webhook.integration`, **WC** `payments-webhook-commerce.integration`, **M** `commerce-matrix.integration` (`apps/api/src/`); **PC** `calls.integration`, **R** `restore.integration` (`platform/payments/src/`).
 
@@ -520,9 +520,9 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 | 8 | The recorder writes the event and applies the fact in the receipt's transaction | **Ticked** | PW: the row holds the provider's event id and time; "a receipt rolled back keeps nothing"; "the pending-then-final flow applies". SRC: the recorder opens no transaction |
 | 9 | Held facts | **Ticked** | Waits without an item: PW "HELD" and PS "a fact still held waits within the margin, then is handed to a person as an item that names no payment (G-COM-004-9)". Joins once its call answered, `ALREADY_APPLIED` when it agrees: PS. Disagreeing: an item, PS "review B-1: a held fact contradicting the call answer" |
 | 10 | The sweep `ReconcilePayments` | **Ticked** | S "a call answered before a crash is applied from its record"; PS for held facts and unknown calls; WW: the provider half runs on the `payments` queue. **Limit:** the half that reads only Fixora's own record runs on the ordinary scheduler (P3-D1); ADR-0019 PC-11 asks for the queue only for work that calls the provider |
-| 11 | A refund or reversal made on the provider's dashboard always reaches a person | **Open: one reading to confirm** | A refund is proven: never recorded by itself (PW "a refund made on the provider dashboard"), and one item tells a person (U "row 1"). **To confirm:** a card hold cancelled on Stripe's dashboard (`payment_intent.canceled`) is not read by the adapter at all, so it reaches nobody (ADR-0021 SC-6, G-COM-006-1). It moves no money back. If "reversal" includes it, the box waits for ADR-0023, which no pull request builds |
+| 11 | A refund or reversal made on the provider's dashboard always reaches a person | **Ticked** | None is recorded by itself, and each opens one item. A refund: PW "a refund made on the provider dashboard" and U "row 1". A payout taken back from the contractor's bank: U "box 11: a payout taken back on the dashboard, its creation and then its end, is one item for a person; nothing moves". A card hold cancelled there: PW "FIX-COM-004 box 11: a hold cancelled on the dashboard is one item on its payment; the payment stays as it is". How the Stripe adapter reads these events: `platform/payments-stripe/src/verifier.test.ts` (#838; ADR-0021, amendment 2026-12-25). **Limits:** the events are written after Stripe's documentation, not seen from Stripe. A hold that Stripe itself ends after about 7 days is only acknowledged; it is no act of a person (G-COM-006-1) |
 | 12 | A lost settlement is run again | **Ticked** | PS "a lost settlement is run again from the recorded fact"; PC "the settlement from a recorded event is idempotent" (`NOT_OPEN` the second time) |
-| 13 | Never a new operation over a recorded step | **Open: it was ticked too early** | The sweeps send nothing (SRC). The lead's note allows a new operation after a **proven** failure. `main` still allows one without that proof: a payout retry after a report said "failed" while the first call never answered for itself (G-COM-002-19, #837). A second hold, raise or refund while the first may still succeed is refused since #803 (on `main`, 2026-12-25): `second-request.integration`, for each of the three, at the request and again before the send |
+| 13 | Never a new operation over a recorded step | **Ticked** | The sweeps send nothing (SRC). The lead's note allows a new operation after a **proven** failure, and `main` now asks for that proof. A payout retry waits until the earlier payout is settled (G-COM-002-19, #837): P "a failure is reported while the call has not answered ...: no second payout is asked for or sent" and "a lost call that was sent twice stays undecided". A second hold, raise or refund while the first may still succeed is refused (#803): `second-request.integration`, for each of the three, at the request and again before the send. A second try of a charge needs the call's own decline: `capture-retry.integration` |
 | 14 | A held capture or raise without Fixora's id | **Ticked** | It never joins by its reference alone: PC "second review Maj2"; R "condition 2: a capture without the echoed operation id". It becomes an item: U "row 2", for a capture and for a raise |
 | 15 | The sweep before the webhook address | **Ticked** | The three duties of the sweep are on `main` (boxes 10 and 12), and the address is off: `composition/payments.test` "unselected ... no webhook route"; `scripts/railway/manifest.test.mjs` "the payment provider ships merged and off" |
 | 16 | The writer and the sweep before any provider | **Ticked** | `compose-guard.test`: a provider without the outbox is refused. E and S: each applied answer has one audit row under a registered system actor. S: a call never sent, an answer never applied and a lost answer; nothing is sent |
@@ -558,17 +558,11 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 | 4, the jobs | Built as in the table; the alert of box 5 is on `main` (#818) |
 | 5, W6-C6 | Closed (box 6) |
 
-## What blocks what
+## What must be settled before live keys
 
-**Blocks DONE**
+Nothing blocks DONE: FIX-COM-002 is DONE (#768), as are the other requirements this one names as a dependency.
 
-| What | Box | Who builds it |
-| --- | --- | --- |
-| FIX-COM-002 is DONE (a precondition; the other requirements named there are DONE) | | Its own boxes; see its evidence |
-| No payout retry until the earlier call has answered for itself (G-COM-002-19) | 13 | #837 |
-| Does "reversal" include a card hold cancelled on the dashboard? | 11 | The lead's reading. If yes: **nobody yet** (ADR-0023) |
-
-**Blocks live keys, not DONE:** G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
+**Blocks live keys, not DONE:** the card hold of a cancelled job, which nothing frees by itself yet (G-COM-004-1; decided by an owner on 2026-12-24, its own pull requests, `docs/implementation/G-COM-004-1-plan.md`; no box asks for it), G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
 
 **Needs an owner's answer:** nothing for DONE. The question whether a contractor may be paid while an unmatched dispute waits is for live money (`docs/implementation/G-COM-004-9-plan.md`, section 4). OD-W6-14 and OD-W6-16 are open and their placeholders hold.
 
@@ -591,7 +585,7 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 
 **Tests.** `commands.integration.test.ts` and `payouts.integration.test.ts` (a refund and a payout replayed after every key is gone: refused, nothing sent), `retention.integration.test.ts` (cutoff, batch, its largest size, oldest first, a row another transaction holds, the oldest overdue key, second run, refused actors), `system-actors.test.ts`, `retention.test.ts` (this class alone is active), `erasure-held-report.test.ts` (the account-deletion report says `EXPIRES`, 30 days), the worker's `bindings.test.ts` and `bootstrap.integration.test.ts`, and the registry's own suites.
 
-**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS.
+**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS. **Later (2026-12-25):** the first two are built and merged; the third was decided and is built under its own register entry. See "Completion evidence".
 
 # G-COM-004-3: Trust & Risk's own claims before a payout (2026-12-24)
 

@@ -1,6 +1,6 @@
 # FIX-COM-004 - Commerce: canonical events and consumers
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 08 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
 **Priority:** P0
@@ -83,7 +83,7 @@ Set by the plan, following the specification, the provider-call ADR and the FIX-
 - [x] Each job has a documented idempotency, retry and terminal-failure behaviour and an Ops escalation.
 - [x] The W6-C6 hand-offs are closed or explicitly handed on with their reason.
 
-Evidence, box by box, 2026-12-24 (all 16 boxes of this file): plan part "Completion evidence" (`docs/implementation/FIX-COM-004-plan.md`). An open box there names what is missing.
+Evidence, box by box, 2026-12-24 (all 16 boxes of this file): plan part "Completion evidence" (`docs/implementation/FIX-COM-004-plan.md`). The last two, 11 and 13, were ticked on 2026-12-25.
 
 ## Hand-off from FIX-SVC-006 (2026-11-25)
 
@@ -119,14 +119,14 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 - [x] The recorder of `paymentWebhookRoutes` writes `commerce.provider_events` with the fact's `occurredAt` as `occurred_at` and the provider's event id the `PROVIDER_EVENT` source names, in the receipt's transaction, and applies the fact; it never opens a second database transaction there (second review B1).
 - [x] **Held facts (ADR-0019 PC-7; second review M3).** A fact whose ask is `HELD` (a webhook that arrived before the call's completion committed, the common case) is kept with its event record, not turned into a reconciliation item at once. When the call's completion has committed, the held fact is joined again with `rejoinPaymentFact` and, if it agrees with the answer, superseded (the rules answer `ALREADY_APPLIED`); only a fact still unjoined after the call is settled, or disagreeing with it, becomes a reconciliation item. Expected noise: one held fact per webhook that beats its call's completion, joined within one sweep.
 - [x] **The sweep `ReconcilePayments` (ADR-0019 PC-4, M4).** It finds a provider-call record that is answered but has no Commerce transition (the command crashed between the completion and its own transaction), and applies or reconciles it through `readPaymentCall`; it also re-joins held facts and calls `resolvePaymentCall` for unknown calls. It runs on the `payments` queue (PC-11).
-- [ ] A refund or reversal made directly on the provider's own dashboard is never recorded automatically: its webhook joins no Fixora ask and always reaches a person (ADR-0019 PC-7).
+- [x] A refund or reversal made directly on the provider's own dashboard is never recorded automatically: its webhook joins no Fixora ask and always reaches a person (ADR-0019 PC-7).
 
 ## Hand-off from FIX-COM-006 (2026-11-25, third review)
 
 - [x] **Re-settling a lost settlement (ADR-0019 PC-7, third review Maj3).** The after-commit settlement of a lost answer can be lost (Fixora stops between the receipt's commit and the step, or the step fails). The sweep `ReconcilePayments` runs `settleFromRecordedEvent` of `@fixora/platform-payments` again for every recorded provider event whose fact is matched to a call still open; it is idempotent (`NOT_OPEN` once done).
-- [ ] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
+- [x] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
   - **Note 2026-12-24 (confirmed by the engineering lead).** This is about a call whose outcome is unclear or still open. After a **proven** failure, a retry that a person starts is a new decision with its own operation. It is not a repeat over a recorded step: the failed call keeps its record and nothing in it changes. Example: `RetryFailedPayout` (owner, 2026-12-02).
-  - **Open again 2026-12-24.** `main` still allows a new operation without that proof in one case: G-COM-002-19 (pull request #837). The other, G-COM-002-14, is closed by #803, on `main` since 2026-12-25 (see the completion evidence in `docs/implementation/FIX-COM-004-plan.md`).
+  - **Opened again 2026-12-24, closed 2026-12-25.** `main` allowed a new operation without that proof in two cases. Both are closed on `main`: G-COM-002-14 (#803) and G-COM-002-19 (#837). See the completion evidence in `docs/implementation/FIX-COM-004-plan.md`.
 - [x] **Held captures and raises.** A held fact about a capture or a raised authorization whose webhook did not echo Fixora's operation id can never re-join (a reference alone is refused for these subjects); it always becomes a reconciliation item. Expected until criterion 13 (OD-W6-17) is confirmed for the chosen provider.
 
 ## Hand-off from FIX-COM-006 (2026-11-25, final check)
