@@ -68,7 +68,7 @@ No drill ended with an ambiguous outcome recorded as success. A cut `COMMIT` is 
 
 **Part 2.** Suites: `apps/api/src/file-store-outage-drills.integration.test.ts` and
 `apps/api/src/stalled-file-store.integration.test.ts` (5, 6, 7),
-`apps/ai-worker/src/analysis/provider-outage-drill.integration.test.ts` (8, 9) and
+`apps/ai-worker/src/analysis/real-provider/outage-drill.integration.test.ts` (8, 9) and
 `domains/engagement/src/application/commands/provider-outage-drill.integration.test.ts` (10, 11).
 
 | Drill | Fault | Expected | Observed |
@@ -95,7 +95,7 @@ each upload confirmation (#798).
 | Both outage runbooks named health words that never appear (`failed`, `ok`). The real ones are `pass`, `fail` and `timeout`, and a lost Redis reads `timeout` | Runbooks corrected |
 | `redis-unavailable.md` and `postgresql-restore.md` said no tool sends lost jobs again; FIX-EVT-003B does | Runbooks corrected |
 
-| **Part 2.** A file store that never answers kept the API's database connection after the request had ended; ten such uploads would stop the API | Fixed with tests in #798 |
+| **Part 2.** A file store that never answers kept the API's database connection after the request had ended; ten such uploads would stop the API | Fixed with tests in #798. The other waits inside a transaction are G-PROD-004-1; the privacy export blocks live use |
 | When R2 is down, confirming a homeowner's or a contractor's upload answers `PROVIDER_UNAVAILABLE` (503, retryable), a code those operations do not publish. Both apps show the general "unavailable" state, so people are not misled | Open: publish the code, or answer the domain's own; a change of the API contract, for its owners |
 | An email with an unknown outcome is flagged once, in the audit log only: no Operations case, no count | Open: Engagement; nobody sees it without looking |
 | `messaging-provider-outage.md` said a refused email (429) is sent again by itself. It is not: it ends `FAILED_FINAL` and is escalated. It also named a delivery state `UNKNOWN` that does not exist, and a missing count that exists since G-ENG-005-3 | Runbook corrected |

@@ -340,7 +340,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 - **Options.** (A) As proposed in the table. (B) Accept all five for the pilot and watch the connection pools.
 - **Engineering recommendation.** A.
-- **Placeholder.** Nothing changes until this is decided: every wait keeps the limit it has.
+- **Decided 2026-12-24 (lead, option A; an engineering choice).** The privacy export is changed in its own pull request before live use. Until then every wait keeps the limit it has.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

@@ -46,11 +46,11 @@ import { type TestQueueHarness, createTestQueueHarness } from '@fixora/platform-
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { startAiWorker } from '../bootstrap.js';
-import { createFakeToolkit, createFakeWriter } from '../test-support/media-fakes.js';
-import { REAL_PROVIDER_KEY } from './real-provider/anthropic.js';
-import { REAL_PROVIDER_MODEL, sha256Hex } from './real-provider/index.js';
-import { ANALYSIS_PROMPT } from './real-provider/prompt.js';
+import { startAiWorker } from '../../bootstrap.js';
+import { createFakeToolkit, createFakeWriter } from '../../test-support/media-fakes.js';
+import { REAL_PROVIDER_KEY } from './anthropic.js';
+import { REAL_PROVIDER_MODEL, sha256Hex } from './index.js';
+import { ANALYSIS_PROMPT } from './prompt.js';
 
 /**
  * FIX-PROD-004 Part 2: an AI provider that fails, rehearsed through the real `fixora-ai-worker`
