@@ -28,7 +28,7 @@ Staff release a $400 payout. Stripe takes it, and its report then states $390. F
 
 **The own answer nobody compared (G-COM-002-13).** When the process stopped after the call's own answer was saved, the confirmation also marks that answer as compared, in the same transaction. Without this, a retry after the confirmed failure was held, and the sweep opened a second item about something the person had just decided. An answer that contradicts the call record is never marked here: the sweep still tells a person.
 
-**Migration:** five nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0153 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
+**Migration:** five nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0155 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
 
 ## 3. Joined with `StartPayoutAgain` (pull request #811) and the payout-retry guard (#837)
 
