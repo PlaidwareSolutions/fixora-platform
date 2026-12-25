@@ -286,9 +286,10 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Eleven Commerce staff commands are called,
-only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has one: closing a report
-that matches no payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`). What is offered is
+Staff act straight from the payment (owner decision 2026-12-24). Fourteen Commerce staff commands are called,
+only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has two: closing an item
+without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), and a company's lost
+account (below). What is offered is
 `src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
 `offer.test.ts`: charge, refund, ask the provider, confirm its answer, close an item; check, send and
 retry a payout. "Charge again" is beside it in `charge-again.ts`: shown when the newest charge request is
@@ -317,6 +318,13 @@ same request is sent with the same key.
   report. Without it a pending release waits for a person and has no button.
 - **A lost refund is settled only by the server's answer to the same request,** never by a read: a refund on
   the record names no request, so two of one amount cannot be told apart (G-OPSW-008-6).
+- **A lost customer record or company account** (`src/lib/payments/lost-records.ts`, plan section 4c). When
+  the provider's answer was lost, staff look for the record, confirm the one that was found, or send the
+  same request again: `recoverCustomerRecord` on the payment's page (`payment.reconcile`),
+  `recoverPayeeAccount` on the list (`payee.onboard`). "None found" is always shown as no proof. One press
+  is one request: these two take no `Idempotency-Key`, and nothing is sent again by itself.
+- **A company's setup address** may come with the answer to "send again". It is shown once, as text to
+  copy (`src/components/payments/setup-address.tsx`), and is never a link, stored, logged or reported.
 
 Rule R-1 applies: on stubs only, test money only.
 
@@ -496,7 +504,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`.
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `look_record`, `confirm_record`,
+`repeat_record`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

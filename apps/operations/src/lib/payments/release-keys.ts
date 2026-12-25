@@ -17,7 +17,8 @@ import { type amountToSend, readAmount } from './money';
 
 export const RELEASE_KEYS_ITEM = 'fixora.ops.pending-requests';
 
-export type ReleaseKind = 'release' | 'retry';
+/** `start`: a new request for a stuck payout (section 4d, P-3). */
+export type ReleaseKind = 'release' | 'retry' | 'start';
 
 export interface HeldRelease {
   readonly kind: ReleaseKind;
@@ -63,6 +64,7 @@ const isHeld = (value: unknown): value is HeldRequest =>
   isRecord(value) &&
   (value.kind === 'release' ||
     value.kind === 'retry' ||
+    value.kind === 'start' ||
     (value.kind === 'refund' && readAmount(value.amount) !== undefined)) &&
   typeof value.key === 'string' &&
   value.key !== '' &&
@@ -171,12 +173,18 @@ export function createReleaseKeys(storage: () => TabStorage | undefined = tabSto
   return Object.freeze(keys);
 }
 
+/** A kept start of a stuck payout, with the payout as it was when the person asked. */
+export const notYetStarted = (held: HeldRelease, payout: StaffPayoutResponse): boolean =>
+  held.kind === 'start' && payout.state === 'RELEASE_PENDING' && payout.version === held.version;
+
 /**
  * Whether the kept request may still be unanswered: the payout is where it was when the person asked
  * (no answer arrived), or one step on in `RELEASE_PENDING` with its request not settled.
  */
 export function stillOpen(held: HeldRelease, payout: StaffPayoutResponse): boolean {
-  if (payout.state === (held.kind === 'release' ? 'HOLD' : 'FAILED')) {
+  // a stuck payout keeps its state when it is started again: only its version moves
+  if (held.kind === 'start' && notYetStarted(held, payout)) return true;
+  if (held.kind !== 'start' && payout.state === (held.kind === 'release' ? 'HOLD' : 'FAILED')) {
     return payout.version === held.version;
   }
   return (

@@ -43,10 +43,8 @@ import { earlierRequestInTheWay } from './earlier-requests.js';
 import { refundsFitTheCharge, replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
-  WORK_ORDER_STATES_KNOWN,
-  WORK_ORDER_STATES_REFUSING_CHARGE,
-  approvedScopeOf,
   handOver,
+  mayStillAskFor,
   requireDatabase,
   requireProviders,
 } from './runtime.js';
@@ -1105,8 +1103,9 @@ export async function recordedOutcome(
 
 /**
  * Re-review N-1: immediately before a call is SENT (none recorded yet, or a re-send of one the
- * provider did not take), the work order must still be chargeable. Its state is read through the
- * approved-scope port, outside any transaction; on `CANCELLED` or `CLOSED` (OD-COM-004-01) nothing is sent and the intent is
+ * provider did not take), the work order must still be chargeable and its job not taken back from the
+ * company (G-COM-002-22). Both are read through ports, outside any transaction; on `CANCELLED`,
+ * `CLOSED` (OD-COM-004-01) or a job taken back nothing is sent and the intent is
  * handed to a person and closed (`WORK_ORDER_NOT_CHARGEABLE`); on an unknown or unreadable state, or
  * with no port composed, nothing is sent and the item stays open for a person (fail closed). A call
  * already recorded (answered, unclear, in flight) sends nothing, so its answer is still applied.
@@ -1122,18 +1121,7 @@ async function withholdIfNotChargeable(
   const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
   const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
   if (!sends) return undefined;
-  let state: 'CHARGEABLE' | 'REFUSED' | 'UNKNOWN';
-  try {
-    const view = await approvedScopeOf(runtime, workOrderId);
-    state =
-      view === undefined || !WORK_ORDER_STATES_KNOWN.has(view.workOrderState)
-        ? 'UNKNOWN'
-        : WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)
-          ? 'REFUSED'
-          : 'CHARGEABLE';
-  } catch {
-    state = 'UNKNOWN';
-  }
+  const state = await mayStillAskFor(runtime, workOrderId);
   if (state === 'CHARGEABLE') return undefined;
   return database.transaction(async (tx) => {
     const intent = await runtime.intents.lockIntent(tx, operationId);
