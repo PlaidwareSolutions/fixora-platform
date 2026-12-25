@@ -26,11 +26,12 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import { tookNothing } from './capture-attempts.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
-import { countFailedRefundAgain, refundTookNothing } from './refund-attempts.js';
+import { countFailedRefundAgain } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -292,12 +293,13 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined is not kept
-  // silently under the item that says it was declined: it gets an item of its own
+  // FIX-COM-005 (plan R-12): a charge reported for an attempt recorded as declined, or as rejected
+  // (G-COM-005-12 c), is not kept silently under the item that says so: it gets an item of its own
   const chargeAfterDecline =
     intent.providerOperation === 'capture' &&
-    linked?.kind === 'PROVIDER_DECLINED' &&
-    fact.outcome !== 'DECLINED';
+    fact.outcome !== 'DECLINED' &&
+    (linked?.kind === 'PROVIDER_DECLINED' ||
+      (linked?.kind === 'PROVIDER_NOT_APPLIED' && (await tookNothing(tx, intent)) === 'REJECTED'));
   const refundAfterDecline =
     intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
   if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
@@ -319,8 +321,7 @@ export async function onIntentWithPerson(
       refundAfterDecline &&
       (linked.kind === 'PROVIDER_DECLINED' ||
         // G-COM-005-17: nor under the item that says the provider refused to take it
-        (linked.kind === 'PROVIDER_NOT_APPLIED' &&
-          (await refundTookNothing(tx, intent)) === 'REJECTED'))
+        (linked.kind === 'PROVIDER_NOT_APPLIED' && (await tookNothing(tx, intent)) === 'REJECTED'))
     )
   ) {
     return settled('KEPT', linked.id);

@@ -164,7 +164,7 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
   COMMERCE_RECONCILIATION_ITEM_NOT_FOUND: entry(
     'refetch',
     'That open item was not found',
-    `This payment holds no such item. ${READ_AGAIN}`,
+    `Nothing was closed. ${READ_AGAIN}`,
   ),
   COMMERCE_WRITE_CONFLICT: entry(
     'refetch',
@@ -289,7 +289,7 @@ const BY_DETAIL: Readonly<
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
-        'It is not certain that the earlier charge or refund was declined',
+        'It is not certain that the earlier charge or refund took no money',
         `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
@@ -369,6 +369,11 @@ const BY_DETAIL: Readonly<
     field: 'reason',
     of: Object.freeze({
       RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      NOT_UNMATCHED: entry(
+        'refetch',
+        'This item belongs to a payment or a payout',
+        `It can only be closed on that payment’s page. ${NOTHING}`,
+      ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',
         'There is no provider answer to confirm',
@@ -399,10 +404,20 @@ const BY_DETAIL: Readonly<
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
+      REQUEST_STUCK: entry(
+        'refetch',
+        'The payment behind this item is stuck',
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. A charge the provider rejected can be tried again, and that closes the item. In every other case tell the commerce lead. ${NOTHING}`,
+      ),
       AMOUNT_DIFFERS: entry(
         'refetch',
         'The provider shows another amount for this charge',
-        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Once the provider shows the right amount, use “Read the charge again at the provider”. If it stays wrong, tell the commerce lead. ${NOTHING}`,
+      ),
+      NOTHING_TO_CHECK: entry(
+        'refetch',
+        'The two amounts of this charge do not differ now',
+        `The payout may be set up already. If this page shows none, the card fee may be larger than the company’s share: tell the commerce lead. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',

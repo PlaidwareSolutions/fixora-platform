@@ -1,11 +1,12 @@
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
+import { listOwnAnswers, readPaymentCall } from '@fixora/platform-payments';
 
 import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
   type RefundStanding,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { tookNothing } from './capture-attempts.js';
 import { isShownDoneOnly } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -29,24 +30,30 @@ export async function intentOfRefund(
   return intent;
 }
 
+/** Every provider object a call named: in each of its own answers, and in its record. */
+async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
+  const answers = await listOwnAnswers(tx, operationId);
+  const call = await readPaymentCall(tx, operationId);
+  let recorded: string | null = null;
+  if (call?.status === 'DECLINED') recorded = call.fact.providerReference;
+  if (call?.status === 'SUCCEEDED' || call?.status === 'PENDING') recorded = call.providerReference;
+  return [...answers.map((answer) => answer.providerReference), recorded].filter(
+    (reference) => reference !== null,
+  );
+}
+
 /**
- * How the provider said, about this very request, that it paid nothing: `DECLINED`, or `REJECTED` when it
- * refused to take the request at all (G-COM-005-17). `null` when that is not proven. It was sent once: after an attempt that failed as
- * unavailable, the answer to the next one says nothing about the first (the lesson of the release
- * retry, ADR-0019), so a second attempt is never proof. Neither is a report, a status read, or a provider
- * that was unavailable.
+ * Whether the provider ever reported this refund as anything but declined. A report may have come
+ * before the call answered and name only the provider's reference, so the ones the call named are
+ * looked for as well (review of #795). Every question about a paid refund goes through here.
  */
-export async function refundTookNothing(
+export async function wasRefundReported(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'resolution'>,
-): Promise<'DECLINED' | 'REJECTED' | null> {
-  if (intent.resolution !== 'RECONCILIATION') return null;
-  const standing = await readPaymentCallStanding(tx, intent.operationId);
-  if (standing?.attempts !== 1) return null;
-  if (standing.ownAnswer === 'DECLINED') return 'DECLINED';
-  if (standing.ownAnswer !== 'NOT_APPLIED') return null;
-  const call = await readPaymentCall(tx, intent.operationId);
-  return call?.status === 'NOT_APPLIED' && call.code === 'PROVIDER_REJECTED' ? 'REJECTED' : null;
+  operationId: string,
+): Promise<boolean> {
+  const references = await referencesOfCall(tx, operationId);
+  return runtime.providerEvents.hasReportedRefund(tx, { operationId, references });
 }
 
 /** Whether this person closed an item in which two answers about one of these requests disagreed. */
@@ -92,10 +99,10 @@ export async function readRefundStanding(
   // a replaced refund that is not failed any more was reopened because something said it was paid
   let paidReported = replaced.some((r) => r.status !== 'FAILED');
   for (const intent of intents) {
-    const proven = await refundTookNothing(tx, intent);
+    const proven = await tookNothing(tx, intent);
     if (proven === null) declineProven = false;
     if (proven === 'REJECTED') settled.add(intent.reconciliationItemId);
-    if (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId)) paidReported = true;
+    if (await wasRefundReported(runtime, tx, intent.operationId)) paidReported = true;
     // G-COM-005-13: the provider's own record shows it paid, and nobody recorded that yet
     if (await isShownDoneOnly(runtime, tx, intent)) paidReported = true;
   }

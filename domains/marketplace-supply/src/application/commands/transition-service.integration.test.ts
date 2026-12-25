@@ -154,7 +154,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
       gate: gate('approveTechnician'),
     });
     const c = await credentialFor(contractor.id, created.id, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
@@ -170,7 +173,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
   test('a contractor-held credential counts towards activation', async () => {
     const { technician, contractor } = await technicianAt('APPROVED');
     const c = await credentialFor(contractor.id, null, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
@@ -215,7 +221,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
   test('invariant 4 holds through the service: the holder cannot verify their own credential', async () => {
     const { technician, contractor } = await technicianAt('REVIEW');
     const c = await credentialFor(contractor.id, technician.id, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     const userId = technician.userId ?? '';
     const refused = await appRejection(
       runC(c.id, verifying.credential.version, {
@@ -264,7 +273,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     );
     expect(reject.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
     const c = await credentialFor(contractor.id, null, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     const verify = await appRejection(
       runC(c.id, verifying.credential.version, { operation: 'verifyCredential', decider }),
     );
@@ -287,7 +299,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     );
     const decider = { userId: colleague, contractorIds: [] };
     const c = await credentialFor(contractor.id, holder.id, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     const commands: CredentialCommand[] = [
       { operation: 'verifyCredential', decider },
       { operation: 'rejectCredential', decider, reasonCode: 'FIXTURE_REASON' },
@@ -365,7 +380,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     // 1.7 s pause let slow database commands expire the credential before it was verified)
     const expiresAt = new Date(Date.now() + 60 * 60_000);
     const c = await credentialFor(contractor.id, technician.id, expiresAt);
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
@@ -441,7 +459,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
   test('two concurrent activations with one operation id apply once', async () => {
     const { technician, contractor } = await technicianAt('APPROVED');
     const c = await credentialFor(contractor.id, null, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
@@ -463,7 +484,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
   test('two concurrent activations by different callers activate once (AC-7)', async () => {
     const { technician, contractor } = await technicianAt('APPROVED');
     const c = await credentialFor(contractor.id, null, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
@@ -483,7 +507,10 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
   test('two concurrent verifications verify once (AC-7)', async () => {
     const contractor = await inTx(createContractor);
     const c = await credentialFor(contractor.id, null, future());
-    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verifying = await runC(c.id, c.version, {
+      operation: 'startVerification',
+      decider: reviewer(),
+    });
     const verify = () =>
       runC(c.id, verifying.credential.version, {
         operation: 'verifyCredential',
@@ -509,8 +536,12 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
         operationRepository.commandOf(tx, { type: 'Technician', id: missing }, operationId),
       ),
     ).toBeUndefined();
-    expect((await appRejection(runC(newId(), 1, { operation: 'startVerification' }))).code).toBe(
-      'SUPPLY_CREDENTIAL_NOT_FOUND',
-    );
+    expect(
+      (
+        await appRejection(
+          runC(newId(), 1, { operation: 'startVerification', decider: reviewer() }),
+        )
+      ).code,
+    ).toBe('SUPPLY_CREDENTIAL_NOT_FOUND');
   });
 });
