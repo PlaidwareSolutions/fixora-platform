@@ -70,6 +70,8 @@ const POWER_ACTIONS = [
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
+  // G-COM-005-9: as reconcilePayment
+  'checkCaptureAgain',
   // FIX-RISK-009 review MINOR-6, decided by the owner in founder round 25 (2026-11-28,
   // OD-RISK-009-03 (3)): deciding and closing a claim (closing releases its payout hold, FIX-COM-004)
   // need a sign-in within 15 minutes in every environment
