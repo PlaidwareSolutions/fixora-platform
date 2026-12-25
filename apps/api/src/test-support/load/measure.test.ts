@@ -23,6 +23,19 @@ describe('a load run stays on this machine', () => {
 
   test.each([
     ['the database', { ...LOCAL, databaseUrl: `postgres://fixture@${REMOTE}/fixture_test` }],
+    [
+      'a database host in the query',
+      { ...LOCAL, databaseUrl: `postgres://fixture@127.0.0.1/fixture_test?host=${REMOTE}` },
+    ],
+    [
+      'a database hostaddr in the query',
+      { ...LOCAL, databaseUrl: 'postgres://fixture@127.0.0.1/fixture_test?hostaddr=192.0.2.1' },
+    ],
+    [
+      'a database without a host (PGHOST would decide)',
+      { ...LOCAL, databaseUrl: 'postgres:///fixture_test' },
+    ],
+    ['a Redis host in the query', { ...LOCAL, redisUrl: `redis://localhost?host=${REMOTE}` }],
     ['Redis', { ...LOCAL, redisUrl: `redis://${REMOTE}:6379` }],
     ['the API', { ...LOCAL, apiBase: `https://${REMOTE}` }],
     [

@@ -83,13 +83,10 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
     );
   }, 300_000);
 
-  test('the worker empties the outbox, parks nothing, and the record names every journey', async () => {
-    await w().until('outbox and worker', 'an empty outbox', async () => {
-      const [row] = await w().sql<{ n: number }>(
-        'SELECT count(*)::int AS n FROM platform.outbox_events WHERE published_at IS NULL',
-      );
-      return row?.n === 0 ? true : undefined;
-    });
+  test('the worker finishes every event, parks nothing, and the record names every journey', async () => {
+    await w().until('outbox and worker', 'an empty outbox and idle queues', async () =>
+      (await w().workerIsIdle()) ? true : undefined,
+    );
     const [delivery] = await w().sql<{
       events: number;
       parked: number;
@@ -105,12 +102,15 @@ describe('FIX-PROD-003 part 1: the pilot journeys as load scenarios', () => {
       [startedAt.toISOString()],
     );
     // the harness verifies its fixture people as a stand-in system actor that no registry names, and
-    // the worker refuses those events, as it must; any other open failure is the run's own
+    // the worker refuses those events, as it must. Exactly those are left out: recorded before the
+    // run and refused by the event contract. Any other open failure is the run's own
     const [jobs] = await w().sql<{ open: number }>(
       `SELECT count(*)::int AS open FROM platform.job_failures f
-        WHERE f.status = 'open' AND NOT (f.job_type = 'event-router' AND EXISTS (
-          SELECT 1 FROM platform.outbox_events o WHERE o.id::text = f.job_id AND o.actor_id = $1))`,
-      [TEST_SYSTEM_ACTOR_ID],
+        WHERE f.status = 'open' AND NOT (f.job_type = 'event-router'
+          AND f.last_error_code = 'EVENT_CONTRACT_VIOLATION' AND EXISTS (
+          SELECT 1 FROM platform.outbox_events o
+           WHERE o.id::text = f.job_id AND o.actor_id = $1 AND o.recorded_at < $2))`,
+      [TEST_SYSTEM_ACTOR_ID, startedAt.toISOString()],
     );
     expect(delivery?.events).toBeGreaterThan(0);
     expect([delivery?.parked, jobs?.open]).toEqual([0, 0]);

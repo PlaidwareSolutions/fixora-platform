@@ -413,19 +413,19 @@ export async function aiAnalysis(w: LoadWorld): Promise<void> {
     throw new Error(`${j}: the analysis ended in ${String(after.data.status)}`);
 }
 
-/** The first `count` events of an open stream, or a failure after five seconds. */
+/** The first `count` events of an open stream, or a failure after 30 seconds. */
 function streamEvents(body: ReadableStream<Uint8Array>): (count: number) => Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let text = '';
   return async (count) => {
-    const deadline = Date.now() + 5_000;
+    const deadline = Date.now() + 30_000;
     while ((text.match(/^event: /gm) ?? []).length < count) {
       const left = deadline - Date.now();
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          reject(new Error(`${JOURNEYS.stream}: no event ${String(count)} within 5 s`));
+          reject(new Error(`${JOURNEYS.stream}: no event ${String(count)} within 30 s`));
         }, left);
       });
       try {

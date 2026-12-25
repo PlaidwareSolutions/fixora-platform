@@ -9,7 +9,11 @@ import { SecretValue } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { readOutboxBacklog } from '@fixora/platform-outbox';
-import { createQueueConnection } from '@fixora/platform-queues';
+import {
+  type QueueName,
+  createQueueConnection,
+  createQueueDepthReader,
+} from '@fixora/platform-queues';
 import { type MemoryObjectStore, createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
 import { FULFILLMENT_POLICY_DEFINITIONS } from '../../fulfillment-policy-definitions.js';
@@ -42,6 +46,8 @@ const DAY = 86_400_000;
 const AUTHOR = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
 const APPROVER = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
 const TECHNICIANS = 4;
+/** Read by the AI worker alone, which this world replaces with a double: its jobs wait for good. */
+const AI_WORKER_QUEUE: QueueName = 'ai-media';
 
 /** Fixture policy versions, not business values (the FIX-VS-005 ones; the evidence list is FIX-SVC-002's). */
 const POLICIES: readonly (readonly [string, Record<string, unknown>])[] = [
@@ -120,6 +126,12 @@ export interface LoadWorld {
   ): Promise<CallResult>;
   /** Waits for the worker, timed as a step of its own: how long the event path took. */
   until<T>(journey: string, what: string, read: () => Promise<T | undefined>): Promise<T>;
+  /**
+   * Whether the worker has nothing left to do: every event is published, no queue of `fixora-worker`
+   * holds a waiting, active or delayed job, and no event was recorded while that was read. An empty outbox alone only
+   * means that the events were handed to the queue.
+   */
+  workerIsIdle(): Promise<boolean>;
   /** Samples the outbox and the connections until `stop` is called. */
   watchOutbox(): { stop(): Promise<OutboxSamples> };
   close(): Promise<void>;
@@ -130,18 +142,17 @@ export async function startLoadWorld(
   recorder: LoadRecorder,
 ): Promise<LoadWorld> {
   assertLocalLoadRun(addresses);
-  const clearQueues = async (): Promise<void> => {
-    const connection = createQueueConnection({
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'load', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  const openQueues = (): ReturnType<typeof createQueueConnection> =>
+    createQueueConnection({
       config: { REDIS_URL: new SecretValue(addresses.redisUrl) },
-      logger: createLogger({
-        identity: {
-          service_name: 'fixora-api',
-          service_version: 'load',
-          environment: 'development',
-        },
-        sink: createMemorySink(),
-      }),
+      logger,
     });
+  const clearQueues = async (): Promise<void> => {
+    const connection = openQueues();
     try {
       const keys = await connection.client.keys('fixora:development:queue:*');
       if (keys.length > 0) await connection.client.del(...keys);
@@ -167,10 +178,18 @@ export async function startLoadWorld(
     },
   });
   let worker: WorkerProcess | undefined;
+  const queues = openQueues();
+  const depth = createQueueDepthReader({
+    connection: queues,
+    environment: 'development',
+    logger,
+  });
   const close = async (): Promise<void> => {
     try {
       await worker?.stop();
     } finally {
+      await depth.close();
+      await queues.close();
       await api.close();
       await clearQueues();
     }
@@ -371,6 +390,24 @@ export async function startLoadWorld(
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
         }),
+      async workerIsIdle() {
+        const events = async (): Promise<string | undefined> => {
+          const [row] = await world.sql<{ recorded: string; unpublished: number }>(
+            `SELECT count(*)::text AS recorded, (count(*) FILTER (WHERE published_at IS NULL))::int AS unpublished
+               FROM platform.outbox_events`,
+          );
+          return row?.unpublished === 0 ? row.recorded : undefined;
+        };
+        const before = await events();
+        if (before === undefined) return false;
+        const unfinished = (await depth.read()).some(
+          ({ queue, counts }) =>
+            queue !== AI_WORKER_QUEUE &&
+            Object.entries(counts).some(([state, jobs]) => state !== 'failed' && jobs > 0),
+        );
+        // a job that ended in between may have recorded an event after the first count
+        return !unfinished && (await events()) === before;
+      },
       watchOutbox() {
         let [samples, unpublished, age, connections, on] = [0, 0, 0, 0, true];
         const loop = (async () => {
