@@ -16,6 +16,7 @@
 | R-6 | An answer recorded for another operation or ask, or a success **reported with another amount or currency** than was asked, is shown as `UNKNOWN` | It is not the answer to this request, and Commerce refuses it (review of #761, M-1) |
 | R-7 | `amount` is given only with `CONFIRMED` | A declined request moved nothing |
 | R-7a | `needs_confirmation` is false once the request is resolved | Nobody has to confirm it any more (review of #761, L-2) |
+| R-7b | `IN_PROGRESS` while the call's own answer is still expected, also when an early report has already settled the call record (G-COM-002-15, 2026-12-24). An answer that a person must confirm is shown at once | The call may still answer something else. Its lease ends after 120 seconds; from then the reported result is shown |
 | R-8 | Same key, session rules and refusals as `getPaymentAsStaff` | No new authority |
 
 ## Limits
