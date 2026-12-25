@@ -170,6 +170,9 @@ shared query cache, no storage, no URL).
   non-confirming status is "Other source" and reported (`provenance_unknown`, state `mismatch`); an
   unknown category, status or source type is "Other source" and reported (`category`, `status`,
   `source_type`). A contract test fails when an enumerated value has no label.
+- **Replaced model and serial numbers** (FIX-VS-008): an identifier fact carries no value and the
+  equipment item carries only its current numbers, so a `SUPERSEDED` identifier fact reads "Not
+  stated". It never shows the number that replaced it beside the source of the old statement.
 - **Times** are shown in the property's `geography.time_zone`; with none (or one the runtime does
   not accept) in UTC with a visible "UTC" suffix. No zone literal exists in the client.
 - **Data rules** (`revalidating-load.ts`, `use-revalidating-load.ts`): refetch on a new key, on
