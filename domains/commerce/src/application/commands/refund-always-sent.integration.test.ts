@@ -216,6 +216,45 @@ describe('G-COM-002-23: a refund is always sent', () => {
     expect((await paymentOf(id)).state).toBe('REFUNDED');
   });
 
+  test('beside a refund that was held back, a declined one can be sent again; the held-back one is not "declined"', async () => {
+    const { id } = await captured();
+    const old = await refund(id, 12_000);
+    await heldBack(id, followUpOf(old).operationId);
+    const second = await refund(id, 12_000);
+    fake.scripts.refund.script(answer('DECLINED', 're_d', 12_000n));
+    await app.providerCalls.advance(followUpOf(second));
+    const retry = async (asked: typeof old) => {
+      const { version } = await paymentOf(id);
+      return inTx((tx) =>
+        app.commands.retryDeclinedRefund(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          refundId: String(asked.data.refund_id),
+          expectedVersion: version,
+          reason: 'the bank said try again',
+        }),
+      );
+    };
+    expect(await appRejection(retry(old))).toMatchObject({
+      details: { precondition: 'DECLINE_NOT_PROVEN' },
+    });
+    // the item of the held-back refund is closed first, as staff are told
+    const held = await paymentOf(id);
+    const item = held.reconciliation_items.find((i) => i.kind === 'WORK_ORDER_NOT_CHARGEABLE');
+    await inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId: id,
+        reconciliationItemId: item?.id,
+        expectedVersion: item?.version,
+        reason: 'asked for again',
+      }),
+    );
+    const again = await retry(second);
+    fake.scripts.refund.script(answer('SUCCEEDED', 're_ok', 12_000n));
+    expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({ kind: 'APPLIED' });
+  });
+
   test('the provider refused the only attempt: the amount may be asked for again', async () => {
     const { id } = await captured();
     const first = await refund(id, 12_000);

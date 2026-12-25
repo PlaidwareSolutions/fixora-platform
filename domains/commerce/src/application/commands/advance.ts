@@ -38,8 +38,9 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
-import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
+import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
+import { replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -222,6 +223,18 @@ async function otherCaptureAttempts(
   return intents.filter((i) => isCaptureAttempt(i) && i.operationId !== intent.operationId);
 }
 
+/** Whether another ask to charge the payment was handed to a person as declined. */
+async function anotherChargeWasDeclined(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  for (const other of await otherCaptureAttempts(runtime, tx, intent)) {
+    if ((await tookNothing(tx, other)) !== 'REJECTED') return true;
+  }
+  return false;
+}
+
 /**
  * Opens the intent's reconciliation item once (plan D-5): an intent already holding one keeps it.
  * `resolve` closes the intent as handed to a person; otherwise it stays open (an unclear call a read
@@ -276,12 +289,12 @@ export async function openReconciliation(
   // published once. The item keeps the kind it was opened with (D-5: an item's kind is fixed).
   // FIX-COM-005 (plan R-11): once per payment, not once per attempt. A staff member's second try that
   // is declined again is seen as its own open item; published again, each press would add a fraud
-  // signal about the homeowner in Trust & Risk
+  // signal about the homeowner in Trust & Risk. An earlier attempt that was rejected published none
   if (
     kind === 'PROVIDER_DECLINED' &&
     intent.providerOperation === 'capture' &&
     resolvedNow &&
-    (await otherCaptureAttempts(runtime, tx, intent)).length === 0
+    !(await anotherChargeWasDeclined(runtime, tx, intent))
   ) {
     facts.push({
       kind: 'CAPTURE_DECLINED',
@@ -1176,6 +1189,17 @@ export function intentStillOpen(
 }
 
 /**
+ * A refund sent in place of a failed one that must not be sent (FIX-COM-005, plan F-8): since the
+ * staff member asked, something said that an earlier one was paid.
+ */
+export class RefundRetryBlocked extends Error {
+  constructor() {
+    super('advance: the declined refund may no longer be sent again');
+    this.name = 'RefundRetryBlocked';
+  }
+}
+
+/**
  * A second try of a declined charge that must not be sent (FIX-COM-005, plan R-9): since the staff
  * member asked, something said that an earlier attempt charged the card, or the hold reached the age at
  * which the provider ends it.
@@ -1346,10 +1370,15 @@ async function advanceInContext(
       beforeSend: async (tx) => {
         await stillOpen(tx);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
+        if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked();
+        }
         await withholdBehindEarlierRequest(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
-      error instanceof CaptureRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
+      error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
+        ? ('RETRY_BLOCKED' as const)
+        : answerWithheld(error),
     );
     if (sent === 'RETRY_BLOCKED') {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did

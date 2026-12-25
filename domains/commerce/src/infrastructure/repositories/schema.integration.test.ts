@@ -516,6 +516,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_reference',
         'requested_at',
         'completed_at',
+        'failed_at',
+        'replaces_refund_id',
         'created_at',
         'updated_at',
       ],
