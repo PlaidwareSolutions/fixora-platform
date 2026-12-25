@@ -248,3 +248,13 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - Configuration tests show a live key refused in Development and Staging.
 - A source scan shows the SDK imported only by the adapter, and no dispute-writing call.
 - A sandbox smoke run against Stripe test mode is gated on credentials that are absent by default. It skips with a stated reason, and it never passes silently.
+
+## Amendment 2026-12-24: only Stripe's own answer counts, and "not sent" is proven (SC-8; G-COM-002-2)
+
+Recorded under the delegated authority of the engineering lead. It makes SC-8 stricter and changes no other rule. It holds for **every** call the adapter makes, not only `authorize`.
+
+- **Stripe's own answer.** The statuses of SC-8 count only when the answer carries Stripe's request id (`req_...`) and one of Stripe's error types (`api_error`, `card_error`, `idempotency_error`, `invalid_request_error`). Without both, something between Fixora and Stripe may have answered after passing the request on, so the result is `PROVIDER_OUTCOME_UNKNOWN`. The request id is only checked; it is not logged or stored.
+- **One exception: a lock timeout.** A `429` with code `lock_timeout` and no request id is `PROVIDER_UNAVAILABLE`. Stripe writes that it does not process such a request, "which means they're not assigned a request ID" (<https://docs.stripe.com/rate-limits>, "Object lock timeouts", read 2026-12-24). So a missing request id alone does not show that something in between answered. Every other answer without one stays unclear.
+- **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
+- **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
+- **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
