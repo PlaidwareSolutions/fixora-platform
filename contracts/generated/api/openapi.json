@@ -57912,13 +57912,14 @@
             }
           },
           "dispute_check": {
-            "description": "G-COM-005-5: what the provider showed when staff last asked for every dispute of the payment (checkPaymentDisputes); null when nobody asked. ALL_WON: every dispute is won, so the disputes no longer refuse the payout unless a later report disagrees. Any other finding refuses it: OPEN, LOST or OTHER is what a dispute shows, UNKNOWN_DISPUTE a dispute Fixora holds no report of, MISSING_DISPUTE one the provider's list lacks, NOT_READ a list not read to its end. Never the provider's reference.",
+            "description": "G-COM-005-5: what the provider showed when staff last asked for every dispute of the payment (checkPaymentDisputes); null when nobody asked. ALL_WON: every dispute is won, so the disputes no longer refuse the payout unless a later report disagrees. Any other finding refuses it: OPEN, LOST or OTHER is what a dispute shows, UNKNOWN_DISPUTE a dispute Fixora holds no report of, MISSING_DISPUTE one the provider's list lacks, NOT_READ a list not read to its end, or one that a report contradicted while it was read. allows_payout: whether the disputes still let the payout go because of this check; false for every finding but ALL_WON, and once a later report took it away, so a new check is needed. Never the provider's reference.",
             "type": [
               "object",
               "null"
             ],
             "required": [
               "finding",
+              "allows_payout",
               "checked_at"
             ],
             "additionalProperties": false,
@@ -57934,6 +57935,9 @@
                   "MISSING_DISPUTE",
                   "NOT_READ"
                 ]
+              },
+              "allows_payout": {
+                "type": "boolean"
               },
               "checked_at": {
                 "type": "string",

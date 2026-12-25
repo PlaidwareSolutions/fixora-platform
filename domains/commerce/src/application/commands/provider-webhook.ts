@@ -400,6 +400,7 @@ async function record(
     outcome = await applyDisputeFact(runtime, tx, disputedPaymentId, fact, {
       source,
       providerEventId: event.id,
+      receivedAt: event.createdAt,
       actor: RUN.actor,
     });
   } else if (intent === undefined) {

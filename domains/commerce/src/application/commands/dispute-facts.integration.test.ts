@@ -1845,6 +1845,27 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       await refused(ready);
     });
 
+    test('G-COM-005-8: another provider with the same reference is another dispute: its report joins no payment', async () => {
+      const ready = await withPayout();
+      await ended(ready);
+      expect(
+        await dispute(
+          `${ready.evt}_other`,
+          {
+            reference: ready.reference,
+            charge: null,
+            stage: 'UPDATED',
+            amount: ready.job.price,
+            at: minutesFrom(CLOSED_AT + 5),
+          },
+          'another-provider',
+        ),
+      ).toMatchObject({ disposition: 'KEPT', reconciliationItemId: null });
+      await closeAll(ready.paymentId);
+      await ready.release();
+      expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+    });
+
     test('G-COM-005-8: a second win dated before the first makes an update in between contradict it: a person is told, once', async () => {
       const ready = await withPayout();
       await ended(ready);
@@ -1892,6 +1913,41 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       };
       const shown = async (ready: Ready) =>
         (await app.queries.getPaymentAsStaff(ready.paymentId)).dispute_check;
+      /** A check during which `meanwhile` happens, after the provider answered and before the finding. */
+      const during = async (
+        ready: Ready,
+        answer_: ScriptedOutcome<unknown>,
+        meanwhile: () => Promise<unknown>,
+      ) => {
+        fake.scripts.listDisputes.script(answer_);
+        const gateway = Object.freeze({
+          ...fake.gateway,
+          listDisputes: async (...args: Parameters<typeof fake.gateway.listDisputes>) => {
+            const read = await fake.gateway.listDisputes(...args);
+            await meanwhile();
+            return read;
+          },
+        });
+        const providers = registerPaymentProviders({ gateway, payouts: fake.payouts });
+        return composeFor(db(), world, providers, { outbox }).disputeChecks.run(await ask(ready));
+      };
+      /** A report received now, and saved only when the returned function is called. */
+      const received = async (ready: Ready, stage: PaymentDisputeStage, minutes: number) => {
+        const verified = await verifiedPaymentWebhook(
+          `evt_${randomUUID().slice(0, 8)}`,
+          paymentWebhookData({
+            subject: 'DISPUTE',
+            outcome: 'CONFIRMED',
+            providerReference: ready.reference,
+            amount: ready.job.price,
+            occurredAt: minutesFrom(minutes),
+            dispute: { stage, disputedReference: ready.charge },
+          }),
+        );
+        const { provider } = fake.providers;
+        return async (tx: Transaction) =>
+          app.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
+      };
       /** Won, then reported lost, with every item closed: nothing but a check ends it. */
       async function inDoubt() {
         const ready = await withPayout();
@@ -1960,6 +2016,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         const staff = await app.queries.getPaymentAsStaff(ready.paymentId);
         expect(staff.state).toBe('DISPUTED');
         expect(staff.dispute_check).toEqual({
+          allows_payout: true,
           finding: 'ALL_WON',
           checked_at: expect.any(String) as string,
         });
@@ -2051,18 +2108,12 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         'a report received while the provider is being read (%s): refused, although the list showed it won',
         async (_name, stage, which) => {
           const ready = await inDoubt();
-          fake.scripts.listDisputes.script(listed([ready.reference, 'WON']));
-          const gateway = Object.freeze({
-            ...fake.gateway,
-            listDisputes: async (...args: Parameters<typeof fake.gateway.listDisputes>) => {
-              const read = await fake.gateway.listDisputes(...args);
-              await ready.report(stage, CLOSED_AT + 30, which === 'second' ? secondOf(ready) : {});
-              return read;
-            },
-          });
-          const providers = registerPaymentProviders({ gateway, payouts: fake.payouts });
-          const raced = composeFor(db(), world, providers, { outbox });
-          await raced.disputeChecks.run(await ask(ready));
+          const finding = await during(ready, listed([ready.reference, 'WON']), () =>
+            ready.report(stage, CLOSED_AT + 30, which === 'second' ? secondOf(ready) : {}),
+          );
+          // the person who asked reads why: the list did not hold still, or lacks the new dispute
+          expect(finding).toBe(which === 'second' ? 'MISSING_DISPUTE' : 'NOT_READ');
+          expect(await shown(ready)).toMatchObject({ finding, allows_payout: false });
           await closeAll(ready.paymentId);
           await refused(ready);
         },
@@ -2119,6 +2170,93 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         );
         await ready.release(THIRD_STAFF);
         expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      // E-27 (review of #826): a payout is never refused while staff read ALL_WON and nobody is told
+      test('a report during the read that contradicts nothing by its time (dated before the win): the finding says that the check does not count', async () => {
+        const ready = await inDoubt();
+        const told = await kindsOf(ready.paymentId);
+        expect(
+          await during(ready, listed([ready.reference, 'WON']), () =>
+            ready.report('UPDATED', CLOSED_AT - 5),
+          ),
+        ).toBe('NOT_READ');
+        expect(await kindsOf(ready.paymentId)).toEqual(told);
+        await refused(ready);
+        await check(ready, listed([ready.reference, 'WON']));
+        await ready.release(THIRD_STAFF);
+      });
+
+      test('a report during the read that agrees with the win: the check counts', async () => {
+        const ready = await inDoubt();
+        expect(
+          await during(ready, listed([ready.reference, 'WON']), () =>
+            ready.report('FUNDS_REINSTATED', CLOSED_AT + 30),
+          ),
+        ).toBe('ALL_WON');
+        expect(await shown(ready)).toMatchObject({ allows_payout: true });
+        await ready.release(THIRD_STAFF);
+      });
+
+      test.each(['CLOSED_WON', 'FUNDS_REINSTATED'] as const)(
+        'a report that agrees (%s), received before the check and saved after its finding: a person is told, once',
+        async (stage) => {
+          const ready = await inDoubt();
+          const save = await received(ready, stage, CLOSED_AT + 1);
+          await inTx(async (tx) => {
+            // the row's time is this transaction's start
+            await tx.query('SELECT now()');
+            expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+            expect(await save(tx)).toMatchObject({
+              reconciliationItemId: expect.any(String) as string,
+            });
+          });
+          expect(await shown(ready)).toMatchObject({ finding: 'ALL_WON', allows_payout: false });
+          // the payout is refused already, so the next one tells nobody again
+          expect(await ready.report('UPDATED', CLOSED_AT + 30)).toMatchObject({
+            reconciliationItemId: null,
+          });
+          await closeAll(ready.paymentId);
+          await refused(ready);
+          await check(ready, listed([ready.reference, 'WON']));
+          await ready.release(THIRD_STAFF);
+        },
+      );
+
+      test('the first closing of a dispute, received before the check and saved after it: its own item says only that it was won, so another one tells a person', async () => {
+        const ready = await withPayout();
+        await ready.report('OPENED', OPENED_AT);
+        await closeAll(ready.paymentId);
+        const save = await received(ready, 'CLOSED_WON', CLOSED_AT);
+        await inTx(async (tx) => {
+          await tx.query('SELECT now()');
+          expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+          await save(tx);
+        });
+        const open = (await itemsOf(ready.paymentId)).filter((i) => i.status === 'OPEN');
+        expect(open.map((i) => i.kind).sort()).toEqual(['DISPUTE_CLOSED', 'PROVIDER_FACT_REFUSED']);
+        await closeAll(ready.paymentId);
+        await refused(ready);
+      });
+
+      test('a report being saved while the finding is made: the finding waits for it', async () => {
+        const ready = await inDoubt();
+        const save = await received(ready, 'UPDATED', CLOSED_AT - 5);
+        let commit: () => void = () => undefined;
+        const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+        let saving: Promise<unknown> = Promise.resolve();
+        const finding = await during(ready, listed([ready.reference, 'WON']), async () => {
+          await new Promise<void>((saved, failed) => {
+            saving = inTx(async (tx) => {
+              await save(tx);
+              saved();
+              await mayCommit;
+            }).catch(failed);
+          });
+          setTimeout(commit, 500);
+        });
+        await saving;
+        expect(finding).toBe('NOT_READ');
       });
 
       test('a loss reported again after a check that found it won is not silent', async () => {

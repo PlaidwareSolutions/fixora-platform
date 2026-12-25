@@ -957,6 +957,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<
         {
+          readonly id: string;
           readonly stage: ProviderDisputeStage | null;
           readonly provider_reference: string | null;
           readonly occurred_at: Date;
@@ -965,7 +966,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly received_at: Date;
         } & QueryRow
       >(
-        `SELECT f.dispute_stage AS stage, e.provider_object_reference AS provider_reference,
+        `SELECT e.id, f.dispute_stage AS stage, e.provider_object_reference AS provider_reference,
                 e.occurred_at, e.created_at AS received_at,
                 CASE
                   WHEN f.disposition IN ('APPLIED', 'ALREADY_APPLIED') THEN true
@@ -989,6 +990,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(
         rows.map((row) =>
           Object.freeze({
+            id: row.id,
             stage: row.stage,
             providerReference: row.provider_reference,
             occurredAt: row.occurred_at,

@@ -6,7 +6,11 @@ import { type DisputeListItem, readChargeDisputes } from '@fixora/platform-payme
 
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_PAYMENT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
-import { disputeCheckFinding, receivedBefore } from '../../domain/state-machines/dispute-result.js';
+import {
+  checkStands,
+  disputeCheckFinding,
+  receivedBefore,
+} from '../../domain/state-machines/dispute-result.js';
 import type { DisputeCheckFinding } from '../../domain/value-objects/vocabulary.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
@@ -114,7 +118,9 @@ function reportUnread(runtime: CommerceRuntime, code: string): void {
 /**
  * The read itself, once the ask committed (ADR-0019 PC-4). `undefined` when the payment is not
  * disputed. A list that failed, or was not read to its end, is kept as `NOT_READ`, so it replaces an
- * earlier answer. The finding is made under the payment's lock, as every report is recorded.
+ * earlier answer. So is a list that shows every dispute won while a report that came in during the read
+ * says otherwise: that report was judged before this finding existed, so the finding tells the person.
+ * The finding is made under the payment's lock, as every report is recorded.
  */
 export async function runDisputeCheck(
   runtime: CommerceRuntime,
@@ -164,13 +170,19 @@ export async function runDisputeCheck(
     const known = reports.flatMap((r) =>
       r.providerReference === null ? [] : [r.providerReference],
     );
-    const finding = disputeCheckFinding(listed, new Set(known));
+    const knownReports = reports.filter((r) => receivedBefore(r, begun.startedAt)).length;
+    const found = disputeCheckFinding(listed, new Set(known));
+    const finding =
+      found === 'ALL_WON' &&
+      !checkStands({ finding: found, startedAt: begun.startedAt, knownReports }, reports)
+        ? 'NOT_READ'
+        : found;
     await runtime.providerEvents.recordDisputeCheck(tx, {
       paymentId,
       askedByUserId,
       finding,
       startedAt: begun.startedAt,
-      knownReports: reports.filter((r) => receivedBefore(r, begun.startedAt)).length,
+      knownReports,
     });
     return finding;
   });

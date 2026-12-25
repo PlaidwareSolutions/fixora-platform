@@ -55,7 +55,7 @@ export const receivedBefore = (
  * dispute the check covered. One received before it and saved only after its finding was made was not
  * seen, so the check no longer stands.
  */
-function checkStands(check: DisputeCheck, reports: readonly DisputeReport[]): boolean {
+export function checkStands(check: DisputeCheck, reports: readonly DisputeReport[]): boolean {
   if (check.finding !== 'ALL_WON') return false;
   const before = (r: DisputeReport) => receivedBefore(r, check.startedAt);
   const seen = reports.filter(before);

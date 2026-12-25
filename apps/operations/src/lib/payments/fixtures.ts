@@ -40,6 +40,7 @@ export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPay
     intents: [],
     reconciliation_items: [],
     disputes: [],
+    dispute_check: null,
     payouts: [],
     payouts_truncated: false,
     ...overrides,

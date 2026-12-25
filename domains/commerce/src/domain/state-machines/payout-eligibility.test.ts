@@ -280,6 +280,7 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     minutes: number,
     overrides: Partial<DisputeReport> = {},
   ): DisputeReport => ({
+    id: 'a report',
     stage,
     providerReference: won.providerReference,
     occurredAt: at(minutes),

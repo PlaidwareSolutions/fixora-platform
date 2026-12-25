@@ -119,6 +119,8 @@ export interface DisputeDto {
  */
 export interface DisputeCheckDto {
   readonly finding: string;
+  /** False once a later report took an `ALL_WON` away, and for every other finding. */
+  readonly allows_payout: boolean;
   readonly checked_at: string;
 }
 
@@ -168,7 +170,7 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
   readonly disputes: readonly Dispute[];
-  readonly disputeCheck: DisputeCheck | null;
+  readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
   readonly paymentPayouts: readonly Payout[];
   readonly payoutsTruncated: boolean;
   /** What the provider answered to each intent, by its operation id. */
@@ -305,6 +307,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         ? null
         : Object.freeze({
             finding: facts.disputeCheck.finding,
+            allows_payout: facts.disputeCheck.stands,
             checked_at: iso(facts.disputeCheck.startedAt),
           }),
     payouts: Object.freeze(

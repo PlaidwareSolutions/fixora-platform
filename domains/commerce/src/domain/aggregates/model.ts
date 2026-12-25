@@ -242,6 +242,8 @@ export interface Dispute {
  * joined by the payment, by the charge one of its captures holds, or by its dispute's reference.
  */
 export interface DisputeReport {
+  /** Commerce's id of the recorded provider event. */
+  readonly id: string;
   /** `null` on a row written before the stage was kept (migration 0149). */
   readonly stage: ProviderDisputeStage | null;
   readonly providerReference: string | null;

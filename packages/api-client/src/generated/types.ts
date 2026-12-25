@@ -3223,6 +3223,7 @@ export type StaffPaymentResponse = {
   }>;
   readonly dispute_check: {
     readonly finding: "ALL_WON" | "OPEN" | "LOST" | "OTHER" | "UNKNOWN_DISPUTE" | "MISSING_DISPUTE" | "NOT_READ";
+    readonly allows_payout: boolean;
     readonly checked_at: string;
   } | null;
   readonly payouts: ReadonlyArray<{
