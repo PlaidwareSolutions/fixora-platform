@@ -2104,7 +2104,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       );
 
       test.each(noes)(
-        'the repeat is %s, then the first request is reported failed: only now may staff retry under a new id',
+        'the repeat is %s, then the first request is reported failed: the payout fails, and no new id goes out (G-COM-005-19)',
         async (_name, answer) => {
           const { s, operationId } = await turnedDown(answer());
           const failed = await deliver({
@@ -2115,9 +2115,26 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
           expect(failed.disposition).toBe('APPLIED');
           expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
-          expect(followUpOf(await retry(s.payout.id, STAFF)).operationId).not.toBe(operationId);
+          const before = calls();
+          expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+          expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+          expect(calls()).toBe(before);
         },
       );
+
+      test('the repeat was taken and that payout later fails: staff may retry under a new id', async () => {
+        const { s, operationId } = await notTaken();
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        fake.scripts.createPayout.script(taken(reference));
+        await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
+        await deliver({
+          subject: 'PAYOUT_PAID',
+          outcome: 'DECLINED',
+          providerReference: reference,
+        });
+        expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+        expect(followUpOf(await retry(s.payout.id, STAFF)).operationId).not.toBe(operationId);
+      });
 
       test('the repeat is declined, then a report of another amount: nothing moves, a person looks', async () => {
         const { s, operationId } = await turnedDown(declined());
