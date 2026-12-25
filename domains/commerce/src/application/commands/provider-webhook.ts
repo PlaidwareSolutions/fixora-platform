@@ -17,6 +17,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import type { FactSource } from '../../domain/state-machines/common.js';
 import {
+  UNTAKEN_ITEM_KINDS,
   type AdvanceRun,
   applyEstablished,
   compareWithApplied,
@@ -250,6 +251,21 @@ export async function onAppliedIntent(
 }
 
 /**
+ * G-COM-002-2: the provider confirms a hold after Fixora ended its payment because the request was not
+ * taken or never sent. The homeowner may have a second hold by now, and the open item says that nothing
+ * is held, so a person gets an item of its own. The hold is never recorded, so it is never charged.
+ */
+const contradictsUntaken = (
+  intent: ProviderCallIntent,
+  kind: string | undefined,
+  fact: PaymentProviderFact,
+): boolean =>
+  intent.providerOperation === 'authorize' &&
+  fact.outcome === 'CONFIRMED' &&
+  kind !== undefined &&
+  UNTAKEN_ITEM_KINDS.has(kind);
+
+/**
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
@@ -267,7 +283,18 @@ export async function onIntentWithPerson(
     intent.reconciliationItemId === null
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-  if (linked?.status === 'OPEN') return settled('KEPT', linked.id);
+  if (linked?.status === 'OPEN' && !contradictsUntaken(intent, linked.kind, fact)) {
+    return settled('KEPT', linked.id);
+  }
+  if (contradictsUntaken(intent, linked?.kind, fact)) {
+    // several reports of the same hold share one item
+    const shown = await runtime.reconciliation.findOpenItemOfOperation(
+      tx,
+      intent.operationId,
+      'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (shown !== undefined) return settled('KEPT', shown);
+  }
   // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
   // kept with the resolved item rather than opened as a conflict
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {

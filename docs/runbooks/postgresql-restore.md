@@ -109,9 +109,10 @@ Redis holds queues, short-lived cache, locks and coordination only, never author
   row of `platform.outbox_events` that is not `published_at`, with the event id as the BullMQ job id,
   and consumers are idempotent with their markers in PostgreSQL (`platform.idempotency_records`), so
   a replay is safe.
-- **Known gap (finding DATA6-1, owner unassigned):** a job already accepted by BullMQ (`published_at`
-  set) but not yet consumed is lost with Redis, and no tool re-dispatches the rows published after a
-  given time.
+- A job already accepted by BullMQ (`published_at` set) but not yet consumed is lost with Redis. The
+  worker's redispatch sweep sends its event again from PostgreSQL within about a minute
+  (FIX-EVT-003B, which closed finding DATA6-1); one past the sweep's cutoff is recorded for a person
+  (`event-redelivery.md`).
 - **[owner]** Flushing or recreating a live Redis is a destructive step: `apply` never deletes
   (FIX-DEP-001 D2).
 - The "Redis unavailable" runbook of IDS section 57 belongs to FIX-PROD-006.

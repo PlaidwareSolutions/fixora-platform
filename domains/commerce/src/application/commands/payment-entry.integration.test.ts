@@ -361,13 +361,21 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     });
 
     /** The first request's answer comes after its lease; another request opened the item meanwhile. */
-    async function lateAnswer(answer: ReturnType<typeof customer>) {
+    async function lateAnswer(answer: ReturnType<typeof customer>, refusedBefore = false) {
       const job = seedJob(world);
       const paymentId = await payable(job);
+      if (refusedBefore) {
+        fake.scripts.createCustomerReference.script(
+          scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference'),
+        );
+        await appRejection(prepare(job, paymentId));
+        expect((await asks(job)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED']);
+        expect(await items(paymentId)).toEqual([]);
+      }
       let second: string | undefined;
       duringCall = async () => {
         await inTx(async (tx) =>
-          lapseTestPaymentCall(tx, String((await asks(job))[0]?.operation_id)),
+          lapseTestPaymentCall(tx, String((await asks(job)).at(-1)?.operation_id)),
         );
         second = (await appRejection(prepare(job, paymentId))).code;
       };
@@ -426,6 +434,23 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       fake.scripts.createPaymentEntry.script(fields(1));
       await prepare(job, paymentId);
       expect((await asks(job)).map((ask) => ask.resolution)).toEqual(['NOT_APPLIED', 'RECORDED']);
+      expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+    });
+
+    test('the newest request decides: a plain refusal before it does not let a third request through', async () => {
+      const { job, paymentId } = await lateAnswer(
+        scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference'),
+        true,
+      );
+      expect((await asks(job)).map((ask) => ask.resolution)).toEqual([
+        'NOT_APPLIED',
+        'NOT_APPLIED',
+      ]);
+      expect((await appRejection(prepare(job, paymentId))).code).toBe(
+        'COMMERCE_PAYMENT_ENTRY_HELD',
+      );
+      expect(await asks(job)).toHaveLength(2);
+      expect(await items(paymentId)).toHaveLength(1);
       expect(fake.scripts.createCustomerReference.callCount).toBe(2);
     });
 

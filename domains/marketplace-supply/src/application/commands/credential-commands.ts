@@ -607,6 +607,12 @@ export async function requestCredentialEvidenceUpload(
 
 export interface ConfirmEvidenceInput extends CredentialInput {
   readonly evidenceId: string;
+  /**
+   * The store is asked while the request's transaction is open, so the question ends with the
+   * caller's cancellation (the route passes the request's deadline signal): a store that never
+   * answers must not keep the transaction and its connection. Never cancelled when absent (a test).
+   */
+  readonly cancellation?: { readonly aborted: boolean };
 }
 
 /**
@@ -655,7 +661,7 @@ export async function confirmCredentialEvidenceUpload(
     const verification = await verifyUpload(
       store,
       { key: evidence.objectKey, contentType: evidence.contentType, sizeBytes: evidence.sizeBytes },
-      { correlationId: input.operationId, cancellation: { aborted: false } },
+      { correlationId: input.operationId, cancellation: input.cancellation ?? { aborted: false } },
     );
     if (verification.outcome === 'missing') throw new AppError(SUPPLY_EVIDENCE_NOT_UPLOADED);
     if (verification.outcome === 'mismatch') {

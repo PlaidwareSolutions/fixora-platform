@@ -4,6 +4,7 @@ import { basisPoints } from '@fixora/money';
 import {
   NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
   providerFailure,
 } from '@fixora/platform-adapters';
@@ -52,6 +53,7 @@ import {
   payoutReleaseIntentRepository,
 } from '../../infrastructure/repositories/payout-release-repository.js';
 import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   OTHER_STAFF,
   STAFF,
@@ -949,7 +951,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     });
 
     // PR #579 HIGH review, finding 2: a payout item is not closed by hand while its intent is open
-    test('ResolveReconciliationItem refuses a payout item while its release intent is open, and closes it once resolved', async () => {
+    test('ResolveReconciliationItem refuses a payout item while its release intent is open', async () => {
       const resolveItem = (paymentId: string, itemId: string) =>
         inTx((tx) =>
           app.commands.resolveReconciliationItem(tx, {
@@ -976,16 +978,6 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       );
       expect(open.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
       expect(open.details).toMatchObject({ reason: 'INTENT_OPEN' });
-
-      // an item whose release intent is resolved is closed by a person
-      const other = await held();
-      const otherFollowUp = followUpOf(await release(other.payout.id));
-      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
-      const notTaken = await app.payoutCalls.advance(otherFollowUp);
-      if (notTaken.kind !== 'RECONCILIATION') throw new Error('setup: no item');
-      expect(notTaken.resolved).toBe(true);
-      const closed = await resolveItem(other.payout.paymentId, notTaken.reconciliationItemId);
-      expect(closed.data.reconciliation_item).toMatchObject({ status: 'RESOLVED' });
     });
 
     test('the release re-evaluates: a claim opened after the hold refuses it, and nothing is written', async () => {
@@ -1424,6 +1416,56 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
       expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
       expect(movesOf()).toEqual([['failPayoutRelease', 'FAILED', WEBHOOK_ACTOR]]);
+    });
+
+    test('G-COM-005-9: reports about a stuck payout share one open item, whoever opened it', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+      await app.payoutCalls.advance(followUp);
+      const reference = `po_${randomUUID().slice(0, 8)}`;
+      const report = () =>
+        deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          operationId: followUp.operationId,
+        });
+      /** As an item closed before the refusal existed: closed by a person in the record itself. */
+      const closedBefore = async () => {
+        const open = (await itemsOf(s.payout.id)).filter((item) => item.status === 'OPEN');
+        expect(open).toHaveLength(1);
+        await inTx((tx) =>
+          reconciliationRepository.resolveReconciliationItem(tx, {
+            id: String(open[0]?.id),
+            version: 1,
+            resolvedByUserId: STAFF,
+            resolvedAt: world.now,
+          }),
+        );
+      };
+      const openIds = async () =>
+        (await itemsOf(s.payout.id))
+          .filter((item) => item.status === 'OPEN')
+          .map((item) => item.id);
+
+      // the sweep opened it again: the request still links the closed one
+      await closedBefore();
+      await app.jobs.reconcilePayments({ now: world.now, batch: 1000 });
+      const [shownAgain] = await openIds();
+      expect(await report()).toEqual({ disposition: 'KEPT', reconciliationItemId: shownAgain });
+      expect(await openIds()).toEqual([shownAgain]);
+
+      // none is open: the first report opens one, and the next one is kept with it
+      await closedBefore();
+      const first = await report();
+      expect(first.disposition).toBe('RECONCILIATION');
+      expect(await report()).toEqual({
+        disposition: 'KEPT',
+        reconciliationItemId: first.reconciliationItemId,
+      });
+      expect(await openIds()).toEqual([first.reconciliationItemId]);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
     describe('Part 10 (owner decision 2026-12-02): a staff member retries a failed payout', () => {
@@ -2410,7 +2452,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           (row) => row.resource_id === s.payout.id && row.action === 'payout.reconcile.confirm',
         );
         expect(audited).toHaveLength(1);
-        expect(audited[0]?.after_summary).toMatchObject({ state: 'PAID', provider_read: 'PAID' });
+        // the durable record of who confirmed (FIX-COM-005, hand-off from FIX-COM-006): not the reader
+        expect(audited[0]?.after_summary).toMatchObject({
+          state: 'PAID',
+          provider_read: 'PAID',
+          confirmed_by_user_id: OTHER_STAFF,
+        });
 
         // the read is kept apart: the late reports need no person
         expect(
@@ -3148,6 +3195,228 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     });
   });
 
+  describe('G-COM-005-9: a stuck payout never disappears', () => {
+    const itemsOf = (payoutId: string) =>
+      rows<{ id: string; kind: string; status: string; version: number }>(
+        'SELECT id, kind, status, version FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY created_at, id',
+        [payoutId],
+      );
+    const close = (s: Seeded, itemId: string | undefined) =>
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: s.payout.paymentId,
+          reconciliationItemId: itemId,
+          reason: 'checked on the provider side',
+          expectedVersion: 1,
+        }),
+      );
+    /** As an item closed before the refusal existed: closed by a person in the record itself. */
+    const closedBefore = (itemId: string | undefined) =>
+      inTx((tx) =>
+        reconciliationRepository.resolveReconciliationItem(tx, {
+          id: String(itemId),
+          version: 1,
+          resolvedByUserId: STAFF,
+          resolvedAt: world.now,
+        }),
+      );
+    const sweep = () => app.jobs.reconcilePayments({ now: world.now, batch: 1000 });
+    const failed = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
+    /** The ways a release request ends without moving the payout, each leaving the payout `RELEASE_PENDING`. */
+    const WAYS = [
+      ['not taken by the provider', 'PROVIDER_NOT_APPLIED'],
+      ['refused by the provider', 'PROVIDER_NOT_APPLIED'],
+      ['withheld at the last check', 'PROVIDER_CALL_NOT_SENT'],
+      ['answered with another amount', 'PROVIDER_FACT_REFUSED'],
+    ] as const;
+    const stuck = async (way: (typeof WAYS)[number][0], from?: Seeded, asked = release) => {
+      const s = from ?? (await held());
+      const followUp = followUpOf(await asked(s.payout.id));
+      if (way === 'withheld at the last check') await openClaim(s);
+      fake.scripts.createPayout.script(
+        way === 'not taken by the provider'
+          ? failed()
+          : way === 'refused by the provider'
+            ? scriptedFailure(PROVIDER_REJECTED, 'createPayout')
+            : released('SUCCEEDED', way === 'answered with another amount' ? 8_600n : 8_700n),
+      );
+      expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+        kind: 'RECONCILIATION',
+        resolved: true,
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      return { s, followUp };
+    };
+
+    test.each(WAYS)('%s: the item cannot be closed and nothing is written', async (way, kind) => {
+      const { s } = await stuck(way);
+      const before = await itemsOf(s.payout.id);
+      expect(before).toEqual([expect.objectContaining({ kind, status: 'OPEN' })]);
+      const error = await appRejection(close(s, before[0]?.id));
+      expect(error.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+      expect(error.details).toMatchObject({ reason: 'PAYOUT_STUCK' });
+      expect(await itemsOf(s.payout.id)).toEqual(before);
+    });
+
+    test.each(WAYS)(
+      '%s, its item closed before: the sweep shows it again, once, and that item stays open too',
+      async (way, kind) => {
+        const { s, followUp } = await stuck(way);
+        const [first] = await itemsOf(s.payout.id);
+        // shown already: nothing more is opened
+        await sweep();
+        expect(await itemsOf(s.payout.id)).toHaveLength(1);
+
+        await closedBefore(first?.id);
+        const calls = fake.scripts.createPayout.callCount;
+        world.recorded.length = 0;
+        const summary = await sweep();
+        expect(summary.outcomes.payout_item_stuck_shown_again).toBeGreaterThanOrEqual(1);
+        const items = await itemsOf(s.payout.id);
+        const again = items.find((item) => item.status === 'OPEN');
+        expect(items).toHaveLength(2);
+        expect(again).toMatchObject({ kind });
+        // a person is told, and the item names the same release
+        expect(world.recorded.flatMap((r) => r.facts)).toContainEqual({
+          kind: 'RECONCILIATION_ITEM_OPENED',
+          reconciliationItemId: again?.id,
+        });
+        const [shown] = await rows<{ operation_id: string; same: boolean }>(
+          `SELECT o.operation_id, i.difference_minor = f.difference_minor AS same
+             FROM commerce.reconciliation_items i
+             JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+             JOIN commerce.reconciliation_items f ON f.id = $2
+            WHERE i.id = $1`,
+          [again?.id, first?.id],
+        );
+        expect(shown).toEqual({ operation_id: followUp.operationId, same: true });
+        // it asks the provider nothing and moves nothing
+        expect(fake.scripts.createPayout.callCount).toBe(calls);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+
+        await sweep();
+        expect(await itemsOf(s.payout.id)).toHaveLength(2);
+        expect((await appRejection(close(s, again?.id))).details).toMatchObject({
+          reason: 'PAYOUT_STUCK',
+        });
+      },
+    );
+
+    test('a retry that was not taken is shown the same way', async () => {
+      const s = await held();
+      const first = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+      expect((await app.payoutCalls.advance(first)).kind).toBe('APPLIED');
+      await stuck('not taken by the provider', s, retry);
+      const [item] = await itemsOf(s.payout.id);
+      expect((await appRejection(close(s, item?.id))).details).toMatchObject({
+        reason: 'PAYOUT_STUCK',
+      });
+      await closedBefore(item?.id);
+      await sweep();
+      expect((await itemsOf(s.payout.id)).map((i) => i.status).sort()).toEqual([
+        'OPEN',
+        'RESOLVED',
+      ]);
+    });
+
+    test('a release handed over earlier shows nothing once a later release was asked', async () => {
+      const { s, followUp } = await stuck('not taken by the provider');
+      const [first] = await intents(s.payout.id);
+      if (first === undefined) throw new Error('setup: no release');
+      await inTx((tx) =>
+        payoutReleaseIntentRepository.recordReleaseIntent(tx, {
+          operationId: randomUUID(),
+          payoutId: first.payoutId,
+          amount: first.amount,
+          payeeOrganizationId: first.payeeOrganizationId,
+          provider: first.provider,
+          payeeProviderReferenceId: first.payeeProviderReferenceId,
+          rule: first.rule,
+          askedByUserId: STAFF,
+          askedAt: new Date(first.askedAt.getTime() + 1_000),
+        }),
+      );
+      const [item] = await itemsOf(s.payout.id);
+      expect((await close(s, item?.id)).data.reconciliation_item.status).toBe('RESOLVED');
+      const listed = await inTx((tx) =>
+        payoutReleaseIntentRepository.listUnshownStuckReleases(tx, { limit: 1000 }),
+      );
+      expect(listed.map((one) => one.operationId)).not.toContain(followUp.operationId);
+    });
+
+    test('a payout already shown is not listed for the sweep', async () => {
+      const { s, followUp } = await stuck('not taken by the provider');
+      const listed = async () =>
+        (
+          await inTx((tx) =>
+            payoutReleaseIntentRepository.listUnshownStuckReleases(tx, { limit: 1000 }),
+          )
+        ).map((one) => one.operationId);
+      expect(await listed()).not.toContain(followUp.operationId);
+      await closedBefore((await itemsOf(s.payout.id))[0]?.id);
+      expect(await listed()).toContain(followUp.operationId);
+    });
+
+    test('several sweeps at once show it once', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const { s } = await stuck('not taken by the provider');
+        await closedBefore((await itemsOf(s.payout.id))[0]?.id);
+        await Promise.all([sweep(), sweep(), sweep(), sweep()]);
+        expect((await itemsOf(s.payout.id)).map((item) => item.status).sort()).toEqual([
+          'OPEN',
+          'RESOLVED',
+        ]);
+      }
+    });
+
+    test('an item about an earlier release closes, and once the payout has moved so does the last one', async () => {
+      const s = await held();
+      const first = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+      expect((await app.payoutCalls.advance(first)).kind).toBe('APPLIED');
+      const { followUp } = await stuck('not taken by the provider', s, retry);
+      const earlier = await inTx(async (tx) => {
+        const item = await reconciliationRepository.createReconciliationItem(tx, {
+          kind: 'PROVIDER_ANSWER_CONFLICT',
+          paymentId: s.payout.paymentId,
+          payoutId: s.payout.id,
+          difference: usd(0n),
+          detectedAt: world.now,
+        });
+        await reconciliationRepository.recordItemOperation(tx, item.id, first.operationId);
+        return item.id;
+      });
+      expect((await close(s, earlier)).data.reconciliation_item.status).toBe('RESOLVED');
+
+      const [last] = await rows<{ id: string }>(
+        'SELECT reconciliation_item_id AS id FROM commerce.payout_release_intents WHERE operation_id = $1',
+        [followUp.operationId],
+      );
+      const current = await payoutNow(s.payout.id);
+      await inTx((tx) =>
+        payoutRepository.savePayout(
+          tx,
+          testChange({
+            id: current.id,
+            version: current.version,
+            from: 'RELEASE_PENDING',
+            state: 'FAILED',
+          }),
+        ),
+      );
+      expect((await close(s, last?.id)).data.reconciliation_item.status).toBe('RESOLVED');
+      // the search itself leaves it out, not only the check under the lock
+      const listed = await inTx((tx) =>
+        payoutReleaseIntentRepository.listUnshownStuckReleases(tx, { limit: 1000 }),
+      );
+      expect(listed.map((one) => one.operationId)).not.toContain(followUp.operationId);
+      await sweep();
+      expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED', 'RESOLVED']);
+    });
+  });
+
   describe('Part 8 (G-COM-002-8): a person reads or confirms a release call (ReconcilePayout)', () => {
     const reconcile = async (
       payoutId: string,
@@ -3237,6 +3506,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         'payout.reconcile.read',
         'payout.reconcile.confirm',
       ]);
+      // the confirmation names its person on the audit row; a read confirms nothing
+      expect(audit[0]?.after_summary).not.toHaveProperty('confirmed_by_user_id');
+      expect(audit[1]?.after_summary).toMatchObject({ confirmed_by_user_id: STAFF });
       expect(fake.scripts.createPayout.callCount).toBe(1);
 
       // settled: a second CONFIRM or READ is refused
