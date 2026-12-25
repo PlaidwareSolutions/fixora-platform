@@ -138,10 +138,17 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 | `payout.created` | `PAYOUT_RELEASE` | `CONFIRMED`, `amount`, with the echoed key |
 
 **Not mapped yet:**
-- `payment_intent.canceled`, a hold released or expired (**one half is proposed below, amendment 2026-12-25**). There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
+- `payment_intent.canceled`, a hold released or expired (**mapped since: see the note of 2026-12-24 and the amendment of 2026-12-25 below**). A hold that lapses (7 days, card-not-present) is still a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
+
+**Note, 2026-12-24 (ADR-0023 RH-9, RH-10; G-COM-004-1 step 2): a hold that ended.** To verify in the sandbox run: each answer named here.
+
+- **Report.** `payment_intent.canceled` with the key operation `releaseAuthorization` is the report of that release: the subject `AUTHORIZATION_RELEASE`, `CONFIRMED`, with the intent's `amount` (the hold it had). Without a Fixora key it is not a release of Fixora's, and the amendment of 2026-12-25 says how it is read. A release joins by the echoed operation id only, because the release shares the hold's reference.
+- **Call.** `releaseAuthorization` cancels the PaymentIntent on the connected account and sends no amount and no reason.
+- **SC-8.** `payment_intent_unexpected_state` stays unclear, except on a release when Stripe attaches that same intent. `canceled` is then the result asked for (`SUCCEEDED`, the hold had already ended), and `succeeded` is `DECLINED` (it was charged).
+- **SC-7.** A release creates no object of its own, so a read by operation id also needs the hold's reference and reads that intent. Only `canceled` or `succeeded` proves anything. A `cancellation_reason` of `automatic` or `expired` says that the hold expired.
 
 ### SC-7 Reads, payees and payouts
 
@@ -276,10 +283,11 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | `payout.paid`, `.failed`, `.canceled` of either | `PAYOUT_PAID`, no amount (no change) | Joins the item that is open |
 | `payment_intent.canceled`, no Fixora key, any other reason or none | `AUTHORIZATION`, `CONFIRMED`, **no amount** | An unclear fact about a hold Fixora knows. One `PROVIDER_OUTCOME_UNKNOWN` item on that payment tells a person. The payment does not move |
 | `payment_intent.canceled` with `cancellation_reason` `automatic` or `expired` | Acknowledged only, `HOLD_ENDED_BY_PROVIDER` | Stripe ended the hold itself. No alarm, no record. **What must follow stays G-COM-006-1** |
-| `payment_intent.canceled` with a Fixora key | Refused | Fixora sends no cancellation today; see the first point below |
+| `payment_intent.canceled` with the key of a release (`releaseAuthorization`), any reason | `AUTHORIZATION_RELEASE`, `CONFIRMED`, with the amount held | The report of Fixora's own release (G-COM-004-1, step 2). No alarm |
+| `payment_intent.canceled` with any other Fixora key | Refused | No other Fixora call cancels a hold |
 
 - **A payout below zero is not always a reversal.** When a company's Stripe balance is below zero, Stripe debits its bank by itself. That is also a payout below zero, with the same events (<https://docs.stripe.com/payouts>, "Negative payouts"; <https://docs.stripe.com/connect/account-balances>, read 2026-12-25). Under direct charges, a refund or a dispute after the payout can cause it. Only `original_payout` tells the two apart. A person is told of both, because Fixora cannot explain either from its own records. The runbook says which is which.
-- **When Fixora releases a hold itself (G-COM-004-1, step 2; ADR-0023 RH-10).** That step cancels the PaymentIntent with a Fixora key, and Stripe then sends the same `payment_intent.canceled`. It must not look like a person's act on the dashboard. **The build of that step must, in the same pull request:** (1) map a cancellation that carries the key of the release to the release's own fact; (2) keep the two rows above for one without a Fixora key: a person's cancellation opens the item, and a hold that lapsed opens none; (3) add a test for each of the three. Until then no Fixora call can cause this event, and one with a Fixora key is refused, never read as a dashboard act.
+- **When Fixora releases a hold itself (G-COM-004-1, step 2; ADR-0023 RH-10).** That step cancels the PaymentIntent with a Fixora key, and Stripe then sends the same `payment_intent.canceled`. It must not look like a person's act on the dashboard. **That step had to do three things in the same pull request, and it does:** (1) map a cancellation that carries the key of the release to the release's own fact; (2) keep the two rows above for one without a Fixora key: a person's cancellation opens the item, and a hold that lapsed opens none; (3) add a test for each of the three. One with the key of any other Fixora call is refused, never read as a dashboard act.
 - **Why no amount.** A confirmed fact without an amount is unclear by rule (ADR-0019 PC-7), so nothing can apply it, and no call record is settled by it. The port does not carry an amount below zero.
 - **One more subscribed type:** `payment_intent.canceled`.
 - **Limit: the item does not say "taken back" or "cancelled".** The person finds that at Stripe. A subject and an item kind of their own need a migration and a new event kind; that belongs to G-COM-006-1.

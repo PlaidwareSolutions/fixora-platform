@@ -12,6 +12,8 @@ const MONTH: AiCostResponse = {
   unpriced_calls: 0,
   input_units: 812_345,
   output_units: 94_321,
+  unanswered_calls: 3,
+  label_reading_cost_micro_usd: 345_678,
   cost_micro_usd: 12_345_678,
   monthly_ceiling_micro_usd: 50_000_000,
 };
@@ -38,9 +40,11 @@ describe('the AI cost in words (FIX-MGMT-007 Part 2, D-20 to D-22)', () => {
     expect(words?.period).toBe('2026-12: from 2026-12-01 up to, not including, 2027-01-01 (UTC)');
     expect(texts(MONTH)).toEqual({
       cost: '$12.345678',
+      label: '$0.345678',
       ceiling: '$50.00',
       calls: '320',
       unpriced: '0',
+      unanswered: '3',
       input: '812345',
       output: '94321',
     });
@@ -65,7 +69,12 @@ describe('the AI cost in words (FIX-MGMT-007 Part 2, D-20 to D-22)', () => {
     expect(costWords({ ...MONTH, cost_micro_usd: 49_999_999 })?.reached).toBeUndefined();
     // a ceiling of zero is no ceiling to reach
     expect(
-      costWords({ ...MONTH, cost_micro_usd: 0, monthly_ceiling_micro_usd: 0 })?.reached,
+      costWords({
+        ...MONTH,
+        cost_micro_usd: 0,
+        label_reading_cost_micro_usd: 0,
+        monthly_ceiling_micro_usd: 0,
+      })?.reached,
     ).toBeUndefined();
     for (const cost of [50_000_000, 50_000_001, 73_000_000]) {
       expect(costWords({ ...MONTH, cost_micro_usd: cost })?.reached).toBe(
@@ -90,6 +99,10 @@ describe('the AI cost in words (FIX-MGMT-007 Part 2, D-20 to D-22)', () => {
       { period_end: '2020-01-01T00:00:00.000Z' },
       { calls: -3 },
       { unpriced_calls: 321 },
+      { unanswered_calls: -1 },
+      { label_reading_cost_micro_usd: undefined },
+      // a part is never more than the whole
+      { label_reading_cost_micro_usd: 12_345_679 },
       { input_units: 0.5 },
       { output_units: null },
     ];
