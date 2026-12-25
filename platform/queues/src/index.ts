@@ -86,7 +86,7 @@ export {
   EVENT_QUEUE_ROUTES,
   QUEUE_NAMES,
   isQueueName,
-  queueFor,
+  queuesFor,
   queuePrefix,
 } from './topology.js';
 export type { QueueName } from './topology.js';

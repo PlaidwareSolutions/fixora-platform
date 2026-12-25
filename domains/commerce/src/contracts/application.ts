@@ -272,6 +272,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.platform-fee',
   // FIX-COM-002 Part 3 (P3-D2): the release rule's version values (OD-W6-07)
   'commerce.payout-release',
+  // a staff refund reads the values of the decided version too (OD-W6-06)
+  'commerce.refund',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
