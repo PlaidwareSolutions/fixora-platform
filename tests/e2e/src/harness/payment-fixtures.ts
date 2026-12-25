@@ -7,9 +7,11 @@ import { CONTROL_ORIGIN } from './ports.js';
  * Stripe and no money.
  */
 type NextAnswer =
-  | { readonly answer: 'payee' | 'customer' | 'hold-declined' | 'hold-unknown' }
+  | { readonly answer: 'payee' | 'customer' | 'hold-declined' | 'hold-unknown' | 'raise-unknown' }
   | { readonly answer: 'card-form'; readonly account: string }
-  | { readonly answer: 'hold'; readonly amount_minor: number };
+  | { readonly answer: 'hold'; readonly amount_minor: number }
+  | { readonly answer: 'raise'; readonly hold: string; readonly amount_minor: number }
+  | { readonly answer: 'raise-declined'; readonly hold: string };
 
 /** Sets what the provider answers to the next call; resolves to the reference it will carry. */
 export async function answerNextPayment(next: NextAnswer): Promise<string> {
@@ -22,12 +24,21 @@ export async function answerNextPayment(next: NextAnswer): Promise<string> {
   return ((await response.json()) as { reference: string }).reference;
 }
 
-/** What the provider was asked to hold on this card, each call once. */
-export async function holdsAsked(method: string): Promise<readonly string[]> {
+interface Asked {
+  readonly holds: readonly { readonly amount_minor: string; readonly method: string }[];
+  readonly raises: readonly { readonly amount_minor: string; readonly hold: string }[];
+}
+
+async function asked(): Promise<Asked> {
   const response = await fetch(`${CONTROL_ORIGIN}/payments/holds`);
   if (!response.ok) throw new Error(`control /payments/holds: ${String(response.status)}`);
-  const { holds } = (await response.json()) as {
-    holds: { amount_minor: string; method: string }[];
-  };
-  return holds.filter((one) => one.method === method).map((one) => one.amount_minor);
+  return (await response.json()) as Asked;
 }
+
+/** What the provider was asked to hold on this card, each call once. */
+export const holdsAsked = async (method: string): Promise<readonly string[]> =>
+  (await asked()).holds.filter((one) => one.method === method).map((one) => one.amount_minor);
+
+/** The new totals the provider was asked to raise this hold to, each call once. */
+export const raisesAsked = async (hold: string): Promise<readonly string[]> =>
+  (await asked()).raises.filter((one) => one.hold === hold).map((one) => one.amount_minor);

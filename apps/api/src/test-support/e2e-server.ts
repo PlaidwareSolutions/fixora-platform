@@ -1851,7 +1851,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           return;
         }
         if (request.method === 'GET' && url.pathname === '/payments/holds') {
-          send(response, 200, { holds: payments.holdsAsked() });
+          send(response, 200, { holds: payments.holdsAsked(), raises: payments.raisesAsked() });
           return;
         }
         // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with

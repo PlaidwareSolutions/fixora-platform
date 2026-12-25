@@ -18,6 +18,7 @@ import {
   holdsAsked,
   mintPlatformAdmin,
   mintPrincipal,
+  raisesAsked,
   retireSchedulingFixture,
   seedVisit,
   test,
@@ -35,17 +36,21 @@ import type { TestPrincipal } from '../harness/index.js';
  * the round trip in the provider's test mode that acceptance criterion 1 asks for; that stays open.
  */
 const PRICE = 12_550;
+const NEW_TOTAL = 18_550;
 const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
 
 interface Payment {
   readonly id: string;
   readonly state: string;
   readonly authorizations: readonly { readonly amount: unknown }[];
+  readonly capture?: unknown;
 }
 interface Job {
   readonly owner: TestPrincipal;
   readonly requestId: string;
   readonly workOrderId: string;
+  readonly technician: TestPrincipal;
+  readonly version: number;
   /** The provider account of the company that is paid. */
   readonly account: string;
 }
@@ -122,7 +127,14 @@ async function pricedJob(): Promise<Job> {
       path,
     ).work_order.version;
   await answerNextPayment({ answer: 'customer' });
-  return { owner, requestId: visit.requestId, workOrderId: made.id, account };
+  return {
+    owner,
+    requestId: visit.requestId,
+    workOrderId: made.id,
+    technician: visit.technician,
+    version,
+    account,
+  };
 }
 
 /** What the server holds of the job's newest payment, read as the homeowner. */
@@ -141,6 +153,56 @@ async function paymentOf(job: Job): Promise<Payment> {
   return 'payment' in answer ? answer.payment : answer;
 }
 
+/** What the server says about raising the hold (H-5), read as the homeowner. */
+const raiseSaid = async (job: Job): Promise<unknown> =>
+  data<{ payment: { hold_raise: unknown } }>(
+    await api(job.owner, 'GET', `/work-orders/${job.workOrderId}/payment-status`),
+    200,
+    'getPaymentStatus',
+  ).payment.hold_raise;
+
+/** The card holds the first price; the provider's reference of that hold. */
+async function holdFirstPrice(page: Page, job: Job): Promise<string> {
+  await cardFormStandIn(page, card());
+  await signIn(page, job.owner);
+  await page.goto(paymentPage(job));
+  await openCardForm(page, job);
+  const hold = await answerNextPayment({ answer: 'hold', amount_minor: PRICE });
+  await page.getByTestId('payment-entry-confirm').click();
+  await expect(title(page)).toHaveText('Your card is authorized', { timeout: 30_000 });
+  return hold;
+}
+
+/** The technician starts and asks for more work; the homeowner approves the new total on the page. */
+async function approveNewTotal(page: Page, job: Job): Promise<void> {
+  const step = async (path: string, body: object, status: number): Promise<number> =>
+    data<{ work_order: { version: number } }>(
+      await api(job.technician, 'POST', `/technician/work-orders/${job.workOrderId}${path}`, body),
+      status,
+      path,
+    ).work_order.version;
+  const started = await step('/start', { expected_version: job.version }, 200);
+  await step(
+    '/scope-changes/v2',
+    {
+      expected_version: started,
+      work_description: 'Also replace the trap',
+      price: { lines: [{ kind: 'LABOR', amount: usd(NEW_TOTAL) }], total: usd(NEW_TOTAL) },
+    },
+    201,
+  );
+  await page.goto(`${WEB_ORIGIN}/service/${job.requestId}/scope-change`);
+  await expect(page.getByTestId('change-proposed-price-total')).toHaveText('$185.50');
+  // proposed is not approved: nothing may be asked for yet
+  expect(await raiseSaid(job)).toBeNull();
+  await page.getByTestId('change-approve').click();
+  await page.getByTestId('change-confirm-send').click();
+  await expect(page.getByTestId('change-outcome')).toHaveText(
+    'Fixora recorded your approval of the change.',
+  );
+}
+
+const paymentPage = (job: Job): string => `${WEB_ORIGIN}/service/${job.requestId}/payment`;
 const card = (): string => `pm_standin_${randomUUID()}`;
 const title = (page: Page) => page.getByTestId('payment-status-title');
 
@@ -177,7 +239,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     const method = card();
     const form = await cardFormStandIn(page, method);
     await signIn(page, job.owner);
-    await page.goto(`${WEB_ORIGIN}/service/${job.requestId}/payment`);
+    await page.goto(paymentPage(job));
     await expect(page.getByTestId('payment-scope-text')).toHaveText('Clear the condensate line');
     await expect(page.getByTestId('payment-price-total')).toHaveText('$125.50');
     await expect(title(page)).toHaveText('Not authorized yet');
@@ -211,7 +273,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     const declined = card();
     const form = await cardFormStandIn(page, declined);
     await signIn(page, job.owner);
-    await page.goto(`${WEB_ORIGIN}/service/${job.requestId}/payment`);
+    await page.goto(paymentPage(job));
     await openCardForm(page, job);
     await answerNextPayment({ answer: 'hold-declined' });
     await page.getByTestId('payment-entry-confirm').click();
@@ -239,7 +301,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     const method = card();
     await cardFormStandIn(page, method);
     await signIn(page, job.owner);
-    await page.goto(`${WEB_ORIGIN}/service/${job.requestId}/payment`);
+    await page.goto(paymentPage(job));
     await openCardForm(page, job);
     await answerNextPayment({ answer: 'hold-unknown' });
     await page.getByTestId('payment-entry-confirm').click();
@@ -258,5 +320,80 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       authorizations: [],
     });
     expect(await holdsAsked(method)).toHaveLength(1);
+  });
+
+  test('H-5: a new total that the homeowner approved is held only when they ask and the provider agrees; a decline keeps the first hold, and two taps ask once', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const job = await pricedJob();
+    const hold = await holdFirstPrice(page, job);
+    expect(await raiseSaid(job)).toBeNull();
+    await expect(page.getByTestId('payment-raise')).toHaveCount(0);
+    await approveNewTotal(page, job);
+
+    await page.goto(paymentPage(job));
+    const raise = page.getByTestId('payment-raise');
+    await expect(raise).toHaveAttribute('data-standing', 'NEEDED');
+    await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
+    await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.50');
+    await checkAccessibility();
+    // approving asked the provider for nothing
+    expect(await raisesAsked(hold)).toEqual([]);
+
+    const ask = page.getByTestId('payment-raise-ask');
+    await answerNextPayment({ answer: 'raise-declined', hold });
+    await ask.click();
+    await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 30_000 });
+    await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.50');
+    expect(await paymentOf(job)).toMatchObject({
+      state: 'AUTHORIZED',
+      authorizations: [{ amount: usd(PRICE) }],
+    });
+    expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
+
+    await answerNextPayment({ answer: 'raise', hold, amount_minor: NEW_TOTAL });
+    await expect(ask).toHaveText('Try again');
+    await ask.evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
+    await expect(page.getByTestId('payment-hold-amount')).toHaveText('$185.50', {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.50');
+    await expect(raise).toHaveCount(0);
+    await checkAccessibility();
+    const now = await paymentOf(job);
+    expect(now.state).toBe('AUTHORIZED');
+    expect(now.capture ?? null).toBeNull();
+    expect(now.authorizations.map((one) => one.amount)).toEqual([usd(PRICE), usd(NEW_TOTAL)]);
+    // the refused request and the one that held: the two taps asked once
+    expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL), String(NEW_TOTAL)]);
+  });
+
+  test('H-5: when the answer about the new total is lost, the page shows the first hold only and offers no second request, also after a reload', async ({
+    page,
+  }) => {
+    const job = await pricedJob();
+    const hold = await holdFirstPrice(page, job);
+    await approveNewTotal(page, job);
+    await page.goto(paymentPage(job));
+    await answerNextPayment({ answer: 'raise-unknown' });
+    await page.getByTestId('payment-raise-ask').click();
+    await expect.poll(() => raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
+    for (const again of [false, true]) {
+      if (again) await page.reload();
+      await expect(page.getByTestId('payment-raise')).toHaveAttribute(
+        'data-standing',
+        /^(WAITING|CHECKING)$/,
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
+      await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.50');
+      await expect(page.getByTestId('payment-earlier-hold')).toHaveCount(0);
+    }
+    expect((await paymentOf(job)).authorizations.map((one) => one.amount)).toEqual([usd(PRICE)]);
+    expect(await raisesAsked(hold)).toHaveLength(1);
   });
 });

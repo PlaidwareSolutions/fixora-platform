@@ -22,6 +22,8 @@ export interface E2ePayments {
   answerNext(body: unknown): { readonly reference: string } | undefined;
   /** What the provider was asked to hold, in order. */
   holdsAsked(): readonly { readonly amount_minor: string; readonly method: string }[];
+  /** The new totals it was asked to raise a hold to, in order, with the reference of that hold. */
+  raisesAsked(): readonly { readonly amount_minor: string; readonly hold: string }[];
 }
 
 export function createE2ePayments(): E2ePayments {
@@ -92,6 +94,25 @@ export function createE2ePayments(): E2ePayments {
         // the call went out and no answer came back: Fixora records that it does not know
         fake.scripts.authorize.script(fail(new Error('the answer was lost')));
         return { reference: '' };
+      // a raise changes the hold that is there, so the answer carries that hold's reference
+      case 'raise':
+      case 'raise-declined': {
+        if (typeof body.hold !== 'string') return undefined;
+        const raised = body.answer === 'raise';
+        if (raised && !Number.isSafeInteger(body.amount_minor)) return undefined;
+        fake.scripts.adjustAuthorization.script(
+          succeed({
+            status: raised ? 'SUCCEEDED' : 'DECLINED',
+            providerReference: body.hold,
+            amount: raised ? money(BigInt(body.amount_minor as number), USD) : null,
+            occurredAt,
+          }),
+        );
+        return { reference: body.hold };
+      }
+      case 'raise-unknown':
+        fake.scripts.adjustAuthorization.script(fail(new Error('the answer was lost')));
+        return { reference: '' };
       default:
         return undefined;
     }
@@ -109,6 +130,17 @@ export function createE2ePayments(): E2ePayments {
         return {
           amount_minor: String(sent.amount.amountMinor),
           method: sent.paymentMethodReference,
+        };
+      }),
+    raisesAsked: () =>
+      fake.sentInputs('adjustAuthorization').map((input) => {
+        const sent = input as {
+          readonly amount: { readonly amountMinor: bigint };
+          readonly authorizationReference: string;
+        };
+        return {
+          amount_minor: String(sent.amount.amountMinor),
+          hold: sent.authorizationReference,
         };
       }),
   });
