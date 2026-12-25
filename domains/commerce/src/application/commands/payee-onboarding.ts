@@ -26,7 +26,9 @@ import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
   type UserActor,
+  notParticipant,
   observed,
+  organizationsOf,
   portUnavailable,
   readId,
   requireDatabase,
@@ -302,6 +304,10 @@ export async function startPayeeOnboardingCommand(
     const providers = requireProviders(runtime);
     const database: Database = requireDatabase(runtime);
     await requireContractor(runtime, payeeOrganizationId);
+    // whoever has the address enters the bank account: never a member of the company, as for a payout
+    if ((await organizationsOf(runtime, actor.userId)).includes(payeeOrganizationId)) {
+      throw notParticipant();
+    }
     const ask = (): Promise<PayeeOnboardingIntent> =>
       database.transaction((tx) =>
         openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),
