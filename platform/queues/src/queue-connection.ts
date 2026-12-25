@@ -67,26 +67,40 @@ export function createQueueConnection(options: CreateQueueConnectionOptions): Qu
       describeError(new AppError(REDIS_UNAVAILABLE, { cause: error })),
     );
   });
+  let checking: ReturnType<typeof setInterval> | undefined;
+  // Between two attempts there is no socket to end: a `disconnect` there (BullMQ makes one) only
+  // cancels the next attempt, and the client never ends. During a stop it ends at once: an attempt
+  // that is given up before it opens a socket.
+  const endable = (each: Redis): Redis => {
+    const disconnect = each.disconnect.bind(each);
+    each.disconnect = (reconnect) => {
+      const between =
+        checking !== undefined && reconnect !== true && each.status === 'reconnecting';
+      disconnect(reconnect);
+      if (!between) return;
+      each.connect().catch(() => undefined);
+      disconnect();
+    };
+    return each;
+  };
   // BullMQ gives each worker a copy for its blocking reads, and hands it to nobody else
-  const clients = new Set<Redis>([client]);
+  const clients = new Set<Redis>([endable(client)]);
   const duplicate = client.duplicate.bind(client);
   client.duplicate = (override) => {
-    const copy = duplicate(override);
+    const copy = endable(duplicate(override));
     clients.add(copy);
     copy.once('end', () => clients.delete(copy));
     return copy;
   };
   let closed = false;
-  let checking: ReturnType<typeof setInterval> | undefined;
   const endWhenSilent = (): void => {
     if (closed || checking !== undefined) return;
     let missed = 0;
     let asking = false;
     let ending = false;
-    const retryStrategy = () => (missed < STOP_CHECKS ? STOP_RETRY_MS : null);
     const check = (): void => {
-      // an ended client rejects what waits on it, so a lost connection must not be tried for ever
-      for (const each of clients) each.options.retryStrategy = retryStrategy;
+      // tried again soon: the usual pause between two attempts grows to the whole time of these checks
+      for (const each of clients) each.options.retryStrategy = () => STOP_RETRY_MS;
       if (client.status === 'ready' && !asking) {
         asking = true;
         client
@@ -111,10 +125,7 @@ export function createQueueConnection(options: CreateQueueConnectionOptions): Qu
         );
       }
       for (const each of clients) {
-        // between two attempts there is no socket to end, and a `disconnect` there (BullMQ makes one)
-        // cancels the next attempt and leaves the client waiting for ever: one more attempt ends it
-        if (each.status === 'reconnecting') each.connect().catch(() => undefined);
-        else if (each.status !== 'end') each.disconnect();
+        if (each.status !== 'end') each.disconnect();
       }
     };
     check();

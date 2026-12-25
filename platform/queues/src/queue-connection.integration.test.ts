@@ -242,4 +242,32 @@ describe('G-PROD-004-6 a stopping queue consumer and Redis', () => {
     await pause(1_500);
     expect([copy.status, planned, endings()]).toEqual(['end', 0, 1]);
   }, 30_000);
+
+  test('a copy that is ended between two attempts ends, also when Redis comes back', async () => {
+    const proxy = await createTestRedisProxy(redisUrl());
+    cleanups.push(() => proxy.close());
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(proxy.url) },
+      logger,
+    });
+    cleanups.push(() => connection.close());
+    const copy = connection.client.duplicate();
+    copy.on('error', () => undefined);
+    const controller = new AbortController();
+    connection.endOnStop(controller.signal);
+    await Promise.all([copy.ping(), connection.client.ping()]);
+    await proxy.become('down');
+    const waiting = copy.ping().then(
+      () => 'answered',
+      () => 'failed',
+    );
+    await until(() => copy.status === 'reconnecting');
+    controller.abort();
+    // as BullMQ does when a consumer closes
+    copy.disconnect();
+    await proxy.become('up');
+    expect(await Promise.race([waiting, pause(NEVER_MS).then(() => 'waiting')])).toBe('failed');
+    await until(() => copy.status === 'end' && connection.client.status === 'ready');
+    expect(endings()).toBe(0);
+  }, 30_000);
 });
