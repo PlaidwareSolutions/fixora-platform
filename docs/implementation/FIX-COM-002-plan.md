@@ -1071,15 +1071,17 @@ Tier HIGH (money). Test money only. Migration 0159: one nullable column. No new 
 - `payouts.integration.test.ts`, "G-COM-002-20 part 2": at the request and in the claim; the item; never applied while the release is open; another company's request; a report that joins by its payout and agrees or disagrees.
 - `records-repository.integration.test.ts`: the column and its checks.
 - `payouts.integration.test.ts`, "a person asks about a stuck payout": the two rules for a stuck payout.
-- `payouts.integration.test.ts`, "still being saved while the retry is claimed": five kinds of report, on a real database; and reports crossing a claim, five rounds, with nobody waiting for the other for ever.
+- `payouts.integration.test.ts`, "still being saved while the retry is claimed": five kinds of report, on a real database; and a send and three reports queued behind the older request, in both orders of arrival: no deadlock. With either side's lock order reversed, this test fails.
 
 **Broken by hand:** each rule, one at a time; the pull request lists the result.
 
 ## P21-3. Limits
 
 - An ordinary "paid" report is no longer applied by itself when somebody changed the payout's metadata at Stripe. A person gets it.
-- A report about a payout that names nothing and that Fixora does not know (part 3).
+- A report about a payout that Fixora does not know, which names nothing or whose number was edited at Stripe (part 3).
 - A report that Stripe delivers after the claim committed cannot stop that send; a person gets an item. So does a call's own late answer saved during the claim: the payments package saves it without the request's lock (P14-4).
+- Two reports about an unknown payout, neither committed: the first carries our number, the second ("paid") names nothing. The second finds no request to lock, so the send goes out and the item comes afterwards.
+- A payout that a report links to one request while its data names a request of another payout of the same company: both retries are refused, and the item is on one payout only (register, G-COM-002-20).
 - A payout known only from the call's record, not from an answer or a report, is not locked when the report's own data disagrees with it.
 - A stuck payout with a "paid" report that only this data links to it has no command: it stays with a person, under its open item. G-COM-005-9 stays open for it.
 - FIX-COM-002 stays IN PROGRESS.

@@ -3660,28 +3660,72 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
-      test('G-COM-002-20: a payout answered under one request and reported under another: the claim and the reports never wait for each other', async () => {
-        for (let round = 0; round < 5; round += 1) {
-          const call = await onceFailed();
-          const again = followUpOf(await retry(call.s.payout.id));
-          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
-          const report = (operationId: string, providerReference: string) =>
-            deliver({
+      // whoever queues first gets the lock first, so each order shows the other side's mistake
+      test.each(['the send', 'the reports'] as const)(
+        'G-COM-002-20: a send and the reports about both of its requests queue for the older one and never wait for each other (%s first)',
+        async (first) => {
+          for (let round = 0; round < 3; round += 1) {
+            const call = await onceFailed();
+            // the other payout is known for the first request, by a report that carried its id
+            const known = await deliver({
               subject: 'PAYOUT_PAID',
-              outcome: 'CONFIRMED',
-              occurredAt: later,
-              operationId,
-              providerReference,
+              outcome: 'DECLINED',
+              providerReference: call.unknown,
+              amountMinor: null,
+              operationId: call.operationId,
             });
-          const all = await Promise.allSettled([
-            report(again.operationId, call.reference),
-            app.payoutCalls.advance(again),
-            report(call.operationId, call.unknown),
-            report(again.operationId, call.unknown),
-          ]);
-          expect(all.filter((one) => one.status === 'rejected')).toEqual([]);
-        }
-      });
+            expect(known.disposition).toBe('HELD');
+            const again = followUpOf(await retry(call.s.payout.id));
+            fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+            const running: Promise<unknown>[] = [];
+            const queued = (count: number) =>
+              vi.waitFor(async () => {
+                expect((await waitingForRequest()).length).toBeGreaterThanOrEqual(count);
+              });
+            const send = async () => {
+              running.push(app.payoutCalls.advance(again));
+              await queued(running.length);
+            };
+            // these name the second request, about the payout known for the first: both are locked
+            const report = async () => {
+              for (let n = 0; n < 3; n += 1) {
+                running.push(
+                  deliver({
+                    subject: 'PAYOUT_PAID',
+                    outcome: 'CONFIRMED',
+                    occurredAt: later,
+                    operationId: again.operationId,
+                    providerReference: call.unknown,
+                  }),
+                );
+                await queued(running.length);
+              }
+            };
+            let held: () => void = () => undefined;
+            let letGo: () => void = () => undefined;
+            const isHeld = new Promise<void>((resolve) => (held = resolve));
+            const mayLetGo = new Promise<void>((resolve) => (letGo = resolve));
+            const holding = inTx(async (tx) => {
+              await tx.query(
+                'SELECT 1 FROM commerce.payout_release_intents WHERE operation_id = $1 FOR UPDATE',
+                [call.operationId],
+              );
+              held();
+              await mayLetGo;
+            });
+            await isHeld;
+            try {
+              for (const next of first === 'the send' ? [send, report] : [report, send])
+                await next();
+            } finally {
+              letGo();
+              await holding;
+            }
+            const all = await Promise.allSettled(running);
+            expect(all.filter((one) => one.status === 'rejected')).toEqual([]);
+          }
+        },
+      );
 
       test('G-COM-002-20 part 2: while the release is open, a report that only names it is never applied', async () => {
         const call = await inFlight();
