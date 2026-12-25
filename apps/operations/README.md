@@ -503,7 +503,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `look_record`, `confirm_record`,
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `look_record`, `confirm_record`,
 `repeat_record`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set

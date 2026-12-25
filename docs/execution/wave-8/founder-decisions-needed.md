@@ -1133,12 +1133,14 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **What would close it.** The rule of the command in one function that also answers without a person, as `mayRepeat` does; `way_out` with the value `START_NEW` from it; the button with its confirmation, its kept request (D-15) and its refusals in words.
 - **Placeholder (as built).** `way_out` is null for such a payout. It is the next staff button; no owner question.
 - **The same for reading a stuck payout.** Staff can read and confirm such a payout through `ReconcilePayout` (#823), and the page offers no button for it either.
+- **Built 2026-12-25** (plan of FIX-OPSW-008, section 4d), with a field of its own, `stuck_step`, because a published list of values must not grow. Closed when that pull request merges.
 
 ### G-OPSW-008-8 The payment read does not say what an open item is about (lead; Commerce; raised by the screen for lost records)
 
 - **Gap.** An item about a homeowner's lost customer record looks like any other item with an unknown outcome in `getPaymentAsStaff`. The page takes it for one when nothing was ever asked about the payment. A record lost on a payment that has an older request gets no buttons.
 - **What would close it.** The item says what it is about, as the list already names the company of an onboarding item.
 - **Placeholder (as built).** The rule above. When it is wrong the server refuses in words (`NOT_RECOVERABLE`), and nothing changes.
+- **Built 2026-12-25** (plan of FIX-OPSW-008, section 4d): each item says what it is `about`, and the guess is gone. Closed when that pull request merges.
 
 ### G-OPSW-008-9 After 23 hours an answered or untaken record request has no way out (lead; Commerce; raised by the screen for lost records)
 

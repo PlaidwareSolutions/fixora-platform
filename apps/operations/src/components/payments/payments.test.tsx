@@ -396,6 +396,104 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
   });
 });
 
+describe('a stuck payout that can be started again or read (section 4d)', () => {
+  const stuck = (
+    stuck_step: StaffPayoutResponse['stuck_step'],
+    request: Parameters<typeof release>[0] = {},
+    more: Partial<StaffPayoutResponse> = {},
+  ) =>
+    payout({
+      state: 'RELEASE_PENDING',
+      version: 4,
+      stuck_step,
+      release_requests: [
+        release({
+          resolution: 'RECONCILIATION',
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+          ...request,
+        }),
+      ],
+      ...more,
+    });
+  const readAt = (found: 'PAID' | 'FAILED' | 'NOTHING') => ({
+    provider_read: { id: READ_ID, found, read_at: '2026-12-22T10:00:00.000Z' },
+  });
+  const text = (markup: string) => markup.replace(/<!-- -->/g, '').replace(/\s+/g, ' ');
+
+  it('START_NEW: one button, what happened, and who the server refuses', () => {
+    const refused = payoutPage(stuck('START_NEW'));
+    expect(actions(refused)).toEqual(['payout-start']);
+    expect(text(refused)).toContain('The provider refused the last request');
+    expect(text(refused)).toContain('Write in the reason what was fixed');
+    expect(refused).not.toContain('data-testid="handed-over"');
+    const withheld = payoutPage(
+      stuck('START_NEW', {
+        provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
+      }),
+    );
+    expect(text(withheld)).toContain('the provider never got it');
+  });
+
+  it('while a start may be unanswered, only the same one can be asked again', () => {
+    const held: HeldRelease = { ...HELD, kind: 'start', version: 4 };
+    expect(actions(payoutPage(stuck('START_NEW'), { held }))).toEqual(['payout-ask-again']);
+    // also when a report has taken the hint away since
+    expect(actions(payoutPage(stuck(null), { held }))).toEqual(['payout-ask-again']);
+    expect(actions(payoutPage(stuck('START_NEW'), { held: { ...held, version: 3 } }))).toEqual([
+      'payout-start',
+    ]);
+  });
+
+  it('ASK_PROVIDER: only asking, and it never says whether the money arrived', () => {
+    const first = payoutPage(stuck('ASK_PROVIDER'));
+    expect(actions(first)).toEqual(['payout-ask']);
+    expect(text(first)).toContain('may or may not have the money');
+    const nothing = payoutPage(stuck('ASK_PROVIDER', readAt('NOTHING')));
+    expect(text(nothing)).toContain('did not settle it');
+    expect(text(nothing)).toContain('tell the commerce lead');
+    // a finding that something new was added to is not offered for confirmation
+    const old = payoutPage(stuck('ASK_PROVIDER', readAt('FAILED')));
+    expect(actions(old)).toEqual(['payout-ask']);
+    expect(text(old)).toContain('can no longer be confirmed');
+  });
+
+  it('CONFIRM_FOUND: confirm what the read found, or ask again', () => {
+    for (const found of ['PAID', 'FAILED'] as const) {
+      const markup = payoutPage(stuck('CONFIRM_FOUND', readAt(found)));
+      expect(actions(markup)).toEqual(['payout-confirm', 'payout-ask']);
+      expect(markup).toContain(`the provider showed this payout as ${found}`);
+    }
+  });
+
+  it('each button needs its own key', () => {
+    const without = (key: 'release' | 'ask') => ({
+      permissions: ALL.filter((one) => one !== ACTION_KEY[key]),
+    });
+    const start = payoutPage(stuck('START_NEW'), without('release'));
+    expect(actions(start)).toEqual([]);
+    expect(start).toContain('data-testid="not-your-action"');
+    const read = payoutPage(stuck('CONFIRM_FOUND', readAt('PAID')), without('ask'));
+    expect(actions(read)).toEqual([]);
+    expect(read).toContain('data-testid="not-your-action"');
+  });
+
+  it('an older API, or a step this page does not know, offers nothing and says so', () => {
+    const older: Partial<StaffPayoutResponse> = stuck(null);
+    Reflect.deleteProperty(older, 'stuck_step');
+    for (const data of [older, { ...older, stuck_step: 'SOMETHING_NEW' }]) {
+      const markup = payoutPage(data as StaffPayoutResponse);
+      expect(actions(markup)).toEqual([]);
+      expect(markup).toContain('data-testid="handed-over"');
+    }
+  });
+
+  it('an unmatched dispute is warned about before a new request, not before a question', () => {
+    const more = { unmatched_dispute_open: true };
+    expect(payoutPage(stuck('START_NEW', {}, more))).toContain('data-testid="unmatched-dispute"');
+    expect(payoutPage(stuck('ASK_PROVIDER', {}, more))).not.toContain('unmatched-dispute');
+  });
+});
+
 describe('a dispute that matches no payment (G-COM-005-7)', () => {
   const warned = (state: StaffPayoutResponse['state'], options?: Options): string =>
     payoutPage(payout({ state, unmatched_dispute_open: true }), options);
@@ -545,7 +643,11 @@ describe('the lists and the notice', () => {
 });
 
 describe('a lost customer record or company account (section 4c)', () => {
-  const unclear = item({ kind: 'PROVIDER_OUTCOME_UNKNOWN', version: 2 });
+  const unclear = item({
+    kind: 'PROVIDER_OUTCOME_UNKNOWN',
+    about: 'CUSTOMER_RECORD',
+    version: 2,
+  });
   const created = payment({
     state: 'CREATED',
     authorizations: [],
@@ -566,10 +668,25 @@ describe('a lost customer record or company account (section 4c)', () => {
   it('another unclear item of a payment keeps its own way', () => {
     const asked = payment({
       state: 'CAPTURE_PENDING',
-      reconciliation_items: [unclear],
+      reconciliation_items: [{ ...unclear, about: 'PAYMENT' }],
       intents: [intent({ reconciliation_item_id: ITEM_ID })],
     });
     expect(actions(paymentPage(asked))).toEqual([`ask-${OPERATION_ID}`]);
+  });
+
+  it('a record lost on a payment that has an older request gets its buttons too (G-OPSW-008-8)', () => {
+    const later = payment({
+      state: 'AUTH_FAILED',
+      reconciliation_items: [unclear],
+      intents: [intent({ command: 'AuthorizePayment', resolution: 'APPLIED' })],
+    });
+    expect(actions(paymentPage(later))).toEqual([`look-${ITEM_ID}`, `close-${ITEM_ID}`]);
+    // and nothing is guessed about an item that is not about one
+    const other = payment({
+      state: 'CREATED',
+      reconciliation_items: [{ ...unclear, about: 'PAYMENT' }],
+    });
+    expect(actions(paymentPage(other))).toEqual([`close-${ITEM_ID}`]);
   });
 
   const listed = (kind: string) => ({

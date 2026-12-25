@@ -64,7 +64,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul>
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(payment, item)
+          {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
             : itemKind(item.kind, isAboutPayout(payment, item)).label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
@@ -228,7 +228,7 @@ export function PaymentBody({
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
-  const lost = items.filter((item) => isLostCustomerRecord(payment, item));
+  const lost = items.filter(isLostCustomerRecord);
   const offered =
     (moneyAction === undefined ? 0 : 1) +
     (notMade === undefined ? 0 : 1) +

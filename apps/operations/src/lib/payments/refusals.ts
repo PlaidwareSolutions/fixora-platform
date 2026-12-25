@@ -365,7 +365,11 @@ const BY_DETAIL: Readonly<
   COMMERCE_RECONCILIATION_NOT_APPLICABLE: {
     field: 'reason',
     of: Object.freeze({
-      RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      RESOLVED: entry(
+        'refetch',
+        'This is already settled, or cannot be settled this way now',
+        `Somebody else, or a new report from the provider, came first. ${READ_AGAIN}`,
+      ),
       NOT_UNMATCHED: entry(
         'refetch',
         'This item belongs to a payment or a payout',
@@ -404,7 +408,7 @@ const BY_DETAIL: Readonly<
       PAYOUT_STUCK: entry(
         'refetch',
         'The payout behind this item is stuck',
-        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If it offers nothing, tell the commerce lead. ${NOTHING}`,
       ),
       REQUEST_STUCK: entry(
         'refetch',
