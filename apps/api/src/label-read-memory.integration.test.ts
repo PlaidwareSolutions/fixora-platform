@@ -77,6 +77,7 @@ describe('FIX-DIAG-013: the memory a label read holds', () => {
         }),
         maxPhotoBytes: PHOTO_BYTES,
         maxPhotoPixels: 1000,
+        maxPhotoSidePixels: 1000,
         timeoutMs: 50_000,
         maxReadsAtOnce: READS,
         callCostCeilingMicroUsd: 1,

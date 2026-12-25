@@ -662,6 +662,23 @@
           "file": "apps/ai-worker/src/analysis/real-provider/index.ts",
           "text": "PRODUCTION_PROVIDER_TERMS_SIGNED,",
           "support": true
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "const PRODUCTION_PROVIDER_TERMS_SIGNED = false;"
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "termsSigned: boolean = PRODUCTION_PROVIDER_TERMS_SIGNED,",
+          "support": true
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "if (appEnv === 'production' && !termsSigned) {"
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "message: 'is refused in production until the signed provider terms are recorded (OD-W2-09)',"
         }
       ],
       "settings": [
@@ -672,6 +689,14 @@
         {
           "file": "deploy/railway/production.json",
           "path": "services[fixora-ai-worker].sealedVariables.DIAGNOSIS_ANTHROPIC_API_KEY"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].variables.LABEL_READING_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].sealedVariables.LABEL_READING_PROVIDER_API_KEY"
         }
       ]
     },

@@ -14,7 +14,10 @@ export const LABEL_RUNS_AS: LabelReadingComposition['runsAs'] = Object.freeze({
  * The active label rollout the owner's recorded approval would allow (OD-DIAG-011-01). Nothing in the
  * platform can activate a first rollout yet, so the triggers are off for this one insert.
  */
-export async function activateLabelRollout(database: Database): Promise<void> {
+export async function activateLabelRollout(
+  database: Database,
+  runsAs: LabelReadingComposition['runsAs'] = LABEL_RUNS_AS,
+): Promise<void> {
   await database.transaction(async (tx) => {
     await tx.query('SET LOCAL session_replication_role = replica');
     await tx.query(
@@ -30,13 +33,7 @@ export async function activateLabelRollout(database: Database): Promise<void> {
        SELECT 'development', 'LABEL_READING', 'ROLLOUT', model.id, prompt.id, rule.id, 'EVAL-SEED',
               'ACTIVE', $4, now() - interval '2 hours', $5, now() - interval '1 hour', 2
          FROM model, prompt, rule`,
-      [
-        LABEL_RUNS_AS.providerKey,
-        LABEL_RUNS_AS.modelKey,
-        LABEL_RUNS_AS.promptChecksum,
-        randomUUID(),
-        randomUUID(),
-      ],
+      [runsAs.providerKey, runsAs.modelKey, runsAs.promptChecksum, randomUUID(), randomUUID()],
     );
   });
 }
