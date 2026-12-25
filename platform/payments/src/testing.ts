@@ -296,7 +296,7 @@ export async function setTestPaymentCall(
       : state === 'OTHER_REQUEST'
         ? ["request_fingerprint = repeat('0', 64)", []]
         : [
-            "state = 'SUCCEEDED', settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
+            "state = 'SUCCEEDED', failure_code = NULL, settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
             [state.ANSWERED_BY_A_READ],
           ];
   const { rowCount } = await tx.query(

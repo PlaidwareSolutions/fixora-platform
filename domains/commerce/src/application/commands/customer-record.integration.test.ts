@@ -226,7 +226,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     await inTx((tx) => ageTestPaymentCall(tx, one.operationId, 23 * HOUR + 1));
     expect(await appRejection(one.recover('REPEAT'))).toMatchObject({
       code: 'COMMERCE_PRECONDITION_NOT_MET',
-      details: { reason: 'REPEAT_WINDOW_OVER' },
+      details: { precondition: 'REPEAT_WINDOW_OVER' },
     });
     expect(fake.scripts.createCustomerReference.callCount).toBe(1);
     await unchanged(one);
