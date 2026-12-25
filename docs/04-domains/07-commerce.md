@@ -657,7 +657,7 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 
 Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5 and `docs/implementation/FIX-COM-002-plan.md`, decisions P15-D1 to P15-D5. It changes "Not built (register G-COM-002-9 ...)" in the amendment of 2026-12-01: the item exists, the staff command does not yet. The rest of the text above is unchanged.
 
-- **Reconciliation item.** When it is not clear whether the provider created a payer's customer record or a company's account, a person gets one item (`PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_ANSWER_CONFLICT` or `PROVIDER_CALL_MISMATCH`). While it is open, every further request is refused, nothing is sent and nothing is recorded.
+- **Reconciliation item.** When it is not clear whether the provider created a payer's customer record or a company's account, a person gets one item (`PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_ANSWER_CONFLICT` or `PROVIDER_CALL_MISMATCH`). While it is open, nothing new is sent. The first call's own answer is still recorded when it arrives late: a success stores the reference and ends the request, and the item stays open for a person. After a late refusal, no new request is sent until a person closes the item.
 - **`ResolveReconciliationItem`** refuses the item of an open customer-record request.
-- **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9).
+- **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.

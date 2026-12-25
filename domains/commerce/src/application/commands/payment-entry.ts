@@ -176,6 +176,17 @@ async function recordedOrAsked(
     if (profile !== undefined) {
       return { kind: 'RECORDED', customerReference: profile.providerCustomerReference };
     }
+    // the last ask's own late rejection closed it while a person has its item (P15-D2): no new ask
+    // until that person closes the item
+    const last = await runtime.customerReferences.loadLastIntent(
+      tx,
+      payment.payerUserId,
+      payment.provider,
+      payment.payeeOrganizationId,
+    );
+    if (last !== undefined && (await heldItemOf(runtime, tx, last.operationId)) !== undefined) {
+      return { kind: 'HELD' };
+    }
     const payee = await runtime.payeeReferences.loadPayeeReference(
       tx,
       payment.payeeOrganizationId,
@@ -199,8 +210,8 @@ async function recordedOrAsked(
       extra: { operation_id: intent.operationId },
     });
   }
-  // a person already has this ask (P15-D2): nothing is sent, and no later replay of the call record
-  // records a reference behind their back (ADR-0019 PC-9)
+  // a person already has this ask (P15-D2): nothing is sent, and no replay of the call record
+  // records a reference behind their back (ADR-0019 PC-9). Only the call's own late answer does.
   if ((await heldItemOf(runtime, tx, intent.operationId)) !== undefined) return { kind: 'HELD' };
   // the request is rebuilt from the ask's fixed row, so a re-claim is the identical request (PC-3)
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(

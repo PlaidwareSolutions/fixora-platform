@@ -154,7 +154,8 @@ async function openAsk(
     provider,
   );
   if (open !== undefined) {
-    // a person already has this ask (P15-D2): nothing is sent and nothing is recorded meanwhile
+    // a person already has this ask (P15-D2): nothing is sent; only the call's own late answer is
+    // recorded meanwhile
     if ((await heldItemOf(runtime, tx, open.operationId)) !== undefined) throw held();
     return open;
   }
@@ -164,6 +165,15 @@ async function openAsk(
     provider,
   );
   if (recorded !== undefined) throw new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
+  // the last ask's own late rejection closed it while a person has its item: no new ask until then
+  const last = await runtime.onboardingIntents.loadLastOnboardingIntent(
+    tx,
+    payeeOrganizationId,
+    provider,
+  );
+  if (last !== undefined && (await heldItemOf(runtime, tx, last.operationId)) !== undefined) {
+    throw held();
+  }
   const intent = await runtime.onboardingIntents.recordOnboardingIntent(tx, {
     operationId: runtime.newId(),
     payeeOrganizationId,
