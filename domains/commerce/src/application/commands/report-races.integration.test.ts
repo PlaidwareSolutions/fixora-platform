@@ -696,7 +696,12 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         'COMMERCE_PRECONDITION_NOT_MET',
         'VERSION_CONFLICT',
       ]);
-      expect(refusalOf(read)).toBeOneOf([null, 'VERSION_CONFLICT']);
+      // a read that waited for the raise's lock finds the raise settled: nothing is left to read
+      expect(refusalOf(read)).toBeOneOf([
+        null,
+        'VERSION_CONFLICT',
+        'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+      ]);
       expect(await holdsOf(paymentId)).toEqual([12_550, 15_000]);
       expect(await kindsOf(paymentId)).toEqual([]);
       // a charge that was asked is for the raised hold, never the first
@@ -712,18 +717,25 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
   test("a staff retry of a failed payout and the failed attempt's report again", async () => {
     await rounds(async () => {
       const { job, charge, paymentId } = await captured();
+      const before = fake.scripts.createPayout.callCount;
       const first = await releasePending(job, paymentId, charge);
       await first.fail();
-      const [again] = await Promise.all([report(first.failed), first.retry()]);
+      const [again, followUp] = await Promise.all([report(first.failed), first.retry()]);
       // before the retry the failure is known; after it, it is news about a replaced attempt
       expect(dispositionOf(again)).toBeOneOf(['ALREADY_APPLIED', 'RECONCILIATION']);
       expect(await first.stateNow()).toBe('RELEASE_PENDING');
+      // one payout asked for each attempt, never a second one for the same attempt
+      expect(fake.scripts.createPayout.callCount - before).toBe(1);
+      fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
+      await Promise.all([app.payoutCalls.advance(followUp), app.payoutCalls.advance(followUp)]);
+      expect(fake.scripts.createPayout.callCount - before).toBe(2);
     });
   });
 
   test('a retried payout: the reports of both attempts, a refund report and a dispute', async () => {
     await rounds(async () => {
       const { job, charge, paymentId } = await captured();
+      const before = fake.scripts.createPayout.callCount;
       const first = await releasePending(job, paymentId, charge);
       await first.fail();
       const second = await first.retried();
@@ -754,6 +766,8 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       expect([paid, twice].map(dispositionOf).sort()).toEqual(['ALREADY_APPLIED', 'APPLIED']);
       expect(dispositionOf(late)).toBe('RECONCILIATION');
       expect(await first.stateNow()).toBe('PAID');
+      // one payout asked for each attempt, never a second one
+      expect(fake.scripts.createPayout.callCount - before).toBe(2);
     });
   });
 });

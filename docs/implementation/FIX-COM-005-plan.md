@@ -345,10 +345,21 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 | A raise reported twice, the first hold reported again, and the raise's own answer | One report applied, the others already applied; two holds, no item |
 | A raise reported while the sweep applies the report it held | Applied once; the sweep fails nothing |
 | A raise reported while staff ask for the capture and read the raise | The report is applied. In every round seen the capture was refused; if it is ever accepted, it must be for the raised amount |
-| A staff retry of a failed payout and the failed attempt's report again | The report is accepted; the retry stays open |
+| A staff retry of a failed payout and the failed attempt's report again | The report is accepted; the retry stays open; one payout asked per attempt |
 | A retried payout: both attempts' reports, its own answer, the evaluation job, a refund report and a dispute | The second attempt is released, then paid, once; the replaced attempt's reports move nothing and reach a person |
 
-**Broken by hand, caught and restored.** The lock of the release's record removed: "a retried payout". The locks of the call's record and of the payment both removed: "a raise reported twice"; with only one of the two removed the other still protects the raise. The second, third and fourth rows were not made to fail by any of these breaks: they show that no report is refused, not that one lock is needed.
+**Broken by hand, caught and restored.**
+
+| Broken | Caught by |
+| --- | --- |
+| The lock of the release's record | "a retried payout" |
+| The locks of the call's record and of the payment, both. With only one removed, the other still protects the raise | "a raise reported twice" |
+| The same two locks and the sweep's second try, with a pause before each save so that the two overlap | "a raise reported while the sweep applies the report it held". The pause alone fails nothing |
+| The comparison of the hold with the approved price | "a raise reported while staff ask for the capture" |
+
+No break makes the fourth row fail. The staff retry and the failed attempt's report share no row lock, so that test proves only that neither side is refused.
+
+**After the review.** The staff read in the third row may also be refused with `COMMERCE_RECONCILIATION_NOT_APPLICABLE`: it waited for the raise's lock and found the raise settled. That refusal is right, and the first version of the test did not allow it. Both payout tests now also check that the provider is asked for exactly one payout per attempt.
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 
