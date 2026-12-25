@@ -178,6 +178,8 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
         input.authorizationReference,
         () => input.authorizationReference,
       ),
+    // the load run cancels no job, and nothing in Fixora releases a hold yet (ADR-0023)
+    releaseAuthorization: () => Promise.reject(new Error('the load provider releases no hold')),
     capture: (input) =>
       move(
         'capture',

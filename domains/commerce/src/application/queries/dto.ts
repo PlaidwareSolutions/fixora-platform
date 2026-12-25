@@ -11,6 +11,7 @@ import type {
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
+import type { HoldRaise } from '../commands/hold-raise.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
 /**
@@ -142,6 +143,8 @@ export interface PaymentStatusDto {
     readonly state: string;
     readonly version: number;
     readonly state_changed_at: string;
+    /** Whether the hold can be raised to the newly approved price, or null: nothing to offer. */
+    readonly hold_raise: HoldRaise | null;
   } | null;
 }
 

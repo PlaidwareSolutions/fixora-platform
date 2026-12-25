@@ -4,8 +4,9 @@ import type { ViewState } from '../../components/state-view';
 import type { ServicePayment } from './load';
 
 /**
- * The payer's two commands (FIX-HO-013 D-5, D-8, D-9, D-10) and the card-entry request of Part 2
- * (P2-2): the ONE module that sends `createPayment`, `authorizePayment` and `preparePaymentEntry`. Each goes through the command book (one `Idempotency-Key`
+ * The payer's three commands (FIX-HO-013 D-5, D-8, D-9, D-10, H-5) and the card-entry request of Part
+ * 2 (P2-2): the ONE module that sends `createPayment`, `authorizePayment`, `adjustAuthorization` and
+ * `preparePaymentEntry`. Each goes through the command book (one `Idempotency-Key`
  * per step and payload, reused after a failure and for a second tap, so a double submission
  * authorizes once), never while the device is offline, and is settled from the server's answer
  * only. The authorization's 202 means Fixora recorded the request and asks the provider after its
@@ -166,6 +167,57 @@ export async function attemptAuthorize(
   return settleCommand(outcome);
 }
 
+/** One raise per payment and version (H-5). */
+export const raiseStep = (target: Target): string => `payment-raise:${target.paymentId}`;
+/**
+ * The key of a raise is derived, not random: a repeated click and a click after a reload are the same
+ * request until Fixora records one, which moves the payment's version. A key is a uuid here: the
+ * payment's id with the version added to its last 12 digits. Fixora scopes keys to the signed-in
+ * person and the operation, so another person's key with the same text is another key.
+ */
+export function raiseKey({ paymentId, version }: Target): string {
+  const tail = (Number.parseInt(paymentId.slice(-12), 16) + version) % 2 ** 48;
+  return `${paymentId.slice(0, -12)}${tail.toString(16).padStart(12, '0')}`.toLowerCase();
+}
+
+export function sendRaise(
+  api: Pick<ApiClient, 'call'>,
+  target: Target,
+  intent: Intent,
+): Promise<ApiResult<unknown>> {
+  return api.call('adjustAuthorization', {
+    params: { paymentId: target.paymentId },
+    // no amount is sent: Fixora holds the price the person approved
+    body: { expected_version: target.version },
+    idempotencyKey: raiseKey(target),
+    correlationId: intent.correlationId,
+  });
+}
+
+/** Refusals of a raise that mean the offer is out of date: nothing was asked, and the page re-reads. */
+const RAISE_CHANGED: ReadonlySet<string> = new Set([
+  'COMMERCE_PRECONDITION_NOT_MET',
+  'COMMERCE_AMOUNT_NOT_ALLOWED',
+  'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+]);
+
+/** Asks for the hold to be raised to the approved price. Nothing is sent while offline. */
+export async function attemptRaise(deps: CommandDeps, target: Target): Promise<CommandResult> {
+  if (!deps.online()) return { kind: 'offline' };
+  const outcome = await deps.run(raiseStep(target), String(target.version), (intent) =>
+    sendRaise(deps.api, target, intent),
+  );
+  if (!outcome.ok && outcome.failure.kind === 'api') {
+    const { code, correlationId } = outcome.failure;
+    if (RAISE_CHANGED.has(code)) return { kind: 'conflict' };
+    // the same request is still running, from another tab or before a reload
+    if (code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
+      return { kind: 'unsettled', state: outcome.state, reference: correlationId };
+    }
+  }
+  return settleCommand(outcome);
+}
+
 /** One card-entry request per payment and version; every request makes a new entry (no key is sent). */
 export const entryStep = (target: Target): string => `payment-entry:${target.paymentId}`;
 
@@ -228,7 +280,8 @@ export async function attemptEntry(deps: CommandDeps, target: Target): Promise<E
  */
 export type Unsettled =
   | { readonly step: 'create'; readonly after: string | null }
-  | { readonly step: 'authorize'; readonly target: Target; readonly reference: string };
+  | { readonly step: 'authorize'; readonly target: Target; readonly reference: string }
+  | { readonly step: 'raise'; readonly target: Target };
 
 /** Whether the server's read still shows what it showed before the unsettled send. */
 export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): boolean {
@@ -239,7 +292,7 @@ export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): bool
     payment !== null &&
     payment.id === unsettled.target.paymentId &&
     payment.version === unsettled.target.version &&
-    payment.state === 'CREATED'
+    payment.state === (unsettled.step === 'raise' ? 'AUTHORIZED' : 'CREATED')
   );
 }
 
@@ -273,4 +326,12 @@ export const COMMAND_WORDS = Object.freeze({
   stepUp:
     'For your security, authorizing a payment needs a sign-in from the last 15 minutes. Sign in again, then send the authorization once more. You do not need to enter your card again.',
   resend: 'Send the authorization',
+  raiseSent:
+    'Fixora asked the card provider to hold the new total. This page shows its answer once Fixora has it.',
+  raiseOffline: 'This needs a connection, and nothing was sent. Connect, then try again.',
+  raiseUnsettled:
+    'Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the new total, ask again; the same request is never sent twice.',
+  raiseStepUp:
+    'For your security, holding a new total needs a sign-in from the last 15 minutes. Sign in again, then ask once more.',
+  raiseResend: 'Hold the new total',
 });
