@@ -702,9 +702,10 @@ Each migration runs as `BEGIN`, the whole file, the ledger `INSERT`, `COMMIT`. A
 migrations committed earlier in the same run stand, the failing one leaves no trace, and a rerun
 after the unapplied file is fixed continues from the right version. When the connection is lost
 during a `COMMIT`, the migration may or may not have been applied: the run stops with
-`DATABASE_COMMIT_UNKNOWN`, exits 1 and never says it was rolled back. `db:migrate --plan` then reads
-the ledger and shows whether it is still pending; a rerun is safe, because a migration and its
-ledger row commit together. If unsupported SQL reaches
+`DATABASE_COMMIT_UNKNOWN`, exits 1 and never says it was rolled back. `pnpm db:migrate -- --plan`
+then reads the ledger and shows whether it is still pending. While the server still holds the lost
+session, the plan answers `DATABASE_MIGRATION_LOCKED`: wait and run it again. A rerun is safe, because
+a migration and its ledger row commit together. If unsupported SQL reaches
 PostgreSQL, this rollback is the safety boundary. No statement, transaction or lock timeout is set
 and nothing retries.
 

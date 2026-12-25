@@ -29,7 +29,7 @@ const TWO = {
   name: '0002_probe-sequence.sql',
   content: `-- owner: platform\nCREATE SEQUENCE "platform"."${PROBE}";\n`,
 };
-const UNKNOWN = /outcome unknown.*db:migrate --plan/;
+const UNKNOWN = /outcome unknown.*db:migrate -- --plan/;
 
 function testDatabaseUrl(): string {
   const raw = process.env.DATABASE_URL;

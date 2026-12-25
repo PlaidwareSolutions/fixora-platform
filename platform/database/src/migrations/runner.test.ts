@@ -271,7 +271,7 @@ describe('runMigrations: apply (S-8, S-10)', () => {
     expect(more).toEqual([]);
     expect(record).toMatchObject({
       message:
-        'database migration outcome unknown: the reply to COMMIT was lost; run db:migrate --plan before anything else',
+        'database migration outcome unknown: the reply to COMMIT was lost; run pnpm db:migrate -- --plan before anything else',
       result: 'commit-unknown',
       migration_version: '0002',
       applied_versions: ['0001'],

@@ -68,7 +68,7 @@ export interface RunMigrationsOptions {
 }
 
 const OUTCOME_UNKNOWN =
-  'database migration outcome unknown: the reply to COMMIT was lost; run db:migrate --plan before anything else';
+  'database migration outcome unknown: the reply to COMMIT was lost; run pnpm db:migrate -- --plan before anything else';
 
 const summaryOf = (file: MigrationFile): MigrationSummary =>
   Object.freeze({ version: file.version, name: file.name, checksum: file.checksum });
