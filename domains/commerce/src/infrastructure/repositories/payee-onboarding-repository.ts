@@ -89,6 +89,22 @@ export function createPayeeOnboardingIntentRepository(): PayeeOnboardingIntentRe
       return row === undefined ? undefined : toIntent(row);
     },
 
+    async loadLastOnboardingIntent(tx: Transaction, payeeOrganizationId, provider) {
+      const operation = 'loadLastOnboardingIntent';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      const row = (
+        await tx.query<IntentRow>(
+          `SELECT ${COLUMNS} FROM commerce.payee_onboarding_intents
+           WHERE payee_organization_id = $1 AND provider = $2
+           ORDER BY asked_at DESC, created_at DESC, operation_id DESC LIMIT 1`,
+          [payeeOrganizationId, provider],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toIntent(row);
+    },
+
     async lockOnboardingIntent(tx: Transaction, operationId) {
       const operation = 'lockOnboardingIntent';
       assertTransaction(tx, operation);
