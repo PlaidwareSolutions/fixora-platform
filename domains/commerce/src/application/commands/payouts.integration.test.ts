@@ -2391,6 +2391,29 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(fake.scripts.createPayout.callCount).toBe(0);
       });
 
+      test('OD-COM-002-04: a conflict that names only the request, not the payout, counts too', async () => {
+        const call = await inFlight();
+        const { s } = call;
+        await call.answer(finalAnswer('PENDING', call.reference));
+        await failedReport(call);
+        const itemId = randomUUID();
+        await inTx(async (tx) => {
+          await reconciliationRepository.createReconciliationItem(tx, {
+            id: itemId,
+            kind: 'PROVIDER_ANSWER_CONFLICT',
+            paymentId: s.payout.paymentId,
+            difference: usd(8_700n),
+            detectedAt: new Date(),
+          });
+          await reconciliationRepository.recordItemOperation(tx, itemId, call.operationId);
+        });
+        await closeItem(s, itemId);
+        await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject({
+          details: { precondition: 'SECOND_PERSON_NEEDED' },
+        });
+        expect((await retry(s.payout.id)).outcome).toBe('changed');
+      });
+
       test('OD-COM-002-04: whoever asked for the retry closes a conflict that came after it: nothing is sent', async () => {
         const call = await inFlight();
         const { s } = call;
