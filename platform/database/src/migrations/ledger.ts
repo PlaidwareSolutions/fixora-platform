@@ -1,4 +1,4 @@
-import type { DriverConnection } from '../driver.js';
+import { type DriverConnection, isDriverQueryError } from '../driver.js';
 import { quoteIdentifier } from '../provision.js';
 
 /**
@@ -45,12 +45,33 @@ export async function ledgerExists(connection: DriverConnection): Promise<boolea
   return result.rows[0]?.present === true;
 }
 
+/**
+ * The reply to a migration run's `COMMIT` was lost with the connection: applied or not, this session
+ * can no longer tell. The runner turns it into `DATABASE_COMMIT_UNKNOWN`.
+ */
+export class CommitReplyLost extends Error {
+  override readonly name = 'CommitReplyLost';
+}
+
+/** `COMMIT`; a connection-class failure is `CommitReplyLost`, any other rejection is unchanged. */
+export async function commit(connection: DriverConnection): Promise<void> {
+  try {
+    await connection.query('COMMIT');
+  } catch (error) {
+    if (isDriverQueryError(error) && error.kind === 'connection') {
+      throw new CommitReplyLost('the reply to COMMIT was lost', { cause: error });
+    }
+    throw error;
+  }
+}
+
 export async function bootstrapLedger(connection: DriverConnection): Promise<void> {
   await connection.query('BEGIN');
   try {
     for (const statement of LEDGER_BOOTSTRAP_SQL) await connection.query(statement);
-    await connection.query('COMMIT');
+    await commit(connection);
   } catch (error) {
+    if (error instanceof CommitReplyLost) throw error; // no session is left to roll back
     await connection.query('ROLLBACK');
     throw error;
   }

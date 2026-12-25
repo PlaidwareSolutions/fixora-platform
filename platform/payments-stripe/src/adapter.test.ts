@@ -498,11 +498,32 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
     expect(answer).toMatchObject({ status: 'SUCCEEDED', processingFee: null });
   });
 
-  test('a card error on a capture did not act: PROVIDER_REJECTED', async () => {
-    const p = ports([error('card_declined')]);
+  test('a card refused on this very capture (402 card_error naming its intent) is a DECLINED answer', async () => {
+    const p = ports([error('capture_card_declined')]);
+    expect(await p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)).toEqual({
+      status: 'DECLINED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000001`,
+      amount: null,
+      occurredAt: NOW,
+    });
+    expect(p.sent).toHaveLength(1);
+  });
+
+  test.each([
+    ['a card error naming another intent', 'card_declined', 'PROVIDER_REJECTED'],
+    ['a card error naming no intent', 'capture_card_declined_no_intent', 'PROVIDER_REJECTED'],
+    ['a card error with another status', 'capture_card_error_other_status', 'PROVIDER_REJECTED'],
+    ['a 402 of another type', 'capture_payment_required_other_type', 'PROVIDER_REJECTED'],
+    ['a bad request', 'invalid_request', 'PROVIDER_REJECTED'],
+    ['a wrong key', 'authentication', 'PROVIDER_REJECTED'],
+    ['a hold no longer capturable', 'unexpected_state', 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['a charge captured already', 'already_captured', 'PROVIDER_OUTCOME_UNKNOWN'],
+  ] as const)('a capture refused by %s is never a decline', async (_name, fixture, code) => {
+    const p = ports([error(fixture)]);
     expect(
       await failureCode(p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)),
-    ).toBe('PROVIDER_REJECTED');
+    ).toBe(code);
+    expect(p.sent).toHaveLength(1);
   });
 });
 

@@ -350,6 +350,7 @@ retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedCapture
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

@@ -46,6 +46,7 @@ import {
   person,
   runtimeFor,
   seedJob,
+  settleOpenCaptures,
   seedProfile,
   usd,
 } from './application.test-support.js';
@@ -695,17 +696,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
   });
 
   /** Hands the captures earlier tests left without a payout to a person, so a run sees only its own. */
-  async function drainCaptures(): Promise<void> {
-    const other = createScriptedPaymentProvider();
-    other.scripts.getPaymentStatus.script(
-      ...Array.from({ length: 200 }, () => succeed({ found: false as const })),
-    );
-    await composeFor(db(), world, other.providers, { outbox }).jobs.createCapturePayouts({
-      now: new Date(Date.now() + 3_600_000),
-      giveUpAfterMs: 0,
-      captureBatch: 200,
-    });
-  }
+  const drainCaptures = (): Promise<void> => inTx(settleOpenCaptures);
 
   const captureRead = (job: Job, charge: string) =>
     succeed({
@@ -823,7 +814,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     }
   });
 
-  test('G-COM-005-3: a dispute racing the creation of the payout: the dispute is recorded, and there is no payout or one that is not eligible', async () => {
+  test('G-COM-005-3: a dispute racing the creation of the payout: the dispute is recorded, and the payout is set up and not eligible', async () => {
     await drainCaptures();
     for (let round = 0; round < 5; round += 1) {
       const job = seedJob(world);
@@ -837,11 +828,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       expect(reported).toMatchObject({ disposition: 'APPLIED' });
       const payout = await payoutOf(paymentId);
       const kinds = (await itemsOf(paymentId)).map((i) => i.kind).sort();
-      if (payout === undefined) {
-        // the payment moved under the job and this capture is past its margin: a person gets it
-        expect(kinds).toEqual(['DISPUTE_OPENED', 'PAYOUT_NOT_CREATED']);
-        continue;
-      }
+      // whichever locks the payment first, the other waits for it: the payout is always set up
+      if (payout === undefined) throw new Error('no payout');
       expect(kinds).toEqual(['DISPUTE_OPENED']);
       const evaluated = await inTx((tx) =>
         app.commands.evaluatePayoutEligibility(tx, {

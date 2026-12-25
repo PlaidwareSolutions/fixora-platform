@@ -161,6 +161,8 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-COM-005 (owner's answer of 2026-12-24): a declined charge tried again, as capturePayment
+  'retryDeclinedCapture',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
   'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
