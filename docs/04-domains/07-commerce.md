@@ -639,3 +639,12 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 4. **The answer.** `COMMERCE_PRECONDITION_NOT_MET` with `details.precondition` `SECOND_PERSON_NEEDED`. It names no person. The other release checks are made first.
 5. **Before the call.** The check is repeated just before the provider is called, for the person who released. If that person closed an item about a dispute in between, nothing is sent and a person gets a `PROVIDER_CALL_NOT_SENT` item.
 6. **Not covered.** Evaluating the payout, and confirming what the provider shows about one already sent, stay open to the same person. One person with two logins cannot be detected.
+
+# Amendment 2026-12-24: an unclear customer-record or onboarding request reaches a person (G-COM-002-9, G-COM-002-11 b; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5 and `docs/implementation/FIX-COM-002-plan.md`, decisions P15-D1 to P15-D5. It changes "Not built (register G-COM-002-9 ...)" in the amendment of 2026-12-01: the item exists, the staff command does not yet. The rest of the text above is unchanged.
+
+- **Reconciliation item.** When it is not clear whether the provider created a payer's customer record or a company's account, a person gets one item (`PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_ANSWER_CONFLICT` or `PROVIDER_CALL_MISMATCH`). While it is open, every further request is refused, nothing is sent and nothing is recorded.
+- **`ResolveReconciliationItem`** refuses the item of an open customer-record request.
+- **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9).
+- **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.

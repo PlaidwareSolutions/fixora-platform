@@ -23,6 +23,7 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { requireState } from '../../domain/state-machines/common.js';
+import { type HeldKind, heldItemOf, openHeldItem } from './held-asks.js';
 import {
   type CommerceRuntime,
   type UserActor,
@@ -135,6 +136,7 @@ async function checkedPayment(
 }
 
 type Asked =
+  | { readonly kind: 'HELD' }
   | { readonly kind: 'RECORDED'; readonly customerReference: string }
   | {
       readonly kind: 'ASK';
@@ -197,6 +199,9 @@ async function recordedOrAsked(
       extra: { operation_id: intent.operationId },
     });
   }
+  // a person already has this ask (P15-D2): nothing is sent, and no later replay of the call record
+  // records a reference behind their back (ADR-0019 PC-9)
+  if ((await heldItemOf(runtime, tx, intent.operationId)) !== undefined) return { kind: 'HELD' };
   // the request is rebuilt from the ask's fixed row, so a re-claim is the identical request (PC-3)
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(
     tx,
@@ -247,6 +252,24 @@ async function recordReference(
   return profile.providerCustomerReference;
 }
 
+/** Hands the unclear ask to a person (P15-D1) and answers the payer's refusal. */
+async function handToPerson(
+  runtime: PaymentEntryRuntime,
+  database: Database,
+  operationId: string,
+  kind: HeldKind,
+): Promise<AppError> {
+  warn(runtime, 'commerce: a customer-reference call waits for a person', kind);
+  return database.transaction(async (tx) => {
+    const intent = await runtime.customerReferences.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
+    // resolved meanwhile by another request: a retry reads how
+    if (intent.resolution !== null) return unavailable();
+    await openHeldItem(runtime, tx, intent, kind, 'PreparePaymentEntry');
+    return held();
+  });
+}
+
 /**
  * The payer's customer reference at the provider for the payment's payee (plan D-3): reused when
  * recorded; otherwise the open ask is sent (or re-claimed) through the provider-call record and its
@@ -271,6 +294,7 @@ async function customerReferenceOf(
     asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
   }
   if (asked.kind === 'RECORDED') return asked.customerReference;
+  if (asked.kind === 'HELD') throw held();
   const { operationId } = asked.intent;
   const outcome: CallOutcome = await callPaymentProvider(
     database,
@@ -283,12 +307,12 @@ async function customerReferenceOf(
   );
   switch (outcome.kind) {
     case 'MISMATCH':
-      throw new Error('PreparePaymentEntry: the ask was claimed with another request');
+      // the id is claimed with another request: nothing was sent now, but that one may have acted
+      throw await handToPerson(runtime, database, operationId, 'PROVIDER_CALL_MISMATCH');
     case 'IN_PROGRESS':
       throw unavailable();
     case 'RECONCILE':
-      warn(runtime, 'commerce: a customer-reference call waits for a person', 'RECONCILE');
-      throw held();
+      throw await handToPerson(runtime, database, operationId, 'PROVIDER_OUTCOME_UNKNOWN');
     case 'RESULT':
       break;
   }
@@ -318,15 +342,9 @@ async function customerReferenceOf(
   }
   if (result.status === 'SUCCEEDED') {
     // ADR-0019 PC-9: the provider's answer disagrees with the call record's own; a person decides
-    warn(
-      runtime,
-      'commerce: a customer-reference answer conflicts with the call record',
-      'CONFLICT',
-    );
-    throw held();
+    throw await handToPerson(runtime, database, operationId, 'PROVIDER_ANSWER_CONFLICT');
   }
-  warn(runtime, 'commerce: a customer-reference call is unclear', result.status);
-  throw held();
+  throw await handToPerson(runtime, database, operationId, 'PROVIDER_OUTCOME_UNKNOWN');
 }
 
 function viewOf(entry: PaymentEntry, clientKey: string | undefined): PaymentEntryView {

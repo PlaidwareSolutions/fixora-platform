@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_UNAVAILABLE,
   providerFailure,
@@ -9,7 +10,11 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { createTelemetry, runWithContext } from '@fixora/platform-observability';
-import { readPaymentCall, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  callPaymentProvider,
+  readPaymentCall,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -130,6 +135,52 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       }),
     );
   };
+
+  test('Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it', async () => {
+    const job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    const { payment } = (
+      await inTx((tx) =>
+        app.commands.createPayment(tx, {
+          actor: person(job.payerUserId),
+          workOrderId: job.workOrderId,
+        }),
+      )
+    ).data;
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    const followUp = followUpOf(asked);
+    // a defect elsewhere: the same id already carries a request for another amount
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+    await callPaymentProvider(
+      handle.db(),
+      fake.providers,
+      {
+        operation: 'authorize',
+        input: {
+          operationId: followUp.operationId,
+          customerReference: 'cus_other',
+          paymentMethodReference: 'pm_test_1',
+          amount: usd(1n),
+        },
+      },
+      { correlationId: 'defect', cancellation: NEVER_CANCELLED },
+    );
+    for (let run = 0; run < 2; run += 1) await app.providerCalls.advance(followUp);
+    const now = await staffView(payment.id);
+    expect(now.reconciliation_items.map((item) => [item.kind, item.status])).toEqual([
+      ['PROVIDER_CALL_MISMATCH', 'OPEN'],
+    ]);
+    expect(now.intents.map((intent) => intent.resolution)).toEqual(['RECONCILIATION']);
+    expect(now.state).toBe('AUTHORIZATION_PENDING');
+    expect(fake.scripts.authorize.callCount).toBe(1);
+  });
 
   test('a timeout, a bound read, then a staff confirmation: AUTHORIZED, the item resolved by that person', async () => {
     const job = seedJob(world);

@@ -523,6 +523,42 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
+    test('FIX-COM-002 Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      // a defect elsewhere: the same id already carries a request for another amount
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'));
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'createPayout',
+          input: {
+            operationId: followUp.operationId,
+            payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+            amount: usd(1n),
+          },
+        },
+        { correlationId: 'defect', cancellation: NEVER_CANCELLED },
+      );
+      expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_CALL_MISMATCH',
+        resolved: true,
+      });
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'RECONCILIATION',
+      });
+      expect(
+        await rows('SELECT kind, status FROM commerce.reconciliation_items WHERE payout_id = $1', [
+          s.payout.id,
+        ]),
+      ).toEqual([{ kind: 'PROVIDER_CALL_MISMATCH', status: 'OPEN' }]);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
     // PR #579 HIGH review, finding 1: the first send re-reads the rule and the facts just before it
     test('a claim opened after the release committed (its after-commit advance never ran): a replay sends nothing and opens one item', async () => {
       const s = await held();

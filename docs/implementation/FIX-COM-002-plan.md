@@ -751,3 +751,31 @@ Each gap was first shown by a failing test on the old code (15 failed):
 - A payout returned by the bank after it was recorded as paid cannot be retried and goes to a person (OD-COM-003-03), as the part-owner was told.
 - If a report keeps disagreeing with every read, nothing can be confirmed and a person reconciles the two at the provider (PC-9). No command ends that case, and once staff close the items nothing raises it again: G-COM-002-12, blocks live keys.
 - FIX-COM-002 stays IN PROGRESS.
+
+# Part 15: an unclear customer-record or onboarding request reaches a person (G-COM-002-9, G-COM-002-11 b; 2026-12-24)
+
+Tier HIGH. Part 14 is the late payout answers (pull request #762). Written need: the acceptance box "`MISMATCH`, `IN_PROGRESS`, `RECONCILE`, a `conflict` result, ... each map to a stable code and, where the provider may have acted, a reconciliation item". Size: no migration, no published contract change and no event change. No owner value and no ADR change: ADR-0019 PC-5 already says that such a call goes to a person. **Second half, a pull request of its own:** the staff commands that end such a request.
+
+## P15-1. Check before building
+
+Two provider calls move no money but keep a request open: creating a payer's customer record (`PreparePaymentEntry`) and creating a company's account (`StartPayeeOnboarding`). When the outcome was unclear, the payer or company was refused from then on, no reconciliation item was opened, and no command could end it. A `MISMATCH` answered an internal error with no stable code.
+
+## P15-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P15-D1 | **What opens an item** | An unknown or unreadable answer and a call past its lease: `PROVIDER_OUTCOME_UNKNOWN`. An answer that disagrees with the call record: `PROVIDER_ANSWER_CONFLICT`. An id claimed with another request: `PROVIDER_CALL_MISMATCH`. One item per request, opened under the request's lock and recorded with its operation. The answer is `COMMERCE_PAYMENT_ENTRY_HELD` or `COMMERCE_PAYEE_ONBOARDING_HELD`, for a `MISMATCH` too | New item kinds: consumers built before them would refuse the event |
+| P15-D2 | **While the item is open** | The next request is refused before any provider call and records nothing. Before this, a request after a conflict read the call record and stored its reference, so no person ever decided (ADR-0019 PC-9) | Calling again and relying on the call record |
+| P15-D3 | **The event** | A customer-record item belongs to a payment and is announced by `RECONCILIATION_EXCEPTION_CREATED` version 1. An onboarding item has no payment, and version 1 requires one, so **it is not announced yet**: the staff member who asked sees the refusal, and the item and the log show it. It is announced once version 2 is read by the deployed worker (G-COM-004-9) | Naming a payment the item is not about |
+| P15-D4 | **Closing the item alone** | `ResolveReconciliationItem` refuses the item of an open customer-record request (`INTENT_OPEN`): the payer would stay refused with nothing showing it. Until the second half is built, nothing in Fixora ends such a request; it fails closed | Letting the item close and opening another at the next request |
+| P15-D5 | **An unclear `createPaymentEntry`** | Opens no item (lead ruling, 2026-12-24): every request makes a new entry under a new id, nothing waits for the old one and no money moves (G-COM-002-1 D-9). The answer is `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE` | An item for every timeout of a card form |
+
+**Limit.** A request whose process stopped, and that nobody repeats, opens its item only when someone asks again.
+
+## P15-3. Acceptance mapped to tests
+
+- `payment-entry.integration.test.ts`, "Part 15 (G-COM-002-9)": one item however often the payer asks, also at once; the announcement; `MISMATCH`; the conflict; `ResolveReconciliationItem` refused. The test of an unclear entry holds P15-D5.
+- `payee-onboarding.integration.test.ts`, "Part 15 (G-COM-002-11 b)": the same for a company, with no payment on the item and no event.
+- `reconcile.integration.test.ts` and `payouts.integration.test.ts`, "Part 15": a `MISMATCH` of a hold and of a payout opens one `PROVIDER_CALL_MISMATCH` item, closes the request and sends nothing.
+
+**Broken by hand, each caught and restored (16):** for a customer record and for an onboarding, no item for an unclear answer, for a call past its lease and for a conflict, a plain error for a `MISMATCH`, and the next request not refused by the open item; an item opened at every request; an item for a request already resolved; an item not announced; `ResolveReconciliationItem` closing the item; and the kind or the closing of a money call's `MISMATCH`. Two of the onboarding breaks were not caught at first; tests were added.

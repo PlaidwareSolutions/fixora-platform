@@ -20,6 +20,7 @@ import {
   fail,
   scriptedFailure,
   succeed,
+  setTestPaymentCall,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -62,6 +63,8 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
   let supplyDown: boolean;
   let supplyAsked: number;
   let insideAtCall: boolean[];
+  /** What happens elsewhere while the next provider call is on its way. */
+  let duringCall: (() => Promise<void>) | undefined;
   let staff: string;
 
   const compose = (
@@ -71,8 +74,11 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     const payouts = Object.freeze({
       ...fake.payouts,
       provider: fake.payouts.provider,
-      onboardPayee: (...args: unknown[]) => {
+      onboardPayee: async (...args: unknown[]) => {
         insideAtCall.push(isInsideTransaction());
+        const meanwhile = duringCall;
+        duringCall = undefined;
+        await meanwhile?.();
         return onboard(...args);
       },
     }) as unknown as MarketplacePayoutProvider;
@@ -103,6 +109,7 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     supplyDown = false;
     supplyAsked = 0;
     insideAtCall = [];
+    duringCall = undefined;
     staff = randomUUID();
     app = compose();
   });
@@ -246,6 +253,83 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     expect(fake.scripts.onboardPayee.callCount).toBe(1);
     expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
     expect(await references(id)).toEqual([]);
+  });
+
+  describe('Part 15 (G-COM-002-11 b): an unclear onboarding reaches a person', () => {
+    const items = (id: string) =>
+      rows<{ id: string; kind: string; status: string; payment_id: string | null }>(
+        `SELECT i.id, i.kind, i.status, i.payment_id
+           FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+           JOIN commerce.payee_onboarding_intents a ON a.operation_id = o.operation_id
+          WHERE a.payee_organization_id = $1 ORDER BY i.detected_at, i.id`,
+        [id],
+      );
+    test('one item, with no payment, however often staff ask; nothing is sent again', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      // from the first request on, not only once somebody asks again
+      expect(await items(id)).toHaveLength(1);
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      }
+      expect(await items(id)).toEqual([
+        {
+          id: expect.any(String) as string,
+          kind: 'PROVIDER_OUTCOME_UNKNOWN',
+          status: 'OPEN',
+          payment_id: null,
+        },
+      ]);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
+      expect(await references(id)).toEqual([]);
+      // the event's version 1 needs a payment, so nothing is announced yet (P15-D3)
+      expect(world.recorded).toEqual([]);
+    });
+
+    test('an answer that disagrees with its call record (PC-9): one item, and no later request records either', async () => {
+      const id = company();
+      duringCall = async () => {
+        await inTx(async (tx) =>
+          setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), {
+            ANSWERED_BY_A_READ: 'acct_other',
+          }),
+        );
+      };
+      fake.scripts.onboardPayee.script(account('acct_own'));
+      for (let ask = 0; ask < 2; ask += 1) {
+        expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      }
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect(await references(id)).toEqual([]);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('a call whose process stopped, past its lease: one item, nothing sent again', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      await inTx(async (tx) =>
+        setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), 'STALLED'),
+      );
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('the id claimed with another request (MISMATCH): a stable code, one item, nothing sent', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      await inTx(async (tx) =>
+        setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), 'OTHER_REQUEST'),
+      );
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+      expect((await items(id)).map((item) => item.kind)).toEqual(['PROVIDER_CALL_MISMATCH']);
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
   });
 
   test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {

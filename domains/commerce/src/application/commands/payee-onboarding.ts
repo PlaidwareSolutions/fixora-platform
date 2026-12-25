@@ -21,6 +21,7 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import type { PayeeCompanyPort } from '../ports/ports.js';
+import { type HeldKind, heldItemOf, openHeldItem } from './held-asks.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
@@ -152,7 +153,11 @@ async function openAsk(
     payeeOrganizationId,
     provider,
   );
-  if (open !== undefined) return open;
+  if (open !== undefined) {
+    // a person already has this ask (P15-D2): nothing is sent and nothing is recorded meanwhile
+    if ((await heldItemOf(runtime, tx, open.operationId)) !== undefined) throw held();
+    return open;
+  }
   const recorded = await runtime.payeeReferences.loadPayeeReference(
     tx,
     payeeOrganizationId,
@@ -211,6 +216,24 @@ async function recordReference(
   if (intent.resolution !== 'RECORDED') {
     throw new Error(`${NAME}: a succeeded ask is resolved without its reference`);
   }
+}
+
+/** Hands the unclear ask to a person (P15-D1) and answers the staff member's refusal. */
+async function handToPerson(
+  runtime: PayeeOnboardingRuntime,
+  database: Database,
+  operationId: string,
+  kind: HeldKind,
+): Promise<AppError> {
+  warn(runtime, 'commerce: a payee onboarding call waits for a person', kind);
+  return database.transaction(async (tx) => {
+    const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+    if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
+    // resolved meanwhile by another request: a retry reads how
+    if (intent.resolution !== null) return unavailable();
+    await openHeldItem(runtime, tx, { operationId, paymentId: null }, kind, NAME);
+    return held();
+  });
 }
 
 /** The provider refused and did not act: the ask closes and a later request asks anew. */
@@ -285,12 +308,12 @@ export async function startPayeeOnboardingCommand(
     );
     switch (outcome.kind) {
       case 'MISMATCH':
-        throw new Error(`${NAME}: the ask was claimed with another request`);
+        // the id is claimed with another request: nothing was sent now, but that one may have acted
+        throw await handToPerson(runtime, database, operationId, 'PROVIDER_CALL_MISMATCH');
       case 'IN_PROGRESS':
         throw unavailable();
       case 'RECONCILE':
-        warn(runtime, 'commerce: a payee onboarding call waits for a person', 'RECONCILE');
-        throw held();
+        throw await handToPerson(runtime, database, operationId, 'PROVIDER_OUTCOME_UNKNOWN');
       case 'RESULT':
         break;
     }
@@ -314,14 +337,8 @@ export async function startPayeeOnboardingCommand(
     }
     if (result.status === 'SUCCEEDED') {
       // ADR-0019 PC-9: the provider's answer disagrees with the call record's own; a person decides
-      warn(
-        runtime,
-        'commerce: a payee onboarding answer conflicts with the call record',
-        'CONFLICT',
-      );
-      throw held();
+      throw await handToPerson(runtime, database, operationId, 'PROVIDER_ANSWER_CONFLICT');
     }
-    warn(runtime, 'commerce: a payee onboarding call is unclear', result.status);
-    throw held();
+    throw await handToPerson(runtime, database, operationId, 'PROVIDER_OUTCOME_UNKNOWN');
   });
 }

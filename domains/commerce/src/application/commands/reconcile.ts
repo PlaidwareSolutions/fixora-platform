@@ -17,6 +17,7 @@ import { applyResult, openReconciliation } from './advance.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { reasonText } from './reason-text.js';
+import type { CustomerReferenceRuntime } from './held-asks.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -244,7 +245,7 @@ export interface ResolveReconciliationItemData {
 }
 
 export async function resolveReconciliationItemCommand(
-  runtime: CommerceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
+  runtime: CustomerReferenceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
   tx: Transaction,
   input: ResolveReconciliationItemInput,
 ): Promise<CommandResult<ResolveReconciliationItemData>> {
@@ -286,6 +287,13 @@ export async function resolveReconciliationItemCommand(
         if (release !== undefined && payout?.paymentId === paymentId) {
           if (release.resolution === null) throw notApplicable('INTENT_OPEN');
           operationId = release.operationId;
+        }
+        // FIX-COM-002 Part 15 (P15-D4): closing the item of an unclear customer-reference ask alone
+        // would leave the payer held with nothing showing it
+        const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
+        if (ask?.paymentId === paymentId) {
+          if (ask.resolution === null) throw notApplicable('INTENT_OPEN');
+          operationId = ask.operationId;
         }
       }
     }
