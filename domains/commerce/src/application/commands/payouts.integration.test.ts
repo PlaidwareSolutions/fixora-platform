@@ -5221,6 +5221,23 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
     });
 
+    test('G-COM-004-11: the preview says yes and the recorded answer says not yet: the payout stays', async () => {
+      const s = await favourable();
+      // a version with a longer period becomes active between the two questions
+      world.beforeDecision = () => {
+        world.policies.set(RULE_POLICY, {
+          version: 2,
+          values: { requireCustomerSignoff: false, reviewPeriodSeconds: 86_400 },
+        });
+      };
+      const summary = await runJob();
+      expect(world.decisions).toEqual([RULE_POLICY]);
+      expect(summary.outcomes.evaluation_reason_review_period_not_elapsed).toBe(1);
+      expect(summary.outcomes.evaluation_held).toBeUndefined();
+      expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'NOT_ELIGIBLE', version: 1 });
+      expect(world.recorded).toEqual([]);
+    });
+
     test('a risk hold that cannot be read (as with no risk port composed): nothing is eligible', async () => {
       const s = await favourable();
       world.risk.delete(s.payeeOrganizationId);

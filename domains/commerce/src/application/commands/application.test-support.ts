@@ -96,6 +96,8 @@ export interface World {
   /** The policies evaluated for the record, in order; a preview adds none. */
   decisions: string[];
   previewFails: boolean;
+  /** Runs just before a recorded decision is made, after any preview. */
+  beforeDecision?: () => void;
   /** The clock every command and advance reads; tests move it. */
   now: Date;
 }
@@ -124,42 +126,39 @@ const DEFINITIONS = {
   [PAYOUT_RELEASE_POLICY_NAME]: payoutReleasePolicy,
 } as const;
 
-function policyOf(world: World): CommercePolicyPort {
-  const port: Required<CommercePolicyPort> = {
-    evaluate: (request) => {
-      world.decisions.push(request.policyName);
-      const active = world.policies.get(request.policyName);
-      if (active === undefined) return Promise.reject(noActiveVersionError());
-      const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
-      const evaluation = definition.evaluate(request.context as never, active.values as never);
-      const override = world.decisionOverrides.get(request.policyName);
-      return Promise.resolve({
-        decisionId: randomUUID(),
-        policyName: override?.policyName ?? request.policyName,
-        policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
-        outcome: evaluation.outcome,
-        reasonCodes: evaluation.reasons,
-      });
-    },
+function policyOf(world: World): Required<CommercePolicyPort> {
+  const answer = (request: { readonly policyName: string; readonly context: unknown }) => {
+    const active = world.policies.get(request.policyName);
+    if (active === undefined) throw noActiveVersionError();
+    const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
+    const evaluation = definition.evaluate(request.context as never, active.values as never);
+    const override = world.decisionOverrides.get(request.policyName);
+    return {
+      policyName: override?.policyName ?? request.policyName,
+      policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
+      outcome: evaluation.outcome,
+      reasonCodes: evaluation.reasons,
+    };
+  };
+  return {
+    evaluate: (request) =>
+      Promise.resolve().then(() => {
+        world.beforeDecision?.();
+        world.decisions.push(request.policyName);
+        return { decisionId: randomUUID(), ...answer(request) };
+      }),
+    // as Trust & Risk's own preview: the same answer, and no decision
+    preview: (request) =>
+      Promise.resolve().then(() => {
+        if (world.previewFails) throw new Error('the preview is unavailable');
+        return answer(request);
+      }),
     valuesOf: (decision) => {
       const active = world.policies.get(decision.policyName);
       if (active === undefined) return Promise.reject(new Error('no such version'));
       return Promise.resolve(active.values as Record<string, number>);
     },
-    // as Trust & Risk's own preview: the same answer, and no decision
-    preview: async (request) => {
-      if (world.previewFails) throw new Error('the preview is unavailable');
-      const before = world.decisions.length;
-      const answer = await port.evaluate({
-        ...request,
-        operationId: randomUUID(),
-        actor: { type: 'system', id: randomUUID() },
-      });
-      world.decisions.length = before;
-      return answer;
-    },
   };
-  return port;
 }
 
 export function recordingSink(world: World): TransitionSink {
