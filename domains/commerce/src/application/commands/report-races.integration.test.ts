@@ -70,7 +70,7 @@ function withoutEarlierRequests(tx: Transaction, inClaim = false): Transaction {
     ...tx,
     query: (async (sql: string, params?: readonly unknown[]) => {
       if (/^\s*INSERT INTO (?!commerce\.)/.test(sql)) hidden = true;
-      if (hidden && /FROM commerce\.provider_call_intents WHERE payment_id = \$1/.test(sql)) {
+      if (hidden && sql.includes('FROM commerce.provider_call_intents WHERE payment_id = $1')) {
         return { rows: [], rowCount: 0 };
       }
       return tx.query(sql, params as never);

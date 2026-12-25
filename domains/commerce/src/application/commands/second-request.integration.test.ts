@@ -237,7 +237,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
             const value = await gate;
             return typeof value === 'function' ? value() : value;
           },
-        } as never,
+        },
         payouts: fake.payouts,
       }),
     );
