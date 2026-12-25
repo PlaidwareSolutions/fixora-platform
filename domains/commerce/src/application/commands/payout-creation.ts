@@ -243,7 +243,7 @@ async function record(
   reading: CaptureFeeReading,
   now: Date,
 ): Promise<CaptureOutcome> {
-  const { payment, settled } = await lockForCapture(runtime, tx, capture);
+  const { payment, items, settled } = await lockForCapture(runtime, tx, capture);
   if (settled !== undefined) return settled;
   if (
     !equals(reading.amount, capture.amount) ||
@@ -254,6 +254,7 @@ async function record(
       runtime,
       tx,
       capture,
+      items,
       now,
       'handed_amount_differs',
       differenceOf(reading.amount, capture.amount),
@@ -275,6 +276,7 @@ async function record(
       runtime,
       tx,
       capture,
+      items,
       now,
       'handed_share_not_above_fee',
       subtract(share.amount, reading.processingFee),
@@ -338,18 +340,25 @@ async function handToPerson(
 ): Promise<CaptureOutcome> {
   const { items, settled } = await lockForCapture(runtime, tx, capture);
   if (settled !== undefined) return settled;
-  if (items.some((item) => item.status === 'OPEN')) return 'already_with_person';
-  return openItem(runtime, tx, capture, now, outcome, money(0n, capture.amount.currency));
+  return openItem(runtime, tx, capture, items, now, outcome, money(0n, capture.amount.currency));
 }
 
+/**
+ * One `PAYOUT_NOT_CREATED` item. One that shows no difference says nothing an open one does not say
+ * already (a fee exactly as large as the share, or a record in another currency), so it is not doubled.
+ */
 async function openItem(
   runtime: PayoutRuntime,
   tx: Transaction,
   capture: PaymentCapture,
+  items: readonly ReconciliationItem[],
   now: Date,
   outcome: CaptureOutcome,
   difference: Money,
 ): Promise<CaptureOutcome> {
+  if (isZero(difference) && items.some((item) => item.status === 'OPEN')) {
+    return 'already_with_person';
+  }
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind: KIND,

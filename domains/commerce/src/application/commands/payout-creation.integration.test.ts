@@ -464,16 +464,25 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
 
     test('a later fee as large as the share is recorded, opens an item and sets no payout up', async () => {
       // capture 100, test platform fee 10: the share is 90
-      for (const fee of [90n, 95n]) {
+      const cases = [
+        { fee: 95n, closed: false, outcome: 'handed_share_not_above_fee', items: ['0', '-5'] },
+        // exactly the share: no difference to show, so the open item is not doubled
+        { fee: 90n, closed: false, outcome: 'already_with_person', items: ['0'] },
+        // a closed one shows nothing any more: a person gets a new one
+        { fee: 90n, closed: true, outcome: 'handed_share_not_above_fee', items: ['0', '0'] },
+      ];
+      for (const { fee, closed, outcome, items } of cases) {
         const seeded = await handedOver(100n);
+        if (closed) await closeItems(seeded);
         fake.scripts.getPaymentStatus.script(captureRead(seeded, 100n, fee));
-        expect(await run()).toMatchObject({ outcomes: { handed_share_not_above_fee: 1 } });
+        expect((await run()).outcomes).toEqual({ [outcome]: 1 });
         expect(await feesOf(seeded)).toHaveLength(1);
         expect(await payoutsOf(seeded)).toEqual([]);
-        expect((await fullItemsOf(seeded)).map((item) => item.difference)).toEqual([
-          '0',
-          String(90n - fee),
-        ]);
+        const found = await fullItemsOf(seeded);
+        expect(found.map((item) => item.difference)).toEqual(items);
+        expect(found.filter((item) => item.status === 'OPEN')).toHaveLength(
+          closed ? 1 : items.length,
+        );
         expect(await run(LATER)).toMatchObject({ captures: 0 });
       }
     });
