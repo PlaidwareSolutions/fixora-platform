@@ -798,25 +798,30 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**Open questions for the owner (raised 2026-12-24). Nothing is built and nothing is decided.** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs an answer to all three, and to questions A and B of the proposed amendment to ADR-0019 (a payout the provider was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
+**Open questions for the owner (raised 2026-12-24). Nothing is built and nothing below is decided.** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs an answer to all three, and to questions A and B of the proposed amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
 
-**C. Stripe refused the payout.** "Staff press Pay to send a contractor $400, and Stripe says no because something in the request or the setup is wrong. Nothing was sent. When the cause is fixed, may staff pay again as a new payout?"
+**C. Stripe refused the payout.** Staff press Pay to send a contractor $400, and Stripe says no because something in the setup is wrong. When that is fixed, may staff pay again as a new payout?
 
-- **Recommended: yes.** A refusal is a clear answer, so the first request cannot go out later. The payout is then treated like any other failed payout: staff state what was fixed, every check runs again, and "try again" sends a new request. A refusal that Stripe words as "this may already have happened" is not covered; Fixora already treats it as unclear.
-- **Other option: no.** That $400 stays stuck, and an engineer has to look at each case.
+1. **Yes (recommended).** Staff write down what was fixed, and every check runs again.
+2. **No.** That $400 stays stuck, and an engineer looks at each case.
 
-**D. Fixora stopped the payout at the last second** (item 1 above). "Staff press Pay to send a contractor $400. At the same moment a report arrives that the homeowner disputes the charge, so Fixora sends nothing. Later the bank decides for the contractor. May staff start that payout again?"
+**The risk of yes:** the second payout has a new code, so Stripe cannot recognise a repeat. If Fixora mistook an unclear answer for a refusal, the contractor could be paid twice. Fixora already treats every answer that is not a clear no as unclear, and those are not covered.
 
-- **Recommended: yes, from the beginning.** The payout goes back to waiting for release, and only when Fixora's own record shows that no request was ever sent for it. It then needs everything a normal release needs: the dispute closed, every alert closed, no open claim, and a second person if the first one closed the alert. While the bank's reports contradict each other it stays blocked.
-- **Other option: no.** The contractor won and is still not paid.
+**D. Fixora stopped the payout at the last second** (item 1 above). Staff press Pay to send a contractor $400. At the same moment a report arrives that the homeowner disputes the charge, so Fixora sends nothing. Later the bank decides for the contractor. May staff start that payout again?
 
-**E. The payout was never set up** (item 2 above). "The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match, so it never set up the contractor's payout. May staff ask Fixora to try again?"
+1. **Yes, from the beginning (recommended).** Only when Fixora's own record shows that nothing was ever sent. It then needs everything a normal payout needs: the dispute closed, every alert closed, no open claim, and a second person if the first one closed the alert. While the bank's reports contradict each other it stays blocked.
+2. **No.** The contractor won and is still not paid.
 
-- **Recommended: yes.** Fixora reads Stripe's record once more and sets the payout up only if the numbers now match. Nobody types an amount. A person still has to release it, with every check. For a disputed payment, only after the contractor wins.
-- **Not included:** when Stripe's fee is higher than the contractor's share. On 2026-12-02 the owner decided that staff handle those case by case.
-- **Other option: no.** That contractor cannot be paid through Fixora.
+**The risk of yes:** if the homeowner opens another dispute later, the money is already with the contractor. That is so for every payout.
 
-**About an earlier answer.** On 2026-12-24 a part-owner agreed that staff may send again once the provider confirms. A lookup that finds nothing confirms nothing (ADR-0019 PC-5), so that answer is not recorded as a decision on A, C, D or E.
+**E. The payout was never set up** (item 2 above). The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match. So it never set up the contractor's payout. May staff ask Fixora to try again?
+
+1. **Yes (recommended).** Fixora reads Stripe's record once more and sets the payout up only if the numbers now match. Nobody types an amount. A person still has to release it, with every check. For a disputed payment, only after the contractor wins.
+2. **No.** That contractor cannot be paid through Fixora.
+
+**The risk of yes:** small; no money moves in this step. **Not included:** when Stripe's fee is higher than the contractor's share. On 2026-12-02 the owner decided that staff handle those case by case.
+
+**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. Whether staff may repeat within 24 hours without that confirmation is question A, not decided.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

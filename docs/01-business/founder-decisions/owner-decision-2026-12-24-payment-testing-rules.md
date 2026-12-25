@@ -64,3 +64,18 @@ Decided by a part-owner of Fixora. This answers G-COM-005-4.
 | Other option | "No, one person is enough" |
 
 **Consequences (engineering reading).** It applies from the start, also to test money, so both sides can be tested with two staff logins. A retry of a failed payout is a release, so the same person is refused it too. When several people each closed an alert about the dispute, each of them is refused.
+
+## Addition 2026-12-24: a payout that got stuck because Stripe was down (same session, a further question card)
+
+Decided by a part-owner of Fixora. Recorded later the same day; the engineering lead passed on the question and the answer.
+
+| | |
+| --- | --- |
+| Question | "Staff press Pay to send a contractor $400, but Stripe is down for a minute. Today that payment gets stuck for good, and no button can fix it. May staff send it again?" |
+| Answer | "Yes, once Stripe confirms (Recommended)" |
+
+**What the answer covers.** Staff may send a stuck payout again once Stripe confirms that the first one never went out. Otherwise it stays blocked.
+
+**Not decided.** Sending it again within 24 hours without Stripe's confirmation goes further than this answer. It is question A of the proposed amendment of 2026-12-24 to ADR-0019, and it is open.
+
+**Consequences (engineering reading).** Nothing is built from this yet. Fixora looking the payout up and finding nothing is not a confirmation (ADR-0019 PC-5); Stripe has to say so.

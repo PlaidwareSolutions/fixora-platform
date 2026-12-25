@@ -162,7 +162,9 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 
 **State: Proposed, not in force.** The owner decides A and B separately; either can be accepted alone. Until then PC-3 and PC-5 stand as written and nothing here is built. Test money only. The matching text for Stripe is in ADR-0021 (SC-4, SC-7).
 
-**The shared idea.** A call goes out under a Fixora operation id, and Stripe remembers that id for at least 24 hours. Within that time, sending the same request under the same id cannot make a second object or payout. After it, the same request may be treated as new. So a person may repeat a call only under the same id, only with the same content, and only within 24 hours of its first attempt.
+**The shared idea.** A call goes out under a Fixora operation id, and Stripe remembers that id for at least 24 hours. Within that time, Stripe documents that the same request under the same id does not make a second object or payout. After it, the same request may be treated as new. So a person may repeat a call only under the same id, only with the same content, and only inside a window that ends before those 24 hours do.
+
+**The window (A and B).** It is counted from the **first** claim of the operation id, which is earlier than anything Stripe has seen. A repeat does not restart it. It is checked **inside the claim, by the database's clock**, not when staff press the button, so a delayed or replayed step cannot send late. It ends **one hour before** the 24 hours do; that margin is an engineering value and far exceeds the longest time one request can take.
 
 ### What Stripe documents
 
@@ -176,42 +178,65 @@ Read on 2026-12-24 in Stripe's public documentation (API v1, which the adapter u
 | S4 | A request that fails validation, or conflicts with one still running, is not saved, because nothing was executed | Same page |
 | S5 | Rate limiting, invalid parameters and an invalid API key happen before execution and are not saved | [Advanced error handling](https://docs.stripe.com/error-low-level) |
 | S6 | When a create request gets no response, repeating it with the same key and parameters within the first 24 hours does not create a second object. After that: stop and reconcile | Same page |
-| S7 | A `429` means too many requests, or a lock that could not be taken; Stripe does not process the lock case | [Rate limits](https://docs.stripe.com/rate-limits) |
-| S8 | Customers and connected accounts can be listed by creation time, newest first for customers. Neither list has a metadata filter | [List customers](https://docs.stripe.com/api/customers/list), [List accounts](https://docs.stripe.com/api/accounts/list) |
-| S9 | Search is not for reading straight after a write: normally under a minute behind, longer in an outage | [Search](https://docs.stripe.com/search) |
-| S10 | Events can be listed for up to 30 days; a connected account's events must be asked for as that account | [List events](https://docs.stripe.com/api/events/list) |
+| S7 | After an incident Stripe may finish failed operations and send events for objects it creates then. The saved `500` does not change, and not every operation is resolved | Same page, "Server errors" |
+| S8 | A `429` means too many requests, or a lock that could not be taken; Stripe does not process the lock case | [Rate limits](https://docs.stripe.com/rate-limits) |
+| S9 | Customers and connected accounts can be listed by creation time. Neither list has a metadata filter | [List customers](https://docs.stripe.com/api/customers/list), [List accounts](https://docs.stripe.com/api/accounts/list) |
+| S10 | Search can lag behind a write. The list calls do not have that delay | [Search](https://docs.stripe.com/search), "Data freshness" |
+| S11 | Events can be listed for up to 30 days; a connected account's events must be asked for as that account | [List events](https://docs.stripe.com/api/events/list) |
 
-**Not documented there:** how soon a new object appears in a list. So a list that shows nothing is not proof either (PC-5 unchanged).
+**A list that shows nothing is still not proof** (PC-5 unchanged): the first request may still be running, or Stripe may create the object later (S7).
 
 ### A. A payout the provider did not take (adds to PC-3; register G-COM-005-9)
 
 **Today.** Staff release a payout. Stripe answers "busy" (`429`), or the connection fails before the request is written. The release request is closed with a `PROVIDER_NOT_APPLIED` item, the payout stays `RELEASE_PENDING`, and no command moves it. PC-3 already lets the payments package claim such a call again under the same id; no rule says who may ask for it, or until when.
 
+**What a part-owner has decided** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first payout never went out; otherwise it stays blocked. **The rule below goes further and is not decided.**
+
 **Proposed rule.** Every condition must hold:
 
-1. The call is a payout. Its latest recorded result is `PROVIDER_UNAVAILABLE`, which means only two things: the provider answered `429`, or the connection failed before the request was written. No attempt of this call ever had an unclear outcome.
-2. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job asks.
-3. The repeat uses **the same operation id, amount and payee account**. Fixora rebuilds them from its record; nobody types them.
-4. It starts within 24 hours of the **first** attempt, by the database's clock. A repeat does not restart the 24 hours. The build ends the window a little earlier, so that a slow request cannot arrive after it; the margin is an engineering value.
-5. Every release check runs again before the repeat, and once more just before the send:
-   - the whole release rule, including open claims read from Trust & Risk (pull request #749);
-   - the two-person rule (pull request #744), for **both** the person who released and the person who repeats: neither may have closed an item about a dispute of the payment;
-   - the conflict hold (pull request #762): no `PROVIDER_ANSWER_CONFLICT` item is open for the payout.
-6. If the repeat's answer is unclear, the call is unclear from then on: PC-5 applies and it is never repeated again.
-7. After 24 hours it stays blocked, with its item open for a person.
+1. The call is a payout. Its latest recorded result is `PROVIDER_UNAVAILABLE`: the provider answered `429`, the connection failed before the request was written, or Fixora cancelled the call before sending it. No attempt of this call ever had an unclear outcome.
+2. **No provider report of any kind is recorded for that operation id or that payout.** A report means Stripe may know the payout after all: the repeat is refused and a person looks. The conflict hold of pull request #762 does not cover this alone, because a report about a closed request is only kept and opens no conflict item.
+3. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job asks. **Whether it must be someone other than the person who released is part of question A.**
+4. The repeat uses **the same operation id, amount and payee account**. Fixora rebuilds them from its record; nobody types them.
+5. It is sent inside the window above.
+6. Every release check runs again. An unanswered check means that nothing is sent. The repeat does not wait and go out later by itself: a person asks again.
 
-**Order of work.** #749 and #762 are not merged on the day of this proposal. A is not built before both are on `main`.
+**Which check runs where**
+
+| When | Checks |
+| --- | --- |
+| Just before the claim, in Fixora's other areas | The whole release rule, with the open claims (pull request #749) and the risk hold read from Trust & Risk |
+| Inside the claim, on the payments and Commerce records only | The window; conditions 1 and 2; the item still open; no open `PROVIDER_ANSWER_CONFLICT` item (pull request #762); the two-person rule for disputes (pull request #744), for **both** the person who released and the person who repeats |
+
+Something that changes in Trust & Risk between the two is not seen. An ordinary release has the same small gap today.
+
+**How the answer reaches the payout.** The closed release request is **not** reopened: the database lets its result be written only once. A repeat gets a record of its own, which names the same operation id, the person and the reason. It needs a migration.
+
+- **The item.** The `PROVIDER_NOT_APPLIED` item must still be open and stays open while the repeat runs. Closing it ends the possibility to repeat, and the close command says so.
+- **Stripe takes the payout:** the answer is applied through the repeat's record exactly like a release, and the item is closed under the person who repeated.
+- **Not taken again:** the item stays open, and a person may repeat again inside the same window.
+- **Unclear:** PC-5 applies from then on. One `PROVIDER_OUTCOME_UNKNOWN` item, and the payout is never repeated again.
+- **A report that arrives while the repeat is open** follows the ordinary rules for an open release. A report kept before it blocks the repeat (condition 2) and stays with a person.
+
+After the window the payout stays blocked, with its item open.
+
+**Order of work.** A is not built before #749 and #762 are both on `main`.
 
 **What can go wrong, and what stops a second payout**
 
 | What goes wrong | What stops it |
 | --- | --- |
-| Fixora wrongly believes the first request was not sent, and it arrives late | Same id within 24 hours: Stripe answers with the first payout (S1, S6) |
+| Fixora misread the failure, and Stripe did get the first request | The same id inside the window: Stripe answers with the first payout (S1, S6). **This is the only guard until a report arrives** |
+| Stripe has already reported on that payout | Condition 2, checked inside the claim |
 | Two people repeat at once | One claim per operation id under its row lock (PC-3); the second is told "in progress" |
-| The repeat comes after Stripe forgot the id | Condition 4 |
-| Amount or bank account changed in between | Condition 3 and the fingerprint (PC-3); Stripe also refuses other parameters (S3) |
-| A claim, dispute, refund or contradicting report appears in between | Condition 5, checked twice |
+| The repeat goes out after Stripe forgot the id | The window, checked inside the claim |
+| Amount or payee account changed in between | Condition 4 and the fingerprint (PC-3); Stripe also refuses other parameters (S3) |
+| A claim, dispute or refund appears in between | Condition 6 and the table above |
 | Someone uses "failed payout, try again", which takes a **new** id | It stays refused for a payout that is `RELEASE_PENDING` |
+
+**If both guards failed, the contractor would be paid twice.** That needs Fixora to misread the failure and Stripe not to honour the id.
+
+**A limit of the adapter, to fix in the build.** It decides "not sent" from the error code alone. Two of those codes (`EHOSTUNREACH`, `ENETUNREACH`) can in rare cases come from a connection already in use. The build must require that the failing step was the name lookup or the connect, or treat these two as unclear. SC-8's word "provably" is too strong for them until then.
 
 **What stays unanswered.** Accepting A does not decide these. Each stays blocked with a person, and has its own question (C, D and E) in `docs/execution/wave-6/founder-decisions-needed.md`, G-COM-005-9:
 
@@ -219,62 +244,65 @@ Read on 2026-12-24 in Stripe's public documentation (API v1, which the adapter u
 - **A payout Fixora withheld at the last check**, for example because a dispute report arrived. No request was made; the question is whether the payout may go at all, not whether it is safe to repeat.
 - **A payout never created**, because Stripe's fee could not be read, the numbers differed, or the payment was disputed early (G-COM-005-9, item 2).
 
-### B. A customer record or a company's account whose answer was lost (changes PC-5, "Operations that move no money"; register G-COM-002-9 and G-COM-002-11)
+### B. A customer record or a company's account whose answer was lost (changes PC-3 and PC-5; register G-COM-002-9 and G-COM-002-11)
 
 **Today.** Fixora asks Stripe to create a homeowner's customer record on the contractor's account, or a contractor company's account, and the answer is lost. PC-5 says no read can settle it. A person gets an item, and the homeowner cannot enter a card for that company, or the company cannot be onboarded, until someone starts again by script.
 
-**Proposed rule.** Only for `createCustomerReference` and `onboardPayee`, and only while the item is `PROVIDER_OUTCOME_UNKNOWN`. A conflict or a mismatch is not covered.
+**What B changes.** Today an unclear call is never sent again, and PC-3 lets only a call that was not taken be claimed again. B makes one exception to both, for two calls that move no money.
 
-1. **Look first.** A named staff member asks, with a reason, two factors and a recent sign-in. Fixora lists the objects created since the first attempt and looks for its own operation id on them (`metadata.fixora_operation_id`). If **exactly one** carries it, on the right account, a person confirms it and Fixora records that reference. Nobody types a reference. More than one, or one on another account, changes nothing.
-2. **Repeat.** If none is found, a named person may repeat the same call under the same id, within 24 hours of the first attempt (the window of A, condition 4). Stripe then returns the object the first request made, or makes the one object now (S1, S6).
-3. **After 24 hours** it stays blocked, except when Stripe confirms in writing that the first request did nothing and can no longer act. Then a person starts again under a new id. "Not found" and the passing of time are never enough.
+**Proposed rule.** Only for `createCustomerReference` and `onboardPayee`, and only while the item is `PROVIDER_OUTCOME_UNKNOWN`. A conflict or a mismatch is not covered. The person who acts is named, gives a reason, has two factors and a recent sign-in, and is never the payer of that payment or a member of the company concerned.
+
+1. **Look first.** Fixora lists the objects created since the first claim and looks for its own operation id on them (`metadata.fixora_operation_id`). If **exactly one** carries it, on the right account, a person confirms it and Fixora records that reference. Nobody types a reference. More than one, or one on another account, changes nothing. **Looking is allowed at any time, also after the window.**
+2. **Repeat.** If none is found, a person may repeat the same call under the same id, inside the window. Stripe then returns the object the first request made, or makes the one object now (S1, S6). The original request is still open here, so its answer is applied and the item closed in the ordinary way. If the repeat is unclear too, a person may look or repeat again inside the same window.
+3. **After the window** nothing is repeated. If looking still finds nothing, it stays blocked until Stripe confirms in writing that the first request did nothing and can no longer act. Then a person starts again under a new id. For these two calls this is stricter than PC-5 and SC-4, which also accept Stripe's 30-day event list; that list keeps its meaning for every other call.
 4. **A recorded reference is never replaced** by this rule.
-
-The person is never the payer of that payment, and never a member of the company concerned.
 
 **What can go wrong, and what stops a second object**
 
 | What goes wrong | What stops it |
 | --- | --- |
-| The object exists but the list does not show it yet | Step 2 uses the same id, so Stripe returns that object (S1) |
-| Stripe saved a `500` for the first request | The repeat returns the same `500` (S1). It stays unclear and goes to step 3: safe, but not solved |
+| The first request did create the object, and Fixora does not see it | Step 2 uses the same id, so Stripe returns that object (S1). **This is the main guard** |
+| Stripe saved a `500` for the first request | The repeat returns the same `500` (S1): safe, but not solved. Stripe may still create the object later (S7), so looking again can find it; otherwise step 3 |
 | The first request is still running | Stripe answers `409` (S4), which Fixora keeps as unclear |
 | Fixora's onboarding settings changed in between | The fingerprint or Stripe refuses other parameters (S3) |
 | The contractor, who can edit objects on their own account, writes Fixora's id on another customer | Two matches change nothing. A single false match needs a person's confirmation, and could only point to a record on that same contractor's account |
 | Two people act at once | One row lock per request; the second sees it resolved |
 
-**The three payout checks and B.** No money moves here, so the two-person rule and the claims check do not apply to B itself. They run in full at the release of any later payout. The conflict hold has its equal: an open `PROVIDER_ANSWER_CONFLICT` item refuses both step 1 and step 2.
+**The payout checks and B.** No money moves here, so the two-person rule and the claims check do not apply to B itself. They run in full at the release of any later payout. The conflict hold has its equal: an open `PROVIDER_ANSWER_CONFLICT` item refuses both step 1 and step 2.
 
 ### Still to prove in the sandbox
 
 None of this has been run against Stripe. Before the build is switched on in any environment:
 
-1. A payout, a customer and an account, each sent twice under one key: one object, the same id back.
+1. A payout, a customer and an account, each sent twice under one key: one object, the same id back, and Stripe's header `Idempotent-Replayed: true` on the second answer.
 2. The same for calls made on a connected account, and that a key is kept apart per account.
-3. A repeat after a `429` is executed, not answered with the old `429`.
-4. How soon a new customer and a new account appear in their lists, with their metadata.
+3. A repeat after a `429` is executed and does not carry that header. A `429` is hard to cause on purpose: the check sends a short burst of parallel requests in the sandbox, whose limits are lower. If no `429` comes, the check counts as **not proven**, and the rule rests on S5.
+4. A new customer and a new account appear in their lists at once, with their metadata.
 5. The same key with another amount or other settings is refused.
 
-The 24 hours cannot be tested quickly; the proposal relies on Stripe's documentation for them (S2, S6).
+The 24 hours are not tested; the proposal relies on Stripe's documentation for them (S2, S6).
 
 ### Boxes that wait for A or B
 
-- **FIX-COM-002: none.** No acceptance box names a repeat. The box on `MISMATCH`, `IN_PROGRESS` and `RECONCILE` asks for a stable code and an item, which Part 15 of its plan builds without this proposal. The stranded payout of A is still a known defect that the completing pull request must state.
-- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is accepted and built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts above need answers too (questions C, D and E of G-COM-005-9), so A and B alone do not complete that box.
+- **FIX-COM-002: none.** No acceptance box names a repeat. The box on `MISMATCH`, `IN_PROGRESS` and `RECONCILE` asks for a stable code and an item, which pull request #769 builds without this proposal. The stranded payout of A is still a known defect that the completing pull request must state.
+- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is answered and built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts need answers too (questions C, D and E of G-COM-005-9), so A and B alone do not complete that box.
 
 ### Questions for the owner
 
-**A. Payouts.** "Staff press Pay to send a contractor $400. Stripe says it is too busy, or Fixora could not reach Stripe at all, so nothing was sent. May a staff member send that same $400 again within 24 hours, without waiting for Stripe to confirm? Stripe remembers the payment's code for 24 hours, so it pays once even if both arrive. After 24 hours it stays blocked." Test money only.
+**A. A contractor's payout did not go through.** Staff press Pay to send a contractor $400. Stripe is too busy, or Fixora cannot reach it, so as far as Fixora can tell nothing was sent. When may staff send that $400 again?
 
-- **Recommended: yes.** All safety checks run again first.
-- **Other option: no.** That $400 stays stuck, and an engineer has to look at each case.
+1. **Within 24 hours, and a second staff member must press it (recommended).** Quick, and two people have looked. Fixora sends the same payment code, and Stripe says it pays each code only once.
+2. **Within 24 hours, and the same staff member may do it.** Quicker, but one person can then send it twice alone.
+3. **Only after Stripe confirms in writing.** Your answer today. Safest, but the contractor waits for Stripe's support.
 
-On 2026-12-24 a part-owner agreed that staff may send again **once Stripe confirms**. Stripe cannot confirm in these two cases: a search that finds nothing is not proof. So this is a new question, and that answer is not recorded as covering it.
+**The risk of 1 and 2:** if Fixora is wrong that nothing was sent, **and** Stripe does not recognise the code, the contractor is paid twice. We have not tested this with Stripe yet; we would before switching it on. After 24 hours, or if the second try is unclear too, only option 3 is left.
 
-**B. Setting up a customer or a contractor.** "Fixora asks Stripe to set up a new contractor's account, and the connection drops before Stripe answers. We don't know if the account was made. May a staff member let Fixora look for it and use it if a person confirms it, or else ask again with the same code within 24 hours? Stripe then makes one account, not two. After 24 hours it stays blocked until Stripe confirms in writing." The same rule covers a homeowner's customer record. No money moves.
+**B. A contractor's or homeowner's setup got lost.** Fixora asks Stripe to set up a new contractor, and the connection drops before Stripe answers. We don't know if the account was made. What may staff do?
 
-- **Recommended: yes.**
-- **Other option: no.** That contractor cannot be set up, or that homeowner cannot enter a card for that contractor, until an engineer sorts it out.
+1. **Let Fixora look for it, or ask again with the same code within 24 hours (recommended).** A staff member confirms what Fixora found. The same goes for a homeowner's record at Stripe. No money moves.
+2. **Only wait for Stripe to confirm in writing.** Until then that contractor cannot be set up, or that homeowner cannot enter a card for that contractor.
+
+**The risk of 1:** today Fixora never asks again when it is unsure, and this would be the one exception. It relies on Stripe recognising the code; if it did not, there could be two accounts. A staff member could also confirm the wrong record. Some cases still stay stuck until Stripe confirms.
 
 ## What this record does not decide
 
