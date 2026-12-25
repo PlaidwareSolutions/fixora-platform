@@ -853,9 +853,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly operation_id: string | null;
           readonly subject: PayoutRequestReport['subject'];
           readonly outcome: PayoutRequestReport['outcome'];
+          readonly provider_reference: string | null;
         } & QueryRow
       >(
-        `SELECT r.operation_id, f.subject, f.outcome
+        `SELECT r.operation_id, f.subject, f.outcome,
+                e.provider_object_reference AS provider_reference
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.payout_release_intents r
@@ -866,8 +868,13 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [payoutId],
       );
       return Object.freeze(
-        rows.map(({ operation_id: operationId, subject, outcome }) =>
-          Object.freeze({ operationId, subject, outcome }),
+        rows.map((row) =>
+          Object.freeze({
+            operationId: row.operation_id,
+            subject: row.subject,
+            outcome: row.outcome,
+            providerReference: row.provider_reference,
+          }),
         ),
       );
     },

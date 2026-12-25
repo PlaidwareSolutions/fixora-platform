@@ -2633,6 +2633,45 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await paysOnce(s, followUpOf(await startAgain(s.payout.id)));
       });
 
+      test.each([
+        ['paid', ['PAYOUT_PAID:CONFIRMED'], false],
+        ['only created', ['PAYOUT_RELEASE:CONFIRMED'], false],
+        ['paid, then failed', ['PAYOUT_PAID:CONFIRMED', 'PAYOUT_PAID:DECLINED'], true],
+      ] as const)(
+        'made and failed, and another payout reported under the same request (%s): each is judged by its own reports',
+        async (_name, news, allowed) => {
+          const { s, operationId, reference } = await releasePending();
+          const at = (seconds: number) => new Date(EVENT_TIME.getTime() + seconds * 1_000);
+          const failed = (providerReference: string, seconds: number) =>
+            deliver({
+              subject: 'PAYOUT_PAID',
+              outcome: 'DECLINED',
+              providerReference,
+              operationId,
+              amountMinor: null,
+              occurredAt: at(seconds),
+            });
+          await failed(reference, 5);
+          const other = `po_${randomUUID().slice(0, 8)}`;
+          for (const [i, report] of news.entries()) {
+            const [subject, outcome] = report.split(':') as ['PAYOUT_PAID', 'CONFIRMED'];
+            await deliver({
+              subject,
+              outcome,
+              providerReference: other,
+              operationId,
+              occurredAt: at(10 + i),
+            });
+          }
+          // newer than every report about the other one
+          await failed(reference, 20);
+          await closeConflicts(s, STAFF);
+          await answered(followUpOf(await retry(s.payout.id, OTHER_STAFF)), REFUSED());
+          if (allowed) await startAgain(s.payout.id, OTHER_STAFF);
+          else await refuses(s, precondition('EARLIER_REQUEST_UNDECIDED'), OTHER_STAFF);
+        },
+      );
+
       test('the person who asked closed a conflict before the send: nothing is sent', async () => {
         const { s, first } = await refusedPayout();
         const next = followUpOf(await startAgain(s.payout.id));

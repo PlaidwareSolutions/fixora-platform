@@ -749,6 +749,8 @@ export interface PayoutRequestReport {
   readonly operationId: string | null;
   readonly subject: ProviderEventFact['subject'];
   readonly outcome: ProviderEventFact['outcome'];
+  /** The provider's payout the report is about; `null` when it names none. */
+  readonly providerReference: string | null;
 }
 
 export interface ProviderEventRepository {

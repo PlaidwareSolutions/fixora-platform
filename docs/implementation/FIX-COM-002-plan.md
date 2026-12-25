@@ -877,7 +877,7 @@ Each rule was removed on its own and the payout tests of P16-3 were run; at leas
 
 - What counts as settled: a refusal at its only attempt; "refused" and not "too busy"; a decline at its only attempt; an answer of the call's own.
 - Every earlier request is asked, not the last one only; the last one must be closed.
-- A report about a request that made no payout refuses. A report about a declined one refuses unless it also says declined. A report that a failed payout was paid refuses, unless the failure is newer. Each also after the alert is closed (added after the review of #811, which showed that closing it was enough to start again).
+- A report about a request that made no payout refuses. A report about a declined one refuses unless it also says declined. A report that a failed payout was paid refuses, unless the failure is newer. Another payout reported under the same request is judged by its own reports, and must have failed last (added after the second look). Each also after the alert is closed (added after the review of #811, which showed that closing it was enough to start again).
 - The payer of the job is refused.
 - The second person after a closed conflict, also when the item names only the request.
 - The lock on the earlier requests; the checks at the press, before the send and inside the claim.

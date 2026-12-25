@@ -46,7 +46,9 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
  *   against that;
  * - a declined one: only reports that also say declined;
  * - a payout the provider made and that failed: a report that it was paid, after the last failure
- *   reported or with none reported, means the contractor may have the money.
+ *   reported or with none reported, means the contractor may have the money. Each payout is judged by
+ *   its own reports: another one reported under this request must itself have failed last, so for it
+ *   even "created" refuses.
  */
 async function reportsAllow(
   tx: Transaction,
@@ -57,8 +59,19 @@ async function reportsAllow(
   if (request.resolution !== 'APPLIED') return false;
   const call = await readPaymentCallStanding(tx, request.operationId);
   if (call?.ownAnswer === 'DECLINED') return reports.every((r) => r.outcome === 'DECLINED');
-  const last = reports.findLast((r) => r.outcome === 'DECLINED' || r.subject === 'PAYOUT_PAID');
-  return last === undefined || last.outcome === 'DECLINED';
+  const answer = await readPaymentCall(tx, request.operationId);
+  const made =
+    answer?.status === 'PENDING' || answer?.status === 'SUCCEEDED'
+      ? answer.providerReference
+      : undefined;
+  return [...new Set(reports.map((r) => r.providerReference))].every((reference) => {
+    const last = reports.findLast(
+      (r) =>
+        r.providerReference === reference &&
+        (reference !== made || r.outcome === 'DECLINED' || r.subject === 'PAYOUT_PAID'),
+    );
+    return last === undefined || last.outcome === 'DECLINED';
+  });
 }
 
 /**
