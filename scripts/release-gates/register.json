@@ -1197,7 +1197,7 @@
         {
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred',",
-          "count": 20
+          "count": 19
         },
         {
           "file": "platform/retention/src/registry.ts",

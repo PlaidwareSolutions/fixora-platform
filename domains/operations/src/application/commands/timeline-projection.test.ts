@@ -165,6 +165,31 @@ describe('FIX-OPS-004 D-15: the entries of one event', () => {
     }
   });
 
+  test('G-COM-004-1 step 1: a cancelled work order is on the request and the work order; its cause and state are not read', () => {
+    const source = sourceOf('fixora.service_execution.work_order_cancelled');
+    const entries = timelineEntriesOf(
+      source,
+      envelope(source.eventType, {
+        work_order_id: W,
+        service_request_id: R,
+        state: 'CANCELLED',
+        cause: 'ASSIGNMENT_ENDED',
+        cancelled_at: '2026-12-01T10:00:00.000Z',
+      }),
+    );
+    const common = {
+      eventId: EVENT,
+      eventType: source.eventType,
+      eventVersion: 1,
+      producer: 'service-execution',
+      occurredAt: new Date('2026-12-01T10:00:00.000Z'),
+    };
+    expect(entries).toEqual([
+      { ...common, subjectType: 'SERVICE_REQUEST', subjectId: R },
+      { ...common, subjectType: 'WORK_ORDER', subjectId: W },
+    ]);
+  });
+
   test('Part B (D-24): a payout fact is on the payout and its payment; no amount is read', () => {
     const source = sourceOf('fixora.commerce.payout_failed');
     const entries = timelineEntriesOf(
@@ -183,6 +208,28 @@ describe('FIX-OPS-004 D-15: the entries of one event', () => {
     ]);
     expect(JSON.stringify(entries)).not.toContain('12345');
     expect(JSON.stringify(entries)).not.toContain(T);
+  });
+
+  test('G-COM-004-9: version 2 of a reconciliation exception is on its payment, or nowhere without one', () => {
+    const source = sourceOf('fixora.commerce.reconciliation_exception_created');
+    const payload = (payment: string | null, kind: string) => ({
+      reconciliation_item_id: W,
+      payment_id: payment,
+      kind,
+      difference: { amount_minor: 12_345, currency: 'USD' },
+    });
+    const named = timelineEntriesOf(
+      source,
+      envelope(source.eventType, payload(R, 'PROVIDER_OUTCOME_UNKNOWN'), 2),
+    );
+    expect(named.map((e) => [e.eventVersion, e.subjectType, e.subjectId])).toEqual([
+      [2, 'PAYMENT', R],
+    ]);
+    // the item is no case subject, and neither its kind nor its amount is read
+    expect(JSON.stringify(named)).not.toMatch(new RegExp(`${W}|12345|PROVIDER_OUTCOME_UNKNOWN`));
+    expect(
+      timelineEntriesOf(source, envelope(source.eventType, payload(null, 'UNMATCHED_REFUND'), 2)),
+    ).toEqual([]);
   });
 
   test('a null or absent subject field adds nothing; no other field is read', () => {

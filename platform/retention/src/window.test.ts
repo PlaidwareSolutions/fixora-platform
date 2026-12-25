@@ -38,6 +38,7 @@ describe('the window reading (FIX-DATA-007 D3)', () => {
       'fulfillment-aggregate-operation': { years: 0, days: 30 },
       'identity-privacy-export': { years: 0, days: 7 },
       'service-aggregate-operation': { years: 0, days: 30 }, // FIX-SVC-004 D-12
+      'commerce-aggregate-operation': { years: 0, days: 30 }, // FIX-COM-004 Part 4
       'engagement-aggregate-operation': { years: 0, days: 30 }, // FIX-ENG-004 D-13
       'ecosystem-aggregate-operation': { years: 0, days: 30 }, // FIX-ECO-002 D-16
       'growth-aggregate-operation': { years: 0, days: 30 }, // FIX-GROW-004 D-14

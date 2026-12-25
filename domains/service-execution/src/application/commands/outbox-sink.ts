@@ -22,6 +22,7 @@ import {
   technicianFindingRecordedEvent,
   workCompletedEvent,
   workOrderAcceptedEvent,
+  workOrderCancelledEvent,
   workOrderClosedEvent,
   workOrderCreatedEvent,
   workStartedEvent,
@@ -80,12 +81,13 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'WorkOrder:approveScopeChange': NO_EVENT,
   'WorkOrder:rejectScopeChange': NO_EVENT,
   'WorkOrder:resumeApprovedWork': NO_EVENT,
-  // section 9 names no event for these (A-2; OD-SVC-004-01 for the cancellation)
+  // section 9 names no event for the resume (A-2)
   'WorkOrder:resumeAfterRejection': NO_EVENT,
-  'WorkOrder:cancelAfterRejection': NO_EVENT,
-  'WorkOrder:supersedeWorkOrder': NO_EVENT,
-  // OD-SVC-003-05 option A: the staff close in work publishes nothing (OD-SVC-004-01, open)
-  'WorkOrder:cancelAfterAssignmentEnded': NO_EVENT,
+  // G-COM-004-1 step 1 (owner decision 2026-12-24): every row into CANCELLED announces it; the
+  // staff close takes any of the three, so the cause is on the record, never read from this key
+  'WorkOrder:cancelAfterRejection': 'WORK_ORDER_CANCELLED',
+  'WorkOrder:supersedeWorkOrder': 'WORK_ORDER_CANCELLED',
+  'WorkOrder:cancelAfterAssignmentEnded': 'WORK_ORDER_CANCELLED',
   'TechnicianFinding:recordTechnicianFinding': 'TECHNICIAN_FINDING_RECORDED',
   'ScopeVersion:confirmScope': NO_EVENT,
   'ScopeVersion:requestScopeChange': NO_EVENT,
@@ -131,6 +133,14 @@ async function eventOf(
   const announced = EVENT_OF_RECORD[key];
   if (announced === undefined) {
     throw new TypeError(`the transition ${key} has no entry in the event table (FIX-SVC-004 D-2)`);
+  }
+  // G-COM-004-1 step 1, D-3: a cancellation is never silent, whatever operation made it
+  if (
+    record.aggregate === 'WorkOrder' &&
+    record.to === 'CANCELLED' &&
+    announced !== 'WORK_ORDER_CANCELLED'
+  ) {
+    throw new TypeError(`the transition ${key} enters CANCELLED and announces ${announced}`);
   }
   if (announced === NO_EVENT) return undefined;
   const { workOrders } = readers;
@@ -199,6 +209,8 @@ async function eventOf(
       return workStartedEvent(context, workOrder);
     case 'WORK_ORDER_CLOSED':
       return workOrderClosedEvent(context, workOrder);
+    case 'WORK_ORDER_CANCELLED':
+      return workOrderCancelledEvent(context, workOrder, record.cancellationCause);
     case 'SCOPE_CONFIRMED': {
       const confirmation = (await workOrders.listScopeConfirmations(tx, workOrder.id)).at(-1);
       if (confirmation === undefined) throw missing(record, 'scope confirmation');
