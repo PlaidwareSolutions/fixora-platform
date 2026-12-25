@@ -548,11 +548,19 @@ export class PaymentStub {
     }
     payment.version += 1;
     payment.state = 'PARTIALLY_REFUNDED';
-    payment.refunds = payment.refunds.map((r) => {
-      if (r !== refund) return r;
-      const { failed_at: _over, ...rest } = r;
-      return { ...rest, status: 'COMPLETED' as const, completed_at: AT };
-    });
+    payment.refunds = payment.refunds.map((r) =>
+      r === refund
+        ? {
+            // recorded as paid: it is no longer given up
+            id: r.id,
+            payment_id: r.payment_id,
+            amount: r.amount,
+            status: 'COMPLETED' as const,
+            requested_at: r.requested_at,
+            completed_at: AT,
+          }
+        : r,
+    );
     this.closeItems(payment, intent.reconciliation_item_id);
     return ok({ payment, result: 'APPLIED' });
   }

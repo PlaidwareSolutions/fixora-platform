@@ -33,15 +33,16 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   if (refund.status !== 'REQUESTED' || request?.resolution !== 'RECONCILIATION') return NOTHING;
   const { status } = request.provider_answer;
   const waiting = refund.failed_at === undefined;
-  const paid = request.provider_read?.found === 'SUCCEEDED';
+  const read = request.provider_read;
+  const paid = read?.found === 'SUCCEEDED' ? read : undefined;
   // a refund that was given up can still turn out to be paid, so it can still be checked
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && status === 'DECLINED' && !paid,
+    again: waiting && status === 'DECLINED' && paid === undefined,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
-    confirm: check && paid ? (request.provider_read ?? undefined) : undefined,
+    confirm: check ? paid : undefined,
   };
   return offer.again || offer.withdraw || offer.check ? offer : NOTHING;
 }

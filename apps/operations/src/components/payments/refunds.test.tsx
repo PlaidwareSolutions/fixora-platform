@@ -115,6 +115,8 @@ describe('the buttons on the page', () => {
     expect(actions(page(both, ['payment.refund']))).toEqual([`refund-send-again-${REFUND_ID}`]);
     expect(actions(page(both, ['payment.reconcile']))).toEqual([`refund-check-${REFUND_ID}`]);
     for (const only of BOTH) expect(page(both, [only])).toContain('not-your-action');
+    expect(actions(page(closed('NOT_ASKED'), ['payment.reconcile']))).toEqual([]);
+    expect(actions(page(closed('DECLINED', PAID), ['payment.refund']))).toEqual([]);
     expect(page(both)).not.toContain('not-your-action');
     expect(actions(page(both, []))).toEqual([]);
   });

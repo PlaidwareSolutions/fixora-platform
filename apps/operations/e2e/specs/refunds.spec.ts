@@ -142,28 +142,24 @@ test('sending again refused because the refund was reported paid: the words, and
   expect(ps.violations).toEqual([]);
 });
 
-test('a lost answer to sending again: pressed twice, or after a reload, one new refund only', async ({
+test('sending again whose answer is lost: after a reload one new refund, and the old one has no button', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = refunded('DECLINED');
-  ps.loseAnswers = 1;
+  // every attempt of this press is carried out or replayed, and none is answered
+  ps.loseAnswers = 99;
   await open(page, ps);
   await review(page, 'send-again');
   await confirm(page, 'send-again');
   await expect(page.locator('[data-section="actions"] [data-refusal]')).toBeVisible();
-  // the same press again uses the same request code
-  if ((await panel(page, 'send-again').count()) > 0) {
-    if ((await page.getByTestId(`refund-send-again-${REFUND}-statement`).count()) === 0) {
-      await review(page, 'send-again');
-    }
-    await confirm(page, 'send-again');
-    await expect(page.getByTestId('done')).toBeVisible();
-  }
   const sent = ps.requestsTo(/\/retry$/);
-  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  expect(sent.length).toBeGreaterThan(1);
+  expect(new Set(sent.map((r) => r.key)).size, 'request codes of one press').toBe(1);
+  ps.loseAnswers = 0;
   await page.reload();
   await expect(page.getByTestId('refunds')).toContainText('$50.00: given up');
+  await expect(page.getByTestId('refunds')).toContainText('$50.00: asked for, not known');
   await expect(panel(page, 'send-again')).toHaveCount(0);
   expect(ps.payment(1).refunds).toHaveLength(2);
   expect(ps.violations).toEqual([]);
