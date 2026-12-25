@@ -140,6 +140,21 @@ its own specs.
   operations agent resolves. Nothing mocked (plan section 10). It runs last in `chromium`, switches
   the consumers off and retires the scheduling fixture.
 
+## FIX-VS-008 Part 2a additions
+
+- Two control endpoints, both test-only (`apps/api/src/test-support/e2e-home-learning.ts`):
+  `POST /home/consumers {on, refuse?}` (the worker's six Home Intelligence learning consumers, fed by
+  the in-process outbox dispatcher; off by default; `refuse` names one that does its work and then
+  throws, the forced projection failure: three attempts without a pause, then an open
+  `platform.job_failures` row) and `POST /home/redeliveries/run` (one run over the operator's pending
+  redelivery requests, in place of the worker's `event-redelivery` job).
+- `harness/home-learning-fixtures.ts`: `setHomeConsumers`, `runHomeRedeliveries`.
+- `specs/vs-008-twin-learning.spec.ts`: the homeowner books, the technician records a finding and a
+  part fitted to the furnace and completes, the homeowner signs the work off and reads the service
+  history and the equipment page on a desktop and a phone; a second technician's different serial
+  number is not learned; a forced projection failure is repaired by a platform administrator.
+  Nothing mocked (plan section 11). It runs in `chromium` and leaves the fixtures as it found them.
+
 ## Service workers (FIX-HO-018)
 
 The homeowner app registers a service worker. The `chromium` project blocks service workers
