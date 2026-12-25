@@ -5929,6 +5929,12 @@ export interface OperationTypes {
     readonly body: ReleasePayoutRequest;
     readonly data: PayoutCommandResponse;
   };
+  readonly repeatPayoutRelease: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
+  };
   readonly retryFailedPayout: {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;

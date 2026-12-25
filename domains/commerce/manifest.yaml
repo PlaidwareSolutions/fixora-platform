@@ -57,6 +57,8 @@ operations:
     # Amendment 2026-12-24 (FIX-COM-005, OD-COM-003-03)
     - RetryDeclinedCapture
     - RetryDeclinedRefund
+    # Amendment 2026-12-24 (G-COM-005-9; owner decision, test money only)
+    - RepeatPayoutRelease
   # Section 8
   queries:
     - GetPayment
