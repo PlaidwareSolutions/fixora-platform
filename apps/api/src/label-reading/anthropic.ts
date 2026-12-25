@@ -3,7 +3,7 @@ import type { SecretValue } from '@fixora/platform-config';
 import { isRecord } from '@fixora/shared-types';
 
 import { type LabelModelPrice, type LabelTokens, labelCostMicroUsd } from './prices.js';
-import { LABEL_PROMPT, LABEL_SCHEMA } from './prompt.js';
+import { LABEL_EFFORT, LABEL_PROMPT, LABEL_REQUEST_TEXT, LABEL_SCHEMA } from './prompt.js';
 
 /**
  * The label reader over the provider's HTTP interface (FIX-DIAG-013 step 3; ADR-0016, amendment of
@@ -83,7 +83,7 @@ export function createAnthropicLabelReader(options: AnthropicLabelReaderOptions)
             max_tokens: maxOutputTokens,
             inference_geo: 'us',
             output_config: {
-              effort: 'low',
+              effort: LABEL_EFFORT,
               format: { type: 'json_schema', schema: LABEL_SCHEMA },
             },
             system: LABEL_PROMPT,
@@ -92,14 +92,17 @@ export function createAnthropicLabelReader(options: AnthropicLabelReaderOptions)
                 role: 'user',
                 content: [
                   { type: 'image', source: { type: 'base64', media_type: photo.type, data } },
-                  { type: 'text', text: 'Read the label in this photograph.' },
+                  { type: 'text', text: LABEL_REQUEST_TEXT },
                 ],
               },
             ],
           }),
           signal,
         });
-        if (!response.ok) throw failed('refused the call');
+        if (!response.ok) {
+          await response.body?.cancel(); // nobody reads it; it would hold the connection
+          throw failed('refused the call');
+        }
         message = await response.json();
       } catch {
         // the cause may repeat the request or the answer: it goes no further

@@ -61,8 +61,9 @@ Step 3, part 2 (2026-12-25).
 | D-29 | The ceiling of one call | 12,000 input and 4,000 output tokens at the listed price: 70,400 micro-US-dollars (about 7 cents). The provider scales a photo to at most 4,784 tokens | The usual cost of a call: a time-out could then cost more than was counted |
 | D-30 | Half a configuration | With a provider named, the key, the month's limit, the two rate values and `REDIS_URL` are required and the API does not start without them. The Railway rules ask the same of a manifest | A default for a number nobody decided |
 | D-31 | Redis in `fixora-api` | Read only while a provider is named; no manifest gives the API a Redis address today. If Redis does not answer within 1 second, no photo is received | Giving the address to an internet-facing service that does not use it |
-| D-32 | Time and pixels | 6 seconds for the provider inside the 10 seconds a request has; a photo of at most 50 megapixels. Constants, changed by review | Configuration nobody would know how to choose |
+| D-32 | Time and pixels | 6 seconds for the provider inside the 10 seconds a request has; a photo of at most 50 megapixels and 8,000 pixels on its longer side. The provider refuses a longer side, and more than 10 MB as base64 (7,500,000 bytes), and a refused call still counts at its ceiling; so both are checked before the call is recorded. Constants, changed by review | Configuration nobody would know how to choose |
 | D-33 | Production | Refused in code until the signed provider terms are recorded (OD-W2-09), as for diagnosis; the release-gate register (RG-12) lists it | Relying on the switch alone |
+| D-34 | What the prompt's checksum covers | Everything the provider is asked: the prompt, the words beside the photo, the shape of the answer and the effort (review of #873). A change of any of them needs a new version and rollout | The prompt alone: the other three could change unmeasured |
 
 ## 3. Steps
 
@@ -135,7 +136,7 @@ Step 3, part 2 (2026-12-25).
 
 A read holds 6 to 8 times its photo, and the process grew by up to 9.4 times. The earlier 3.3 times (D-9) was without an adapter's own copies. The growth is counted from the highest point before the reads, so it can read low: once it read 0.
 
-**Adopted by the lead (D-25): photos of at most 5,000,000 bytes, 4 reads at once in one process.** That grew the process by up to 162 MiB; `fixora-api` has 1 GiB in Development. Both become configuration in part 2, and the API will refuse to start above 8,000,000 bytes or 4 reads at once (up to 272 MiB), because nothing larger was measured with room to spare. A change of the service's memory, or of what the adapter holds, needs a new measurement.
+**Adopted by the lead (D-25): photos of at most 5,000,000 bytes, 4 reads at once in one process.** That grew the process by up to 162 MiB; `fixora-api` has 1 GiB in Development. Both become configuration in part 2, and the API will refuse to start above 7,500,000 bytes (the provider's own limit; 8,000,000 was measured) or 4 reads at once (up to 272 MiB), because nothing larger was measured with room to spare. A change of the service's memory, or of what the adapter holds, needs a new measurement.
 
 Not measured: the deployed service, a real photo decoded by anyone (the API never decodes one), and other traffic at the same time.
 
@@ -156,4 +157,4 @@ Run on 2026-12-25 on one machine, on part 1's head. The provider was scripted at
 - The end-to-end test (`label-provider.integration.test.ts`) uses the configuration a deployment would set, the real adapter, the real counter in Redis and the real domain. It shows: the photo leaves once and cleaned, after a record that holds none of it; an answer that follows instructions in the photo is refused; a time-out and a cut-off answer are not repeated and are counted; the configured rate limit is the one that counts; and no photo, value, place or key is in a log, an error or a row.
 - 27 rules broken by hand, one at a time, each now failing a named check. Three were missed at first and got a stronger check: the time limit not passed to the call, a limit missing from the Railway rule, and a moved line in the release-gate register (found by the register's own check, not by its tests).
 - `REDIS_URL` on `fixora-api` is still a finding while label reading is off.
-- Not proven: that the provider accepts the request as sent, its own limit on one image, how long a real read takes, and how well it reads a real label.
+- Not proven: that the provider accepts the request as sent, how long a real read takes, and how well it reads a real label.

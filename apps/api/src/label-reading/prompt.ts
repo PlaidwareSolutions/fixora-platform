@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
+
 /**
- * The prompt of label reading (FIX-DIAG-013 step 3). It is the text a registered `PromptVersion` stands
- * for: `label-reader.test.ts` pins its SHA-256, and a label rollout names that checksum, so an edit here
- * stops label reading until a new version is registered, measured and approved (FIX-DIAG-011).
+ * What the provider is asked (FIX-DIAG-013 step 3): the prompt, the words beside the photo, the shape of
+ * the answer and the effort. A registered `PromptVersion` stands for all four: `label-reader.test.ts`
+ * pins their SHA-256, and a label rollout names that checksum, so an edit here stops label reading until
+ * a new version is registered, measured and approved (FIX-DIAG-011).
  */
 export const LABEL_PROMPT = [
   'You read the maker’s label on a piece of home equipment, such as a water heater or a furnace, from one photograph.',
@@ -33,3 +36,10 @@ export const LABEL_SCHEMA = Object.freeze({
   required: ['make', 'model', 'serialNumber'],
   additionalProperties: false,
 });
+
+export const LABEL_REQUEST_TEXT = 'Read the label in this photograph.';
+export const LABEL_EFFORT = 'low';
+
+export const LABEL_PROMPT_CHECKSUM = createHash('sha256')
+  .update(JSON.stringify([LABEL_PROMPT, LABEL_REQUEST_TEXT, LABEL_SCHEMA, LABEL_EFFORT]), 'utf8')
+  .digest('hex');

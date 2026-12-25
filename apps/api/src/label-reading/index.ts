@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
 import { type AppEnvironment, type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import type { Logger } from '@fixora/platform-observability';
@@ -13,7 +11,7 @@ import {
   labelReadingSettingsFrom,
 } from './config.js';
 import { labelCostMicroUsd, labelPriceOf } from './prices.js';
-import { LABEL_PROMPT } from './prompt.js';
+import { LABEL_PROMPT_CHECKSUM } from './prompt.js';
 
 export { labelReadingSection } from './config.js';
 
@@ -29,6 +27,8 @@ const MAX_OUTPUT_TOKENS = 4000;
 const MAX_INPUT_TOKENS = 12_000;
 /** A 50-megapixel phone photo; a file that declares more is refused before anything decodes it. */
 const MAX_PHOTO_PIXELS = 50_000_000;
+/** The longest side the provider takes; past it the call would be refused and still counted. */
+const MAX_PHOTO_SIDE_PIXELS = 8000;
 /** The provider call's own time limit; it has to end inside the request's deadline (10 s today). */
 const PROVIDER_TIMEOUT_MS = 6000;
 /** How long the rate-limit counter may take; past it the read is refused before the photo is read. */
@@ -49,6 +49,7 @@ export function composeLabelReader(
     }),
     maxPhotoBytes: settings.maxPhotoBytes,
     maxPhotoPixels: MAX_PHOTO_PIXELS,
+    maxPhotoSidePixels: MAX_PHOTO_SIDE_PIXELS,
     timeoutMs: PROVIDER_TIMEOUT_MS,
     maxReadsAtOnce: settings.maxReadsAtOnce,
     callCostCeilingMicroUsd: labelCostMicroUsd(price, {
@@ -59,7 +60,7 @@ export function composeLabelReader(
     runsAs: Object.freeze({
       providerKey: LABEL_PROVIDER_KEY,
       modelKey: LABEL_MODEL,
-      promptChecksum: createHash('sha256').update(LABEL_PROMPT, 'utf8').digest('hex'),
+      promptChecksum: LABEL_PROMPT_CHECKSUM,
     }),
   });
 }

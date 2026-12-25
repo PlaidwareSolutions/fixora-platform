@@ -46,6 +46,7 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
     account: money,
     maxPhotoBytes,
     maxPhotoPixels,
+    maxPhotoSidePixels,
     timeoutMs,
     subject,
     signal,
@@ -55,13 +56,21 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
     account: account(),
     maxPhotoBytes: 1000,
     maxPhotoPixels: 1000,
+    maxPhotoSidePixels: 50,
     timeoutMs: 1000,
     ...over,
   };
   return extractEquipmentIdentity(
     {
       access: access(),
-      reading: { reader, account: money, maxPhotoBytes, maxPhotoPixels, timeoutMs },
+      reading: {
+        reader,
+        account: money,
+        maxPhotoBytes,
+        maxPhotoPixels,
+        maxPhotoSidePixels,
+        timeoutMs,
+      },
       workOrderReads: 'REFUSED',
       checkTimeoutMs: 1000,
       ...rest,
@@ -245,9 +254,12 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     expect(reader.calls).toBe(0);
   });
 
-  test('a small file that declares a huge picture is refused before any provider call', async () => {
+  test.each([
+    ['a huge picture', { maxPhotoPixels: 999 }],
+    ['a picture with a side too long', { maxPhotoSidePixels: 49 }],
+  ])('a small file that declares %s is refused before any provider call', async (_name, limit) => {
     const reader = createScriptedLabelReader(() => GOOD);
-    expect(await run({ reader, maxPhotoPixels: 999 })).toEqual({
+    expect(await run({ reader, ...limit })).toEqual({
       kind: 'PHOTO_REFUSED',
       reason: 'TOO_LARGE',
     });
@@ -298,6 +310,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
       const reader = createScriptedLabelReader(() => GOOD);
       await expect(run({ reader, maxPhotoBytes: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, maxPhotoPixels: limit })).rejects.toThrow(RangeError);
+      await expect(run({ reader, maxPhotoSidePixels: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, timeoutMs: limit })).rejects.toThrow(RangeError);
       await expect(run({ reader, checkTimeoutMs: limit })).rejects.toThrow(RangeError);
       expect(reader.calls).toBe(0);

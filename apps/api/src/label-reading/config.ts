@@ -12,10 +12,11 @@ const OWNER = 'FIX-DIAG-013';
 const SECTION = 'labelReading'; // the Railway rules read the literal below
 
 /**
- * The largest photo and the most reads at once the memory measurement covers (plan section 8; the API
- * has 1 GiB). More needs a new measurement, not a variable.
+ * The largest photo the provider takes: 10 MB as base64, which is 7,500,000 bytes. A larger one would be
+ * refused there and still counted at the ceiling. The memory measurement (plan section 8) covers it.
  */
-export const SAFE_MAX_PHOTO_BYTES = 8_000_000;
+export const SAFE_MAX_PHOTO_BYTES = 7_500_000;
+/** The most reads at once the measurement covers; the API has 1 GiB. More needs a new measurement. */
 export const SAFE_MAX_READS_AT_ONCE = 4;
 
 /**

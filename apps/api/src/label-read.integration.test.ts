@@ -126,6 +126,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     reader,
     maxPhotoBytes: MAX_PHOTO_BYTES,
     maxPhotoPixels: 2000,
+    maxPhotoSidePixels: 2000,
     timeoutMs: 2000,
     syntheticWorkOrderReads: true,
     maxReadsAtOnce: AT_ONCE,

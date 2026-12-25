@@ -686,6 +686,7 @@ export function createDiagnosisApplication(
       [
         labelReading.maxPhotoBytes,
         labelReading.maxPhotoPixels,
+        labelReading.maxPhotoSidePixels,
         labelReading.timeoutMs,
         labelReading.maxReadsAtOnce,
         labelReading.callCostCeilingMicroUsd,

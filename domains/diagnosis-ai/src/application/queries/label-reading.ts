@@ -19,6 +19,8 @@ export interface LabelReading {
   readonly maxPhotoBytes: number;
   /** Width times height, as the file declares it: a small file can declare a huge picture. */
   readonly maxPhotoPixels: number;
+  /** The longer of width and height, declared the same way: a provider can refuse a long, thin picture. */
+  readonly maxPhotoSidePixels: number;
   /** For the provider call. */
   readonly timeoutMs: number;
 }
@@ -100,11 +102,12 @@ export async function labelReadRefusal(
   { access, reading, workOrderReads, checkTimeoutMs }: LabelReadingDependencies,
   subject: LabelSubject,
 ): Promise<LabelRefusal | undefined> {
-  const { maxPhotoBytes, maxPhotoPixels, timeoutMs } = reading ?? {};
+  const { maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs } = reading ?? {};
   // a missing limit compares false and would let any size through: a composition fault, refused
   if (
     !isLimit(checkTimeoutMs) ||
-    (reading !== undefined && ![maxPhotoBytes, maxPhotoPixels, timeoutMs].every(isLimit))
+    (reading !== undefined &&
+      ![maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs].every(isLimit))
   ) {
     throw new RangeError('label reading needs its size, pixel and time limits, each above zero');
   }
@@ -148,13 +151,14 @@ export async function extractEquipmentIdentity(
   if (refusal !== undefined) return { kind: refusal };
   const { reading } = dependencies;
   if (reading === undefined) return { kind: 'NOT_AVAILABLE' };
-  const { reader, account, maxPhotoBytes, maxPhotoPixels, timeoutMs } = reading;
+  const { reader, account, maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs } = reading;
   if (photo.byteLength === 0) return { kind: 'PHOTO_REFUSED', reason: 'EMPTY' };
   if (photo.byteLength > maxPhotoBytes) return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   // the phone's position and device are in the file, not in the picture: they go no further
   const cleaned = cleanLabelPhoto(photo);
   if (cleaned === undefined) return { kind: 'PHOTO_REFUSED', reason: 'NOT_A_PHOTO' };
-  if (cleaned.width * cleaned.height > maxPhotoPixels) {
+  const { width, height } = cleaned;
+  if (width * height > maxPhotoPixels || Math.max(width, height) > maxPhotoSidePixels) {
     return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   }
   // nobody is waiting any more: nothing is sent, so this is not a read
