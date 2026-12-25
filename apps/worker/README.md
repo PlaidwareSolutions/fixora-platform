@@ -47,12 +47,14 @@ run logs one line and records its outcome, per-class counts and correlation in i
 `src/retention.ts` binds each active class to its owner's operation (`RETENTION_BINDINGS`):
 `http-idempotency-key` to `HTTP_IDEMPOTENCY_RETENTION` of `@fixora/platform-idempotency`,
 `delivered-outbox-event` and `resolved-job-failure` to `DELIVERED_OUTBOX_RETENTION` and
-`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`. The classes a domain owns are bound in
+`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`, and `consumer-dedupe-marker` and
+`webhook-receipt-marker` to `CONSUMER_MARKER_RETENTION` and `WEBHOOK_RECEIPT_RETENTION` of
+`@fixora/platform-idempotency`. The classes a domain owns are bound in
 `src/bootstrap.ts`, the composition module: the Supply and Fulfillment operation keys and, since
 2026-11-23, `identity-privacy-export` to `PRIVACY_EXPORT_RETENTION` of Customer & Identity (finished
 privacy exports are marked expired after 7 days; the `privacy-export-cleanup` job then deletes their
 files). The deferred classes
-(`consumer-dedupe-marker`, `webhook-receipt-marker`) are bound to nothing and never run. A new class is
+(such as `other-webhook-receipt-marker`) are bound to nothing and never run. A new class is
 one registry entry and one binding here; the job and the scheduler do not change. The worker runs
 `activeRetentionBindings(RETENTION_CLASSES, RETENTION_BINDINGS)`, which leaves out a binding whose
 class the registry marks deferred, so stopping a class's expiry (the requirement's Ops Fallback) is
@@ -142,11 +144,13 @@ bound 30 s, pages of 200; engineering constants, no variable) reads the publishe
 watches (`redispatch_settled_at` null, migration `0022`). A row is owed to a registered consumer that
 reads its version and has no `consumeOnce` marker and no open failure record. If a consumer is owed
 and Redis no longer holds the job, the stored envelope is published again with the event id as job
-id; consumers apply it under `consumeOnce`, so a redelivery of an applied event changes nothing. A row
-is settled once nothing is owed. A row older than 30 days less the redelivery horizon (the figure
+id; consumers apply it under `consumeOnce`, so a redelivery of an applied event changes nothing. An
+event on two queues is judged one queue at a time (G-OPS-004-7): the AI worker's half of the two
+Diagnosis events is done when its finished marker exists (`remote-deliveries.ts`), and only the queue
+whose half is owed gets the event again. A row is settled once nothing is owed. A row older than 30 days less the redelivery horizon (the figure
 `assertRedeliveryHorizon` checks) is never resent: it is recorded under `job_failures`
 (`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`) for an operator check. Redis down: the run reports
-`failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, correlation
+`failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, queue, correlation
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
 
