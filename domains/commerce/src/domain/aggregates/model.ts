@@ -734,6 +734,14 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
+/** One provider report about a payout, as `listPayoutRequestReports` answers it. */
+export interface PayoutRequestReport {
+  /** `null`: the report is joined to the payout and names none of its requests. */
+  readonly operationId: string | null;
+  readonly subject: ProviderEventFact['subject'];
+  readonly outcome: ProviderEventFact['outcome'];
+}
+
 export interface ProviderEventRepository {
   /** The same `(provider, providerEventId)` twice is `COMMERCE_WRITE_CONFLICT` (invariant 3). */
   recordProviderEvent(tx: Transaction, input: NewProviderEvent): Promise<ProviderEvent>;
@@ -785,10 +793,13 @@ export interface ProviderEventRepository {
     },
   ): Promise<readonly ProviderEventFact[]>;
   /**
-   * G-COM-005-9: which requests of the payout any provider report is about, each once. `null` stands
-   * for a report that is joined to the payout and names none of its requests.
+   * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
+   * the provider says they happened, then in the order they were received.
    */
-  reportedPayoutRequests(tx: Transaction, payoutId: string): Promise<readonly (string | null)[]>;
+  listPayoutRequestReports(
+    tx: Transaction,
+    payoutId: string,
+  ): Promise<readonly PayoutRequestReport[]>;
   /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.

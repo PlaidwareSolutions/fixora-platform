@@ -551,6 +551,13 @@ async function askRelease(
     if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
       throw notParticipant();
     }
+    // the homeowner who pays for the job does not send its payout again, as in ReconcilePayout
+    if (
+      ask === START_AGAIN &&
+      (await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId
+    ) {
+      throw notParticipant();
+    }
     if (payout.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }

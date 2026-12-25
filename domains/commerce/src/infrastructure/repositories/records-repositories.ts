@@ -14,6 +14,7 @@ import {
   type ProviderEvent,
   type ProviderEventFact,
   type ProviderEventFactSweep,
+  type PayoutRequestReport,
   type ProviderEventRepository,
   type SweepFact,
   type ReconciliationItem,
@@ -815,21 +816,32 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toEventFact));
     },
 
-    async reportedPayoutRequests(tx: Transaction, payoutId) {
-      const operation = 'reportedPayoutRequests';
+    async listPayoutRequestReports(tx: Transaction, payoutId) {
+      const operation = 'listPayoutRequestReports';
       assertTransaction(tx, operation);
       assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
-      const { rows } = await tx.query<{ readonly operation_id: string | null } & QueryRow>(
-        `SELECT DISTINCT r.operation_id
+      const { rows } = await tx.query<
+        {
+          readonly operation_id: string | null;
+          readonly subject: PayoutRequestReport['subject'];
+          readonly outcome: PayoutRequestReport['outcome'];
+        } & QueryRow
+      >(
+        `SELECT r.operation_id, f.subject, f.outcome
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.payout_release_intents r
              ON r.payout_id = $1 AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
           WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-            AND (e.payout_id = $1 OR r.operation_id IS NOT NULL)`,
+            AND (e.payout_id = $1 OR r.operation_id IS NOT NULL)
+          ORDER BY e.occurred_at, f.created_at, f.provider_event_id`,
         [payoutId],
       );
-      return Object.freeze(rows.map((row) => row.operation_id));
+      return Object.freeze(
+        rows.map(({ operation_id: operationId, subject, outcome }) =>
+          Object.freeze({ operationId, subject, outcome }),
+        ),
+      );
     },
 
     async appliedPayoutReferences(tx: Transaction, input) {

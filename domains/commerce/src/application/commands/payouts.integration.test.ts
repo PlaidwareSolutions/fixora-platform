@@ -54,7 +54,10 @@ import {
   payoutReleaseIntentRepository,
 } from '../../infrastructure/repositories/payout-release-repository.js';
 import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
-import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
+import {
+  providerEventRepository,
+  reconciliationRepository,
+} from '../../infrastructure/repositories/records-repositories.js';
 import {
   OTHER_STAFF,
   STAFF,
@@ -1181,6 +1184,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       readonly providerReference: string;
       readonly amountMinor?: bigint | null;
       readonly operationId?: string | null;
+      readonly occurredAt?: Date;
       /** Runs the route's after-commit step too: the call's own record is settled from the report. */
       readonly settles?: true;
     }): Promise<{ disposition: string; reconciliationItemId: string | null }> {
@@ -1193,7 +1197,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           providerReference: data.providerReference,
           amount: data.amountMinor === null ? null : usd(data.amountMinor ?? 8_700n),
           operationId: data.operationId ?? null,
-          occurredAt: EVENT_TIME,
+          occurredAt: data.occurredAt ?? EVENT_TIME,
         }),
       );
       let received: Awaited<ReturnType<typeof readPaymentWebhook>> | undefined;
@@ -2446,6 +2450,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const member = randomUUID();
         world.memberships.set(member, [s.payeeOrganizationId]);
         await refuses(s, { code: 'COMMERCE_ACTOR_NOT_PERMITTED' }, member);
+        // the homeowner who pays for the job, should they also be staff
+        const payment = await inTx((tx) => paymentRepository.loadPayment(tx, s.payout.paymentId));
+        await refuses(s, { code: 'COMMERCE_ACTOR_NOT_PERMITTED' }, payment?.payerUserId);
         const current = await payoutNow(s.payout.id);
         const ask = (input: Record<string, unknown>) =>
           inTx((tx) =>
@@ -2497,11 +2504,45 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         });
         expect(fake.scripts.createPayout.callCount).toBe(calls);
         // even once a person closed the conflict: the report itself still speaks against it
+        await closeConflicts(s, STAFF);
+        await refuses(s, precondition('EARLIER_REQUEST_UNDECIDED'));
+      });
+
+      test('a report about this payout that names none of its requests: refused', async () => {
+        const { s } = await refusedPayout();
+        await inTx(async (tx) => {
+          const event = await providerEventRepository.recordProviderEvent(tx, {
+            provider: fake.providers.provider,
+            providerEventId: `evt_${randomUUID()}`,
+            eventKind: 'PAYOUT_PAID_CONFIRMED',
+            paymentId: s.payout.paymentId,
+            payoutId: s.payout.id,
+            occurredAt: EVENT_TIME,
+            receivedAt: world.now,
+          });
+          await providerEventRepository.recordProviderEventFact(tx, {
+            providerEventId: event.id,
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            amount: usd(8_700n),
+            echoedOperationId: null,
+            ask: { kind: 'HELD' },
+            dispute: null,
+            needsConfirmation: false,
+            disposition: 'HELD',
+            reconciliationItemId: null,
+            recordedAt: world.now,
+          });
+        });
+        await refuses(s, precondition('EARLIER_REQUEST_UNDECIDED'));
+      });
+
+      const closeConflicts = async (s: Seeded, actor: string) => {
         for (const item of await itemsOf(s.payout.id)) {
-          if (item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
+          if (item.kind !== 'PROVIDER_ANSWER_CONFLICT' || item.status !== 'OPEN') continue;
           await inTx((tx) =>
             app.commands.resolveReconciliationItem(tx, {
-              actor: person(STAFF),
+              actor: person(actor),
               paymentId: s.payout.paymentId,
               reconciliationItemId: item.id,
               reason: 'checked',
@@ -2509,7 +2550,87 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             }),
           );
         }
-        await refuses(s, precondition('EARLIER_REQUEST_UNDECIDED'));
+        expect((await itemsOf(s.payout.id)).map((i) => `${i.kind}:${i.status}`)).not.toContain(
+          'PROVIDER_ANSWER_CONFLICT:OPEN',
+        );
+      };
+
+      test('a declined request, then a refused one: a report that the declined one made a payout refuses, also once its conflict is closed; one that says declined does not', async () => {
+        const chain = async () => {
+          const s = await held();
+          const first = followUpOf(await release(s.payout.id));
+          fake.scripts.createPayout.script(
+            succeed({
+              status: 'DECLINED',
+              providerReference: null,
+              amount: null,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          expect((await app.payoutCalls.advance(first)).kind).toBe('APPLIED');
+          await answered(followUpOf(await retry(s.payout.id)), REFUSED());
+          return { s, first };
+        };
+        const report = (first: PayoutFollowUp, outcome: 'CONFIRMED' | 'DECLINED') =>
+          deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome,
+            providerReference: `po_${randomUUID().slice(0, 8)}`,
+            operationId: first.operationId,
+            ...(outcome === 'DECLINED' ? { amountMinor: null } : {}),
+          });
+        const made = await chain();
+        await report(made.first, 'CONFIRMED');
+        await refuses(made.s, precondition('EARLIER_ANSWER_IN_CONFLICT'));
+        await closeConflicts(made.s, STAFF);
+        await refuses(made.s, precondition('EARLIER_REQUEST_UNDECIDED'));
+
+        const notMade = await chain();
+        await report(notMade.first, 'DECLINED');
+        await closeConflicts(notMade.s, STAFF);
+        await paysOnce(notMade.s, followUpOf(await startAgain(notMade.s.payout.id)));
+      });
+
+      /** Made, reported failed and retried; then a report that it was paid stops the retry. */
+      const paidAfterFailure = async (paidAt?: Date) => {
+        const { s, reference } = await releasePending();
+        const report = (outcome: 'CONFIRMED' | 'DECLINED', occurredAt?: Date) =>
+          deliver({
+            subject: 'PAYOUT_PAID',
+            outcome,
+            providerReference: reference,
+            ...(outcome === 'DECLINED' ? { amountMinor: null } : {}),
+            ...(occurredAt === undefined ? {} : { occurredAt }),
+          });
+        await report('DECLINED');
+        const second = followUpOf(await retry(s.payout.id));
+        expect(await report('CONFIRMED', paidAt)).toMatchObject({ disposition: 'RECONCILIATION' });
+        expect(await app.payoutCalls.advance(second)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        await closeConflicts(s, STAFF);
+        return { s, report };
+      };
+
+      test.each([
+        ['at the same moment, received later', undefined],
+        ['later', new Date(EVENT_TIME.getTime() + 1_000)],
+      ] as const)(
+        'a payout reported failed and then paid (%s): refused, also once its conflict is closed',
+        async (_name, paidAt) => {
+          const { s, report } = await paidAfterFailure(paidAt);
+          await refuses(s, precondition('EARLIER_REQUEST_UNDECIDED'));
+          // until the provider reports that this payout, too, came back
+          await report('DECLINED', new Date(EVENT_TIME.getTime() + 2_000));
+          await closeConflicts(s, STAFF);
+          await startAgain(s.payout.id);
+        },
+      );
+
+      test('a paid report that is older than the failure is the ordinary order, only delivered late', async () => {
+        const { s } = await paidAfterFailure(new Date(EVENT_TIME.getTime() - 1_000));
+        await paysOnce(s, followUpOf(await startAgain(s.payout.id)));
       });
 
       test('the person who asked closed a conflict before the send: nothing is sent', async () => {

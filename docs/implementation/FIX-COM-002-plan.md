@@ -857,6 +857,14 @@ A payout whose last release request was refused or withheld stays `RELEASE_PENDI
 - A report that Fixora cannot link to the payout does not stop it (G-COM-004-9).
 - The staff payment screen has no button for it yet.
 
+**To do when this meets the change that lets a person confirm a stuck payout from the provider's record** (its plan: `G-COM-005-9-read-stuck-plan.md`, section 3). Whichever of the two is merged second does it, with the test:
+
+1. `isSettled` counts a request as settled when a person confirmed that its payout failed (`payoutFailureConfirmed` in `payout-stuck.ts`), whatever its call record says.
+2. `reportsAllow` accepts the reports about such a request only while `payoutFailureConfirmed` is true. That function turns false for good once a later report says anything but "failed", also after a person closed the alert about it.
+3. The test: a stuck payout is confirmed failed, another person retries, and one new payout goes out.
+
+Without it every retry after a confirmed failure is refused for good.
+
 ## P16-3. Acceptance mapped to tests
 
 - `payouts.integration.test.ts`, "G-COM-005-9 (C, D)": both rules, both mixed chains, a failed payout before a refusal, each refusal, two people at once, news after the press and inside the claim, and both orders of a race with a send that is claiming the old request.
@@ -869,7 +877,8 @@ Each rule was removed on its own and the payout tests of P16-3 were run; at leas
 
 - What counts as settled: a refusal at its only attempt; "refused" and not "too busy"; a decline at its only attempt; an answer of the call's own.
 - Every earlier request is asked, not the last one only; the last one must be closed.
-- A report about a request that made no payout refuses; the reports of a payout that was made and failed do not.
+- A report about a request that made no payout refuses. A report about a declined one refuses unless it also says declined. A report that a failed payout was paid refuses, unless the failure is newer. Each also after the alert is closed (added after the review of #811, which showed that closing it was enough to start again).
+- The payer of the job is refused.
 - The second person after a closed conflict, also when the item names only the request.
 - The lock on the earlier requests; the checks at the press, before the send and inside the claim.
 - The closing of the old item; the state; the provider's reference on the payout (a unit test).

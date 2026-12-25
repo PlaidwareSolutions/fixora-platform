@@ -707,12 +707,12 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 1. **What it does.** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
 2. **A new request** is recorded under a new operation id before any call. The provider therefore cannot recognise a repeat, so the conditions below replace that protection.
 3. **Conditions.** The last request is closed without having moved the payout. Every request of the payout is one of these:
-   - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a send never claims a closed request;
+   - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a request's own send never claims it once it is closed;
    - **refused or declined** at its only attempt;
    - **a payout that the provider made and that ended as failed**, once that call has answered for itself.
 4. **The two kinds may mix** in one payout, for example withheld first and then refused.
-5. **Refused** (`COMMERCE_PRECONDITION_NOT_MET`): `EARLIER_ANSWER_IN_CONFLICT` while two answers about a request wait for a person; `EARLIER_REQUEST_UNDECIDED` when a request is open, unclear, was sent more than once, or was reported on by the provider (the reports of a payout that failed do not count); `SECOND_PERSON_NEEDED` for whoever closed such a conflict about this payout (OD-COM-002-04) or an item about a dispute of the payment.
+5. **Refused** (`COMMERCE_PRECONDITION_NOT_MET`): `EARLIER_ANSWER_IN_CONFLICT` while two answers about a request wait for a person; `EARLIER_REQUEST_UNDECIDED` when a request is open, unclear, was sent more than once, or when a provider report speaks against what it proved, even after a person closed the alert about that report: any report about a request that was never sent or was refused; a report about a declined one that says anything but declined; a report that a failed payout was paid, unless a later report says that it failed; `SECOND_PERSON_NEEDED` for whoever closed such a conflict about this payout (OD-COM-002-04) or an item about a dispute of the payment.
 6. **Every release check runs again**, at the press and just before the send. What points 3 and 5 say about the earlier requests is read once more in the claim itself. When it no longer holds, nothing is sent and a person gets an item.
 7. **The old item is closed** under the person who starts the payout again. A later report about the replaced request then opens an item of its own.
 8. **`RetryFailedPayout`** asks the same of the earlier requests when one of them ended this way.
-9. **Who.** As for a release: staff with two factors within 15 minutes, a reason, never a member of the payee company. No job starts a payout again.
+9. **Who.** As for a release: staff with two factors within 15 minutes, a reason, never a member of the payee company and never the payer. No job starts a payout again.
