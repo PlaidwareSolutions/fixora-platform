@@ -179,6 +179,9 @@ trade or a skill stays on the Management app, and the technician's own two steps
   with a value that is not one, the page shows the path and says where to open it.
 - **Place a staff block** and **change a technician's skills** are power actions, with the fresh sign-in above.
   The skills are sent as the complete set, at the version that set was read at.
+- **Change when a technician can work** is for a technician who cannot use their own page. It needs
+  `technician.availability.override`; without it the times are shown only. The complete list is sent, in UTC,
+  at the version it was read at.
 - **The case link** opens the credential case of the technician or the company, or shows the one that exists
   (`src/lib/credentials/case-link.ts`).
 
@@ -454,7 +457,7 @@ kind, the route, the time or the state.
 | `review_load_failed`              | error  | `/ops/ai-review`        | the review lists could not be read                                                                                                                | the refusal                            |
 | `ai_review_completed`             | funnel | `/ops/ai-review`        | an action that ends a review was accepted (section 15)                                                                                            | `<action>:ok`                          |
 | `review_action`                   | both   | `/ops/ai-review`        | a review was started or routed (funnel); any review action was refused or failed (error)                                                          | `<action>:ok`, `:refused` or `:failed` |
-| `credential_load_failed`          | error  | `/ops/credentials`      | the queue, a later page of it, a technician's or a company's record, or the skills could not be read                                              | the refusal                            |
+| `credential_load_failed`          | error  | `/ops/credentials`      | the queue, a later page of it, a technician's or a company's record, the skills or the working times could not be read                            | the refusal                            |
 | `credential_review_completed`     | funnel | `/ops/credentials`      | a credential decision was accepted (section 15)                                                                                                   | `<action>:ok`                          |
 | `credential_action`               | both   | `/ops/credentials`      | a company, an invitation or a case was made or cancelled (funnel); any command of these screens was refused or failed (error)                     | `<action>:ok`, `:refused` or `:failed` |
 | `dispatch_load_failed`            | error  | `/ops/dispatch`         | the exceptions or a request could not be read                                                                                                     | the refusal                            |
@@ -485,7 +488,7 @@ kind, the route, the time or the state.
 
 The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `resolve`, `close`; `propose`,
 `authorize`, `execute`; `route`, `start`, `complete`, `conclude`, `safety_close`, `send_back`;
-`create_company`, `invite_administrator`, `cancel_invitation`, `place_block`, `revise_skills`,
+`create_company`, `invite_administrator`, `cancel_invitation`, `place_block`, `revise_skills`, `override_availability`,
 `start_verification`, `verify_credential`, `reject_credential`, `confirm_step`, `payment_readiness`, `approve`,
 `reject_technician`, `activate`, `suspend`, `background_check`, `clear_block`; `start_matching`,
 `generate_candidates`, `offer`, `take_over`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,

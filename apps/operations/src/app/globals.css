@@ -21,6 +21,8 @@ body {
 a {
   color: var(--accent);
 }
+/* the calendar button inside a date and time field is a Tab stop of the field that :focus-visible misses */
+input[type='datetime-local']:focus,
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
