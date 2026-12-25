@@ -43,5 +43,5 @@ process.once('SIGTERM', () => {
     process.stdout.write('stopped\n');
   });
 });
-const { port } = await server.listen(0); // deployed form
+const { port } = await server.listen(0, '127.0.0.1');
 process.stdout.write(`port ${String(port)}\n`);

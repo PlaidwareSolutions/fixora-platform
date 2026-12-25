@@ -65,7 +65,7 @@ describe('a request that arrives while the server stops', () => {
         actorResolver: createStubActorResolver(),
         settings: { bodyLimitBytes: 64, requestTimeoutMs: 200 },
       });
-      const { port } = await server.listen(0); // deployed form
+      const { port } = await server.listen(0, '127.0.0.1');
       const late = await connection(port, `GET ${path} HTTP/1.1\r\nHost: localhost\r\n`);
       await expect.poll(() => late.socket.bytesWritten).toBeGreaterThan(0);
       await new Promise((done) => setTimeout(done, 50)); // the half-sent request reaches the server
