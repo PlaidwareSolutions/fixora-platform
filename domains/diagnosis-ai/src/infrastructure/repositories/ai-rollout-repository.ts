@@ -7,8 +7,10 @@ import type {
   NewAiRollout,
 } from '../../domain/aggregates/ai-rollout.js';
 import {
+  AI_PURPOSES,
   AI_ROLLOUT_ENVIRONMENTS,
   AI_ROLLOUT_KINDS,
+  type AiPurpose,
   type AiRolloutEnvironment,
   type AiRolloutKind,
   type AiRolloutStatus,
@@ -27,6 +29,7 @@ import { assertLimit, assertTransaction, write } from './sql.js';
 interface RolloutRow extends QueryRow {
   readonly id: string;
   readonly environment: AiRolloutEnvironment;
+  readonly purpose: AiPurpose;
   readonly kind: AiRolloutKind;
   readonly model_version_id: string;
   readonly prompt_version_id: string;
@@ -45,7 +48,7 @@ interface RolloutRow extends QueryRow {
 }
 
 const COLUMNS =
-  'id, environment, kind, model_version_id, prompt_version_id, rule_version_id, base_rollout_id, ' +
+  'id, environment, purpose, kind, model_version_id, prompt_version_id, rule_version_id, base_rollout_id, ' +
   'rollback_of_rollout_id, evidence_reference, status, proposed_by, proposed_at, decided_by, ' +
   'decided_at, superseded_at, version, created_at';
 
@@ -53,6 +56,7 @@ const toRollout = (row: RolloutRow): AiRollout =>
   Object.freeze({
     id: row.id,
     environment: row.environment,
+    purpose: row.purpose,
     kind: row.kind,
     modelVersionId: row.model_version_id,
     promptVersionId: row.prompt_version_id,
@@ -73,7 +77,10 @@ const toRollout = (row: RolloutRow): AiRollout =>
 const isEnvironment = (value: unknown): value is AiRolloutEnvironment =>
   typeof value === 'string' && (AI_ROLLOUT_ENVIRONMENTS as readonly string[]).includes(value);
 
-/** The open-proposal index: a second proposal of an environment (a race) is a conflict. */
+const isPurpose = (value: unknown): value is AiPurpose =>
+  typeof value === 'string' && (AI_PURPOSES as readonly string[]).includes(value);
+
+/** The open-proposal index: a second proposal of one environment and purpose (a race) is a conflict. */
 const ONE_PROPOSED = 'ai_rollouts_one_proposed_key';
 /** The decisions a proposal can take (the table's `ai_rollouts_transition`). */
 const DECISIONS = Object.freeze(['ACTIVE', 'DECLINED'] as const);
@@ -95,6 +102,7 @@ export function createAiRolloutRepository(): AiRolloutRepository {
       assertTransaction(tx, operation);
       assertThat(isUuid(input.id), operation, 'id', 'a lowercase uuid');
       assertThat(isEnvironment(input.environment), operation, 'environment', 'an environment');
+      assertThat(isPurpose(input.purpose), operation, 'purpose', 'a purpose');
       assertThat(
         (AI_ROLLOUT_KINDS as readonly string[]).includes(input.kind),
         operation,
@@ -125,14 +133,15 @@ export function createAiRolloutRepository(): AiRolloutRepository {
         rows = (
           await write<RolloutRow>(
             tx,
-            `INSERT INTO diagnosis.ai_rollouts (id, environment, kind, model_version_id,
+            `INSERT INTO diagnosis.ai_rollouts (id, environment, purpose, kind, model_version_id,
                prompt_version_id, rule_version_id, base_rollout_id, rollback_of_rollout_id,
                evidence_reference, proposed_by, proposed_at, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $11)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $12)
              RETURNING ${COLUMNS}`,
             [
               input.id,
               input.environment,
+              input.purpose,
               input.kind,
               input.modelVersionId,
               input.promptVersionId,
@@ -168,14 +177,21 @@ export function createAiRolloutRepository(): AiRolloutRepository {
       return row === undefined ? undefined : toRollout(row);
     },
 
-    async getActive(tx: Transaction, environment: AiRolloutEnvironment, lock = false) {
-      assertTransaction(tx, 'getActiveAiRollout');
-      assertThat(isEnvironment(environment), 'getActiveAiRollout', 'environment', 'an environment');
+    async getActive(
+      tx: Transaction,
+      environment: AiRolloutEnvironment,
+      purpose: AiPurpose,
+      lock = false,
+    ) {
+      const operation = 'getActiveAiRollout';
+      assertTransaction(tx, operation);
+      assertThat(isEnvironment(environment), operation, 'environment', 'an environment');
+      assertThat(isPurpose(purpose), operation, 'purpose', 'a purpose');
       const row = (
         await tx.query<RolloutRow>(
           `SELECT ${COLUMNS} FROM diagnosis.ai_rollouts
-           WHERE environment = $1 AND status = 'ACTIVE'${lock ? ' FOR UPDATE' : ''}`,
-          [environment],
+           WHERE environment = $1 AND purpose = $2 AND status = 'ACTIVE'${lock ? ' FOR UPDATE' : ''}`,
+          [environment, purpose],
         )
       ).rows[0];
       return row === undefined ? undefined : toRollout(row);
@@ -230,6 +246,7 @@ export function createAiRolloutRepository(): AiRolloutRepository {
       const operation = 'listAiRollouts';
       assertTransaction(tx, operation);
       assertThat(isEnvironment(input.environment), operation, 'environment', 'an environment');
+      assertThat(isPurpose(input.purpose), operation, 'purpose', 'a purpose');
       const limit = assertLimit(input.limit, operation);
       assertThat(
         input.after === undefined || isUuid(input.after),
@@ -240,15 +257,17 @@ export function createAiRolloutRepository(): AiRolloutRepository {
       const rows = (
         await tx.query<RolloutRow>(
           input.after === undefined
-            ? `SELECT ${COLUMNS} FROM diagnosis.ai_rollouts WHERE environment = $1
-               ORDER BY created_at DESC, id DESC LIMIT $2`
-            : `SELECT ${COLUMNS} FROM diagnosis.ai_rollouts r WHERE r.environment = $1
+            ? `SELECT ${COLUMNS} FROM diagnosis.ai_rollouts WHERE environment = $1 AND purpose = $2
+               ORDER BY created_at DESC, id DESC LIMIT $3`
+            : `SELECT ${COLUMNS} FROM diagnosis.ai_rollouts r
+               WHERE r.environment = $1 AND r.purpose = $2
                  AND (r.created_at, r.id) < (SELECT a.created_at, a.id FROM diagnosis.ai_rollouts a
-                                             WHERE a.id = $3 AND a.environment = $1)
-               ORDER BY r.created_at DESC, r.id DESC LIMIT $2`,
+                                             WHERE a.id = $4 AND a.environment = $1
+                                               AND a.purpose = $2)
+               ORDER BY r.created_at DESC, r.id DESC LIMIT $3`,
           input.after === undefined
-            ? [input.environment, limit]
-            : [input.environment, limit, input.after],
+            ? [input.environment, input.purpose, limit]
+            : [input.environment, input.purpose, limit, input.after],
         )
       ).rows;
       return Object.freeze(rows.map(toRollout));

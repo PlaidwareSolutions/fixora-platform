@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 
-import { money } from '@fixora/money';
+import { type Money, money } from '@fixora/money';
 import {
   NEVER_CANCELLED,
   PROVIDER_INVALID_RESPONSE,
@@ -48,6 +48,7 @@ import {
   resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
+import { MONEY_OPERATION_SUBJECT, type MoneyOperation } from './ports.js';
 import {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
@@ -61,6 +62,7 @@ import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
   createScriptedPaymentProvider,
+  fail,
   paymentWebhookData,
   scriptedFailure,
   succeed,
@@ -229,6 +231,68 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     ]);
     expect(fake.sentOperationIds('capture')).toEqual([call.input.operationId]);
   });
+
+  // FIX-COM-006 box 10 (ADR-0019 PC-2): the record keeps what Fixora asked for, whatever comes back.
+  // Keyed by the money operations, so a new one does not compile without its request
+  const ref = 'ref_1';
+  const MONEY_REQUESTS: Readonly<
+    Record<MoneyOperation, (ask: { operationId: string; amount: Money }) => PaymentCallRequest>
+  > = {
+    authorize: (ask) => ({
+      operation: 'authorize',
+      input: { ...ask, customerReference: ref, paymentMethodReference: ref },
+    }),
+    adjustAuthorization: (ask) => ({
+      operation: 'adjustAuthorization',
+      input: { ...ask, authorizationReference: ref },
+    }),
+    capture: (ask) => ({
+      operation: 'capture',
+      input: { ...ask, authorizationReference: ref, platformFee: USD(0n) },
+    }),
+    refund: (ask) => ({ operation: 'refund', input: { ...ask, captureReference: ref } }),
+    createPayout: (ask) => ({ operation: 'createPayout', input: { ...ask, payeeReference: ref } }),
+  };
+  test('the recorded ask covers every operation that moves money', () => {
+    expect(Object.keys(MONEY_REQUESTS).sort()).toEqual(Object.keys(MONEY_OPERATION_SUBJECT).sort());
+  });
+  test.each(Object.entries(MONEY_REQUESTS))(
+    '%s: the amount asked for is on the record before the answer, stays when the answer is lost, and is what another amount is checked against',
+    async (operation, requestOf) => {
+      const asked = { role: 'ASKED', amount_minor: '12550', currency: 'USD' };
+      const fake = createScriptedPaymentProvider();
+      const script = fake.scripts[operation as MoneyOperation];
+
+      // on the record with the claim: nothing was sent yet
+      const claimed = randomUUID();
+      const outcome = await claimInTx(
+        fake,
+        requestOf({ operationId: claimed, amount: USD(12_550n) }),
+      );
+      expect(outcome.kind).toBe('DISPATCH');
+      expect(script.callCount).toBe(0);
+      expect(await amounts(claimed)).toEqual([asked]);
+
+      const lost = randomUUID();
+      script.script(fail(new Error('the answer was lost')));
+      await run(fake, requestOf({ operationId: lost, amount: USD(12_550n) }));
+      expect(await row(lost)).toMatchObject({ state: 'UNKNOWN' });
+      expect(await amounts(lost)).toEqual([asked]);
+
+      // the provider states another amount: both are kept, and the fact carries the ask
+      const differs = randomUUID();
+      script.script(answer('ref_2', 9_900n));
+      const result = await run(fake, requestOf({ operationId: differs, amount: USD(12_550n) }));
+      expect(await amounts(differs)).toEqual([
+        { role: 'ANSWERED', amount_minor: '9900', currency: 'USD' },
+        asked,
+      ]);
+      expect(result.status === 'SUCCEEDED' && result.fact).toMatchObject({
+        amount: USD(9_900n),
+        ask: { kind: 'RECORDED', operationId: differs, amount: USD(12_550n) },
+      });
+    },
+  );
 
   test('a replay answers from the record: no second call, the same fact (PC-8); the domain reads it back', async () => {
     const fake = createScriptedPaymentProvider();

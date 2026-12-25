@@ -5,7 +5,7 @@
  * may change (AC-11).
  */
 
-export type ApiFailure =
+export type ApiFailure = (
   | {
       readonly kind: 'api';
       readonly status: number;
@@ -21,7 +21,14 @@ export type ApiFailure =
   | { readonly kind: 'network'; readonly correlationId: string }
   | { readonly kind: 'timeout'; readonly correlationId: string }
   | { readonly kind: 'aborted'; readonly correlationId: string }
-  | { readonly kind: 'malformed'; readonly status: number; readonly correlationId: string };
+  | { readonly kind: 'malformed'; readonly status: number; readonly correlationId: string }
+) & {
+  /**
+   * The contract says no client repeats this operation by itself (`x-fixora-single-attempt`,
+   * FIX-DIAG-013: each attempt is paid for). `runCommand` ends after one attempt, whatever it was asked.
+   */
+  readonly singleAttempt?: true;
+};
 
 /** The client states every screen renders (the shared state view of the homeowner app). */
 export const CLIENT_STATES = Object.freeze([
