@@ -38,7 +38,7 @@ import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import { isLastSignOfStuckRequest } from './stuck-requests.js';
-import type { CustomerReferenceRuntime } from './held-asks.js';
+import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -452,6 +452,8 @@ export async function resolveReconciliationItemCommand(
       (await runtime.reconciliation.operationOfItem(tx, itemId));
     let operationId: string | null = null;
     let request: ProviderCallIntent | undefined;
+    // G-COM-002-9: a customer record the provider never made; its ask ends with the item
+    let untaken: string | null = null;
     if (linkedOperation !== undefined) {
       const locked = await runtime.intents.lockIntent(tx, linkedOperation);
       if (locked?.paymentId === paymentId) {
@@ -485,7 +487,12 @@ export async function resolveReconciliationItemCommand(
         // would leave the payer held with nothing showing it
         const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
         if (ask?.paymentId === paymentId) {
-          if (ask.resolution === null) throw notApplicable('INTENT_OPEN');
+          if (ask.resolution === null) {
+            if (!(await mayEndUntaken(runtime, tx, itemId, ask.operationId))) {
+              throw notApplicable('INTENT_OPEN');
+            }
+            untaken = ask.operationId;
+          }
           operationId = ask.operationId;
         }
       }
@@ -510,6 +517,16 @@ export async function resolveReconciliationItemCommand(
       resolvedByUserId: actor.userId,
       resolvedAt: runtime.clock(),
     });
+    if (untaken !== null) {
+      await runtime.customerReferences.resolveIntent(tx, untaken, 'NOT_APPLIED', runtime.clock());
+      await auditPayment(runtime, tx, {
+        actor,
+        action: 'payment.customer-reference.close',
+        before: payment,
+        after: payment,
+        extra: { operation_id: untaken, reconciliation_item_id: item.id },
+      });
+    }
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.reconciliation-item.resolve',
