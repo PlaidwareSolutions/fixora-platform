@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type SetupAddress, setupAddressOf } from '../../lib/payments/setup-address';
+import { takeFocus } from '../../lib/use-confirm-focus';
 import { shortRef, when } from '../review/labels';
 
 /**
@@ -38,12 +39,13 @@ function AddressPanel({
         This address is shown <strong>only once</strong> and works until {when(validUntil)}. Copy it
         now and hand it directly to the person who sets the company up. Do not open it yourself, and
         keep it out of chats, tickets and notes: whoever has it can enter the company’s details at
-        the provider.
+        the provider. It goes when you leave this page, sign out, or are asked to sign in again.
       </p>
       <label htmlFor={field}>Setup address</label>
       <input
         id={field}
         readOnly
+        autoComplete="off"
         value={address}
         data-testid="setup-address"
         onFocus={(event) => {
@@ -90,6 +92,8 @@ export function useSetupAddresses(): {
   const { session } = useServices();
   /** One for each company: a second answer never takes the first address off the page. */
   const [shown, setShown] = useState<readonly SetupAddress[]>([]);
+  /** The company whose address the person put away last. */
+  const [away, setAway] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const putAway = (): void => {
@@ -109,24 +113,37 @@ export function useSetupAddresses(): {
 
   return {
     take: (answer) => {
-      const setup = setupAddressOf(answer);
+      const setup = setupAddressOf(answer, session.getState().status === 'signed_in');
       if (setup === undefined) return LOST;
-      // an answer that arrives after the session ended shows nothing
-      if (session.getState().status !== 'signed_in') return LOST;
+      setAway(undefined);
       setShown((all) => [...all.filter((s) => s.companyId !== setup.companyId), setup]);
       return 'A setup address came with the answer. It is shown once, on this page.';
     },
-    panels:
-      shown.length === 0
-        ? null
-        : shown.map((setup) => (
-            <AddressPanel
-              key={setup.companyId}
-              setup={setup}
-              onDone={() => {
-                setShown((all) => all.filter((s) => s !== setup));
-              }}
-            />
-          )),
+    panels: (
+      <>
+        {away === undefined ? null : (
+          <p
+            key={`away:${away}`}
+            role="status"
+            tabIndex={-1}
+            ref={takeFocus}
+            data-testid="setup-address-away"
+          >
+            The setup address of company {shortRef(away)} is no longer shown. If it was not handed
+            over, tell the commerce lead.
+          </p>
+        )}
+        {shown.map((setup) => (
+          <AddressPanel
+            key={setup.companyId}
+            setup={setup}
+            onDone={() => {
+              setShown((all) => all.filter((s) => s !== setup));
+              setAway(setup.companyId);
+            }}
+          />
+        ))}
+      </>
+    ),
   };
 }

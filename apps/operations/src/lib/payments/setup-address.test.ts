@@ -14,7 +14,7 @@ const answer = (url: string | null, result: 'RECORDED' | 'STILL_UNCLEAR' = 'RECO
 
 describe('the setup address of a company', () => {
   it('is taken as the server sent it, with its company and its end', () => {
-    expect(setupAddressOf(answer('https://setup.example.test/s/abc?x=1#y'))).toEqual({
+    expect(setupAddressOf(answer('https://setup.example.test/s/abc?x=1#y'), true)).toEqual({
       companyId: COMPANY_ID,
       address: 'https://setup.example.test/s/abc?x=1#y',
       validUntil: '2026-12-25T11:00:00.000Z',
@@ -29,10 +29,16 @@ describe('the setup address of a company', () => {
     'javascript:alert(1)',
     'https://user:word@setup.example.test/',
   ])('%s is no address to hand over', (url) => {
-    expect(setupAddressOf(answer(url))).toBeUndefined();
+    expect(setupAddressOf(answer(url), true)).toBeUndefined();
+  });
+
+  it('is not taken from an answer that arrives after the session ended', () => {
+    expect(setupAddressOf(answer('https://setup.example.test/s'), false)).toBeUndefined();
   });
 
   it('comes with a stored account only', () => {
-    expect(setupAddressOf(answer('https://setup.example.test/s', 'STILL_UNCLEAR'))).toBeUndefined();
+    expect(
+      setupAddressOf(answer('https://setup.example.test/s', 'STILL_UNCLEAR'), true),
+    ).toBeUndefined();
   });
 });

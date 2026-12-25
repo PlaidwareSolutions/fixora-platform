@@ -168,7 +168,7 @@ test('another record than the one shown is not confirmed: the new time is shown 
 
 for (const [result, text] of [
   ['SEVERAL', 'More than one customer record was found'],
-  ['TAKEN', 'belongs to another request'],
+  ['TAKEN', 'cannot be used'],
   ['UNREADABLE', 'could not be read to its end'],
   ['IN_PROGRESS', 'A request is on its way'],
 ] as const) {
@@ -193,7 +193,7 @@ test('not taken: sent once more, then the item can be closed; before that the se
   await press(page, LOOK);
   await expect(answer(page)).toContainText('The provider did not take the request');
   await press(page, REPEAT);
-  await expect(answer(page)).toContainText('close the item');
+  await expect(answer(page)).toContainText('Or close the item');
   await press(page, CLOSE);
   await expect(done(page)).toHaveText('The item is closed.');
   expect(ps.payment(1).reconciliation_items[0]?.status).toBe('RESOLVED');
@@ -227,6 +227,21 @@ test('later than 23 hours: refused in words about the record, and looking stays'
   await expect(panel(page, LOOK)).toBeVisible();
   await axe(page);
   expect(ps.violations).toEqual([]);
+});
+
+test('answered, but later than 23 hours: the way ends at the commerce lead, never in a circle', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  await customer(page, { look: 'ANSWERED', repeat: 'RECORDED', windowOver: true });
+  await press(page, LOOK);
+  await expect(answer(page)).toContainText(
+    'If it says that it is too late, tell the commerce lead',
+  );
+  await press(page, REPEAT);
+  await expect(refusal(page)).toContainText(
+    'If looking does not show one that you can confirm, tell the commerce lead',
+  );
 });
 
 test('an item about something else is refused in words', async ({ page }) => {
@@ -281,7 +296,9 @@ test('a company: named on its item, sent again, and its setup address is shown o
   await expect(answer(page)).toContainText('No account was found. That proves nothing.');
   await panel(page, REPEAT).getByLabel('Reason (required)').fill(REASON);
   await panel(page, REPEAT).getByRole('button', { name: 'Review and confirm' }).click();
-  await expect(page.getByTestId(`${REPEAT}-statement`)).toContainText('It is shown once');
+  await expect(page.getByTestId(`${REPEAT}-statement`)).toContainText(
+    /It is shown once.*stay on this page until the answer is here/,
+  );
   await axe(page);
   await panel(page, REPEAT)
     .getByRole('button', { name: /^Confirm: / })
@@ -311,6 +328,7 @@ test('a company: named on its item, sent again, and its setup address is shown o
   expect(stored).not.toContain('ONE-TIME');
   await page.getByRole('button', { name: 'Done, I have the address' }).click();
   await expect(address(page)).toHaveCount(0);
+  await expect(page.getByTestId('setup-address-away')).toBeFocused();
   expect(await page.content()).not.toContain('ONE-TIME');
 
   expect(logs.join('\n')).toContain('repeat_record:ok');
@@ -357,6 +375,50 @@ test('the setup address goes at sign-out, also from another tab, and when the pa
   await expect(page.getByRole('heading', { name: 'Operations', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible();
+  await expect(address(page)).toHaveCount(0);
+});
+
+test('the setup address goes when the browser puts the page away', async ({ page }) => {
+  await company(page, { look: 'NONE', repeat: 'RECORDED', address: ADDRESS });
+  await press(page, LOOK);
+  await press(page, REPEAT);
+  await expect(address(page)).toHaveValue(ADDRESS);
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect(address(page)).toHaveCount(0);
+});
+
+test('an answer that arrives after a sign-out in another tab shows no address, now or later', async ({
+  page,
+  context,
+}) => {
+  const ps = await company(page, { look: 'NONE', repeat: 'RECORDED', address: ADDRESS });
+  await press(page, LOOK);
+  await expect(panel(page, REPEAT)).toBeVisible();
+  const opening = context.waitForEvent('page');
+  await page.evaluate(() => {
+    window.open(window.location.href);
+  });
+  const other = await opening;
+  await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/payee-account', async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await press(page, REPEAT);
+  await expect.poll(() => posts(ps).length).toBe(2);
+  await other.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Work email')).toBeVisible();
+  const arrived = page.waitForResponse('**/payee-account');
+  release();
+  await arrived;
+  expect(await page.content()).not.toContain('ONE-TIME');
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('open-items-empty')).toBeVisible();
   await expect(address(page)).toHaveCount(0);
 });
 

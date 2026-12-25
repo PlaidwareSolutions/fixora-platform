@@ -119,7 +119,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 **Tests.** `lost-records.test.ts`, `setup-address.test.ts`, `payment-api.test.ts`, `refusals.test.ts`, `payments.test.tsx`; `lost-records.spec.ts` in the browser.
 
-**Not covered.** After "confirm" the company has no setup address, and no button makes a new one (G-COM-002-11 a). After 23 hours, a request that the provider has answered or did not take can be neither stored nor ended here: "Send again" is refused, and "Confirm" needs a time that such an answer does not have (G-OPSW-008-9). Two different answers stay with the commerce lead.
+**Not covered.** After "confirm" the company has no setup address, and no button makes a new one (G-COM-002-11 a). After 23 hours, a request that the provider has answered or did not take can be neither stored nor ended by the server commands this page was built on (G-OPSW-008-9). Newer heads of #884 and #885 close an untaken request, and confirm an answer without a time. The words here fit both; the button for such a confirmation follows when they are on `main`. Two different answers stay with the commerce lead.
 
 ## 4d. A payout that got stuck: start it again, or read it at the provider (2026-12-25)
 

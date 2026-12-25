@@ -88,7 +88,8 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   );
   await expectAccessible(page, 'the one-time link');
   await page.getByRole('button', { name: 'Done, I have the link' }).click();
-  await expect(page.getByTestId('invitation-done')).toBeVisible();
+  // the pressed button is gone, so the focus goes to the text that replaced it
+  await expect(page.getByTestId('invitation-done')).toBeFocused();
 
   // the company's and the technician's own steps, on their own apps
   cs.technicians = [
