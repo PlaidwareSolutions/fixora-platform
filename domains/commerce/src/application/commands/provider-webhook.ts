@@ -34,6 +34,7 @@ import {
   applyPayoutFact,
   isPayoutFactSubject,
   lockPayoutRelease,
+  lockRequestsOfHeldReport,
   namedRequestToKeep,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
@@ -394,6 +395,9 @@ async function record(
       ? await lockPayoutRelease(payouts, tx, ask.operationId)
       : undefined;
   // G-COM-002-20: before the event is inserted, as every lock of a request is
+  if (payouts !== undefined) {
+    await lockRequestsOfHeldReport(payouts, tx, provider, fact, input.named);
+  }
   const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named);
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =

@@ -1201,6 +1201,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       readonly occurredAt?: Date;
       /** Runs the route's after-commit step too: the call's own record is settled from the report. */
       readonly settles?: true;
+      /** Runs while the report is saved and not yet committed. */
+      readonly beforeCommit?: () => Promise<void>;
     }): Promise<{ disposition: string; reconciliationItemId: string | null }> {
       const eventId = `evt_${randomUUID()}`;
       const verified = await verifiedPaymentWebhook(
@@ -1223,6 +1225,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         received = delivery;
         const outcome = await app.providerWebhooks.record(tx, delivery);
         if (outcome.kind !== 'RECORDED') throw new Error('a duplicate delivery');
+        await data.beforeCommit?.();
         return {
           disposition: outcome.disposition,
           reconciliationItemId: outcome.reconciliationItemId,
@@ -3583,6 +3586,88 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(fake.scripts.createPayout.callCount).toBe(0);
       });
 
+      type FailedOnce = Awaited<ReturnType<typeof onceFailed>>;
+      const later = new Date(EVENT_TIME.getTime() + 60_000);
+      const waitingForRequest = () =>
+        rows(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+        );
+      test.each([
+        [
+          "named in the payout's own data only",
+          ({ s, operationId, unknown }: FailedOnce) => ({
+            providerReference: unknown,
+            named: { request: operationId, account: accountOf(s) },
+          }),
+        ],
+        [
+          'about the known payout, without a request',
+          (c: FailedOnce) => ({ providerReference: c.reference }),
+        ],
+        [
+          'with our request, about another payout',
+          (c: FailedOnce) => ({ providerReference: c.unknown, operationId: c.operationId }),
+        ],
+        [
+          'with our request, about the known payout',
+          (c: FailedOnce) => ({ providerReference: c.reference, operationId: c.operationId }),
+        ],
+      ])(
+        'G-COM-002-20: a "paid" report still being saved while the retry is claimed stops the send (%s)',
+        async (_name, about) => {
+          const call = await onceFailed();
+          const again = followUpOf(await retry(call.s.payout.id));
+          let saved: () => void = () => undefined;
+          let commit: () => void = () => undefined;
+          const isSaved = new Promise<void>((resolve) => (saved = resolve));
+          const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+          const reporting = deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            occurredAt: later,
+            ...about(call),
+            beforeCommit: () => {
+              saved();
+              return mayCommit;
+            },
+          });
+          await isSaved;
+          const sending = app.payoutCalls.advance(again);
+          // it waits for the report, or it sent: either way the report is not committed yet
+          await vi.waitFor(async () => {
+            const sent = fake.scripts.createPayout.callCount;
+            expect(sent + (await waitingForRequest()).length).toBeGreaterThan(0);
+          });
+          commit();
+          await reporting;
+          expect(await sending).toMatchObject(notSent);
+          expect(fake.scripts.createPayout.callCount).toBe(0);
+        },
+      );
+
+      test('G-COM-002-20: a payout answered under one request and reported under another: the claim and the reports never wait for each other', async () => {
+        for (let round = 0; round < 5; round += 1) {
+          const call = await onceFailed();
+          const again = followUpOf(await retry(call.s.payout.id));
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          const report = (operationId: string, providerReference: string) =>
+            deliver({
+              subject: 'PAYOUT_PAID',
+              outcome: 'CONFIRMED',
+              occurredAt: later,
+              operationId,
+              providerReference,
+            });
+          const all = await Promise.allSettled([
+            report(again.operationId, call.reference),
+            app.payoutCalls.advance(again),
+            report(call.operationId, call.unknown),
+            report(again.operationId, call.unknown),
+          ]);
+          expect(all.filter((one) => one.status === 'rejected')).toEqual([]);
+        }
+      });
+
       test('G-COM-002-20 part 2: while the release is open, a report that only names it is never applied', async () => {
         const call = await inFlight();
         const { s, operationId } = call;
@@ -4496,6 +4581,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             outcome: 'CONFIRMED',
             amount: usd(8_700n),
             echoedOperationId: null,
+            namedRequest: null,
             ask: { kind: 'HELD' },
             dispute: null,
             needsConfirmation: false,
@@ -5947,7 +6033,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await onlyNames(s, operationId, newReference(), 'CONFIRMED');
           expect(await confirmedFailure(operationId)).toBe(false);
           await expect(retry(s.payout.id, STAFF)).rejects.toMatchObject({
-            details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
+            details: { precondition: 'EARLIER_ANSWER_IN_CONFLICT' },
           });
           expect(fake.scripts.createPayout.callCount).toBe(1);
         });

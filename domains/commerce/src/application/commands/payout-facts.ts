@@ -3,6 +3,8 @@ import {
   NAMED_REQUEST_UNCLEAR,
   type NamedPayoutRequest,
   type PaymentProviderFact,
+  findCallOfAnswer,
+  heldOperationIdOf,
   readPaymentCall,
 } from '@fixora/platform-payments';
 
@@ -100,13 +102,54 @@ export async function namedRequestToKeep(
   if (runtime === undefined || named.request === NAMED_REQUEST_UNCLEAR) {
     return NAMED_REQUEST_UNCLEAR;
   }
-  const intent = await runtime.releaseIntents.lockReleaseIntent(tx, named.request);
+  const intent = await runtime.releaseIntents.loadReleaseIntent(tx, named.request);
   if (intent?.provider !== provider) return NAMED_REQUEST_UNCLEAR;
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(
     tx,
     intent.payeeProviderReferenceId,
   );
   return payee?.providerPayeeReference === named.account ? named.request : NAMED_REQUEST_UNCLEAR;
+}
+
+/**
+ * G-COM-002-20: a payout report that joins no call still speaks about a request when it carries the
+ * request's id, when its payout's own data names it, or when its payout is known for one. Those
+ * requests are locked until the report is saved, so a send that is being claimed waits and then sees
+ * it. In the order the requests were asked, as `lockReleaseRequests` takes them.
+ */
+export async function lockRequestsOfHeldReport(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  fact: PaymentProviderFact,
+  named: NamedPayoutRequest | null,
+): Promise<void> {
+  if (fact.ask.kind !== 'HELD' || !isPayoutFactSubject(fact.subject)) return;
+  const { providerReference } = fact;
+  const ofPayout =
+    providerReference === null
+      ? undefined
+      : ((await runtime.providerEvents.findPayoutRequestOfReference(tx, {
+          provider,
+          providerReference,
+        })) ??
+        (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference })));
+  const ofData = named === null || named.request === NAMED_REQUEST_UNCLEAR ? null : named.request;
+  const requests: PayoutReleaseIntent[] = [];
+  for (const operationId of new Set([heldOperationIdOf(fact), ofData, ofPayout])) {
+    if (operationId === null || operationId === undefined) continue;
+    const request = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+    if (request !== undefined) requests.push(request);
+  }
+  requests.sort(
+    (one, other) =>
+      one.askedAt.getTime() - other.askedAt.getTime() ||
+      one.createdAt.getTime() - other.createdAt.getTime() ||
+      (one.operationId < other.operationId ? -1 : 1),
+  );
+  for (const { operationId } of requests) {
+    await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+  }
 }
 
 const settled = (

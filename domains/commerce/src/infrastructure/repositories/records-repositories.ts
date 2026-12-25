@@ -1041,6 +1041,17 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
       assertThat(Array.isArray(input.providerReferences), operation, 'references', 'an array');
+      /** About a payout that another report of this call, found by `condition`, named. */
+      const sameReferenceAs = (condition: string): string =>
+        `e.provider_object_reference IN (
+           SELECT known.provider_object_reference
+             FROM commerce.provider_event_facts other
+             JOIN commerce.provider_events known ON known.id = other.provider_event_id
+            WHERE known.provider = $1 AND other.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+              AND ${condition})`;
+      const held = `(f.ask_operation_id = $2 OR f.echoed_operation_id = $2
+        OR e.provider_object_reference = ANY ($3::text[])
+        OR ${sameReferenceAs('(other.ask_operation_id = $2 OR other.echoed_operation_id = $2)')})`;
       const { rows } = await tx.query<
         {
           readonly reference: string | null;
@@ -1048,24 +1059,14 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly held: boolean;
         } & QueryRow
       >(
-        `WITH report AS (
-           SELECT e.id, e.provider_object_reference AS reference, f.outcome, f.named_request,
-                  (f.ask_operation_id = $2) IS TRUE OR (f.echoed_operation_id = $2) IS TRUE AS joined
-             FROM commerce.provider_event_facts f
-             JOIN commerce.provider_events e ON e.id = f.provider_event_id
-            WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-         ), judged AS (
-           SELECT id, reference, outcome, named_request,
-                  joined OR (reference = ANY ($3::text[])) IS TRUE
-                    OR (reference IN (SELECT reference FROM report
-                                       WHERE joined AND reference IS NOT NULL)) IS TRUE AS held
-             FROM report
-         )
-         SELECT reference, outcome, held FROM judged
-          WHERE held OR named_request = $2::uuid::text
-             OR reference IN (SELECT reference FROM report
-                               WHERE named_request = $2::uuid::text AND reference IS NOT NULL)
-          ORDER BY id`,
+        // a plain SELECT: the check in the claim of a send runs nothing else
+        `SELECT e.provider_object_reference AS reference, f.outcome, (${held}) IS TRUE AS held
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND (${held} OR f.named_request = $2::uuid::text
+              OR ${sameReferenceAs('other.named_request = $2::uuid::text')})
+          ORDER BY e.id`,
         [input.provider, input.operationId, input.providerReferences],
       );
       return Object.freeze(
