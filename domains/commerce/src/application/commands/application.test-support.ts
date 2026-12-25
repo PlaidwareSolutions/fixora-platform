@@ -479,11 +479,15 @@ export const failingReads = (database: Database, fragment: string): Database =>
 /** Well past the sweep's margin on the database clock, whatever day the test's own clock shows. */
 export const sweepLater = (): Date => new Date(Date.now() + 3_600_000);
 
-/** Turns a kept answer back into one from before the mark existed; the table itself refuses this. */
+/**
+ * Turns a kept answer back into one from before the mark existed, or, with `carriedOver` false, only moves
+ * the time it was saved; the table itself refuses this.
+ */
 export async function asCarriedOver(
   tx: Transaction,
   operationId: string,
   saved: 'BEFORE_CLOSING' | 'AFTER_CLOSING',
+  carriedOver = true,
 ): Promise<void> {
   const { rows } = await tx.query<{ readonly updated_at: Date }>(
     `SELECT updated_at FROM commerce.provider_call_intents WHERE operation_id = $1::uuid AND resolution IS NOT NULL
@@ -497,6 +501,7 @@ export async function asCarriedOver(
     tx,
     operationId,
     new Date(closed.getTime() + (saved === 'BEFORE_CLOSING' ? -1000 : 1000)),
+    carriedOver,
   );
 }
 

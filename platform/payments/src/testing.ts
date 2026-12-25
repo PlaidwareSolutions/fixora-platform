@@ -318,12 +318,13 @@ export async function keptCallAnswers(
 
 /**
  * G-COM-002-13: makes a kept answer look like one recorded before answers were kept, saved at
- * `savedAt`; `null` removes it. The table refuses both, so its triggers are off for these statements.
+ * `savedAt` (or a new one saved then, with `carriedOver` false); `null` removes it. The table refuses both, so its triggers are off for these statements.
  */
 export async function rewriteCallAnswer(
   tx: Transaction,
   operationId: string,
   savedAt: Date | null,
+  carriedOver = true,
 ): Promise<void> {
   await tx.query('SET LOCAL session_replication_role = replica');
   await (savedAt === null
@@ -331,8 +332,8 @@ export async function rewriteCallAnswer(
         operationId,
       ])
     : tx.query(
-        'UPDATE platform.payment_call_answers SET compared_at = NULL, carried_over = true, saved_at = $2::timestamptz WHERE operation_id = $1::uuid',
-        [operationId, savedAt],
+        'UPDATE platform.payment_call_answers SET compared_at = NULL, carried_over = $3::boolean, saved_at = $2::timestamptz WHERE operation_id = $1::uuid',
+        [operationId, savedAt, carriedOver],
       ));
   await tx.query('SET LOCAL session_replication_role = origin');
 }

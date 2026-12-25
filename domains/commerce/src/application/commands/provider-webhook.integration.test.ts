@@ -813,6 +813,29 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       expect(await stateOf(early.paymentId)).toBe('CAPTURED');
     });
 
+    test('an answer that cannot be compared for an hour, whose request is still open, goes to a person once, from the sweep of open requests', async () => {
+      const failing = failingDatabase(db(), 'STOP');
+      const held = composeFor(failing.database, world, fake.providers, { outbox });
+      const job = seedJob(world);
+      const paymentId = await authorized(job, held);
+      const asked = followUpOf(await captureAsked(paymentId, held));
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_open', job.price.amountMinor));
+      failing.arm();
+      await expect(held.providerCalls.advance(asked)).rejects.toThrow();
+      const broken = composeFor(
+        failingReads(db(), 'FROM platform.payment_provider_calls WHERE operation_id'),
+        world,
+        fake.providers,
+        { outbox },
+      );
+      const now = new Date(Date.now() + 61 * 60_000);
+      expect((await broken.jobs.reconcilePayments({ now })).outcomes).toMatchObject({
+        answer_failed: 1,
+      });
+      expect((await itemsOf(paymentId)).map((item) => item.kind)).toEqual(['SWEEP_ADVANCE_FAILED']);
+      expect(await compared(asked.operationId)).toEqual([false]);
+    });
+
     test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
       const replica = composeFor(db(), world, fake.providers, { outbox });
       for (let round = 0; round < 8; round += 1) {

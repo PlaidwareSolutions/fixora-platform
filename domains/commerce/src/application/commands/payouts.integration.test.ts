@@ -2292,6 +2292,40 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
         });
 
+        test('a new answer whose request was closed after it was saved is not taken as dealt with: no retry, and one item', async () => {
+          const failing = failingDatabase(db(), 'STOP');
+          const call = await inFlight(failing.database);
+          await failedReport(call);
+          failing.arm();
+          await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
+          // only an answer from before the mark may be judged by the two times
+          await inTx((tx) => asCarriedOver(tx, call.operationId, 'BEFORE_CLOSING', false));
+          await expect(retry(call.s.payout.id)).rejects.toMatchObject(retryRefused);
+          await sweepAnswers();
+          expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
+          expect(await compared(call.operationId)).toEqual([true]);
+        });
+
+        test('an answer that cannot be compared for an hour, whose request is still open, goes to a person once, from the sweep of open requests', async () => {
+          const failing = failingDatabase(db(), 'STOP');
+          const call = await inFlight(failing.database);
+          failing.arm();
+          await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
+          const broken = composeFor(
+            failingReads(db(), 'FROM platform.payment_provider_calls WHERE operation_id'),
+            world,
+            fake.providers,
+          );
+          const now = new Date(Date.now() + 61 * 60_000);
+          expect((await broken.jobs.reconcilePayments({ now })).outcomes).toMatchObject({
+            answer_failed: 1,
+          });
+          expect((await itemsOf(call.s.payout.id)).map((item) => item.kind)).toEqual([
+            'SWEEP_ADVANCE_FAILED',
+          ]);
+          expect(await compared(call.operationId)).toEqual([false]);
+        });
+
         test('its "it was made" is saved and the process stops, then a failure is reported: one item, which stays', async () => {
           const failing = failingDatabase(db(), 'STOP');
           const call = await inFlight(failing.database);
