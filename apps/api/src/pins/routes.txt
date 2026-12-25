@@ -259,6 +259,7 @@ listPendingScopeChanges
 listPolicies
 listPolicyVersions
 listProperties
+listReconciliationItems
 listRefusedCompletions
 listRiskQueue
 listRoleAssignments
