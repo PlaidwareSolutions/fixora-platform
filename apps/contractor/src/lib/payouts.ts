@@ -25,7 +25,7 @@ export const PAYOUT_STATUS_WORDS = Object.freeze({
 
 /**
  * The words of a state newer than this app: the row and its amount stay in the report, the words say
- * the state is not known, and the server's code stands beside them. Never a guess (plan section 6).
+ * the state is not known, and the server's code stands beside them. Never a guess (plan D-10).
  */
 export const UNKNOWN_STATUS_WORDS = 'Status not known';
 /** A state code as Commerce writes one; anything else in its place is out of contract. */

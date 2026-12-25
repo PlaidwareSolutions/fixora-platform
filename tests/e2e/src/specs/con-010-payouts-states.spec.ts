@@ -169,6 +169,27 @@ test('AC: the export is a CSV of exactly the rows on screen, every cell quoted',
   for (const line of lines) expect(line.startsWith('"')).toBe(true);
 });
 
+test('AC: a state newer than this app reads as words with its code, never blank or an error (D-10)', async ({
+  page,
+  checkAccessibility,
+}) => {
+  // a payout state the published contract does not have yet
+  servesMalformedOnPurpose();
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([payout(1, 'ON_REVIEW', 8_200), payout(2, 'PAID', 8_201)])),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId('payout-words')).toHaveText([
+    'Status not known ON_REVIEW',
+    'Paid to your company',
+  ]);
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+  await checkAccessibility();
+});
+
 test('AC: none recorded yet is a plain line, with nothing to export', async ({
   page,
   checkAccessibility,
