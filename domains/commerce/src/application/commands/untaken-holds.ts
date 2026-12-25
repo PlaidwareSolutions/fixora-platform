@@ -1,5 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCall } from '@fixora/platform-payments';
+import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment } from '../../domain/aggregates/model.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -32,7 +32,10 @@ export async function untakenHoldsNeedReview(
     for (const intent of await runtime.intents.listIntentsForPayment(tx, earlier.id)) {
       if (intent.providerOperation !== 'authorize') continue;
       const call = await readPaymentCall(tx, intent.operationId);
-      if (call?.status !== 'NOT_APPLIED' || !call.retryable) continue;
+      const taken = call?.status !== 'NOT_APPLIED' || !call.retryable;
+      // the record holds the latest answer only: a call sent more than once was not taken before
+      const standing = await readPaymentCallStanding(tx, intent.operationId);
+      if (taken && (standing?.attempts ?? 0) < 2) continue;
       untaken += 1;
       const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, earlier.id);
       if (items.some((item) => item.status === 'OPEN')) unreviewed = true;

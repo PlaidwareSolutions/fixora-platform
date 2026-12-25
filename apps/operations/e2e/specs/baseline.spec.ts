@@ -14,7 +14,15 @@ import {
   stored,
 } from '../baseline-checks';
 import { CASE_ADMIN_ME, CASE_ID, CaseStub, timelineEntry } from '../case-stub';
-import { CREDENTIAL_REVIEWER_ME, CredentialStub, technician } from '../credential-stub';
+import { ClaimStub, claimId, stubClaim } from '../claim-stub';
+import { ComplaintStub, complaintId, stubComplaint } from '../complaint-stub';
+import {
+  CREDENTIAL_REVIEWER_ME,
+  CredentialStub,
+  technician,
+  technicianId,
+} from '../credential-stub';
+import { DispatchStub, requestId, serviceRequest } from '../dispatch-stub';
 import {
   type ApiAnswer,
   DISCONNECTED,
@@ -482,6 +490,300 @@ test('a refused command from a table row returns the focus to its button (D-5)',
   await settled(page, queueRow.ready);
   await press('Take');
   expect(queue.requestsTo(/^POST /)).toHaveLength(1);
+});
+
+/** One command of each record page, refused because somebody else changed the record first. */
+const CONFLICTS: readonly {
+  readonly page: string;
+  readonly action: string;
+  readonly fill?: readonly Typed[];
+  readonly handler: () => Handler;
+}[] = [
+  {
+    page: '/ops/cases/[caseId]',
+    action: 'escalate',
+    fill: [{ field: '[data-action="escalate"] select', text: 'SAFETY_CONCERN' }],
+    handler: () => {
+      const cases = new CaseStub();
+      cases.changedByOtherFirst = true;
+      return cases.handler;
+    },
+  },
+  {
+    page: '/ops/ai-review/[reviewId]',
+    action: 'safety-close',
+    fill: [
+      { field: '[data-action="safety-close"] input >> nth=0', text: 'GUIDE_ONE' },
+      { field: '[data-action="safety-close"] input >> nth=1', text: '1' },
+    ],
+    handler: () => {
+      const reviews = new ReviewStub();
+      reviews.reviews = [review(1, { escalation: true })];
+      return changedBeforePost(reviews.handler, () => {
+        const current = reviews.find(1);
+        if (current !== undefined) current.case_version = 9;
+      });
+    },
+  },
+  {
+    page: '/ops/credentials/[technicianId]',
+    action: 'approve',
+    handler: () => {
+      const credentials = new CredentialStub();
+      credentials.technicians = [technician(1, { status: 'REVIEW', version: 3 })];
+      return changedBeforePost(credentials.handler, () => {
+        const current = credentials.find(technicianId(1));
+        if (current !== undefined) current.version = 4;
+      });
+    },
+  },
+  {
+    page: '/ops/dispatch/[requestId]',
+    action: 'take-over',
+    fill: [{ field: '[data-action="take-over"] select', text: 'TECHNICIAN_UNAVAILABLE' }],
+    handler: () => {
+      const dispatch = new DispatchStub();
+      dispatch.serviceRequests = [
+        serviceRequest(1, { state: 'SCHEDULED', flagged: true, version: 7 }),
+      ];
+      return changedBeforePost(dispatch.handler, () => {
+        const current = dispatch.find(requestId(1));
+        if (current !== undefined) current.version = 8;
+      });
+    },
+  },
+  {
+    page: '/ops/claims/[claimId]',
+    action: 'claim-close',
+    handler: () => {
+      const claims = new ClaimStub();
+      claims.claims = [stubClaim(1, { status: 'REMEDIATION', version: 5 })];
+      return changedBeforePost(claims.handler, () => {
+        const current = claims.find(claimId(1));
+        if (current !== undefined) current.version = 6;
+      });
+    },
+  },
+  {
+    page: '/ops/complaints/[complaintId]',
+    action: 'complaint-resolve',
+    handler: () => {
+      const complaints = new ComplaintStub();
+      complaints.complaints = [stubComplaint(1, { status: 'RESOLUTION_PENDING', version: 4 })];
+      return changedBeforePost(complaints.handler, () => {
+        const current = complaints.find(complaintId(1));
+        if (current !== undefined) current.version = 5;
+      });
+    },
+  },
+];
+
+/** `change` runs once, just before the first command arrives. */
+function changedBeforePost(real: Handler, change: () => void): Handler {
+  let done = false;
+  return (request) => {
+    if (request.method === 'POST' && !done) {
+      done = true;
+      change();
+    }
+    return real(request);
+  };
+}
+
+for (const { page: name, action, fill, handler } of CONFLICTS) {
+  test(`${name}: a version conflict returns the focus to the button of the panel (G-OPSW-015-6)`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(NETWORK);
+    const row = SCREENS.find((screen) => screen.page === name);
+    if (row === undefined) throw new Error(`no row for ${name}`);
+    // every answer after the page has opened is slow, so the button is off while the record is read
+    let slow = false;
+    const real = handler();
+    await enter(page, row, (request) => {
+      const answer = real(request);
+      return answer === undefined || !slow ? answer : { ...answer, delayMs: 300 };
+    });
+    const panel = page.locator(`[data-action="${action}"]`);
+    await settled(page, `[data-action="${action}"]`);
+    for (const field of fill ?? []) await type(page, field);
+    slow = true;
+    const button = panel.getByRole('button', { name: 'Review and confirm' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('group', { name: /^Confirm: / })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('main [data-refusal="conflict"]')).toBeVisible();
+    await settled(page, `[data-action="${action}"]`);
+    await expect(button).toBeEnabled();
+    await expect(button).toBeFocused();
+  });
+}
+
+test('a person who has moved on while the record is read again keeps their place (G-OPSW-015-6)', async ({
+  page,
+}) => {
+  expectConsoleErrors(NETWORK);
+  const claim = CONFLICTS.find((conflict) => conflict.action === 'claim-close');
+  const row = SCREENS.find((screen) => screen.page === claim?.page);
+  if (claim === undefined || row === undefined) throw new Error('no claim row');
+  let slow = false;
+  const real = claim.handler();
+  await enter(page, row, (request) => {
+    const answer = real(request);
+    return answer === undefined || !slow ? answer : { ...answer, delayMs: 700 };
+  });
+  const panel = page.locator('[data-action="claim-close"]');
+  await settled(page, '[data-action="claim-close"]');
+  slow = true;
+  await panel.getByRole('button', { name: 'Review and confirm' }).click();
+  await panel.getByRole('button', { name: /^Confirm: / }).click();
+  const link = page.getByRole('link', { name: 'Back to the claims' });
+  await link.focus();
+  await expect(page.locator('main [data-refusal="conflict"]')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Review and confirm' })).toBeEnabled();
+  await page.waitForTimeout(200);
+  await expect(link).toBeFocused();
+});
+
+/** One open claim whose record somebody else changes just before the first command arrives. */
+async function claimChangedByOther(
+  page: Page,
+  change: { readonly status?: 'REVIEW' },
+): Promise<{ readonly answerSlowly: () => void }> {
+  const row = SCREENS.find((screen) => screen.page === '/ops/claims/[claimId]');
+  if (row === undefined) throw new Error('no claim row');
+  const claims = new ClaimStub();
+  claims.claims = [
+    stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 5, openedBy: 'someone' }),
+    stubClaim(2, { status: 'EVIDENCE_GATHERING', version: 5, openedBy: 'someone' }),
+  ];
+  const real = changedBeforePost(claims.handler, () => {
+    const current = claims.find(claimId(1));
+    if (current === undefined) return;
+    current.version = 6;
+    if (change.status !== undefined) current.status = change.status;
+  });
+  let slow = false;
+  await enter(page, row, (request) => {
+    const answer = real(request);
+    return answer === undefined || !slow ? answer : { ...answer, delayMs: 700 };
+  });
+  await settled(page, '[data-action="claim-review"]');
+  return {
+    answerSlowly: () => {
+      slow = true;
+    },
+  };
+}
+const openStep = (page: Page, action: string) =>
+  page.locator(`[data-action="${action}"]`).getByRole('button', { name: 'Review and confirm' });
+const sendStep = (page: Page, action: string) =>
+  page.locator(`[data-action="${action}"]`).getByRole('button', { name: /^Confirm: / });
+
+for (const [sent, other] of [
+  ['claim-review', 'claim-withdraw'],
+  ['claim-withdraw', 'claim-review'],
+] as const) {
+  test(`${sent} is refused while the step of ${other} is open: the focus returns to ${sent} (G-OPSW-015-6)`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(NETWORK);
+    const { answerSlowly } = await claimChangedByOther(page, {});
+    answerSlowly();
+    await openStep(page, other).click();
+    await openStep(page, sent).click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('main [data-refusal="conflict"]')).toBeVisible();
+    await expect(openStep(page, sent)).toBeEnabled();
+    await expect(openStep(page, sent)).toBeFocused();
+  });
+}
+
+for (const when of ['before the answer', 'while the record is read again'] as const) {
+  test(`a person who types in another panel ${when} is not moved to the button (G-OPSW-015-6)`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(NETWORK);
+    const { answerSlowly } = await claimChangedByOther(page, {});
+    answerSlowly();
+    await openStep(page, 'claim-review').click();
+    await sendStep(page, 'claim-review').click();
+    const refused = page.locator('main [data-refusal="conflict"]');
+    if (when !== 'before the answer') await expect(refused).toBeVisible();
+    await page.locator('#claim-evidence-reference').focus();
+    await page.keyboard.type('abc');
+    await expect(refused).toBeVisible();
+    await expect(openStep(page, 'claim-review')).toBeEnabled();
+    await page.waitForTimeout(200);
+    await expect(openStep(page, 'claim-review')).not.toBeFocused();
+  });
+}
+
+test('when the other change removes the action, the focus goes to the refusal and to no later page (G-OPSW-015-6)', async ({
+  page,
+}) => {
+  expectConsoleErrors(NETWORK);
+  const { answerSlowly } = await claimChangedByOther(page, { status: 'REVIEW' });
+  answerSlowly();
+  await openStep(page, 'claim-review').click();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  const refused = page.locator('main [data-refusal]').first();
+  await expect(refused).toBeVisible();
+  await expect(page.locator('[data-action="claim-review"]')).toHaveCount(0);
+  await expect(refused).toBeFocused();
+
+  // the panel of the same name on another record is not owed that focus
+  await page.getByRole('link', { name: 'Back to the claims' }).click();
+  await page
+    .getByRole('form', { name: 'Open a claim by identifier' })
+    .getByRole('textbox')
+    .fill(claimId(2));
+  await page.getByTestId('open-by-id').click();
+  await expect(openStep(page, 'claim-review')).toBeEnabled();
+  await page.waitForTimeout(200);
+  await expect(openStep(page, 'claim-review')).not.toBeFocused();
+});
+
+test('an accepted command that removes its panel moves the focus to no other refusal on the page (G-OPSW-015-6)', async ({
+  page,
+}) => {
+  expectConsoleErrors(NETWORK);
+  const row = SCREENS.find((screen) => screen.page === '/ops/cases/[caseId]');
+  if (row === undefined) throw new Error('no case row');
+  const real = new CaseStub().handler;
+  await enter(page, row, (request) =>
+    request.method === 'GET' && request.path.endsWith('/manual-actions') ? failure : real(request),
+  );
+  await settled(page, '[data-action="escalate"]');
+  // a refusal that has nothing to do with the command
+  const unread = page.getByTestId('actions-failed');
+  await expect(unread).toBeVisible();
+  await type(page, { field: '[data-action="escalate"] select', text: 'SAFETY_CONCERN' });
+  await openStep(page, 'escalate').click();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('case-state')).toHaveText('Escalated');
+  await expect(page.locator('[data-action="escalate"]')).toHaveCount(0);
+  await expect(unread).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(unread).not.toBeFocused();
+});
+
+test('the app has an icon, so a browser does not ask for one that is missing (G-OPSW-015-7)', async ({
+  page,
+}) => {
+  await stub(page, STAFF_ME);
+  await page.goto('/ops');
+  const href = await page.locator('head link[rel="icon"]').getAttribute('href');
+  for (const path of [href ?? '', '/favicon.ico']) {
+    const icon = await page.request.get(path);
+    expect(icon.status(), path).toBe(200);
+    expect(icon.headers()['content-type'], path).toBe('image/x-icon');
+  }
 });
 
 test('the safety close, offered only for a refused case, says why its fields cannot be used', async ({

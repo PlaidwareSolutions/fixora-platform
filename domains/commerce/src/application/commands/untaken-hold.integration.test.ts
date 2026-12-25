@@ -340,6 +340,33 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
       expect((await authorize(job, await newPayment(job))).outcome).toBe('changed');
     });
 
+    test('a second attempt that was refused does not hide a first one that was not taken', async () => {
+      const { job } = await untaken();
+      const twice = await asked(job);
+      fake.scripts.authorize.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'),
+        scriptedFailure(PROVIDER_REJECTED, 'authorize'),
+      );
+      // the process stopped after the first attempt was recorded and before it was applied
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'authorize',
+          input: {
+            operationId: twice.followUp.operationId,
+            customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+            paymentMethodReference: 'pm_test_1',
+            amount: job.price,
+          },
+        },
+        { correlationId: 'test', cancellation: NEVER_CANCELLED },
+      );
+      await app.providerCalls.advance(twice.followUp);
+      expect((await view(twice.paymentId)).state).toBe('AUTH_FAILED');
+      await waits(job, await newPayment(job));
+    });
+
     test('two tries at the same moment cannot both be the second one', async () => {
       const { job } = await untaken();
       const both = await Promise.allSettled([asked(job), asked(job)]);
@@ -460,6 +487,73 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     // the second attempt's hold is applied, not lost
     expect((await app.providerCalls.advance(followUp)).kind).toBe('APPLIED');
     expect((await view(paymentId)).state).toBe('AUTHORIZED');
+  });
+
+  test('an unclear report while the request is on its way is known by the call it joined, and a person looks first', async () => {
+    const job = await firstJob();
+    const { paymentId, followUp } = await asked(job);
+    const runtime = runtimeFor(db(), world, fake.providers);
+    const reported = () =>
+      inTx((tx) => runtime.providerEvents.hasReportOfCall(tx, followUp.operationId));
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
+    await callPaymentProvider(
+      db(),
+      fake.providers,
+      {
+        operation: 'authorize',
+        input: {
+          operationId: followUp.operationId,
+          customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+          paymentMethodReference: 'pm_test_1',
+          amount: job.price,
+        },
+      },
+      { correlationId: 'test', cancellation: NEVER_CANCELLED },
+    );
+    expect(await reported()).toBe(false);
+    await report(job, followUp.operationId, 'DECLINED');
+    expect(
+      await rows(
+        'SELECT ask_operation_id, echoed_operation_id FROM commerce.provider_event_facts WHERE ask_operation_id = $1',
+        [followUp.operationId],
+      ),
+    ).toEqual([{ ask_operation_id: followUp.operationId, echoed_operation_id: null }]);
+    expect(await reported()).toBe(true);
+    expect((await view(paymentId)).state).toBe('AUTH_FAILED');
+  });
+
+  test('the rule is about a hold only: a late report of a charge that was not taken stays with its one item', async () => {
+    const job = await firstJob();
+    const { paymentId, followUp } = await asked(job);
+    fake.scripts.authorize.script(answer('pi_1', job.price.amountMinor));
+    await app.providerCalls.advance(followUp);
+    world.policies.set('commerce.platform-fee', {
+      version: 1,
+      values: { feeRateBps: TEST_FEE_BPS },
+    });
+    const asking = followUpOf(await capture(paymentId));
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+    await app.providerCalls.advance(asking);
+    expect((await itemsOf(paymentId)).map((item) => item.kind)).toEqual(['PROVIDER_NOT_APPLIED']);
+    const verified = await verifiedPaymentWebhook(
+      `evt_${randomUUID()}`,
+      paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: 'ch_1',
+        amount: job.price,
+        operationId: asking.operationId,
+        occurredAt: ANSWER_TIME,
+      }),
+    );
+    const kept = await inTx(async (tx) =>
+      app.providerWebhooks.record(
+        tx,
+        await readPaymentWebhook(tx, verified, fake.providers.provider),
+      ),
+    );
+    expect(kept).toMatchObject({ disposition: 'KEPT' });
+    expect(await itemsOf(paymentId)).toHaveLength(1);
   });
 
   test('a request that already has an item about something unclear: a person looks first', async () => {
