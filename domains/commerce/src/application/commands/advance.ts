@@ -33,7 +33,7 @@ import {
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
-import { countFailedRefundAgain, replacedRefundsStillFailed } from './refund-attempts.js';
+import { replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -569,16 +569,6 @@ export async function answerOnResolvedIntent(
   outcome: CallOutcome,
   run: AdvanceRun,
 ): Promise<void> {
-  if (
-    outcome.kind === 'RESULT' &&
-    (outcome.conflict ||
-      outcome.result.status === 'SUCCEEDED' ||
-      outcome.result.status === 'PENDING')
-  ) {
-    // OD-COM-003-03: a refund marked failed that may have been paid after all counts again, also when
-    // the answer opens no item
-    await countFailedRefundAgain(runtime, tx, intent);
-  }
   if (outcome.kind === 'RESULT' && outcome.conflict) {
     // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
     // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
