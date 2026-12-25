@@ -89,8 +89,9 @@ export interface IntentDto {
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
   /**
-   * G-COM-005-13: what the provider showed when a person last asked about this refund after its
-   * request was closed, for a person to confirm; `null` when nobody asked.
+   * G-COM-005-12, G-COM-005-13: what the provider's own record showed when a person last asked about
+   * this charge or refund, whose request ended without a result, for a person to confirm; `null` when
+   * nobody asked.
    */
   readonly provider_read: {
     readonly id: string;

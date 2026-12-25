@@ -25,10 +25,10 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import {
-  closedRefundStanding,
+  providerReadStanding,
   itemsAboutRequest,
-  reportDisagreesWithRefundRead,
-} from './closed-refund.js';
+  reportDisagreesWithRead,
+} from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
@@ -58,9 +58,9 @@ import {
  * record to be read (`READ`, after the commit), or confirms a fact that a read established
  * (`CONFIRM`), which the FIX-COM-003 rules then apply with that person as the confirmer.
  *
- * G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): both also serve a refund whose request
- * was closed without a result and which the provider paid after all. `READ` keeps what the provider
- * shows; `CONFIRM` names that read (`provider_read_id`) and records the refund as paid.
+ * G-COM-005-13, G-COM-005-12 (ADR-0019 PC-5, second and third amendment of 2026-12-24): both also serve
+ * a refund or a charge whose request ended without a result and which the provider made after all.
+ * `READ` keeps what the provider shows; `CONFIRM` names that read (`provider_read_id`) and records it.
  */
 export const RECONCILE_ACTIONS = Object.freeze(['READ', 'CONFIRM'] as const);
 export type ReconcileAction = (typeof RECONCILE_ACTIONS)[number];
@@ -71,7 +71,7 @@ export interface ReconcilePaymentInput {
   readonly operationId: unknown;
   readonly action: unknown;
   readonly reason: unknown;
-  /** CONFIRM of a refund whose request was closed: the id of the read being confirmed. */
+  /** CONFIRM of a refund or charge whose request ended without a result: the read being confirmed. */
   readonly providerReadId?: unknown;
   readonly expectedVersion?: unknown;
 }
@@ -84,24 +84,28 @@ async function intentOf(
   tx: Transaction,
   paymentId: string,
   operationId: string,
-): Promise<{ readonly intent: ProviderCallIntent; readonly closedRefund: boolean }> {
+  /** The person names a read to confirm. */
+  namesRead: boolean,
+): Promise<{ readonly intent: ProviderCallIntent; readonly byRead: boolean }> {
   // review M2: FOR UPDATE, so a CONFIRM and an advance decide the item one after the other
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent?.paymentId !== paymentId) throw new AppError(COMMERCE_INTENT_NOT_FOUND);
-  if (intent.resolution === null) return { intent, closedRefund: false };
-  const standing = await closedRefundStanding(runtime, tx, intent);
+  // an open request goes the ordinary way, but for a charge whose hold a person read (G-COM-005-12)
+  if (intent.resolution === null && !namesRead) return { intent, byRead: false };
+  const standing = await providerReadStanding(runtime, tx, intent);
+  if (intent.resolution === null) return { intent, byRead: standing === 'ASK' };
   if (standing === 'ANSWER_EXPECTED') throw notApplicable('OPEN');
   if (standing === 'NO') throw notApplicable('RESOLVED');
-  return { intent, closedRefund: true };
+  return { intent, byRead: true };
 }
 
 /**
- * CONFIRM of a refund whose request was closed (G-COM-005-13): what the latest read found, applied by
- * this person under the request's and the payment's locks. The request keeps the resolution it was
- * closed with; the refund itself is recorded as paid. A rule refusal is this person's answer and moves
- * nothing.
+ * CONFIRM of a refund or charge whose request ended without a result (G-COM-005-13, G-COM-005-12): what
+ * the latest read found, applied by this person under the request's and the payment's locks. A closed
+ * request keeps the resolution it was closed with; the refund or charge itself is recorded. A rule
+ * refusal is this person's answer and moves nothing.
  */
-async function confirmClosedRefund(
+async function confirmRead(
   runtime: CommerceRuntime,
   tx: Transaction,
   input: {
@@ -120,12 +124,12 @@ async function confirmClosedRefund(
   if (input.providerReadId === null) throw requestInvalid(['provider_read_id']);
   if (input.providerReadId !== read.id) throw notApplicable('READ_REPLACED');
   const fact = read.fact;
-  // a refund shown as not paid has nothing to record: it already is with a person
+  // shown as not paid, or the hold as cancelled: nothing to record, it already is with a person
   if (fact?.outcome !== 'CONFIRMED') throw notApplicable('NOTHING_TO_CONFIRM');
   if (
-    await reportDisagreesWithRefundRead(runtime, tx, {
+    await reportDisagreesWithRead(runtime, tx, {
       provider: payment.provider,
-      operationId,
+      intent,
       fact,
       readAt: read.readAt,
     })
@@ -133,7 +137,7 @@ async function confirmClosedRefund(
     throw notApplicable('REPORT_DISAGREES');
   }
   const about = await itemsAboutRequest(runtime, tx, intent);
-  // whoever judged a doubt about this refund does not also record its result
+  // whoever judged a doubt about this refund or charge does not also record its result
   if (
     about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolvedByUserId === actor.userId)
   ) {
@@ -154,6 +158,12 @@ async function confirmClosedRefund(
     confirmer: { kind: 'PERSON', userId: actor.userId },
   });
   if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
+  if (intent.resolution === null) {
+    await runtime.intents.resolveIntent(tx, operationId, {
+      resolution: 'APPLIED',
+      resolvedAt: runtime.clock(),
+    });
+  }
   await handOver(
     runtime,
     tx,
@@ -162,7 +172,7 @@ async function confirmClosedRefund(
     personActor(actor),
     applied.facts,
   );
-  // what the provider shows answers every open question about this one request
+  // what the provider shows answers every open question about this refund, or about this charge
   for (const id of open) await closeItem(runtime, tx, id, actor.userId);
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
@@ -237,7 +247,13 @@ export async function reconcilePaymentCommand(
     const payment = await runtime.payments.loadPayment(tx, paymentId);
     if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
     requireExpectedVersion(payment.version, input.expectedVersion);
-    const { intent, closedRefund } = await intentOf(runtime, tx, paymentId, operationId);
+    const { intent, byRead } = await intentOf(
+      runtime,
+      tx,
+      paymentId,
+      operationId,
+      providerReadId !== null,
+    );
 
     if (action === 'READ') {
       await auditPayment(runtime, tx, {
@@ -260,7 +276,7 @@ export async function reconcilePaymentCommand(
       });
     }
 
-    if (closedRefund) {
+    if (byRead) {
       const locked = await runtime.payments.lockPayment(tx, paymentId);
       if (locked === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
       requireExpectedVersion(locked.version, input.expectedVersion);
@@ -268,7 +284,7 @@ export async function reconcilePaymentCommand(
       if ((await organizationsOf(runtime, actor.userId)).includes(locked.payeeOrganizationId)) {
         throw notParticipant();
       }
-      return confirmClosedRefund(runtime, tx, {
+      return confirmRead(runtime, tx, {
         actor,
         payment: locked,
         intent,

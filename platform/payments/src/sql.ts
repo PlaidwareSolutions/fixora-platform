@@ -105,3 +105,5 @@ export const INSERT_CLOSED_CALL_READ_SQL =
   'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz) RETURNING read_id::text AS read_id';
 export const LATEST_CLOSED_CALL_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+export const CLOSED_CALL_SHOWN_DONE_SQL =
+  "SELECT 1 FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND finding = 'SUCCEEDED' LIMIT 1";

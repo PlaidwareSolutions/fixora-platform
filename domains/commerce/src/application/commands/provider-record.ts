@@ -1,0 +1,181 @@
+import type { Transaction } from '@fixora/platform-database';
+import {
+  type PaymentCallStanding,
+  type PaymentProviderFact,
+  readPaymentCall,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
+
+import type {
+  ProviderCallIntent,
+  ReconciliationItem,
+  Refund,
+} from '../../domain/aggregates/model.js';
+import { isCaptureAttempt, itemsAbout } from './capture-attempts.js';
+import type { CommerceRuntime } from './runtime.js';
+
+/**
+ * A refund the provider paid, or a charge it made, although Fixora's request ended without a result:
+ * when a person may ask the provider's own record about it, and what stops them confirming what it
+ * shows. The read itself runs in `advance.ts`, the confirmation in `reconcile.ts`.
+ *
+ * - A refund whose request was closed (G-COM-005-13; ADR-0019 PC-5, second amendment of 2026-12-24).
+ * - A charge that was declined, sent more than once, or never answered (G-COM-005-12; the third
+ *   amendment). The hold it was asked on is read: it can be charged once only, so it answers for the
+ *   payment, and the last request that was sent stands for every one before it.
+ */
+
+async function refundOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<Refund | undefined> {
+  if (intent.providerOperation !== 'refund') return undefined;
+  const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+  return refunds.find((refund) => refund.id === intent.refundId);
+}
+
+interface SentCharge {
+  readonly intent: ProviderCallIntent;
+  readonly call: PaymentCallStanding;
+}
+
+/** Every request to charge the payment, oldest first, and the last of them that was ever sent. */
+async function chargesOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+): Promise<{
+  readonly requests: readonly ProviderCallIntent[];
+  readonly sent: readonly SentCharge[];
+  readonly last: SentCharge | undefined;
+}> {
+  const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+  const requests = intents.filter(isCaptureAttempt);
+  const sent: SentCharge[] = [];
+  for (const intent of requests) {
+    const call = await readPaymentCallStanding(tx, intent.operationId);
+    if (call !== undefined) sent.push({ intent, call });
+  }
+  return { requests, sent, last: sent.at(-1) };
+}
+
+/**
+ * The charge's part of `providerReadStanding`: the payment still waits for its charge, this is the last
+ * request that was sent, and no other one is open. One of its own that is open counts only while its
+ * outcome is unknown: an answer that is recorded goes the ordinary way.
+ */
+async function chargeStanding(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
+  if (intent.resolution === 'APPLIED') return 'NO';
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment?.state !== 'CAPTURE_PENDING') return 'NO';
+  const { requests, sent, last } = await chargesOf(runtime, tx, payment.id);
+  if (last?.intent.operationId !== intent.operationId) return 'NO';
+  if (intent.resolution === null) {
+    const recorded = await readPaymentCall(tx, intent.operationId);
+    if (recorded?.status !== 'UNKNOWN') return 'NO';
+  }
+  const otherOpen = requests.some(
+    (r) => r.operationId !== intent.operationId && r.resolution === null,
+  );
+  return otherOpen || sent.some((s) => s.call.answerExpected) ? 'ANSWER_EXPECTED' : 'ASK';
+}
+
+/**
+ * `ASK`: a call was made for the request, it can answer no more, and nothing is recorded as paid or
+ * charged. `ANSWER_EXPECTED`: the same, but an answer may still come. `NO`: any other request; the
+ * ordinary rules apply.
+ */
+export async function providerReadStanding(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
+  if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
+  if (intent.resolution !== 'RECONCILIATION') return 'NO';
+  const refund = await refundOf(runtime, tx, intent);
+  if (refund === undefined || refund.status === 'COMPLETED') return 'NO';
+  const call = await readPaymentCallStanding(tx, intent.operationId);
+  if (call === undefined) return 'NO';
+  return call.answerExpected ? 'ANSWER_EXPECTED' : 'ASK';
+}
+
+/**
+ * Whether the request's step is already recorded: applied by an answer or a report, or confirmed by a
+ * person after its request had been closed. A request keeps the resolution it was closed with, so the
+ * refund or the charge itself says the second: only the last request that was sent can be confirmed
+ * that way. News about such a request is compared, never applied.
+ */
+export async function isStepRecorded(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (intent.resolution === 'APPLIED') return true;
+  if (isCaptureAttempt(intent) && intent.resolution === 'RECONCILIATION') {
+    if ((await runtime.payments.listCaptures(tx, intent.paymentId)).length === 0) return false;
+    const { last } = await chargesOf(runtime, tx, intent.paymentId);
+    return last?.intent.operationId === intent.operationId;
+  }
+  return (await refundOf(runtime, tx, intent))?.status === 'COMPLETED';
+}
+
+/**
+ * Whether a report stands against what a read found: the money reported as not moved since that read
+ * began, or as moved under another reference or for another amount. An earlier report that it did not
+ * move is older news than the read. Reports about every request to charge the payment count.
+ */
+export async function reportDisagreesWithRead(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly intent: ProviderCallIntent;
+    readonly fact: PaymentProviderFact;
+    readonly readAt: Date;
+  },
+): Promise<boolean> {
+  const { fact, intent } = input;
+  if (fact.providerReference === null) throw new Error('provider read: a finding names its object');
+  const requests = isCaptureAttempt(intent)
+    ? (await chargesOf(runtime, tx, intent.paymentId)).requests
+    : [intent];
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: input.provider,
+    subject: isCaptureAttempt(intent) ? 'CAPTURE' : 'REFUND',
+    operationIds: requests.map((r) => r.operationId),
+    providerReference: fact.providerReference,
+  });
+  return reports.some((report) => {
+    if (report.outcome === 'DECLINED') return report.storedAt.getTime() >= input.readAt.getTime();
+    if (report.outcome !== 'CONFIRMED') return false;
+    return (
+      report.providerReference !== fact.providerReference ||
+      report.amount?.amountMinor !== fact.amount?.amountMinor ||
+      report.amount?.currency !== fact.amount?.currency
+    );
+  });
+}
+
+/**
+ * Every item about the request: the one it names, and those recorded for it later. For a charge, the
+ * items about every request to charge the payment.
+ */
+export async function itemsAboutRequest(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<readonly ReconciliationItem[]> {
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
+    tx,
+    intent.paymentId,
+  );
+  const requests = isCaptureAttempt(intent)
+    ? (await chargesOf(runtime, tx, intent.paymentId)).requests
+    : [intent];
+  return itemsAbout(runtime, tx, requests, items);
+}

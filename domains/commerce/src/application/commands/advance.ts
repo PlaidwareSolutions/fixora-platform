@@ -37,7 +37,7 @@ import {
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
-import { closedRefundStanding, isStepRecorded, itemsAboutRequest } from './closed-refund.js';
+import { providerReadStanding, isStepRecorded, itemsAboutRequest } from './provider-record.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -1198,13 +1198,14 @@ function reportUnsettledRead(runtime: CommerceRuntime, errorCode: string): void 
 }
 
 /**
- * A person's READ of a refund whose request was closed without a result (G-COM-005-13; ADR-0019 PC-5,
- * second amendment of 2026-12-24): the provider's record of exactly that refund, read outside any
- * transaction and kept beside the call record, and audited with who asked and what it said. Nothing
- * moves: a refund shown paid waits for `CONFIRM`, with the item a person already holds or one opened
- * here. `undefined` when the refund is not one that may be asked about.
+ * A person's READ of a refund or a charge whose request ended without a result (G-COM-005-13,
+ * G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): the provider's record of
+ * exactly that refund, or of the hold the charge was asked on, read outside any transaction and kept
+ * beside the call record, and audited with who asked and what it said. Nothing moves: money shown as
+ * moved waits for `CONFIRM`, with the item a person already holds or one opened here. `undefined` when
+ * the request may not be asked about, or is open and the record shows nothing to confirm.
  */
-async function askAboutClosedRefund(
+async function askTheRecord(
   runtime: CommerceRuntime,
   operationId: string,
   actor: CommerceEventActor,
@@ -1213,10 +1214,18 @@ async function askAboutClosedRefund(
   const providers = requireProviders(runtime);
   const asked = await database.transaction(async (tx) => {
     const intent = await runtime.intents.loadIntent(tx, operationId);
-    if (intent === undefined || (await closedRefundStanding(runtime, tx, intent)) !== 'ASK') {
+    if (intent === undefined || (await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
       return undefined;
     }
-    return { scope: await statusReadScopeOf(runtime, tx, operationId) };
+    const scope = await statusReadScopeOf(runtime, tx, operationId);
+    if (intent.providerOperation !== 'capture') return { scope };
+    const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
+      (a) => a.id === intent.paymentAuthorizationId,
+    );
+    if (hold?.providerReference === null || hold === undefined) {
+      throw new Error('advance: the hold the intent names has no provider reference');
+    }
+    return { scope: { holdReference: hold.providerReference } };
   });
   if (asked === undefined) return undefined;
   const read = await readClosedCall(
@@ -1246,12 +1255,20 @@ async function askAboutClosedRefund(
         provider_read_id: read.readId,
       },
     });
-    if (read.finding !== 'SUCCEEDED') return resolutionOf(runtime, tx, operationId);
-    // confirmed by a colleague while the provider was read: nothing is left to confirm
-    if ((await closedRefundStanding(runtime, tx, intent)) !== 'ASK') {
+    if (read.finding !== 'SUCCEEDED') {
+      return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
+    }
+    // recorded meanwhile, by a colleague or a report: nothing is left to confirm
+    if ((await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
       return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
     }
     await runtime.payments.lockPayment(tx, intent.paymentId);
+    if (intent.resolution === null) {
+      return openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+        resolve: false,
+        actor,
+      });
+    }
     const open = (await itemsAboutRequest(runtime, tx, intent)).find((i) => i.status === 'OPEN');
     return Object.freeze({
       kind: 'RECONCILIATION' as const,
@@ -1281,7 +1298,7 @@ async function advanceInContext(
   if (prepared.kind === 'RESOLVED') {
     const about =
       options.read === true && !recordOnly
-        ? await askAboutClosedRefund(runtime, operationId, options.actor ?? PROVIDER_ANSWER_ACTOR)
+        ? await askTheRecord(runtime, operationId, options.actor ?? PROVIDER_ANSWER_ACTOR)
         : undefined;
     return about ?? Object.freeze(prepared);
   }
@@ -1383,6 +1400,11 @@ async function advanceInContext(
       // G-COM-002-5 (FIX-COM-006 Part 2, plan P2-D13)
       reportUnsettledRead(runtime, error.code);
       resolved = Object.freeze({ kind: 'UNRESOLVED' as const });
+    }
+    if (resolved.kind === 'UNRESOLVED') {
+      // G-COM-005-12: a charge leaves nothing at the provider to find by its id, so its hold is read
+      const about = await askTheRecord(runtime, operationId, run.actor);
+      if (about !== undefined) return about;
     }
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
       outcome = Object.freeze({

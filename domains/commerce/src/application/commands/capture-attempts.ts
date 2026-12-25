@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentCallStanding, readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  type PaymentCallStanding,
+  closedCallShownDone,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
 
 import type {
   Payment,
@@ -66,13 +70,17 @@ export async function readCaptureStanding(
   userId?: string,
 ): Promise<CaptureStanding> {
   let everyDeclineProven = attempts.length > 0;
+  // G-COM-005-12: the provider's own record showed the hold charged when a person asked
+  let shownCharged = false;
   for (const attempt of attempts) {
+    if (await closedCallShownDone(tx, attempt.operationId)) shownCharged = true;
     const call = await readPaymentCallStanding(tx, attempt.operationId);
     if (!isProvenDecline(attempt, call)) everyDeclineProven = false;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
   const chargeReported =
+    shownCharged ||
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
       provider: payment.provider,
