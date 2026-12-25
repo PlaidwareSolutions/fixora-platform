@@ -324,8 +324,9 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Question.** A finished job stays in Redis with its whole event, account id included, for as long as a worker setting says (`EVENT_CONSUMER_JOB_RETENTION_MS`, one minute to 30 days, no default; one day, fixed, for Commerce's own queue). An erasure does not touch it. FD-14 statement 8 names the outbox, the duplicate-check markers, failure records and stored keys, not queue jobs. Which limit applies?
 - **Options.** (A) The owner confirms that statement 8's 30 days covers queue jobs too, and the setting stays below it. (B) Finished jobs are removed at once.
 - **Engineering recommendation.** A: the outbox keeps the same event for 30 days already.
-- **Status.** OPEN. How long personal data is kept can be a legal choice, so it is asked, not assumed. 30 days is a proposal.
-- **Placeholder (nothing changes).** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) already refuse a value above 30 days, and Commerce's own queue keeps one day.
+- **Decided 2026-12-24 (A).** A part-owner answered directly: a finished job may keep an account id for at most 30 days, the same as sent events; counsel may shorten it later (`docs/01-business/founder-decisions/owner-decision-2026-12-24-finished-jobs-30-days.md`).
+- **Status.** OPEN: decided, **not enforced yet**. The first limit below still lets a job stay longer, and the build that ends it is to come.
+- **Today (nothing changed).** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) already refuse a value above 30 days, and Commerce's own queue keeps one day.
 - **Limits of A.** The queue removes old jobs only when another job on it finishes, so on a queue with no traffic a job can stay longer. A job that is still waiting has no limit. Erasure stays switched off for real people for the other open reasons.
 
 ### G-PROD-005-2 The reason typed into an audit record can name a person (lead item; raised by the review of the FIX-PROD-005 drill)

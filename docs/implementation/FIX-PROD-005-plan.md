@@ -101,7 +101,7 @@ The run works end to end: the export arrives and expires, a hold stops everythin
 | Home history, "do not contact" entries, erasure records | `home`, `engagement` | Open: OD-W7-14 |
 | Erasure records of marketing and analytics | `growth`, `intelligence` | Open: OD-W9-21 |
 | Incidents, complaints, holds and other risk records | 7 `risk` tables | Open: OD-RISK-007-01, OD-RISK-008-03, G-RISK-RET-1 |
-| Finished queue jobs with the account id | Redis | **Open:** G-PROD-005-1 (new). Our proposal is 30 days |
+| Finished queue jobs with the account id | Redis | **Decided, not enforced yet:** at most 30 days (a part-owner, 2026-12-24). G-PROD-005-1 stays open until it is built |
 | Records linked through another id (next table) | 71 of the 145 tables | Open under each domain's question |
 
 **Linked through another id.** These tables do not name the person, but their rows name a record that does. The drill does not search for them, so "no person" there never means "nothing about the person".
