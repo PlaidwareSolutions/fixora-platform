@@ -106,7 +106,7 @@ They keep box 4 open and **block live keys**. The first three were registered be
 
 A refund looked up by its request id had the same gap and is closed the same way.
 
-The limit of 50 is an engineering number, the same as in pull request #827, which reads other lists the same way. Nothing limits the lookup as a whole: each page may take 30 seconds, so the worst case is about 25 minutes inside one staff request. That is unlikely at our size and safe (it settles nothing), but part 2 gives it a total time limit that also ends as "not known".
+The limit of 50 is an engineering number, and the code is the same as for the lost customer and account records of G-COM-002-9 (pull request #827). Nothing limits the lookup as a whole: each page may take 30 seconds, so the worst case is about 25 minutes inside one staff request. That is unlikely at our size and safe (it settles nothing), but part 2 gives it a total time limit that also ends as "not known".
 
 ## 8. Tests
 

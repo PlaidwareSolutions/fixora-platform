@@ -8,6 +8,8 @@ import type {
   CreateCustomerReferenceInput,
   CreatePaymentEntryInput,
   CreatePayoutInput,
+  CreatedRecord,
+  CreatedRecordQuery,
   CustomerReferenceAnswer,
   MarketplacePayoutProvider,
   MoneyCallAnswer,
@@ -67,6 +69,10 @@ import {
  * port, so the read is **refused before anything is sent** (`PROVIDER_REJECTED`) while the account,
  * or the claim time a list needs, is absent. A refund or a payout read by operation id reads every
  * page of its list since the claim; past `RECORD_LIST_PAGES` it fails as unknown, never "not found".
+ *
+ * **Searches for a lost record** (SC-7, amendment 2026-12-24, part B): `findCustomerReferences` and
+ * `findPayees` read every page of the time range and answer the objects that carry the operation id.
+ * They write nothing, so `findPayees` also answers while onboarding is withheld.
  *
  * **Withheld (fail closed):**
  * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
@@ -190,7 +196,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 
 /**
- * The most pages of 100 one lookup by operation id reads. An engineering bound; past it the lookup is
+ * The most pages of 100 one search by operation id reads. An engineering bound; past it the search is
  * unclear, never "none", and a person looks at the provider's own dashboard.
  */
 export const RECORD_LIST_PAGES = 50;
@@ -397,14 +403,14 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   };
 
   /**
-   * Every object of a list since the claim that carries the operation id (ADR-0021 SC-7). Stripe
-   * filters by creation time only, so every page is read; a list that does not end within
-   * `RECORD_LIST_PAGES` pages is unclear, never "none".
+   * Every object of a list since the claim that carries the operation id (ADR-0021 SC-7, amendment
+   * 2026-12-24, part B). Stripe filters by creation time only, so every page is read; a list that does
+   * not end within `RECORD_LIST_PAGES` pages is unclear, never "none".
    */
   async function everyRecord(
     operation: string,
     context: ProviderCallContext,
-    input: { readonly operationId?: unknown; readonly notBefore?: unknown },
+    input: CreatedRecordQuery,
     page: (query: {
       readonly limit: number;
       readonly created: { readonly gte: number };
@@ -712,6 +718,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return intentRead(subject, only, account);
       }
       if (subject === 'REFUND') {
+        const { notBefore } = input;
+        if (notBefore === undefined) throw failure('PROVIDER_REJECTED', operation);
         const payment =
           input.paymentReference === undefined
             ? null
@@ -728,7 +736,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             : payment.kind === 'pi'
               ? { payment_intent: payment.objectId }
               : { charge: payment.objectId };
-        const matches = await everyRecord(operation, context, input, (query) =>
+        const matches = await everyRecord(operation, context, { operationId, notBefore }, (query) =>
           stripe.refunds.list({ ...query, ...refunded }, { stripeAccount: account }),
         );
         if (matches.length === 0) return Object.freeze({ found: false });
@@ -740,6 +748,26 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       }
       // a capture creates no object of its own to find by operation id
       return Object.freeze({ found: false });
+    },
+
+    async findCustomerReferences(
+      input: CreatedRecordQuery & { readonly payeeReference: string },
+      context: ProviderCallContext,
+    ): Promise<readonly CreatedRecord[]> {
+      const operation = 'findCustomerReferences';
+      const account = input.payeeReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const customers = await everyRecord(operation, context, input, (query) =>
+        stripe.customers.list(query, { stripeAccount: account }),
+      );
+      return Object.freeze(
+        customers.map((customer) =>
+          Object.freeze({
+            reference: referenceOf(account, customer, CUSTOMER, operation),
+            occurredAt: createdAt(customer, operation),
+          }),
+        ),
+      );
     },
   });
 
@@ -970,8 +998,11 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return payout.ok ? payoutRead(payout.value, ref.account) : payout.answer;
       }
       const account = input.accountReference;
-      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
-      const matches = await everyRecord(operation, context, input, (query) =>
+      const { operationId, notBefore } = input;
+      if (!isAccountId(account) || notBefore === undefined) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      const matches = await everyRecord(operation, context, { operationId, notBefore }, (query) =>
         stripe.payouts.list(query, { stripeAccount: account }),
       );
       if (matches.length === 0) return Object.freeze({ found: false });
@@ -980,6 +1011,23 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
       }
       return payoutRead(only, account);
+    },
+
+    async findPayees(
+      input: CreatedRecordQuery,
+      context: ProviderCallContext,
+    ): Promise<readonly CreatedRecord[]> {
+      const operation = 'findPayees';
+      const accounts = await everyRecord(operation, context, input, (query) =>
+        stripe.accounts.list(query),
+      );
+      return Object.freeze(
+        accounts.map((account) => {
+          const reference = stringField(account, 'id', operation);
+          if (!isAccountId(reference)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+          return Object.freeze({ reference, occurredAt: createdAt(account, operation) });
+        }),
+      );
     },
   });
 
