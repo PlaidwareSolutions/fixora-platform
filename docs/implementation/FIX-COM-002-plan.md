@@ -791,7 +791,7 @@ Tier HIGH (money). Closes the evidence gaps of two hand-off lines of the require
 ## P14-4. Limits
 
 - An answer that contradicts a report only **after** the retry was sent cannot stop it: the money request has left. A person is told. The claim reads the conflict last, so the window that remains runs from that read to the send: a conflict committed in between is not seen.
-- The conflict can be lost, and a second payout sent, when the process stops or the database fails around the comparison. The payment side has the same gap. Registered as **G-COM-002-13, which blocks live keys**.
+- The conflict can be lost, and a second payout sent, when the process stops or the database fails around the comparison. The payment side has the same gap. Registered as **G-COM-002-13, which blocks live keys**. Built 2026-12-24 on its branch: `docs/implementation/G-COM-002-13-plan.md`.
 - A payout whose retry was closed before the send stays `RELEASE_PENDING` with a person, as every withheld release does (P10-4).
 - A second failure report about a replaced attempt already opened a `PROVIDER_ANSWER_CONFLICT` item (P10-D5). Such an item now also holds a retry back until a person closes it. This errs on the side of not paying.
 - If the created report and a failure report both arrive before the call's own answer, the record cannot tell the first report from the answer, so a harmless item may open and hold the retry until a person closes it. Rare, and on the side of not paying.
