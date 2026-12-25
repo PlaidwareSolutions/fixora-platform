@@ -18,6 +18,7 @@ import {
   type ProviderEventRepository,
   type SweepFact,
   type ReconciliationItem,
+  type ReconciliationItemSubject,
   type ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
@@ -253,6 +254,28 @@ export function createReconciliationRepository(): ReconciliationRepository {
         [paymentId],
       );
       return Object.freeze(rows.map(toItem));
+    },
+
+    async listItemSubjectsForPayment(tx: Transaction, paymentId) {
+      const operation = 'listItemSubjectsForPayment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        { readonly id: string; readonly about: ReconciliationItemSubject } & QueryRow
+      >(
+        `SELECT i.id, CASE
+            WHEN EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.customer_reference_intents c ON c.operation_id = o.operation_id
+                WHERE o.reconciliation_item_id = i.id) THEN 'CUSTOMER_RECORD'
+            WHEN i.payout_id IS NOT NULL
+              OR EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.payout_release_intents p ON p.operation_id = o.operation_id
+                WHERE o.reconciliation_item_id = i.id) THEN 'PAYOUT'
+            ELSE 'PAYMENT' END AS about
+           FROM commerce.reconciliation_items i WHERE i.payment_id = $1`,
+        [paymentId],
+      );
+      return new Map(rows.map((row) => [row.id, row.about]));
     },
 
     async listOpenReconciliationItems(tx: Transaction, limit) {

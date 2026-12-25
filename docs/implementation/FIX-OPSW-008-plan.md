@@ -129,8 +129,8 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 | ID | Decision | Why |
 | --- | --- | --- |
-| P-1 | `way_out` of `getPayoutAsStaff` gets three more values: `START_NEW`, `ASK_PROVIDER` (a read is possible) and `CONFIRM_FOUND` (the latest read found it paid or failed and still stands, so it can be confirmed; asking again stays possible). No new field, route, permission or migration | One field already answers "what can move this payout". An older page treats a value it does not know as "nothing here moves it", which is safe |
-| P-2 | The read and the command ask the same functions: `newRequestRefusal` for a new request, `stuckBasis` and `readStands` for a read. The view asks without a person; it leaves out the release checks and who may press | The page cannot promise what the server refuses (the condition of `way_out`) |
+| P-1 | `getPayoutAsStaff` gets one new field, `stuck_step`: `START_NEW`, `ASK_PROVIDER` (a read is possible), `CONFIRM_FOUND` (the latest read found it paid or failed and still stands, so it can be confirmed; asking again stays possible) or null. `way_out` is unchanged. No route, permission or migration | The contract gate refuses a new value in a published list, because an older client may not know it. An older page does not read the field and says, as today, that nothing on it moves the payout |
+| P-2 | The read and the command ask the same functions: `newRequestRefusal` for a new request, `stuckBasis` and `readStands` for a read. The view asks without a person; it leaves out the release checks and who may press | The page cannot promise what the server refuses (the lead's condition for `way_out`) |
 | P-3 | "Start a new payout request" is kept in the tab like a release (D-15, A-7). While it may be unanswered only "Ask again" is offered | A new key would be a second payout request |
 | P-4 | The new request, and every question or confirmation about a payout, is sent once for each press. A lost answer is said, and nothing is sent again by itself. A second press is the same request under the same key | The rule of section 4c, L-4, with the key these routes take |
 | P-5 | The confirmation says that this is a new request that the provider does not recognise as a repeat, and that sent money cannot be taken back. It begins with the unmatched-dispute warning | A-5, A-6 |
@@ -139,7 +139,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 **Order of deployment:** the API first, then the page. The other way round nothing breaks: the new buttons and the lost-record buttons are absent until the API answers.
 
-**Tests.** Commerce, on PostgreSQL: `payouts.integration.test.ts` compares `way_out` with what each command answers, in every existing case of both commands; `customer-record.integration.test.ts` and `staff-reads.integration.test.ts` for `about`. Page: `offer.test.ts`, `release-keys.test.ts`, `payment-api.test.ts`, `payments.test.tsx`, `lost-records.test.ts`, and `stuck-payouts.spec.ts` in the browser.
+**Tests.** Commerce, on PostgreSQL: `payouts.integration.test.ts` compares `stuck_step` with what each command answers, in every existing case of both commands; `customer-record.integration.test.ts` and `staff-reads.integration.test.ts` for `about`. Page: `offer.test.ts`, `release-keys.test.ts`, `payment-api.test.ts`, `payments.test.tsx`, `lost-records.test.ts`, and `stuck-payouts.spec.ts` in the browser.
 
 **Not covered.** The endings that no command moves (G-COM-005-9, section 7 of the way 1 plan) and way 2 (Stripe's written reply) stay with the commerce lead, and the page says so.
 
