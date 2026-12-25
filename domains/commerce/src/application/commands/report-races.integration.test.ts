@@ -721,9 +721,15 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
       expect(await first.stateNow()).toBe('RELEASE_PENDING');
       // one payout asked for each attempt, never a second one for the same attempt
       expect(fake.scripts.createPayout.callCount - before).toBe(1);
-      fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
+      // news about the replaced attempt holds the retry until a person has looked (P14-D3)
+      const held = dispositionOf(again) === 'RECONCILIATION';
+      // scripted only when it will be used: an answer left over would serve the next round
+      if (!held) fake.scripts.createPayout.script(answer('PENDING', ref('po'), null));
       await Promise.all([app.payoutCalls.advance(followUp), app.payoutCalls.advance(followUp)]);
-      expect(fake.scripts.createPayout.callCount - before).toBe(2);
+      expect(fake.scripts.createPayout.callCount - before).toBe(held ? 1 : 2);
+      expect(await kindsOf(paymentId)).toEqual(
+        held ? ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_NOT_SENT'] : [],
+      );
     });
   });
 

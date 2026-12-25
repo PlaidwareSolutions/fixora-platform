@@ -65,6 +65,31 @@ Decided by a part-owner of Fixora. This answers G-COM-005-4.
 
 **Consequences (engineering reading).** It applies from the start, also to test money, so both sides can be tested with two staff logins. A retry of a failed payout is a release, so the same person is refused it too. When several people each closed an alert about the dispute, each of them is refused.
 
+## Addition 2026-12-24: entering a card again when Stripe did not take the request (question card)
+
+Decided by a part-owner of Fixora. The engineering lead passed on the question and the answer. This answers question I of G-COM-002-2.
+
+| | |
+| --- | --- |
+| Question | "A homeowner enters a card for a $300 repair, but Stripe is down for a minute. As far as Fixora can tell, nothing was held on the card. Today that homeowner can never pay for this job. What should happen? The risk of letting them retry: if Fixora is wrong, two $300 holds could sit on the card until the bank drops one, about 7 days. Fixora would charge only one. (Test money only for now.)" |
+| Answer | "Enter a card again right away (Recommended)" |
+| What the chosen option said | "Only when Stripe clearly did not take the request. If Fixora is unsure, a staff member checks first, as today." |
+| Not chosen | A staff member must allow it each time |
+
+**Consequences (engineering reading).**
+
+- "Clearly did not take the request" means one of three things: Stripe itself refused it or said it was too busy; the connection to Stripe was never made; or Fixora never sent it. Every other case stays with a staff member.
+- **Two holds are possible.** If Fixora is wrong, the homeowner can have two holds on the card until the bank drops one. Fixora never charges the first one: a late report about it gives a staff member an item.
+- The homeowner is not reported to Trust & Risk, because a provider that is down is not their doing.
+- Test money only. It lifts nothing that blocks live keys.
+
+**Limit on repeated tries (added later on 2026-12-24). This is not a separate answer of a part-owner.** The lead took the recommended option under a part-owner's standing instruction of the same day, and tells them so. A part-owner may change it.
+
+- Without a limit, every further try could have left one more hold on the card, not only a second one. The question to the part-owner named two.
+- After two holds for one booking that Stripe did not take, a third card entry waits until a staff member has looked and closed the items. So the risk stays at the two holds that the question named, unless a staff member lets it go on.
+- A card the bank declined, a request Stripe refused and a request Fixora never sent do not count: nothing is held for them.
+- How many failed tries count as a sign of fraud (OD-RISK-011-01) is a different question and stays open.
+
 ## Addition 2026-12-24: a payout that got stuck because Stripe was down (same session, a further question card)
 
 Decided by a part-owner of Fixora. Recorded later the same day; the engineering lead passed on the question and the answer.

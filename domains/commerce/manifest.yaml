@@ -54,6 +54,8 @@ operations:
     - PreparePaymentEntry
     # Amendment 2026-12-02 (FIX-COM-002 Part 11; owner decision)
     - StartPayeeOnboarding
+    # Amendment 2026-12-24 (FIX-COM-005, OD-COM-003-03)
+    - RetryDeclinedCapture
   # Section 8
   queries:
     - GetPayment

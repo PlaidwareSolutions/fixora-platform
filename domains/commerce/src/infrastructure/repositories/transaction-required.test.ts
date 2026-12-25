@@ -45,9 +45,11 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // in the payout release repository, outside this walk)
     // FIX-OPSW-008: the open reconciliation items and the payouts of a payment (two)
     // FIX-COM-004 Part 4: the expiry of old operation keys and the oldest overdue one (two)
+    // FIX-COM-005: whether a charge was ever reported for a payment (one)
     // FIX-COM-002 Part 14: the payouts the applied reports of a release named (one)
     // G-COM-005-9, rule E: the captures whose fee could not be read (one)
-    expect(entries).toHaveLength(79);
+    // G-COM-002-2: whether a report about a call is recorded (one)
+    expect(entries).toHaveLength(81);
   });
 
   test.each(entries)('$name', async ({ call }) => {
