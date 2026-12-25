@@ -508,6 +508,11 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 
 **The check against the ask** is Commerce's and was already proven: `commands.integration.test.ts`, "the provider answering another amount than the asked one is refused and reaches a person".
 
+**A wrong amount, and the two searches (2026-12-25, after the review of #872).**
+
+- `OTHER_AMOUNT`, for each of the five money calls and both status reads: the provider states another amount than the one asked for, and the port must state the provider's. Before this, a provider's side that repeated the ask passed the suite, and the check against the ask could never see a wrong amount.
+- `FOUND`, `SEVERAL` and `NOT_FOUND`, for `findCustomerReferences` and `findPayees` (G-COM-002-9, #827): the records that carry the operation id, all of them, and never the record of another call listed next to them. More than one page, and a list that does not end, stay in the adapter's own tests: only the adapter knows pages.
+
 **A new port method needs its cases.** The suite's table is keyed by the port's methods, so a method without cases does not compile, and the first case also fails at run time. The table of S-4 is keyed by the operations that move money. The release of a hold (G-COM-004-1, #862) adds `releaseAuthorization` and so must extend the suite and the adapter's replies.
 
 **Not proven by this:**

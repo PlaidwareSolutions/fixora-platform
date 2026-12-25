@@ -1,13 +1,14 @@
 import { PROVIDER_ERRORS } from '@fixora/platform-adapters';
 import { describe, expect, test } from 'vitest';
 
-import type { MoneyCallStatus, PaymentGateway } from './ports.js';
+import { type MoneyCallStatus, type PaymentGateway, isMutatingOperation } from './ports.js';
 import {
   type PortMethod,
   type PortOutcome,
   type PortSuiteHost,
   type PortUnderTest,
   PORT_SUITE_AMOUNTS,
+  PORT_SUITE_OTHER_AMOUNT,
   createScriptedPaymentProvider,
   paymentPortSuite,
   scriptedFailure,
@@ -21,14 +22,26 @@ import {
 const occurredAt = new Date('2026-12-01T12:00:00.000Z');
 
 function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
-  const status = outcome as MoneyCallStatus;
+  const other = outcome === 'OTHER_AMOUNT';
+  const status = other ? 'SUCCEEDED' : (outcome as MoneyCallStatus);
   const shown = (amount: unknown) => ({
     status,
     providerReference: 'ref_1',
-    amount: status === 'SUCCEEDED' ? amount : null,
+    amount: status === 'SUCCEEDED' ? (other ? PORT_SUITE_OTHER_AMOUNT : amount) : null,
     occurredAt,
   });
-  if (outcome === 'NOT_FOUND') return { found: false };
+  const listed = (reference: string) =>
+    [reference, `${reference}_second`]
+      .slice(0, { NOT_FOUND: 0, FOUND: 1 }[outcome as string] ?? 2)
+      .map((one) => ({ reference: one, occurredAt }));
+  switch (method) {
+    case 'findCustomerReferences':
+      return listed(references.customer);
+    case 'findPayees':
+      return listed(references.payee);
+    default:
+      if (outcome === 'NOT_FOUND') return { found: false };
+  }
   switch (method) {
     case 'createCustomerReference':
       return { customerReference: 'cus_1', occurredAt };
@@ -81,7 +94,8 @@ function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
   return {
     gateway: fake.gateway,
     payouts: fake.payouts,
-    sentOperationIds: () => fake.sentOperationIds(method),
+    // the fake keeps the id of every input; a search's is what it looks for, not what it acts under
+    sentOperationIds: () => (isMutatingOperation(method) ? fake.sentOperationIds(method) : []),
   };
 }
 
@@ -139,6 +153,7 @@ describe('the suite finds what it is for', () => {
       'capture: SUCCEEDED',
       'capture: PENDING',
       'capture: DECLINED',
+      'capture: OTHER_AMOUNT',
       'capture: PROVIDER_UNAVAILABLE',
       'capture: PROVIDER_REJECTED',
       'capture: PROVIDER_OUTCOME_UNKNOWN',
@@ -149,5 +164,62 @@ describe('the suite finds what it is for', () => {
       sentOperationIds: () => ports.sentOperationIds().flatMap((one) => [one, one]),
     });
     expect(await failing(twice)).toContain('refund: SUCCEEDED');
+  });
+
+  test('a wrong amount told as the amount asked for, by a call or by a read', async () => {
+    // a provider's side that repeats the ask instead of what the provider said
+    const echoes = (ports: PortUnderTest): PortUnderTest => {
+      const told = (amount: unknown, answer: unknown) => {
+        const said = answer as { status?: unknown };
+        return said.status === 'SUCCEEDED' ? { ...said, amount } : answer;
+      };
+      const wrap = (port: object, asked: Readonly<Record<string, unknown>>) =>
+        Object.fromEntries(
+          Object.entries(port).map(([name, method]) => [
+            name,
+            name in asked
+              ? async (...args: unknown[]) =>
+                  told(
+                    asked[name],
+                    await (method as (...a: unknown[]) => Promise<unknown>)(...args),
+                  )
+              : (method as unknown),
+          ]),
+        );
+      const { capture, createPayout } = PORT_SUITE_AMOUNTS;
+      return {
+        ...ports,
+        gateway: wrap(ports.gateway, {
+          ...PORT_SUITE_AMOUNTS,
+          getPaymentStatus: capture,
+        }) as unknown as PortUnderTest['gateway'],
+        payouts: wrap(ports.payouts, {
+          createPayout,
+          getPayoutStatus: createPayout,
+        }) as unknown as PortUnderTest['payouts'],
+      };
+    };
+    expect(await failing(echoes)).toEqual(
+      [
+        'authorize',
+        'adjustAuthorization',
+        'capture',
+        'refund',
+        'getPaymentStatus',
+        'createPayout',
+        'getPayoutStatus',
+      ].map((method) => `${method}: OTHER_AMOUNT`),
+    );
+  });
+
+  test('a search that names one of two records, or a record of another call', async () => {
+    const answers = (records: unknown) =>
+      gatewayWith({ findCustomerReferences: () => Promise.resolve(records) });
+    const one = { reference: references.customer, occurredAt };
+    expect(await failing(answers([one]))).toContain('findCustomerReferences: SEVERAL');
+    expect(await failing(answers([one]))).toContain('findCustomerReferences: NOT_FOUND');
+    expect(await failing(answers([{ ...one, reference: 'cus_other' }]))).toContain(
+      'findCustomerReferences: FOUND',
+    );
   });
 });

@@ -23,6 +23,8 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 (ADR-0018); every mutating input carries the Fixora `operationId`, which an adapter sends as the
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
+Two more reads, `findCustomerReferences` and `findPayees`, list the records that carry an operation id
+(G-COM-002-9, below).
 
 Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
@@ -67,6 +69,15 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `PROVIDER_UNAVAILABLE`; an unknown money call is settled only by `resolvePaymentCall`, from a read
   bound to that operation (its recorded reference, else its operation id) of its own subject and
   exactly the asked amount, or by a joined verified webhook; never re-sent (PC-5).
+- **One exception: a lost customer or payee record** (G-COM-002-9; ADR-0019, amendment 2026-12-24, part
+  B). These two calls move no money. When a person asks, `callPaymentProvider(..., { repeatUnclear: true })`
+  sends the same request again under the same id, within 23 hours of the first claim. If that attempt is
+  not taken or refused, the call stays unknown, because the earlier attempt may have made the record.
+  `findCreatedRecord` looks for the record at any time and changes nothing; `confirmCreatedRecord` looks
+  again and records the reference, only when it is the one record listed, the one the person was shown, and no
+  other call holds its reference (`TAKEN`; one lock per reference decides between two at once). The
+  outcome of a repeat says when the provider did not take it or refused it (`repeat`). Who may ask
+  is the owning domain's rule; no command uses these yet.
 - The provider's own answer to each attempt of a money call is also kept in
   `platform.payment_call_answers`, in the completion's transaction, even when it contradicts what had
   settled the call (PC-9, clarification 2026-12-24, G-COM-002-13). The domain calls
