@@ -177,6 +177,14 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 
 **Consequences (engineering reading).** Nothing is built by this, and nothing that blocks live keys is lifted.
 
+## Addition 2026-12-24: recording a refund that was paid after all (standing instruction, not a separate answer)
+
+**The recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-13.
+
+1. When a refund's request was closed without a result and the payment company shows that it was paid, a staff member may record it as paid. Staff record only what the payment company shows.
+2. One staff member may confirm. Whoever closed an alert about conflicting answers on that refund may not. The payer and members of the company being paid never may.
+3. Fixora keeps who asked, what the payment company's record said, and who confirmed.
+
 ## Addition 2026-12-24, night: the lead's reading of "once Stripe confirms"
 
 **This is the lead's reading, not the owner's words.** A payout whose answer was lost is not sent again without Stripe's confirmation. With that confirmation, after 24 hours, it may be.
