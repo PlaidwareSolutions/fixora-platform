@@ -338,6 +338,33 @@ export async function mayStillAskFor(
   }
 }
 
+/**
+ * G-COM-002-27: how the job of a charge stands, asked once more when the charge is recorded. `STANDS`:
+ * the company has the job or did its work, whatever became of the work order since. `TAKEN_BACK`: staff
+ * took it over, or it was cancelled, before the work was completed; asked twice, for the reason
+ * `mayStillAskFor` gives. `UNKNOWN`: Fixora cannot tell. It never throws: the charge was made and must
+ * be recorded.
+ */
+export async function jobOfChargeStands(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+): Promise<'STANDS' | 'TAKEN_BACK' | 'UNKNOWN'> {
+  const ask = async () => {
+    const scope = await approvedScopeOf(runtime, workOrderId);
+    if (scope === undefined || !WORK_ORDER_STATES_KNOWN.has(scope.workOrderState)) return 'UNKNOWN';
+    if (scope.workOrderState === 'CANCELLED') return 'TAKEN_BACK';
+    const standing = await standingOf(runtime, scope);
+    if (isPayable(standing)) return 'STANDS';
+    return standing === 'TAKEN_BACK' ? 'TAKEN_BACK' : 'UNKNOWN';
+  };
+  try {
+    const standing = await ask();
+    return standing === 'TAKEN_BACK' ? await ask() : standing;
+  } catch {
+    return 'UNKNOWN';
+  }
+}
+
 export async function organizationsOf(
   runtime: CommerceRuntime,
   userId: string,

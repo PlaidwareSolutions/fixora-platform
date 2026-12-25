@@ -116,6 +116,8 @@ export async function readRefundStanding(
       (i) =>
         i.status === 'OPEN' &&
         i.kind !== 'PROVIDER_DECLINED' &&
+        // G-COM-002-27: it asks for exactly this refund
+        i.kind !== 'CHARGED_JOB_TAKEN_BACK' &&
         !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
     ),
     conflictClosedByActor:

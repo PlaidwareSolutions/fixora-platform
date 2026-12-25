@@ -651,16 +651,17 @@ Not a founder decision. Example: the homeowner's payment names Ali. Staff then t
 - **Why.** The hold and the charge read the approved price and the state of the work order. They do not ask how its assignment ended, and the work order stays open until the next one replaces it, or a person closes it. After that they are refused.
 - **The contractor is not paid out:** the payout is set up but never becomes payable, because it needs the completion of that work order, which can no longer come.
 - **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
-- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. Nobody is told: G-COM-002-27.
+- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. A person is told once G-COM-002-27 is merged.
 
 ### G-COM-002-27 A charge can land on a job that was taken back during the call, and nobody is told (lead item; found in the review of #883). **Blocks live keys.**
 
 Not a founder decision. Example: staff press charge for Ali's job. While the card provider is working, another staff member takes the job back from Ali. The homeowner is charged for a job that Ali no longer has.
 
-- **What happens now:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. **No item is opened,** so nobody is told that the homeowner paid for nothing.
+- **Before:** the charge was recorded once, as it happened, and Ali's payout never became payable. No item was opened, so nobody was told that the homeowner paid for nothing.
 - **Giving it back takes two steps.** A full refund of a payment that is only charged is refused (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01), so staff need two partial refunds.
-- **Owed before any live provider key is composed, not built:** when a charge is recorded, ask once more how the job stands. If it was taken back before the work was completed, open an item for a person. The charge itself stays recorded.
-- **The opposite order, also rare (second review of #883, simulated):** a takeover lands while the technician's completion is still being saved, and both of Commerce's questions fall in between. Finished work is then closed as taken back: the payment stays `CAPTURE_PENDING`, a new charge is refused and an item is open. No money moves. **Owed before live keys:** a way to charge that finished work.
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-27-plan.md`, part 1).** When a charge is recorded, Commerce asks once more how the job stands. If it was taken back before the work was completed, or Fixora cannot tell, a person gets the item `CHARGED_JOB_TAKEN_BACK`. The charge itself stays recorded, and the item does not stop a refund.
+- **Still open: taken back after the charge was recorded.** A charge is allowed before the work is completed. If the job is taken back later, nobody is told. Planned (part 2), not built.
+- **The opposite order, also rare (second review of #883, simulated):** a takeover lands while the technician's completion is still being saved, and both of Commerce's questions fall in between. Finished work is then closed as taken back: the payment stays `CAPTURE_PENDING`, a new charge is refused and an item is open. No money moves. **Owed before live keys:** a way to charge that finished work. Planned (part 3), not built: it changes when a card may be charged again.
 
 ### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Blocks live keys until this fix is merged.**
 

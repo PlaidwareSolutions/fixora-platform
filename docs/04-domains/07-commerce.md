@@ -961,3 +961,12 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **A refund that ended and took nothing no longer counts** when it was never sent, or its only try was refused by the provider, no report about it says anything other than declined, and the provider's own record never showed it paid. Before, a report that said "declined" made it count for good.
 - **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal.
 - **A report is about a refund** also when it names only a reference that another report of that refund named.
+
+# Amendment 2026-12-25: a charge on a job that was taken back during the call (G-COM-002-27, part 1; sections 7, 9 and 11)
+
+No state, arrow, permission or table changes.
+
+- **When a charge is recorded,** by the call's answer, a provider report or a person's confirmation, Commerce asks in the same transaction how the work order's own assignment stands. The company has the job, or did the work: nothing more. It was taken over or cancelled before the work was completed, or Commerce cannot tell: one item `CHARGED_JOB_TAKEN_BACK` for a person. The charge is recorded in every case.
+- **The item stops no refund:** `RetryDeclinedRefund` is not refused because of it. Nothing is refunded by itself. A full refund still takes two steps (OD-COM-003-01).
+- **Section 9.** `CHARGED_JOB_TAKEN_BACK` joins the `kind` enum of `RECONCILIATION_EXCEPTION_CREATED` version 2. The retired version 1 is unchanged.
+- **Not covered:** a job taken back after its charge was recorded (register G-COM-002-27).

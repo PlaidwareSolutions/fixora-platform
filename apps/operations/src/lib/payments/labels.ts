@@ -142,6 +142,10 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'A request was held back because of the work order',
     'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
   ),
+  CHARGED_JOB_TAKEN_BACK: kind(
+    'The card was charged, but the company may no longer have this job',
+    'Look at the job first. If it was taken back or cancelled before the work was done, refund the charge on this page: the whole charge cannot be refunded in one step, so it takes two refunds. Close it when the money is on its way back, or when you have seen that this company did the work.',
+  ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
     'The provider showed another amount, or the card fee is larger than the company’s share. Fixora does not try again by itself, and closing it does not create the payout. While the amounts differ it cannot be closed: once the provider shows the right amount, use “Read the charge again at the provider” on the payment. Otherwise tell the commerce lead first.',

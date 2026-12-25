@@ -35,8 +35,11 @@ const UNMATCHED = [
   'UNMATCHED_REFUND',
 ];
 
+/** Kinds added after version 1 was retired (G-COM-002-27). */
+const ADDED = ['CHARGED_JOB_TAKEN_BACK'];
+
 describe('G-COM-004-9: reconciliation_exception_created.v2', () => {
-  test('its kinds are those of version 1 and the five unmatched ones', () => {
-    expect([...kindsOf(2)].sort()).toEqual([...kindsOf(1), ...UNMATCHED].sort());
+  test('its kinds are those of the retired version 1, the five unmatched ones and those added since', () => {
+    expect([...kindsOf(2)].sort()).toEqual([...kindsOf(1), ...UNMATCHED, ...ADDED].sort());
   });
 });

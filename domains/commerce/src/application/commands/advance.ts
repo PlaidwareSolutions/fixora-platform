@@ -58,6 +58,7 @@ import {
 import {
   type CommerceRuntime,
   handOver,
+  jobOfChargeStands,
   mayStillAskFor,
   requireDatabase,
   requireProviders,
@@ -96,6 +97,9 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'SWEEP_ADVANCE_FAILED',
   // re-review N-1: a call not sent because the work order was cancelled or its state unknown
   'WORK_ORDER_NOT_CHARGEABLE',
+  // G-COM-002-27: the card was charged, but the job had been taken back from the company during the call,
+  // or Fixora could not tell. The charge stays recorded; a person gives the money back
+  'CHARGED_JOB_TAKEN_BACK',
   // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
   // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
   'PAYOUT_NOT_CREATED',
@@ -444,6 +448,29 @@ function authorizationFact(
 }
 
 /**
+ * G-COM-002-27: the last check before the send cannot see a takeover that comes during the call. So the
+ * job is asked about once more in the transaction that records the charge, whoever recorded it: the
+ * call's answer, a report or a person. Unless it stands, a person gets one item with the charge.
+ */
+async function tellIfJobTakenBack(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  payment: Payment,
+): Promise<readonly CommerceFact[]> {
+  if ((await jobOfChargeStands(runtime, payment.workOrderId)) === 'STANDS') return [];
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind: 'CHARGED_JOB_TAKEN_BACK' satisfies ReconciliationKind,
+    paymentId: payment.id,
+    difference: money(0n, payment.currency),
+    detectedAt: runtime.clock(),
+  });
+  await runtime.reconciliation.recordItemOperation(tx, item.id, intent.operationId);
+  return [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id }];
+}
+
+/**
  * Applies a provider fact to the intent's payment through the FIX-COM-003 operation of its command,
  * in the caller's transaction: the root, then its children; the minted change saved first, then each
  * child under the version the save returned (D-22). Returns the transition records, or
@@ -570,6 +597,7 @@ export async function applyFact(
       });
       return changeOf(captured.transitions, [
         { kind: 'CAPTURE_CONFIRMED', paymentId: payment.id, paymentCaptureId: recorded.capture.id },
+        ...(await tellIfJobTakenBack(runtime, tx, intent, payment)),
       ]);
     }
     case 'refund': {

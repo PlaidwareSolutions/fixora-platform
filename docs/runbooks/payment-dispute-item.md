@@ -86,6 +86,16 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
+## The card was charged for a job the company may no longer have (`CHARGED_JOB_TAKEN_BACK`)
+
+Example: you press charge for Ali's job. In the same moment a colleague takes the job back from Ali. The homeowner has paid, and Ali will not do the work.
+
+1. Look at the job: does this company still have it, or did it do the work? **Then nothing is wrong.** Close the item and write that in the reason. Fixora also opens this item when it could not read the job.
+2. **The job was taken back or cancelled before the work was done:** give the homeowner the money back on the payment's page. The whole charge cannot be refunded in one step, so make two refunds that add up to it.
+3. Close the item when both refunds are completed.
+
+If the job was taken back, the company's payout never becomes payable. Fixora gives nothing back by itself.
+
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 
 This kind of item (`SWEEP_ADVANCE_FAILED`) has three causes. Find out which one it is first:
