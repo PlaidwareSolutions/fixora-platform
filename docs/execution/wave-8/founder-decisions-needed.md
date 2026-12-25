@@ -775,11 +775,13 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 ### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
 
+**2026-12-25 (a part-owner, by the instruction to go ahead with the recommended option): decided, reading 1 (option A)** (`docs/01-business/founder-decisions/owner-decision-2026-12-25-staff-screens-done-before-staging.md`). DONE once fully built and tested in the repository; no real staff data before FIX-SEC-005's Staging proof. FIX-OPSW-007 is read in the same way.
+
 - **Question.** All four acceptance boxes of FIX-OPSW-006 ask for a proof on the stubbed API, and that proof exists. Two things are still open: (1) the row's dependency line has `live: FIX-SEC-005`, whose proof on Staging is not done; (2) step 5 of the flow says to record an action as a `ManualAction`, and a takeover done directly on the workbench writes none (G-OPSW-006-5; it is audited). May the row be DONE now?
 - **Reading 1: yes.** The Wave 8 sequence treats a `live:` entry as a condition for staff using real data, not for building. FIX-MGMT-001 has the same entry and is DONE on stubs; its live proof belongs to FIX-SEC-005. G-OPSW-006-5 was decided A: with a case linked, the takeover is done in the case and is a `ManualAction`.
 - **Reading 2: no.** This row's own plan (sections 11.7 and 11.8) keeps it IN PROGRESS until the live proof, and says the owner decides about step 5 before DONE.
 - **Engineering recommendation.** Reading 1, with rule R-1 unchanged: the "not for real data" notice stays, no staff member uses real data in the screen, and the staff script stays the current path until FIX-SEC-005's live proof is recorded.
-- **Placeholder (fails closed).** Reading 2: the row stays IN PROGRESS.
+- **Placeholder until the decision.** Reading 2: the row stayed IN PROGRESS.
 
 ### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (decided; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
 
