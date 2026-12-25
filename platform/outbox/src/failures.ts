@@ -2,6 +2,7 @@ import type { QueryRow, Transaction } from '@fixora/platform-database';
 import { isErrorCode } from '@fixora/platform-errors';
 
 import {
+  JOB_FAILURE_OPEN_WITH_SQL,
   READ_OPEN_JOB_FAILURES_SQL,
   RESOLVE_JOB_FAILURE_SQL,
   UPSERT_JOB_FAILURE_SQL,
@@ -36,6 +37,11 @@ export interface JobFailureInput {
   readonly attemptCount: number;
   readonly failedAt: Date;
   readonly correlationId: string;
+  /**
+   * A code that a later failure does not replace while the record is open with it: it names work that
+   * is still to be done, and the later failure says nothing about that work (G-PROD-004-1).
+   */
+  readonly keepCode?: string;
 }
 
 const JOB_FIELD = /^[a-z][a-z0-9_.:-]{0,127}$/i;
@@ -44,9 +50,10 @@ const JOB_FIELD = /^[a-z][a-z0-9_.:-]{0,127}$/i;
  * Records a persistent failure (Initial Deployment Specification section 19) in the caller's
  * transaction: one open row per (job type, job id); a repeated failure updates the attempt count,
  * code and last failure time and reopens the row. The correlation lets an operator reconstruct the
- * business operation; no payload or message is stored.
+ * business operation; no payload or message is stored. Answers the code the open record now has:
+ * the given one, or the one `keepCode` protected.
  */
-export async function recordJobFailure(tx: Transaction, input: JobFailureInput): Promise<void> {
+export async function recordJobFailure(tx: Transaction, input: JobFailureInput): Promise<string> {
   assertTransaction(tx, 'recordJobFailure');
   if (!JOB_FIELD.test(input.jobType) || typeof input.jobId !== 'string' || input.jobId === '') {
     throw new TypeError('recordJobFailure: jobType and jobId must be non-empty identifiers');
@@ -56,6 +63,9 @@ export async function recordJobFailure(tx: Transaction, input: JobFailureInput):
       'recordJobFailure: code must be a stable error code of the taxonomy, such as QUEUE_PUBLISH_FAILED',
     );
   }
+  if (input.keepCode !== undefined && !isErrorCode(input.keepCode)) {
+    throw new TypeError('recordJobFailure: keepCode must be a stable error code of the taxonomy');
+  }
   if (!Number.isSafeInteger(input.attemptCount) || input.attemptCount < 1) {
     throw new TypeError('recordJobFailure: attemptCount must be a positive integer');
   }
@@ -64,7 +74,7 @@ export async function recordJobFailure(tx: Transaction, input: JobFailureInput):
   if (typeof input.correlationId !== 'string' || input.correlationId === '') {
     throw new TypeError('recordJobFailure: correlationId must be a non-empty string');
   }
-  const result = await tx.query(UPSERT_JOB_FAILURE_SQL, [
+  const result = await tx.query<{ last_error_code: string }>(UPSERT_JOB_FAILURE_SQL, [
     input.jobType,
     input.jobId,
     input.entityType,
@@ -73,10 +83,12 @@ export async function recordJobFailure(tx: Transaction, input: JobFailureInput):
     input.attemptCount,
     input.failedAt.toISOString(),
     input.correlationId,
+    input.keepCode ?? null,
   ]);
   if (result.rowCount !== 1) {
     throw new Error(`recordJobFailure: the upsert affected ${String(result.rowCount)} rows, not 1`);
   }
+  return result.rows[0]?.last_error_code ?? input.code;
 }
 
 /** Closes the open failure record of a job; `true` when one was open. */
@@ -88,6 +100,18 @@ export async function resolveJobFailure(
   assertTransaction(tx, 'resolveJobFailure');
   const result = await tx.query(RESOLVE_JOB_FAILURE_SQL, [jobType, jobId]);
   return result.rowCount === 1;
+}
+
+/** Whether the failure record of a job is open with this code. */
+export async function isJobFailureOpenWith(
+  tx: Transaction,
+  jobType: string,
+  jobId: string,
+  code: string,
+): Promise<boolean> {
+  assertTransaction(tx, 'isJobFailureOpenWith');
+  const result = await tx.query(JOB_FAILURE_OPEN_WITH_SQL, [jobType, jobId, code]);
+  return result.rows.length > 0;
 }
 
 export interface JobFailureRecord extends QueryRow {
