@@ -1012,6 +1012,14 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
 - **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 stays IN PROGRESS after Part B: G-OPS-004-2's three manual-action events are this row's (FIX-OPS-002's record hands them back) and are built as Part C after FIX-OPS-006 (plan section 11.6). G-OPS-004-5's job-schedule half (FD-15) does not hold the row.
 
+### G-OPS-004-7 Two Diagnosis events never reached the case timeline (engineering; found by two reviewers, 2026-12-24)
+
+- **Gap.** "Submitted" and "photo uploaded" (`DIAGNOSTIC_CASE_SUBMITTED`, `MEDIA_UPLOADED`) went to the AI worker's queue alone, so staff never saw them on a case. The sweep also sent them to the AI worker again and again, and filed a failure record after about 28 days.
+- **Remedy (built, `docs/implementation/G-OPS-004-7-plan.md`; HIGH review pending).** Both workers get each event on a queue of their own. Each half is finished and sent again alone. The AI worker records when its half is finished, so a lost AI job comes back and a finished one is not run again.
+- **At deployment.** Entries of about the last 28 days appear by themselves. Older ones need a rebuild of the projection, as in G-OPS-004-6; none is planned.
+- **Limits.** While AI processing is off, its half still files a failure record after about 28 days. If the AI worker stops between a provider's answer and saving the result, the next try pays for one more answer. No provider is switched on today.
+- **No owner decision is needed.**
+
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)

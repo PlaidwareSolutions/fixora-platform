@@ -1181,6 +1181,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-notifications':
+        specifier: workspace:*
+        version: link:../../platform/notifications
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
