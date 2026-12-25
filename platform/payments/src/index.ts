@@ -84,7 +84,9 @@ export {
   COMPLETION_ATTEMPTS,
   PAYMENT_CALL_LEASE_SECONDS,
   callPaymentProvider,
+  PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   isPaymentCallInLease,
+  isPaymentCallInRepeatWindow,
   paymentCallFingerprint,
   readPaymentCall,
   readPaymentCallStanding,
@@ -119,6 +121,13 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
+export {
+  listOwnAnswers,
+  listUncomparedAnswers,
+  markAnswerCompared,
+  readUncomparedAnswer,
+} from './call-answers.js';
+export type { UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
 export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 export type {
   SilentPayoutFinding,
@@ -128,5 +137,6 @@ export type {
 export {
   PAYMENT_CALLS_TABLE,
   PAYMENT_CALL_AMOUNTS_TABLE,
+  PAYMENT_CALL_ANSWERS_TABLE,
   PAYMENT_PAYOUT_READS_TABLE,
 } from './sql.js';

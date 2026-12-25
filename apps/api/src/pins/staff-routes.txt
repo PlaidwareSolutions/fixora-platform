@@ -13,6 +13,7 @@ assignTechnician
 authorizeOpsManualAction
 capturePayment
 capturePaymentV2
+checkCaptureAgain
 closeClaim
 closeComplaint
 closeOpsCase
@@ -68,6 +69,7 @@ getClaim
 getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
+getDispatchRequest
 getEligibilityBlocks
 getEventRedelivery
 getFraudSignals
@@ -173,6 +175,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveComplaint

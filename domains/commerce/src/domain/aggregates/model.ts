@@ -565,6 +565,12 @@ export interface ReconciliationRepository {
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /**
+   * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
+   * does not count, also while its item is open: it refuses that payment's payout alone.
+   */
+  hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
+  /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
    */
@@ -607,12 +613,19 @@ export interface ReconciliationRepository {
   ): Promise<void>;
   /** FIX-COM-002 Part 2 (review MINOR-1): the operation an unlinked item was recorded for, if any. */
   operationOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
+  /** G-COM-002-14: every item about the operation, linked to its request or recorded for it. */
+  listItemsOfOperation(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<readonly ReconciliationItem[]>;
   /** The oldest OPEN item of that kind recorded for the operation, if any. */
   findOpenItemOfOperation(
     tx: Transaction,
     operationId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
+  hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
 }
 
 // provider event --------------------------------------------------------------------------------
@@ -782,9 +795,17 @@ export interface ProviderEventRepository {
   recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<ProviderEventFact>;
   /**
    * FIX-COM-004 Part 2 re-review MINOR-2: whether a confirmed webhook fact was applied to the step
-   * Fixora asked under this operation id.
+   * Fixora asked under this operation id, when it was received or later by the provider sweep.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
+   * when it named none), whatever was done with the report.
+   */
+  reportedDeclineReferences(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<readonly (string | null)[]>;
   /**
    * FIX-COM-005 (a declined charge may be tried again, plan R-5): whether the provider ever reported
    * a capture of this payment as anything but declined. Found by the payment, by one of the asks (the
@@ -851,6 +872,18 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly operationId: string },
   ): Promise<readonly (string | null)[]>;
+  /**
+   * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
+   * this release call. The same report again then says nothing new.
+   */
+  hasAppliedPayoutFailure(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string;
+    },
+  ): Promise<boolean>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
@@ -1156,6 +1189,20 @@ export interface IntentRepository {
     input: { readonly askedBefore: Date; readonly limit: number },
   ): Promise<readonly ProviderCallIntent[]>;
   /**
+   * G-COM-002-14: holds, raises and refunds resolved within these bounds that may still hold back the
+   * next one: a decline was reported about them, or they had an item, and no item is open. Oldest
+   * first, at most `limit` (1 to 1000), after the request `after` of an earlier page.
+   */
+  listDoubtfulRequests(
+    tx: Transaction,
+    input: {
+      readonly from: Date;
+      readonly before: Date;
+      readonly limit: number;
+      readonly after?: Pick<ProviderCallIntent, 'operationId' | 'resolvedAt'>;
+    },
+  ): Promise<readonly ProviderCallIntent[]>;
+  /**
    * FIX-COM-004 Part 3 (P3-D6): unresolved intents that already hold an item, asked before
    * `askedBefore`, whose call the provider sweep has neither concluded (a terminal examination)
    * nor read `maxAttempts` times, the last examination before `lastBefore`; oldest first.
@@ -1324,8 +1371,23 @@ export interface PayoutReleaseIntent {
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
   readonly reconciliationItemId: string | null;
+  /**
+   * G-COM-005-9: the last time a second person asked for this request to be sent again. When there is
+   * one, `resolution`, `resolvedAt` and `reconciliationItemId` are the repeat's: an open repeat makes
+   * the request open again for everything that applies an answer. The request's own row never changes.
+   */
+  readonly repeat: PayoutReleaseRepeat | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/** Who asked for a release request to be sent again, and when. */
+export interface PayoutReleaseRepeat {
+  readonly id: string;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  /** The call's attempts when it was asked; once the call has more, this repeat was sent. */
+  readonly afterAttempt: number;
 }
 
 export interface NewPayoutReleaseIntent {
@@ -1346,6 +1408,20 @@ export interface PayoutReleaseIntentRepository {
   /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
   lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
   listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-9: records that a person asked for an ended request to be sent again. The caller holds
+   * the request's lock. The schema refuses the person who released, a second open repeat and a request
+   * that did not end with a person.
+   */
+  recordReleaseRepeat(
+    tx: Transaction,
+    operationId: string,
+    input: {
+      readonly askedByUserId: string;
+      readonly askedAt: Date;
+      readonly afterAttempt: number;
+    },
+  ): Promise<PayoutReleaseIntent>;
   /**
    * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item
    * asked before the margin, oldest first.

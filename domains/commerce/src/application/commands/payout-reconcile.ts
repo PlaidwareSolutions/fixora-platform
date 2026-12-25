@@ -36,6 +36,7 @@ import {
   recordPaid,
   reportDisagreesWith,
 } from './payout-silence.js';
+import { resolveApplied } from './payout-stuck.js';
 import {
   type UserActor,
   handOver,
@@ -189,10 +190,7 @@ async function confirmRead(
       : failReleasedPayout(payout, move);
   if (applied.outcome === 'ALREADY_APPLIED') throw notApplicable('RESOLVED');
   if (open) {
-    await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
-      resolution: 'APPLIED',
-      resolvedAt: runtime.clock(),
-    });
+    await resolveApplied(runtime, tx, intent);
   }
   let after = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, name, applied.transitions, personActor(actor));
@@ -323,10 +321,7 @@ export async function reconcilePayoutCommand(
       });
       kind = 'RECONCILIATION';
     } else {
-      await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
-        resolution: 'APPLIED',
-        resolvedAt: runtime.clock(),
-      });
+      await resolveApplied(runtime, tx, intent);
       if (applied.outcome === 'ALREADY_APPLIED') {
         kind = 'ALREADY_APPLIED';
       } else {

@@ -11,6 +11,8 @@
 
 **A finished background job may keep an account ID for at most 30 days, the same as sent events.** Counsel may shorten it later.
 
-## Not enforced yet
+## How it is enforced
 
-The limit is decided, not built. The settings refuse a value above 30 days, but the queue removes an old job only when another job on it finishes. On a queue with no traffic, a job can stay longer. G-PROD-005-1 stays open until that is built.
+The worker checks every queue once an hour and removes each finished job, successful or failed, that ended more than 29 days ago. It does so on a queue with no traffic too. The day in between leaves room for a check that fails. It works in an environment once that worker is deployed there (`docs/implementation/G-PROD-005-1-plan.md`).
+
+Not covered: a job that has not ended yet has no limit, and nothing is removed while the worker or Redis is down. Records of failures that a person still has to handle are kept in the database, as before.

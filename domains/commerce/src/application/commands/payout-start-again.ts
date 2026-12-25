@@ -1,8 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
 
-import type { PayoutReleaseIntent, PayoutRequestReport } from '../../domain/aggregates/model.js';
-import type { Precondition } from '../../domain/state-machines/common.js';
+import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { RECONCILIATION_KINDS } from './advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 
@@ -13,7 +12,10 @@ import type { PayoutRuntime } from './payout-commands.js';
  */
 
 /**
- * Whether this closed request provably moved nothing that still stands. Its own advance never sends a
+ * Whether this closed request provably moved nothing that still stands: the condition of a payout that
+ * was started again, on top of what `earlierPayoutInTheWay` asks of every earlier request. That one
+ * starts from a payout the provider reported as failed, so "too busy" is enough there; here nothing
+ * was reported, and a request the provider was too busy for may still have arrived. Its own advance never sends a
  * request that is closed (`intentStillOpen`). Any command that would send a closed request again under
  * its old id must itself refuse one that a later request replaced:
  *
@@ -23,7 +25,10 @@ import type { PayoutRuntime } from './payout-commands.js';
  *   only way a later request exists. The call must also have answered for itself, and a decline counts
  *   only at its only attempt.
  */
-async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
+export async function provablyMovedNothing(
+  tx: Transaction,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, request.operationId);
   if (request.resolution === 'RECONCILIATION') {
     if (call === undefined) return true;
@@ -35,81 +40,6 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
   if (request.resolution !== 'APPLIED' || call === undefined) return false;
   if (call.ownAnswer === 'DECLINED') return call.attempts === 1;
   return call.ownAnswer === 'PENDING' || call.ownAnswer === 'SUCCEEDED';
-}
-
-/**
- * Whether what the provider reported about this request still allows a new one. `reports` are in the
- * order the provider says they happened; of two at the same moment the one received later counts as
- * later. A person who closed the alert about a report does not make the report go away:
- *
- * - a request that made no payout, because it was never sent or was refused: any report speaks
- *   against that;
- * - a declined one: only reports that also say declined;
- * - a payout the provider made and that failed: a report that it was paid, after the last failure
- *   reported or with none reported, means the contractor may have the money. Each payout is judged by
- *   its own reports: another one reported under this request must itself have failed last, so for it
- *   even "created" refuses.
- */
-async function reportsAllow(
-  tx: Transaction,
-  request: PayoutReleaseIntent,
-  reports: readonly PayoutRequestReport[],
-): Promise<boolean> {
-  if (reports.length === 0) return true;
-  if (request.resolution !== 'APPLIED') return false;
-  const call = await readPaymentCallStanding(tx, request.operationId);
-  if (call?.ownAnswer === 'DECLINED') return reports.every((r) => r.outcome === 'DECLINED');
-  const answer = await readPaymentCall(tx, request.operationId);
-  const made =
-    answer?.status === 'PENDING' || answer?.status === 'SUCCEEDED'
-      ? answer.providerReference
-      : undefined;
-  return [...new Set(reports.map((r) => r.providerReference))].every((reference) => {
-    const last = reports.findLast(
-      (r) =>
-        r.providerReference === reference &&
-        (reference !== made || r.outcome === 'DECLINED' || r.subject === 'PAYOUT_PAID'),
-    );
-    return last === undefined || last.outcome === 'DECLINED';
-  });
-}
-
-/**
- * Why a new request of this payout may not be asked for or sent, or `undefined`. Asked at the press,
- * and again before the send and inside its claim, because news can arrive in between. `except` is the
- * request about to be sent; `userId` the person who asked for it.
- *
- * An open item about two answers that disagree is refused before this, by `earlierAnswerInConflict`.
- *
- * It judges a payout only when an earlier request ended without moving it. When every earlier one was
- * applied, the ordinary retry of a failed payout has its own rules.
- */
-export async function earlierRequestsRefuse(
-  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
-  tx: Transaction,
-  input: { readonly payoutId: string; readonly userId: string; readonly except?: string },
-): Promise<Precondition | undefined> {
-  const requests = (await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId)).filter(
-    (request) => request.operationId !== input.except,
-  );
-  if (!requests.some((request) => request.resolution === 'RECONCILIATION')) return undefined;
-  for (const request of requests) {
-    if (!(await isSettled(tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
-  }
-  // a report that names none of these requests (also one about the request being sent) is unexplained
-  const reports = await runtime.providerEvents.listPayoutRequestReports(tx, input.payoutId);
-  if (reports.some((r) => !requests.some((request) => request.operationId === r.operationId))) {
-    return 'EARLIER_REQUEST_UNDECIDED';
-  }
-  for (const request of requests) {
-    const about = reports.filter((r) => r.operationId === request.operationId);
-    if (!(await reportsAllow(tx, request, about))) return 'EARLIER_REQUEST_UNDECIDED';
-  }
-  // OD-COM-002-04: whoever closed a conflict about this payout does not also send it again
-  if (await runtime.reconciliation.closedPayoutConflict(tx, input.payoutId, input.userId)) {
-    return 'SECOND_PERSON_NEEDED';
-  }
-  return undefined;
 }
 
 /**

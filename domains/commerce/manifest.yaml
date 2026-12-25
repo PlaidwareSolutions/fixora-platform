@@ -56,6 +56,10 @@ operations:
     - StartPayeeOnboarding
     # Amendment 2026-12-24 (FIX-COM-005, OD-COM-003-03)
     - RetryDeclinedCapture
+    # Amendment 2026-12-24 (G-COM-005-9; owner decision, test money only)
+    - RepeatPayoutRelease
+    # Amendment 2026-12-25 (FIX-COM-002, G-COM-005-9)
+    - CheckCaptureAgain
     # Amendment 2026-12-24 (FIX-COM-002, G-COM-005-9 rules C and D)
     - StartPayoutAgain
   # Section 8

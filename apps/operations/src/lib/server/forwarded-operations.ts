@@ -36,9 +36,21 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'suspendTechnician',
   'recordBackgroundCheck',
   'overrideEligibilityBlock',
+  // FIX-OPSW-007 Part 2: the onboarding legs around the review (Supply, Identity and Trust & Risk
+  // staff routes); the invitation's answer carries a one-time link and is never cached or logged
+  'createContractor',
+  'getContractor',
+  'listTechnicians',
+  'inviteToOrganization',
+  'revokeOrganizationInvitation',
+  'createEligibilityBlock',
+  'getTechnicianSkills',
+  'listTradesWithSkills',
+  'reviseTechnicianSkills',
   // FIX-OPSW-006: the dispatch exception list and workbench (Marketplace Fulfillment and Service
   // Execution staff routes)
   'listOpenDispatchExceptions',
+  'getDispatchRequest',
   'getMatchCandidates',
   'listWorkOrdersForServiceRequestAsStaff',
   'startMatching',
@@ -104,6 +116,18 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listIncidents',
   'getIncident',
   'openIncident',
+  // FIX-OPSW-008: the payment screens (Commerce staff routes; the server decides every command)
+  'listReconciliationItems',
+  'getPaymentAsStaff',
+  'getPayoutAsStaff',
+  'capturePaymentV2',
+  'refundPayment',
+  'reconcilePayment',
+  'resolveReconciliationItem',
+  'evaluatePayoutEligibility',
+  'releasePayout',
+  'retryFailedPayout',
+  'reconcilePayout',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */
