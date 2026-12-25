@@ -283,6 +283,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
         database: db(),
         publisher,
         consumers,
+        remoteDeliveries: [],
         logger,
         telemetry: NOOP_TELEMETRY,
         settings: SWEEP,
@@ -372,10 +373,13 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     expect((await settledAt(created.eventId))?.published_at).not.toBeNull();
     await loseEveryJob();
     expect(
-      await run.bull.hasJob({
-        event_id: created.eventId,
-        event_type: 'fixora.home_intelligence.property_created',
-      } as never),
+      await run.bull.hasJob(
+        {
+          event_id: created.eventId,
+          event_type: 'fixora.home_intelligence.property_created',
+        } as never,
+        'core-jobs',
+      ),
     ).toBe(false);
     return { owner, created };
   }
@@ -779,6 +783,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
         database: db(),
         router: run.router,
         consumers: [claimClosed],
+        remoteDeliveries: [],
         logger,
         telemetry: NOOP_TELEMETRY,
         settings: EVENT_REDELIVERY_SETTINGS,

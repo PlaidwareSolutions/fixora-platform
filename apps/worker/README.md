@@ -142,11 +142,13 @@ bound 30 s, pages of 200; engineering constants, no variable) reads the publishe
 watches (`redispatch_settled_at` null, migration `0022`). A row is owed to a registered consumer that
 reads its version and has no `consumeOnce` marker and no open failure record. If a consumer is owed
 and Redis no longer holds the job, the stored envelope is published again with the event id as job
-id; consumers apply it under `consumeOnce`, so a redelivery of an applied event changes nothing. A row
-is settled once nothing is owed. A row older than 30 days less the redelivery horizon (the figure
+id; consumers apply it under `consumeOnce`, so a redelivery of an applied event changes nothing. An
+event on two queues is judged one queue at a time (G-OPS-004-7): the AI worker's half of the two
+Diagnosis events is done when its finished marker exists (`remote-deliveries.ts`), and only the queue
+whose half is owed gets the event again. A row is settled once nothing is owed. A row older than 30 days less the redelivery horizon (the figure
 `assertRedeliveryHorizon` checks) is never resent: it is recorded under `job_failures`
 (`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`) for an operator check. Redis down: the run reports
-`failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, correlation
+`failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, queue, correlation
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
 

@@ -153,9 +153,11 @@ is the code the worker records for a published row too old to resend.
 ## The queue topology (FIX-EVT-003)
 
 `QUEUE_NAMES` are the four physical queues of Initial Deployment Specification section 16
-(`core-jobs`, `ai-media`, `notifications`, `payments`). `queueFor(eventType)` is the routing table:
-empty in Wave 0, so every canonical event is published to `core-jobs`; the first requirement that
-needs another queue for an event type adds its entry. `queuePrefix(environment)` is
+(`core-jobs`, `ai-media`, `notifications`, `payments`). `queuesFor(eventType)` is the routing table
+(`EVENT_QUEUE_ROUTES`): every canonical event is published to `core-jobs`, and the two Diagnosis
+events also to `ai-media`, one job on each queue (G-OPS-004-7). An event type that needs another
+queue adds its entry, **keeps `core-jobs`** while a consumer of the main worker reads it, and gives
+the new queue's reader a finished marker for the redispatch sweep (`apps/worker/src/remote-deliveries.ts`). `queuePrefix(environment)` is
 `fixora:{environment}:queue`, the prefix every BullMQ queue is created with, so its keys sit in the
 namespace above under the `queue` purpose (their lifetime is BullMQ's).
 
@@ -164,7 +166,8 @@ instance from `REDIS_URL` with `maxRetriesPerRequest: null`, which the store's c
 deliberately does not have; connection errors are logged once each, never with the URL.
 `createBullmqEventPublisher({ connection, environment })` is the `EventPublisher` of
 `@fixora/platform-outbox`: `publish(envelope)` adds one `event.dispatch` job with the envelope as
-data and the event id as the job id to the queue the type routes to, opening the queue on first use;
+data and the event id as the job id to each queue the type routes to (or to the one queue named, for
+the sweep), opening a queue on first use;
 BullMQ ignores a job id it already holds, so the dispatcher's republish after an interrupted tick is
 a no-op. A failure is `QUEUE_PUBLISH_FAILED` (QUEUE, 503, retryable) with the cause attached and
 never serialised; the outbox row stays unpublished and is retried. `close()` closes the queues; the

@@ -13,6 +13,7 @@ import { describe, expect, test } from 'vitest';
 
 import { MARKER_WINDOW_MS, redeliveryHorizonMs } from './event-consumer-config.js';
 import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+import { REMOTE_DELIVERIES } from './remote-deliveries.js';
 
 const NOW = new Date('2026-11-04T12:00:00.000Z');
 const DAY = 86_400_000;
@@ -113,19 +114,24 @@ function publisherFake(
   options: { present?: string[]; available?: boolean; hasJobError?: Error } = {},
 ) {
   const sent: string[] = [];
+  const sentTo: string[] = [];
   const asked: string[] = [];
   return {
     sent,
+    sentTo,
     asked,
     publisher: {
       isAvailable: () => options.available ?? true,
-      hasJob: (e: { event_id: string }) => {
+      hasJob: (e: { event_id: string }, queue: string) => {
         asked.push(e.event_id);
         if (options.hasJobError !== undefined) return Promise.reject(options.hasJobError);
-        return Promise.resolve((options.present ?? []).includes(e.event_id));
+        return Promise.resolve(
+          (options.present ?? []).some((p) => p === e.event_id || p === `${queue}|${e.event_id}`),
+        );
       },
-      publish: (e: { event_id: string }) => {
+      publish: (e: { event_id: string }, queue?: string) => {
         sent.push(e.event_id);
+        sentTo.push(`${String(queue)}|${e.event_id}`);
         return Promise.resolve();
       },
     },
@@ -153,6 +159,7 @@ function build(
     database: db.database,
     publisher: pub.publisher,
     consumers: extra.consumers ?? [consumer(PROPERTY_CONSUMER)],
+    remoteDeliveries: REMOTE_DELIVERIES,
     logger,
     telemetry: extra.telemetry ?? NOOP_TELEMETRY,
     settings: { ...EVENT_REDISPATCH_SETTINGS, pageSize: extra.pageSize ?? 50 },
@@ -403,6 +410,7 @@ describe('construction', () => {
       database: script([]).database as never,
       publisher: publisherFake().publisher as never,
       consumers: [],
+      remoteDeliveries: [],
       logger: build(script([]), publisherFake()).sink as never,
       telemetry: NOOP_TELEMETRY,
       maxAgeMs: 1,
@@ -413,5 +421,90 @@ describe('construction', () => {
     expect(() =>
       createRedispatchJob({ ...base, settings: { intervalMs: 10, runBoundMs: 5, pageSize: 0 } }),
     ).toThrow(TypeError);
+  });
+});
+
+describe('G-OPS-004-7: each queue of a Diagnosis event is judged alone', () => {
+  const SUBMITTED = 'fixora.diagnosis_ai.diagnostic_case_submitted';
+  const UPLOADED = 'fixora.diagnosis_ai.media_uploaded';
+  const TIMELINE = 'ops-timeline.diagnosis_ai.diagnostic_case_submitted';
+  const CASE_DONE = 'diagnosis.ai-case-finished';
+  const consumers = [consumer(TIMELINE, SUBMITTED)];
+  const row = [{ n: 1, type: SUBMITTED }];
+
+  const sweep = async (
+    markers: string[],
+    failures: string[],
+    present: string[],
+    rows: RowSpec[] = row,
+  ) => {
+    const db = script(rows, markers, failures);
+    const pub = publisherFake({ present });
+    const { job, context, sink } = build(db, pub, { consumers });
+    const { summary } = await job.run(context);
+    return { settled: db.settled, sentTo: pub.sentTo, recorded: db.recorded, summary, sink };
+  };
+
+  test('both jobs lost: both queues get the event again', async () => {
+    const result = await sweep([], [], []);
+    expect(result.sentTo).toEqual([`core-jobs|${idOf(1)}`, `ai-media|${idOf(1)}`]);
+    expect(result.settled).toEqual([]);
+    expect(
+      result.sink.records
+        .filter((r) => r.message === 'event redispatched')
+        .map((r) => [r.consumer, r.queue]),
+    ).toEqual([
+      [TIMELINE, 'core-jobs'],
+      [CASE_DONE, 'ai-media'],
+    ]);
+  });
+
+  test('the timeline has it and the AI job is lost: only the AI queue gets it again', async () => {
+    const result = await sweep([`${TIMELINE}|${idOf(1)}`], [], []);
+    expect(result.sentTo).toEqual([`ai-media|${idOf(1)}`]);
+    expect(result.settled).toEqual([]);
+  });
+
+  test('the AI work is finished and the timeline is owed: only core-jobs gets it, never the AI queue', async () => {
+    const result = await sweep([`${CASE_DONE}|${idOf(1)}`], [], []);
+    expect(result.sentTo).toEqual([`core-jobs|${idOf(1)}`]);
+  });
+
+  test('an AI job still held does not hide a lost timeline job (a deployment: the event was sent to ai-media alone)', async () => {
+    const result = await sweep([], [], [`ai-media|${idOf(1)}`]);
+    expect(result.sentTo).toEqual([`core-jobs|${idOf(1)}`]);
+    expect(result.summary).toMatchObject({ in_flight: 1, redispatched: 1 });
+  });
+
+  test('settled only when both halves are finished', async () => {
+    const both = await sweep([`${TIMELINE}|${idOf(1)}`, `${CASE_DONE}|${idOf(1)}`], [], []);
+    expect(both).toMatchObject({ settled: [idOf(1)], sentTo: [] });
+  });
+
+  test.each(['ai-media:RunOrchestrator', 'ai-orchestrator-router', 'ai-media-router'])(
+    'an open %s failure owns the AI half: a person has it, and it is not sent again',
+    async (type) => {
+      const result = await sweep([`${TIMELINE}|${idOf(1)}`], [`${type}|${idOf(1)}`], []);
+      expect(result).toMatchObject({ settled: [idOf(1)], sentTo: [] });
+    },
+  );
+
+  test('the admission of an upload is not its end: the AI half stays owed until the finished marker', async () => {
+    const rows = [{ n: 1, type: UPLOADED }];
+    const admitted = await sweep([`diagnosis.media-uploaded|${idOf(1)}`], [], [], rows);
+    expect(admitted).toMatchObject({ settled: [], sentTo: [`ai-media|${idOf(1)}`] });
+    const failed = await sweep([], [`ai-media:ExtractFrames|${idOf(1)}`], [], rows);
+    expect(failed).toMatchObject({ settled: [idOf(1)], sentTo: [] });
+    const finished = await sweep([`diagnosis.ai-media-finished|${idOf(1)}`], [], [], rows);
+    expect(finished).toMatchObject({ settled: [idOf(1)], sentTo: [] });
+  });
+
+  test('past the cutoff with the AI half never done: one record for a person, sent nowhere', async () => {
+    const rows = [{ n: 1, type: SUBMITTED, ageMs: MAX_AGE + DAY }];
+    const result = await sweep([`${TIMELINE}|${idOf(1)}`], [], [], rows);
+    expect(result.recorded).toEqual([
+      { jobType: 'event-redispatch', jobId: idOf(1), code: 'EVENT_REDISPATCH_EXPIRED' },
+    ]);
+    expect(result).toMatchObject({ settled: [idOf(1)], sentTo: [] });
   });
 });

@@ -229,6 +229,7 @@ describe('G-COM-004-9: the Operations timeline reads version 2 of a reconciliati
       database: db(),
       publisher,
       consumers: own,
+      remoteDeliveries: [],
       logger,
       telemetry: NOOP_TELEMETRY,
       settings: { intervalMs: 60_000, runBoundMs: 30_000, pageSize: 200 },

@@ -43,8 +43,10 @@ was not yet published: every event stays in `platform.outbox_events` in PostgreS
    each. Two kinds are not sent again by themselves; both are open records in the job-failures read
    (`listJobFailures`), handled with `event-redelivery.md`: an event past the sweep's cutoff
    (`event-redispatch`), and an event for a consumer that already has an open failure record for it
-   (`event-consumer:<consumer>`). Only events come back this way: work that existed as a Redis job and nothing else is outside the
-   sweep. Never insert or edit an outbox or ledger row by hand.
+   (`event-consumer:<consumer>`). The AI half of the two diagnosis events has another name
+   (`ai-media:...`), and that runbook's command cannot send it: look for cases that stay in `SUBMITTED`
+   instead. Only events come back this way: work that existed as a Redis job and nothing else is
+   outside the sweep. Never insert or edit an outbox or ledger row by hand.
 3. **Redis must be recreated or flushed:** **[owner]** (`postgresql-restore.md`, "Redis: rebuilt,
    never restored"). Redis is never restored from a backup.
 
