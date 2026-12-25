@@ -565,8 +565,25 @@ export interface ReconciliationRepository {
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /**
+   * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
+   * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
+   */
+  lockProviderObject(tx: Transaction, provider: string, providerReference: string): Promise<void>;
+  /**
+   * G-COM-004-9 (plan D-3): the item of `kind` about no payment that already covers the report: its
+   * own, or one about the same provider object that is `OPEN` or was opened after the report was
+   * recorded (the person who looked saw it). `undefined`: nobody has been told.
+   */
+  findUnmatchedItemFor(
+    tx: Transaction,
+    providerEventId: string,
+    kind: string,
+  ): Promise<string | undefined>;
+  /**
    * G-COM-005-4: whether this person closed any item about a dispute of the payment. A
-   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
+   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute. An
+   * `UNMATCHED_DISPUTE` item names no payment, so it counts when its report turned out to be about a
+   * dispute of this one (G-COM-004-9).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
@@ -585,6 +602,11 @@ export interface ReconciliationRepository {
   ): Promise<void>;
   /** FIX-COM-002 Part 2 (review MINOR-1): the operation an unlinked item was recorded for, if any. */
   operationOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
+  /** G-COM-002-14: every item about the operation, linked to its request or recorded for it. */
+  listItemsOfOperation(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<readonly ReconciliationItem[]>;
   /** The oldest OPEN item of that kind recorded for the operation, if any. */
   findOpenItemOfOperation(
     tx: Transaction,
@@ -750,9 +772,17 @@ export interface ProviderEventRepository {
   recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<ProviderEventFact>;
   /**
    * FIX-COM-004 Part 2 re-review MINOR-2: whether a confirmed webhook fact was applied to the step
-   * Fixora asked under this operation id.
+   * Fixora asked under this operation id, when it was received or later by the provider sweep.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /**
+   * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
+   * when it named none), whatever was done with the report.
+   */
+  reportedDeclineReferences(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<readonly (string | null)[]>;
   /**
    * FIX-COM-005 (a declined charge may be tried again, plan R-5): whether the provider ever reported
    * a capture of this payment as anything but declined. Found by the payment, by one of the asks (the
@@ -813,6 +843,14 @@ export interface ProviderEventRepository {
   ): Promise<readonly (string | null)[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
+  /**
+   * G-COM-004-9 (plan section 2, row 6): of those disputes, the ones no `UNMATCHED_DISPUTE` item
+   * covers yet, oldest first. They stay unconcluded, so a late capture still joins them.
+   */
+  listUntoldDisputes(
+    tx: Transaction,
+    input: { readonly recordedBefore: Date; readonly limit: number },
+  ): Promise<readonly string[]>;
   /**
    * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
    * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider
@@ -1106,6 +1144,20 @@ export interface IntentRepository {
   listSweepCandidates(
     tx: Transaction,
     input: { readonly askedBefore: Date; readonly limit: number },
+  ): Promise<readonly ProviderCallIntent[]>;
+  /**
+   * G-COM-002-14: holds, raises and refunds resolved within these bounds that may still hold back the
+   * next one: a decline was reported about them, or they had an item, and no item is open. Oldest
+   * first, at most `limit` (1 to 1000), after the request `after` of an earlier page.
+   */
+  listDoubtfulRequests(
+    tx: Transaction,
+    input: {
+      readonly from: Date;
+      readonly before: Date;
+      readonly limit: number;
+      readonly after?: Pick<ProviderCallIntent, 'operationId' | 'resolvedAt'>;
+    },
   ): Promise<readonly ProviderCallIntent[]>;
   /**
    * FIX-COM-004 Part 3 (P3-D6): unresolved intents that already hold an item, asked before
