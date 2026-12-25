@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 229 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 263 lines below, **16 are met, 233 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 266 lines below, **16 are met, 236 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -349,7 +349,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-2 met, 50 blocking, 4 not checked.
+2 met, 53 blocking, 4 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -410,6 +410,9 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-55 | G-COM-002-14: a second hold, raise or refund can be sent while the first may still succeed | Engineering | blocking | "Blocks live keys" |
 | Z-56 | G-COM-004-9: an older `fixora-worker` refuses version 2 of the reconciliation event | Person with Railway access | not checked | Before version 2 is published in Production, see in Railway that only the new worker runs (`docs/implementation/G-COM-004-9-plan.md` section 6). GitHub's status is not enough there |
 | Z-57 | G-OPSW-008-6: two staff refunds of one payment can be asked for in the short time before the first is recorded | Owner; engineering | blocking | To decide before live keys; does not block test money |
+| Z-70 | G-COM-005-14: a hold of another amount than asked ends in no state | Engineering | blocking | "Blocks live keys". The rule is adopted for test money, not built |
+| Z-71 | G-COM-005-15: a charge or a refund of another amount than asked has no way out | Engineering | blocking | "Blocks live keys" |
+| Z-72 | G-COM-005-16: a refund rejected for another reason than a decline keeps counting | Engineering | blocking | "Blocks live keys" |
 
 ## 14. Refusals that stay
 
