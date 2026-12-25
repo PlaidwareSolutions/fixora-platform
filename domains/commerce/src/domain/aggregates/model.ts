@@ -744,6 +744,8 @@ export interface ProviderEventRepository {
    * Fixora asked under this operation id.
    */
   hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
+  /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
+  hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,

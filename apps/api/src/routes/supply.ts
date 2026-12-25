@@ -922,6 +922,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
           await commands.confirmCredentialEvidenceUpload(transactionOf(request), {
             ...credentialCommand(request),
             evidenceId: pathId(request, 'evidenceId', 'evidence_id'),
+            cancellation: request.signal,
           }),
         ),
     }),
