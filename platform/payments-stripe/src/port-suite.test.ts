@@ -219,7 +219,7 @@ describe('a success in another currency is an answer the adapter cannot read, ne
       );
     });
     test(`${currency}: every method that states an amount`, () => {
-      expect(cases).toHaveLength(7);
+      expect(cases).toHaveLength(8);
     });
     for (const { name, run } of cases) test(`${currency}: ${name}`, run);
   }
