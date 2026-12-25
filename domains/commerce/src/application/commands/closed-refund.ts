@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type PaymentProviderFact, readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  type PaymentProviderFact,
+  closedCallLastShown,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
 
 import type {
   ProviderCallIntent,
@@ -16,8 +20,14 @@ import type { CommerceRuntime } from './runtime.js';
  * confirmation in `reconcile.ts`.
  */
 
+/** The open items that tell a person about a refund the provider shows as paid. */
+export const AWAITS_PERSON: ReadonlySet<string> = new Set([
+  'CONFIRMATION_REQUIRED',
+  'PROVIDER_ANSWER_CONFLICT',
+]);
+
 async function refundOf(
-  runtime: CommerceRuntime,
+  runtime: Pick<CommerceRuntime, 'payments'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<Refund | undefined> {
@@ -50,12 +60,26 @@ export async function closedRefundStanding(
  * with, so the refund itself says the second. News about such a request is compared, never applied.
  */
 export async function isStepRecorded(
-  runtime: CommerceRuntime,
+  runtime: Pick<CommerceRuntime, 'payments'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
   if (intent.resolution === 'APPLIED') return true;
   return (await refundOf(runtime, tx, intent))?.status === 'COMPLETED';
+}
+
+/**
+ * Whether the provider's own record shows this refund as paid while Fixora has not recorded it. Until a
+ * person records it, nothing more of the payment is refunded: the money may already have moved.
+ */
+export async function isShownPaidOnly(
+  runtime: Pick<CommerceRuntime, 'payments'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (intent.providerOperation !== 'refund') return false;
+  if ((await closedCallLastShown(tx, intent.operationId)) !== 'SUCCEEDED') return false;
+  return !(await isStepRecorded(runtime, tx, intent));
 }
 
 /**

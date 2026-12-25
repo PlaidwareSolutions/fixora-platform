@@ -20,12 +20,13 @@ export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_c
 export const READ_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1`;
 
 /**
- * G-COM-002-14: how a call was settled and until when its caller may still answer. The lease end is
- * kept after a settlement, so it also bounds the answer of a call an early webhook settled. One plain
- * `SELECT`, so it also runs in the claim's `beforeSend`.
+ * G-COM-002-14: how a call was settled and until when its caller may still answer: to the end of its
+ * lease while it is in flight or only an early webhook settled it. In every other state the caller
+ * has answered or given up, at `answered_at` or before (a later webhook or read settles only such a
+ * call, or one past its lease). One plain `SELECT`, so it also runs in the claim's `beforeSend`.
  */
 export const READ_CALL_STANDING_SQL =
-  'SELECT state, settled_by, attempt, lease_expires_at, (lease_expires_at >= clock_timestamp()) AS in_lease FROM platform.payment_provider_calls WHERE operation_id = $1';
+  "SELECT state, settled_by, attempt, answer_until, (answer_until >= clock_timestamp()) AS answer_expected FROM (SELECT state, settled_by, attempt, CASE WHEN state = 'IN_FLIGHT' OR settled_by = 'EARLY_EVENT' THEN lease_expires_at ELSE LEAST(lease_expires_at, answered_at) END AS answer_until FROM platform.payment_provider_calls WHERE operation_id = $1) AS call";
 
 /**
  * The join of a fact to the call that created its object (review A1): by the provider reference the
@@ -105,3 +106,5 @@ export const INSERT_CLOSED_CALL_READ_SQL =
   'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz) RETURNING read_id::text AS read_id';
 export const LATEST_CLOSED_CALL_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+export const CLOSED_CALL_LAST_SHOWN_SQL =
+  "SELECT finding FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND finding <> 'NOTHING' ORDER BY started_at DESC, id DESC LIMIT 1";

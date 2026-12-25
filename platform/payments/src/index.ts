@@ -119,7 +119,7 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { latestClosedCallRead, readClosedCall } from './closed-calls.js';
+export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
 export type { ClosedCallFinding, ClosedCallRead, ClosedCallReadOutcome } from './closed-calls.js';
 export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
 export type {

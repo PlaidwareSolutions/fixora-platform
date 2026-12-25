@@ -10,6 +10,7 @@ import { type RegisteredPaymentProviders, assertRegistered } from './providers.j
 import { readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
 import {
+  CLOSED_CALL_LAST_SHOWN_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
   LATEST_CLOSED_CALL_READ_SQL,
   READ_CALL_SQL,
@@ -198,4 +199,24 @@ export async function latestClosedCallRead(
             needsConfirmation: true,
           }),
   });
+}
+
+/**
+ * What the provider's record last showed about this call, over all its kept reads: a read that failed or
+ * found nothing says nothing against an earlier one. `null` when none ever showed anything. A plain
+ * `SELECT`, so the claim of another call may ask it too. It is no fact: only `latestClosedCallRead`
+ * answers something a person can confirm.
+ */
+export async function closedCallLastShown(
+  tx: Transaction,
+  operationId: string,
+): Promise<'SUCCEEDED' | 'DECLINED' | null> {
+  const where = 'closedCallLastShown';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const { rows } = await tx.query<{ readonly finding: 'SUCCEEDED' | 'DECLINED' }>(
+    CLOSED_CALL_LAST_SHOWN_SQL,
+    [operationId],
+  );
+  return rows[0]?.finding ?? null;
 }
