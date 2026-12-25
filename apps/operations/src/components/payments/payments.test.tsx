@@ -22,7 +22,7 @@ import { type HeldRelease, createReleaseKeys } from '../../lib/payments/release-
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { ASKED, type PaymentContext, confirmed } from './payment-forms';
-import { ItemTable } from './payment-list';
+import { CloseUnmatchedForm, ItemTable } from './payment-list';
 import { PaymentNotice } from './payment-notice';
 import { PaymentBody } from './payment-workbench';
 import { PayoutBody } from './payout-workbench';
@@ -338,6 +338,29 @@ describe('the lists and the notice', () => {
     expect(markup.match(/Tied to no payment/g)).toHaveLength(1);
     expect(markup).toContain('Another kind of item (NEW)');
     expect(markup).toContain('data-testid="open-items-truncated"');
+  });
+
+  const unmatched = { ...row, kind: 'UNMATCHED_REFUND', payment_id: null, payout_id: null };
+  const table = (item: typeof row, mayClose: boolean) =>
+    show(() => <ItemTable data={{ items: [item], truncated: false }} mayClose={mayClose} />);
+
+  it('an unmatched report says where it is closed, or that this account cannot', () => {
+    expect(table(unmatched, true)).toContain('Close it below');
+    expect(table(unmatched, false)).toContain('Your account can see it, but not close it');
+    for (const may of [true, false]) {
+      expect(table(unmatched, may)).not.toContain('commerce lead');
+      // an item of another kind has no command here, whoever looks
+      expect(table({ ...unmatched, kind: 'DISPUTE_OPENED' }, may)).toContain('commerce lead');
+    }
+  });
+
+  it('closing one asks for a reason and says what to check first; a dispute warns about the payout', () => {
+    const form = (kind: string) =>
+      show((context) => <CloseUnmatchedForm context={context} item={{ ...unmatched, kind }} />);
+    expect(actions(form('UNMATCHED_REFUND'))).toEqual([`close-${ITEM_ID}`]);
+    expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
+    expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
+    expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
   });
 
   it('a refused payout lists each condition in words', () => {

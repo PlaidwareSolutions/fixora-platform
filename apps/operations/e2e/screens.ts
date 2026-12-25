@@ -30,6 +30,7 @@ import { AGENT_ID, QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from './queue-
 import {
   PAYMENTS_ME,
   PaymentStub,
+  itemId,
   paymentId,
   payoutId,
   stubItem,
@@ -200,6 +201,7 @@ const payments = (filled: boolean) => (): Handler => {
       }),
     ];
     stub.payouts = [stubPayout(1)];
+    stub.looseItems = [stubItem(2, { kind: 'UNMATCHED_REFUND' })];
   }
   return stub.handler;
 };
@@ -515,7 +517,12 @@ export const SCREENS: readonly ScreenRow[] = [
     otherReads: [{ match: /\/ops\/queues$/, report: 'payment_load_failed' }],
     empty: { handler: payments(false), marker: '[data-testid="open-items-empty"]' },
     checkedFields: ['open-payment-id', 'open-payout-id'],
-    noAction: 'it lists what needs a person; the commands are on the payment and payout pages',
+    fill: [
+      {
+        field: `[id="close-${itemId(2)}-reason"]`,
+        text: 'Looked at the provider: a refund made there',
+      },
+    ],
     // not the payment's identifier: its link names it, and the browser fetches that page ahead
     recordText: ['2026-12-21'],
   },

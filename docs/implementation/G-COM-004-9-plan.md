@@ -148,6 +148,7 @@ The Production check is row Z-56 of `docs/execution/wave-11/paid-pilot-readiness
 | D-8, the staff close | `unmatched-items.integration.test.ts`; its route in `commerce-routes.integration.test.ts` and the permission matrix |
 
 - **A report of a known payment that the sweep fails on opens nothing here.** It was applied when it arrived, or its payment already has the item; only a repeated settlement was owed.
+- **The button for D-8** is on the Operations page `/ops/payments` (`docs/implementation/FIX-OPSW-008-plan.md`, section 4b).
 - **Open: staff cannot see which record at the provider an item is about.** The list shows the kind and the time. The provider's own reference is never shown, and the reported amount is not on the list. A later read could add the amount and the provider's time. Registered at G-COM-004-9.
 - **Open: staff are not told which item holds a payout.** When a dispute is joined late and has ended, the payment's own items may all be closed while the `UNMATCHED_DISPUTE` item is still open. The refusal says only `DISPUTE_RECORDED`, and the open item is on the general list, which names no payment. The runbook tells staff to look there.
 - **Decided, not built: the payout question of section 4.**
