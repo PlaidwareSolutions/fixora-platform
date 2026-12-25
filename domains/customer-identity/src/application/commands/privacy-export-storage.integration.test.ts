@@ -476,14 +476,14 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
       );
       return waiting.rows.length > 0;
     };
-    let ended = false;
+    const run = { ended: false };
     void running.finally(() => {
-      ended = true;
+      run.ended = true;
     });
     await stamped.promise;
-    while (!ended && !(await waits())) await delay(20);
+    while (!run.ended && !(await waits())) await delay(20);
     try {
-      expect(ended).toBe(false);
+      expect(run.ended).toBe(false);
       await nobodyHolds(id); // the erasure needs this row next: it can go on, so no deadlock
     } finally {
       commit.resolve(undefined);
