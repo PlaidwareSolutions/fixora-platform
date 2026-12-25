@@ -517,7 +517,7 @@ export interface DiagnosisApplicationOptions {
    */
   readonly rolloutStaffGrants?: AiRolloutStaffGrants;
   /**
-   * FIX-DIAG-013 (A-55): the label reader and its limits. No deployable passes it: absent, reading a
+   * FIX-DIAG-013 (A-55): the label reader and its limits. Absent (label reading is off), reading a
    * label answers `DIAGNOSIS_LABEL_READING_NOT_AVAILABLE` and the forms are typed.
    */
   readonly labelReading?: LabelReadingComposition;

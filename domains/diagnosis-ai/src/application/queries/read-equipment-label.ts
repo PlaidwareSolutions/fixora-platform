@@ -64,8 +64,8 @@ export const DIAGNOSIS_LABEL_READ_DURATION = defineHistogram({
 });
 
 /**
- * What a composition gives to switch label reading on. No deployable gives it: the provider is step 3
- * (O-2). Absent, every read answers `DIAGNOSIS_LABEL_READING_NOT_AVAILABLE`.
+ * What a composition gives to switch label reading on: `fixora-api`, and only while its configuration
+ * names a provider (O-2). Absent, every read answers `DIAGNOSIS_LABEL_READING_NOT_AVAILABLE`.
  */
 export interface LabelReadingComposition extends LabelReading {
   /**

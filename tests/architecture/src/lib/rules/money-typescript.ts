@@ -55,6 +55,10 @@ export const MONEY_ALLOWLIST: readonly MoneyAllowlistEntry[] = Object.freeze(
       ['apps/ai-worker/src/analysis/real-provider/prices.ts', 'costMicroUsd'],
       ['apps/ai-worker/src/analysis/real-provider/prices.ts', 'inputPerMillionTokens'],
       ['apps/ai-worker/src/analysis/real-provider/prices.ts', 'outputPerMillionTokens'],
+      // FIX-DIAG-013 step 3: label reading's own copy of the same price list
+      ['apps/api/src/label-reading/prices.ts', 'labelCostMicroUsd'],
+      ['apps/api/src/label-reading/prices.ts', 'inputPerMillionTokens'],
+      ['apps/api/src/label-reading/prices.ts', 'outputPerMillionTokens'],
     ] as const
   ).flatMap(([path, name]) =>
     (['ARCH_MONEY_NUMBER_FIELD', 'ARCH_MONEY_FLOAT_ARITHMETIC'] as const).map((rule) =>

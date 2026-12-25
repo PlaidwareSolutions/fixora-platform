@@ -51,6 +51,19 @@ Step 3, part 1 (2026-12-25). O-2 is answered in ADR-0016, amendment of 2026-12-2
 | D-24 | One attempt | A mark in the contract that the shared client keeps to, whatever the app asks. A refusal before the photo is sent is not repeated by itself either | A rule in each app, which the next app forgets |
 | D-25 | Photo limit and reads at once | 5,000,000 bytes and 4, from the measurement in section 8; adopted by the lead, configuration within a safe maximum in part 2 | A number without a measurement |
 
+Step 3, part 2 (2026-12-25).
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-26 | Where the provider is named | One folder of `fixora-api`, `src/label-reading/`, with its own price list and prompt; a test scans the rest of the API | Sharing the diagnosis worker's adapter: another deployable, another prompt, another key |
+| D-27 | The call | One `fetch`, no retry, no fallback model, no redirect. The photo, the prompt, the answer's schema and nothing else. Only a finished answer is judged; one cut off, refused or stopped for any other reason is a failed read | The provider's own client, which repeats a failed call by itself unless told not to; or a fallback model, which the rollout record would not name |
+| D-28 | What a call used | Reported to the domain before the answer is looked at, so a cut-off answer is a cost too. A usage the provider did not state is not guessed: the ceiling stands | Pricing after the answer was judged |
+| D-29 | The ceiling of one call | 12,000 input and 4,000 output tokens at the listed price: 70,400 micro-US-dollars (about 7 cents). The provider scales a photo to at most 4,784 tokens | The usual cost of a call: a time-out could then cost more than was counted |
+| D-30 | Half a configuration | With a provider named, the key, the month's limit, the two rate values and `REDIS_URL` are required and the API does not start without them. The Railway rules ask the same of a manifest | A default for a number nobody decided |
+| D-31 | Redis in `fixora-api` | Read only while a provider is named; no manifest gives the API a Redis address today. If Redis does not answer within 1 second, no photo is received | Giving the address to an internet-facing service that does not use it |
+| D-32 | Time and pixels | 6 seconds for the provider inside the 10 seconds a request has; a photo of at most 50 megapixels. Constants, changed by review | Configuration nobody would know how to choose |
+| D-33 | Production | Refused in code until the signed provider terms are recorded (OD-W2-09), as for diagnosis; the release-gate register (RG-12) lists it | Relying on the switch alone |
+
 ## 3. Steps
 
 | Step | What | State |
@@ -58,7 +71,7 @@ Step 3, part 1 (2026-12-25). O-2 is answered in ADR-0016, amendment of 2026-12-2
 | 1 | The rules, the port, a scripted reader and the operation, in the domain; composed nowhere | Built |
 | 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment (A-55) and the manifest entry | Built, with a fake reader in tests and "not available" everywhere else |
 | 3, part 1 | The rollout record for label reading, the record and cost of a call, the month's limit, reads at once, one attempt, the memory measurement. Nothing composed | Built |
-| 3, part 2 | The provider adapter with its own key, prompt, price list and configuration, switched off; a scripted provider in tests, no real call | Not built |
+| 3, part 2 | The provider adapter with its own key, prompt, price list and configuration, switched off; a scripted provider in tests, no real call | Built, off in every environment |
 | 4 | The synthetic label set and the per-field measurement | Not built. A real measurement needs an approved trial and a spend limit (OD-W12-08) |
 
 ## 4. Open points
@@ -68,7 +81,9 @@ Step 3, part 1 (2026-12-25). O-2 is answered in ADR-0016, amendment of 2026-12-2
 - **O-3, answered 2026-12-24:** no replay. A repeat is a new read, bounded by the rate limit; the idempotency key only refuses a second read while the first is running.
 - **O-4, answered 2026-12-24:** counts, durations and outcomes are measured, and a read is audited (who, for which property or work order, purpose, outcome). Never the photo, a value read or a serial number.
 - **O-5, answered 2026-12-24:** the purposes are a closed list in the contract, one for a homeowner's own equipment and one for a technician's work order, each checked against its relation and consent.
-- **For part 2 to settle:** the pixel and time limits (the reader's time limit has to end inside the request deadline, which the API enforces, with room for the checks before it), and a rate limiter in `fixora-api`. The rate limit, the month's limit (OD-W12-08) and the accuracy bar (OD-W12-10) stay open, and without the first two no reader is composed.
+- **Open values:** the rate limit, the month's limit (OD-W12-08) and the accuracy bar (OD-W12-10). Without the first two no reader is composed; without the third, no first rollout can be approved.
+- **To check before the first real photo:** (1) how large one image the provider accepts in one request. The photo limit here comes from our memory, not from the provider; if the provider's limit is lower, a large photo is a failed read, and `LABEL_READING_MAX_PHOTO_BYTES` has to go down. (2) That the provider takes the schema and the settings as sent: no real call was made. (3) How long a real read takes against the 6 seconds.
+- **A slow upload:** the 10 seconds of a request include receiving the photo. A person on a slow connection can use them up before the provider is asked; they then get the ordinary time-out and nothing is paid. Whether this route needs a longer deadline is for the apps' steps (FIX-HO-023, FIX-TECH-023) to measure.
 - **Known and accepted:** a process that stops during a read leaves the call's row and no audit row, so the money is counted and the person is not named.
 - **Hard conditions of step 3 (review of #725), before any reader is composed; both met by part 1 (D-23, D-24), the photo limit by the measurement in section 8:** (1) the apps send this operation with `attempts: 1`, because a dropped connection or the client's own timeout would otherwise pay for up to three reads; the same condition stands in FIX-HO-023 and FIX-TECH-023. (2) A limit on how many reads run at once in one process, and a photo limit chosen with it (D-9).
 - **Technician photos (OD-W12-04):** until counsel answers, a technician's read is for synthetic data only, and is refused everywhere else (D-14).
