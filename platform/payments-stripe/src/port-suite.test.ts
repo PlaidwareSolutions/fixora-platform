@@ -20,6 +20,24 @@ import { type Reply, error, object, ok, recorder } from './recorder.test-support
 const ACCOUNT = 'acct_Fx0000000001';
 const PI = 'payment_intent_requires_capture';
 
+/** The hold after it ended, and Stripe's refusal to end it, with the intent as it stands. */
+const released = object('payment_intent_incremented', {
+  status: 'canceled',
+  amount_capturable: 0,
+  canceled_at: 1764590400,
+});
+const notReleased = (intent: unknown): Reply => ({
+  status: 400,
+  body: {
+    error: {
+      type: 'invalid_request_error',
+      code: 'payment_intent_unexpected_state',
+      message: 'fixture message, never read',
+      payment_intent: intent,
+    },
+  },
+});
+
 /** What Stripe states instead of the amount asked for; the asked one stays elsewhere on the object. */
 const OTHER = Number(PORT_SUITE_OTHER_AMOUNT.amountMinor);
 
@@ -83,6 +101,13 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     PENDING: ok(object('payment_intent_incremented', { status: 'processing' })),
     DECLINED: DECLINED_FOR_THE_HOLD,
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_incremented', { status: 'other' })),
+  },
+  releaseAuthorization: {
+    SUCCEEDED: ok(released),
+    OTHER_AMOUNT: ok({ ...released, amount: OTHER }),
+    ALREADY_ENDED: notReleased(released),
+    DECLINED: notReleased(object('payment_intent_captured')),
+    PROVIDER_INVALID_RESPONSE: ok(object(PI)),
   },
   capture: {
     SUCCEEDED: ok(object('payment_intent_captured')),
@@ -213,7 +238,7 @@ describe('a success in another currency is an answer the adapter cannot read, ne
       );
     });
     test(`${currency}: every method that states an amount`, () => {
-      expect(cases).toHaveLength(7);
+      expect(cases).toHaveLength(8);
     });
     for (const { name, run } of cases) test(`${currency}: ${name}`, run);
   }

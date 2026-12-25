@@ -111,7 +111,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_read_attempts',
         // G-COM-005-2 (migration 0149): the provider sweep's failed attempts on a kept dispute
         'provider_event_fact_sweep_failures',
-        // G-COM-005-5 (migration 0157): what a staff check of a payment's disputes found
+        // G-COM-005-5 (migration 0159): what a staff check of a payment's disputes found
         'dispute_checks',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
@@ -382,7 +382,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-1: the customer-reference asks (0134), CONFIDENTIAL
     // G-COM-005-2: the sweep's failed attempts on a kept dispute (0149), INTERNAL
     // G-COM-005-9: the repeats of a payout release (0153), CONFIDENTIAL
-    // G-COM-005-5: the staff checks of a payment's disputes (0157), CONFIDENTIAL
+    // G-COM-005-5: the staff checks of a payment's disputes (0159), CONFIDENTIAL
     expect(comments).toHaveLength(29);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(

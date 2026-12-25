@@ -110,6 +110,11 @@ function request(operation: MutatingOperation): PaymentCallRequest {
         operation,
         input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
       };
+    case 'releaseAuthorization':
+      return {
+        operation,
+        input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
+      };
     case 'capture':
       return {
         operation,
@@ -142,6 +147,9 @@ function goodAnswer(operation: MutatingOperation): unknown {
       };
     case 'onboardPayee':
       return { payeeReference: 'acct_1', onboarding: null, occurredAt: AT };
+    case 'releaseAuthorization':
+      // the hold the request names: an answer about another hold is refused
+      return { status: 'SUCCEEDED', providerReference: 'pi_1', amount: USD(150n), occurredAt: AT };
     default:
       return { status: 'SUCCEEDED', providerReference: 'ref_1', amount: USD(100n), occurredAt: AT };
   }
