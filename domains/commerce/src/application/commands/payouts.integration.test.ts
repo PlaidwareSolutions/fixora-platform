@@ -1955,12 +1955,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await expect(stopping.payoutCalls.advance(followUpOf(asked))).rejects.toThrow();
         expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
         expect(await kept()).toEqual([true, false]);
-        expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+        // the applied report ended the repeat and closed its item
+        expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
         // the money may have left, so no new request goes out, before anyone was told and after
         expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
-        const told = ['PROVIDER_ANSWER_CONFLICT:OPEN', 'PROVIDER_NOT_APPLIED:OPEN'];
-        await sweep();
-        await sweep();
+        const told = ['PROVIDER_ANSWER_CONFLICT:OPEN', 'PROVIDER_NOT_APPLIED:RESOLVED'];
+        await app.jobs.reconcilePayments({ now: sweepLater() });
+        await app.jobs.reconcilePayments({ now: sweepLater() });
         expect(await itemStates(s.payout.id)).toEqual(told);
         expect(await kept()).toEqual([true, true]);
         expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
