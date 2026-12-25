@@ -999,6 +999,7 @@ Two payouts of one request were reported failed. A "paid" report about the secon
 ## P19-4. Limits
 
 Part 3 of the register entry G-COM-002-20; part 2 is Part 21 below. The lookup reads every payout report of the database, as Part 18's did; it is slow at volume. FIX-COM-002 stays IN PROGRESS.
+
 # Part 20: staff start a refused or withheld payout again (`StartPayoutAgain`; G-COM-005-9, rules C and D; 2026-12-24)
 
 ## P20-1. Check before building
@@ -1059,6 +1060,7 @@ Tier HIGH (money). Test money only. Migration 0157: one nullable column. No new 
 | P21-D2 | **What it may do** | Count in the check before a retry (Parts 18 and 19), and name the request in the item. A "failed" report ends only the stop of the same payout | Applying the report |
 | P21-D3 | **When it is not believed** | `UNCLEAR` is stored: not an operation id, another one than the key's or the recorded call's, unknown, or a request of a company with another provider account | Dropping it: the sweep would later join the report as if nothing disagreed |
 | P21-D4 | **Who checks what** | The adapter reads it. The payments package refuses the join when it disagrees, at the receipt and in the sweep. Commerce compares the account, because it knows the company | Parsing Stripe's references in Commerce |
+| P21-D5 | **A report still being saved while a retry is sent** | The claim of the send first locks every request of the payout, oldest first. A payout report that joins no call locks the requests it speaks about (by the echoed id, its own data, or a known payout) until it is saved. So the claim waits and then sees the report | A lock on the payout row: every report would wait for every other |
 
 **A stuck payout (G-COM-005-9).** A report that names the request only this way, and did not fail, ends a failure that a person confirmed, and a stuck request with such a report is neither read nor confirmed: a read never asks about a payout that only this data links to us. One that failed changes nothing.
 
@@ -1069,6 +1071,7 @@ Tier HIGH (money). Test money only. Migration 0157: one nullable column. No new 
 - `payouts.integration.test.ts`, "G-COM-002-20 part 2": at the request and in the claim; the item; never applied while the release is open; another company's request; a report that joins by its payout and agrees or disagrees.
 - `records-repository.integration.test.ts`: the column and its checks.
 - `payouts.integration.test.ts`, "a person asks about a stuck payout": the two rules for a stuck payout.
+- `payouts.integration.test.ts`, "still being saved while the retry is claimed": five kinds of report, on a real database; and reports crossing a claim, five rounds, with nobody waiting for the other for ever.
 
 **Broken by hand:** each rule, one at a time; the pull request lists the result.
 
@@ -1076,5 +1079,7 @@ Tier HIGH (money). Test money only. Migration 0157: one nullable column. No new 
 
 - An ordinary "paid" report is no longer applied by itself when somebody changed the payout's metadata at Stripe. A person gets it.
 - A report about a payout that names nothing and that Fixora does not know (part 3).
+- A report that Stripe delivers after the claim committed cannot stop that send; a person gets an item. So does a call's own late answer saved during the claim: the payments package saves it without the request's lock (P14-4).
+- A payout known only from the call's record, not from an answer or a report, is not locked when the report's own data disagrees with it.
 - A stuck payout with a "paid" report that only this data links to it has no command: it stays with a person, under its open item. G-COM-005-9 stays open for it.
 - FIX-COM-002 stays IN PROGRESS.
