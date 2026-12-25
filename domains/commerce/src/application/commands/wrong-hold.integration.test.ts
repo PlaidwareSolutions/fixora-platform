@@ -371,6 +371,20 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       reason: 'RESOLVED',
     });
     expect((await paymentOf(good.paymentId)).state).toBe('AUTHORIZED');
+    const none = await asked();
+    fake.scripts.authorize.script(
+      succeed({
+        status: 'DECLINED' as const,
+        providerReference: none.hold,
+        amount: null,
+        occurredAt: ANSWERED,
+      }),
+    );
+    await app.providerCalls.advance(none.ask);
+    expect((await appRejection(reconcile(none, 'READ'))).details).toMatchObject({
+      reason: 'RESOLVED',
+    });
+    expect((await paymentOf(none.paymentId)).state).toBe('AUTH_FAILED');
   });
 
   test('whoever closed an alert about conflicting answers does not also end the payment', async () => {

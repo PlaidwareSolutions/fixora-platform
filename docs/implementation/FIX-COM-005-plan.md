@@ -668,3 +668,16 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | H-7 | Fixora does not cancel the hold | An automatic cancel: it would be a new kind of call to the provider, not decided |
 
 **Tests:** `wrong-hold.integration` (12) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
+
+**Broken by hand, each caught and restored** (`wrong-hold.integration` unless named otherwise):
+
+| # | Broken | Test that failed |
+| --- | --- | --- |
+| H-1 | The finding not looked at; a report since the read ignored; whoever closed a conflict may confirm | "a person's word alone never ends it ..."; "a report of the hold since the read ..."; "whoever closed an alert ..." |
+| H-2 | "Charged" kept as a finding; the read gives a fact; the wrong question asked at the provider | `calls.integration`: "G-COM-005-15: a hold is read only for being gone ..." (all three) |
+| H-3 | The call's answer or the reports ignored; two holds accepted; the asked amount accepted | "two different holds, or one of the asked amount ..."; "a hold that only a report told of ..." |
+| H-4 | An open request counts always; it is left open | "a hold that only a report told of, its own answer lost ..." |
+| H-5 | A payment that no longer waits is read; the items stay open | "READ sees the hold gone and moves nothing ..." |
+| H-6 | The new card refused | "a hold that only a report told of, its own answer lost ..." |
+
+**After review.** To be rebased on the final heads of the changes below it (G-COM-005-12, -13 and -17) and joined with part 1.
