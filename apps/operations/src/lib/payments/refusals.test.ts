@@ -202,7 +202,7 @@ describe('a refusal about a lost record (section 4c)', () => {
   it('an open request sends staff to the record, not only to a payment or a payout they do not have', () => {
     const failure = api('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'INTENT_OPEN' });
     expect(bodyOf(paymentRefusalOf(failure))).toMatch(
-      /lost customer record or a company’s account, look for that record/,
+      /lost customer record or a company’s account, look for that record.*did not take the request, send it again first/,
     );
   });
 
@@ -222,6 +222,24 @@ describe('a refusal about a lost record (section 4c)', () => {
       }
     },
   );
+
+  it('too late to send again: says what is left, and when the item can be closed', () => {
+    const failure = api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REPEAT_WINDOW_OVER' });
+    const text = bodyOf(recoveryRefusalOf(failure, 'customer'));
+    expect(text).toMatch(/did not take the request, close the item/);
+    expect(text).toMatch(/Otherwise tell the commerce lead/);
+  });
+
+  it('a confirmation without a time, refused because the request is unclear again: look again', () => {
+    const refusal = recoveryRefusalOf(
+      api('COMMERCE_REQUEST_INVALID', { fields: ['provider_created_at'] }, 400),
+      'company',
+    );
+    expect(refusal.effect).toBe('refetch');
+    expect(bodyOf(refusal)).toContain('Look for the record again');
+    const other = api('COMMERCE_REQUEST_INVALID', { fields: ['reason'] }, 400);
+    expect(recoveryRefusalOf(other, 'company').id).toBe('request_invalid');
+  });
 
   it('an answer the server could not save may have taken a setup address with it: a company only', () => {
     const failure = api('COMMERCE_WRITE_REJECTED', {}, 500);

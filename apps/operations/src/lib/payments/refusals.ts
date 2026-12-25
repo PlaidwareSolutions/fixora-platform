@@ -394,7 +394,7 @@ const BY_DETAIL: Readonly<
       INTENT_OPEN: entry(
         'refetch',
         'The request behind this item is still open',
-        `Settle it first. If the item is about a lost customer record or a company’s account, look for that record: the buttons are beside the item. If it is about a hold, a charge, a refund or a payout, ask the provider about it on the page of the payment or of the payout. If neither is offered, tell the commerce lead. ${NOTHING}`,
+        `Settle it first. If the item is about a lost customer record or a company’s account, look for that record: the buttons are beside the item. If the provider did not take the request, send it again first: the item can be closed only when it is too late for that, or when the provider refused the request. If it is about a hold, a charge, a refund or a payout, ask the provider about it on the page of the payment or of the payout. If neither is offered, tell the commerce lead. ${NOTHING}`,
       ),
       NOT_RECOVERABLE: entry(
         'refetch',
@@ -455,7 +455,12 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
   recovery_window_over: entry(
     'refetch',
     'It is too late to send this request again',
-    'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise it and could make a second record. You can still look for the record. If looking does not show one that you can confirm, tell the commerce lead. Nothing was sent.',
+    'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise it and could make a second record. You can still look for the record. If looking says that the provider did not take the request, close the item: that ends the request. If it shows a record or an answer that you can confirm, confirm it. Otherwise tell the commerce lead. Nothing was sent.',
+  ),
+  recovery_unclear_again: entry(
+    'refetch',
+    'The request is unclear again',
+    'Somebody else sent it again in the meantime, and there is no answer yet that can be confirmed. Look for the record again. Nothing was changed.',
   ),
   recovery_write_rejected_company: entry(
     'keep',
@@ -550,6 +555,9 @@ export function recoveryRefusalOf(failure: ApiFailure, subject: LostSubject): Pa
   if (refusal.id === 'precondition_not_met_repeat_window_over') {
     return { ...refusal, id: 'recovery_window_over' };
   }
+  if (refusal.id === 'request_invalid' && lacksTime(failure)) {
+    return { ...refusal, id: 'recovery_unclear_again', effect: 'refetch' };
+  }
   if (subject === 'company' && refusal.id === 'write_rejected') {
     return { ...refusal, id: 'recovery_write_rejected_company' };
   }
@@ -557,6 +565,12 @@ export function recoveryRefusalOf(failure: ApiFailure, subject: LostSubject): Pa
   if (commerce || !mayHaveActed(failure)) return refusal;
   return { ...refusal, id: recoveryLost(subject), effect: 'retry' };
 }
+
+/** A confirmation without a time is taken only while the request has its answer (section 4c, L-9). */
+const lacksTime = (failure: ApiFailure): boolean =>
+  failure.kind === 'api' &&
+  Array.isArray(failure.details.fields) &&
+  failure.details.fields.includes('provider_created_at');
 
 const recoveryLost = (subject: LostSubject): string => `recovery_answer_lost_${subject}`;
 

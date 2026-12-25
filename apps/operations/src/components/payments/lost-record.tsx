@@ -6,7 +6,7 @@ import {
   type LostSubject,
   keepAnswer,
   lostName,
-  nextStep,
+  nextSteps,
   readAnswer,
   recoveryWords,
 } from '../../lib/payments/lost-records';
@@ -27,8 +27,9 @@ import {
 /**
  * A customer record, or a company's account, whose answer from the provider was lost
  * (FIX-OPSW-008 plan section 4c): look for it, confirm the one that was found, or send the same request
- * again. One press is one request, and nothing is sent again by itself. No provider reference is shown
- * or typed: a found record is named by the time the provider made it.
+ * again. An answer that is here already is confirmed without a time. One press is one request, and
+ * nothing is sent again by itself. No provider reference is shown or typed: a found record is named by
+ * the time the provider made it.
  */
 
 type Answer = Pick<RecoverCustomerRecordResponse, 'result' | 'provider_created_at'>;
@@ -58,10 +59,11 @@ export function LostRecord<T extends Answer>({
   const [kept, keep] = useDraft(`${scope}:answer`);
   const look = useReason(`${scope}:look`);
   const confirm = useReason(`${scope}:confirm`);
+  const answer = useReason(`${scope}:own-answer`);
   const repeat = useReason(`${scope}:repeat`);
   const settled = useExceptionReport();
   const last = readAnswer(kept);
-  const next = nextStep(last);
+  const next = nextSteps(last);
   const name = lostName(subject);
   const whose = subject === 'customer' ? 'this customer' : 'this company';
   const found = last?.createdAt ?? null;
@@ -71,6 +73,7 @@ export function LostRecord<T extends Answer>({
   const onOk = (data: T): string => {
     look.set('');
     confirm.set('');
+    answer.set('');
     repeat.set('');
     const { result, provider_created_at: createdAt } = data;
     const { title, body } = recoveryWords(
@@ -127,7 +130,7 @@ export function LostRecord<T extends Answer>({
         <p>{PROVES_NOTHING}</p>
         <ReasonField id={`look-${id}`} reason={look} />
       </PaymentCommand>
-      {next === 'confirm' && found !== null ? (
+      {next.includes('confirm') && found !== null ? (
         <PaymentCommand
           {...common}
           id={`confirm-${id}`}
@@ -140,13 +143,13 @@ export function LostRecord<T extends Answer>({
           <ReasonField id={`confirm-${id}`} reason={confirm} />
         </PaymentCommand>
       ) : null}
-      {next === 'repeat' ? (
+      {next.includes('repeat') ? (
         <PaymentCommand
           {...common}
           id={`repeat-${id}`}
           reportAs="repeat_record"
           title="Send the same request again"
-          statement={`This sends the same request for ${whose} to the provider once more. The provider recognises it for about a day: it answers with the ${name} it already made, or makes it now. If its answer is already here, that answer is saved and nothing is sent. Fixora then stores the ${name} and closes the item under your name; that cannot be undone. The server refuses this later than 23 hours after the first request.${
+          statement={`This sends the same request for ${whose} to the provider once more. The provider recognises it for about a day: it answers with the ${name} it already made, or makes it now. If its answer is already here, or Fixora already holds one for ${whose}, nothing is sent. When there is an answer, Fixora stores the ${name} and closes the item under your name; that cannot be undone. The server refuses this later than 23 hours after the first request.${
             subject === 'company'
               ? ' A setup address may come with the answer. It is shown once, on this page: have a direct way to the company ready, and stay on this page until the answer is here. If you leave the page, sign out, or another action asks you to sign in again before that, the address is lost and cannot be shown again.'
               : ''
@@ -155,6 +158,25 @@ export function LostRecord<T extends Answer>({
           send={() => send({ action: 'REPEAT' }, repeat.toSend)}
         >
           <ReasonField id={`repeat-${id}`} reason={repeat} />
+        </PaymentCommand>
+      ) : null}
+      {next.includes('answer') ? (
+        <PaymentCommand
+          {...common}
+          id={`answer-${id}`}
+          reportAs="confirm_record"
+          title="Confirm the provider’s answer"
+          statement={`${
+            last?.result === 'ANSWERED'
+              ? `Fixora stores the ${name} that the provider answered with for ${whose}, and closes the item under your name. This cannot be undone: a stored ${name} is never replaced.${
+                  subject === 'company' ? ' No setup address comes with it.' : ''
+                }`
+              : 'If the provider refused the request, this ends it, and you can close the item next. If the request can still be sent again, nothing changes.'
+          } Nothing is sent to the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+          valid={answer.valid}
+          send={() => send({ action: 'CONFIRM', createdAt: null }, answer.toSend)}
+        >
+          <ReasonField id={`answer-${id}`} reason={answer} />
         </PaymentCommand>
       ) : null}
     </div>

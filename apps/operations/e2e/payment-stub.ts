@@ -165,11 +165,17 @@ export interface LostAsk {
   /** What sending again answers; `RECORDED` stores the record. */
   repeat: RecoverCustomerRecordResponse['result'];
   windowOver?: boolean;
-  /** The request was not taken for good: the item may be closed. */
+  /** The provider refused the request, so it is never sent again and its item may be closed at once. */
+  refused?: boolean;
+  /** The request has ended: the item may be closed. */
   ended?: boolean;
   /** The hosted setup address that comes with a stored repeat, once. */
   address?: string;
 }
+
+/** `mayEndUntaken`: not taken, and not to be sent again any more. */
+const mayClose = ({ ended, look, windowOver, refused }: LostAsk): boolean =>
+  ended === true || (look === 'NOT_TAKEN' && (windowOver === true || refused === true));
 
 export interface Recorded {
   readonly method: string;
@@ -426,7 +432,7 @@ export class PaymentStub {
   ): ApiAnswer {
     const { action, reason, provider_created_at: seenAt } = fields;
     const wanted = ['action', 'expected_version', 'reason'];
-    if (action === 'CONFIRM') wanted.splice(2, 0, 'provider_created_at');
+    if (action === 'CONFIRM' && seenAt !== undefined) wanted.splice(2, 0, 'provider_created_at');
     if (
       JSON.stringify(Object.keys(fields).sort()) !== JSON.stringify(wanted) ||
       !['LOOK', 'CONFIRM', 'REPEAT'].includes(String(action))
@@ -457,14 +463,20 @@ export class PaymentStub {
     if (action === 'REPEAT' && ask.windowOver === true) {
       return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REPEAT_WINDOW_OVER' });
     }
+    const answered = ask.look === 'ANSWERED';
+    if (action === 'CONFIRM' && seenAt === undefined && !answered && ask.look !== 'NOT_TAKEN') {
+      return err(400, 'COMMERCE_REQUEST_INVALID', { fields: ['provider_created_at'] });
+    }
     const shown = ask.look === 'FOUND' ? (ask.madeAt ?? AT) : null;
     const result =
       action === 'REPEAT'
         ? ask.repeat
-        : action === 'CONFIRM' && shown !== null && seenAt === shown
-          ? 'RECORDED'
-          : ask.look;
-    if (result === 'NOT_TAKEN' && action !== 'LOOK') ask.ended = true;
+        : action === 'CONFIRM' && answered
+          ? ask.repeat
+          : action === 'CONFIRM' && shown !== null && seenAt === shown
+            ? 'RECORDED'
+            : ask.look;
+    if (result === 'NOT_TAKEN' && action !== 'LOOK' && ask.refused === true) ask.ended = true;
     if (result === 'RECORDED' || (result === 'CONFLICT' && action !== 'LOOK')) {
       this.closeLost(item, payment, result === 'CONFLICT');
     }
@@ -683,7 +695,7 @@ export class PaymentStub {
       return err(409, 'VERSION_CONFLICT', { current_version: item.version });
     }
     if (item.status !== 'OPEN') return refused('RESOLVED');
-    if (ask !== undefined && ask.ended !== true) return refused('INTENT_OPEN');
+    if (ask !== undefined && !mayClose(ask)) return refused('INTENT_OPEN');
     const closed: StubItem = {
       ...item,
       status: 'RESOLVED',
@@ -712,7 +724,7 @@ export class PaymentStub {
       return err(409, 'VERSION_CONFLICT', { current_version: item.version });
     }
     const ask = this.lost.get(id);
-    if (ask !== undefined && ask.ended !== true) {
+    if (ask !== undefined && !mayClose(ask)) {
       return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'INTENT_OPEN' });
     }
     if (item.difference.amount_minor !== 0 && this.amountDiffers(payment)) {

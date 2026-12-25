@@ -385,8 +385,8 @@ export const askReleaseAgain = (
 /** One step about a lost record: look for it, confirm the one that was found, or send again (L-2). */
 export type Recovery =
   | { readonly action: 'LOOK' | 'REPEAT' }
-  /** `createdAt` is the time the last look answered, sent back as it came. */
-  | { readonly action: 'CONFIRM'; readonly createdAt: string };
+  /** `createdAt` is the time the last look answered, sent back as it came; null when the request has its answer. */
+  | { readonly action: 'CONFIRM'; readonly createdAt: string | null };
 
 const recoveryBody = (
   recovery: Recovery,
@@ -396,7 +396,9 @@ const recoveryBody = (
   expected_version: itemVersion,
   action: recovery.action,
   reason,
-  ...(recovery.action === 'CONFIRM' ? { provider_created_at: recovery.createdAt } : {}),
+  ...(recovery.action === 'CONFIRM' && recovery.createdAt !== null
+    ? { provider_created_at: recovery.createdAt }
+    : {}),
 });
 
 /**
