@@ -104,7 +104,7 @@ export const GROWTH_SEND_NOT_PERMITTED = defineError({
   owner: OWNER,
 });
 
-/** OD-W9-10 (deferred): no conversion is claimed until an attribution rule and window are named. */
+/** OD-W9-10 A (facts only): no conversion is claimed until an attribution rule and window are named. */
 export const GROWTH_ATTRIBUTION_RULE_UNDECIDED = defineError({
   code: 'GROWTH_ATTRIBUTION_RULE_UNDECIDED',
   category: 'POLICY',

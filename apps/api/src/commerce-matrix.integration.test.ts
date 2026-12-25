@@ -1090,7 +1090,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (21 routes x 16 actor ki
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
     });
     try {
-      const { port } = await server.listen(0);
+      const { port } = await server.listen(0, '127.0.0.1');
       const dispute = `dp_${randomUUID().slice(0, 8)}`;
       const tag = randomUUID();
       const deliver = async (event: string, stage: string, signedWith = secret) => {
