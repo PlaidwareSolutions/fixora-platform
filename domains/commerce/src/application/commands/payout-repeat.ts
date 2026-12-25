@@ -6,7 +6,11 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import type {
+  Payout,
+  PayoutReleaseIntent,
+  PayoutReleaseRepeat,
+} from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { requireEligiblePayout } from '../../domain/state-machines/payout-operations.js';
 import {
@@ -100,6 +104,29 @@ export async function isLaterAttemptTurnedDown(
   return ((await readPaymentCallStanding(tx, operationId))?.attempts ?? 0) > 1;
 }
 
+/** Whether the open repeat's own request went out: the call was claimed again after it was asked. */
+export async function isRepeatSent(
+  tx: Transaction,
+  repeat: PayoutReleaseRepeat,
+  operationId: string,
+): Promise<boolean> {
+  const standing = await readPaymentCallStanding(tx, operationId);
+  return (standing?.attempts ?? 0) > repeat.afterAttempt;
+}
+
+/**
+ * Inside the claim, which already counts the attempt about to go out: true when it is this repeat's
+ * first. One "send again" sends once, so an advance that overlaps a repeat already sent sends nothing.
+ */
+export async function isRepeatsOwnAttempt(
+  tx: Transaction,
+  repeat: PayoutReleaseRepeat,
+  operationId: string,
+): Promise<boolean> {
+  const standing = await readPaymentCallStanding(tx, operationId);
+  return standing?.attempts === repeat.afterAttempt + 1;
+}
+
 export async function repeatPayoutReleaseCommand(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -140,7 +167,8 @@ export async function repeatPayoutReleaseCommand(
     }
     // only "too busy" and "could not be reached": the one result a call may be sent again after
     const call = await readPaymentCall(tx, release.operationId);
-    if (call?.status !== 'NOT_APPLIED' || !call.retryable) {
+    const standing = await readPaymentCallStanding(tx, release.operationId);
+    if (call?.status !== 'NOT_APPLIED' || !call.retryable || standing === undefined) {
       throw precondition('REPEAT_NOT_APPLICABLE');
     }
     // the owner's rule: whoever released does not also repeat (the schema refuses it too)
@@ -157,6 +185,7 @@ export async function repeatPayoutReleaseCommand(
     const repeated = await runtime.releaseIntents.recordReleaseRepeat(tx, release.operationId, {
       askedByUserId: actor.userId,
       askedAt: runtime.clock(),
+      afterAttempt: standing.attempts,
     });
     await auditPayout(runtime, tx, {
       actor,

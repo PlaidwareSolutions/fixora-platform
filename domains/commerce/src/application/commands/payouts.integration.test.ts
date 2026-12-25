@@ -1603,6 +1603,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             payoutReleaseIntentRepository.recordReleaseRepeat(tx, operationId, {
               askedByUserId: OTHER_STAFF,
               askedAt: world.now,
+              afterAttempt: 1,
             }),
           ),
         ).rejects.toMatchObject({ code: 'COMMERCE_WRITE_REJECTED' });
@@ -1610,8 +1611,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await expect(
           rows(
             `INSERT INTO commerce.payout_release_repeats
-               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
-             VALUES ($1, 1, $2, $3, now()) RETURNING id`,
+               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at,
+                after_attempt)
+             VALUES ($1, 1, $2, $3, now(), 1) RETURNING id`,
             [operationId, STAFF, OTHER_STAFF],
           ),
         ).rejects.toThrow();
@@ -1726,6 +1728,170 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(calls()).toBe(before + 1);
           expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
         }
+      });
+
+      /** An advance that has its answer and waits just before it takes the request's lock to apply it. */
+      const pausedBeforeApplying = (ready: () => boolean = () => true) => {
+        let arrived!: () => void;
+        let go!: () => void;
+        const reached = new Promise<void>((resolve) => (arrived = resolve));
+        const mayGo = new Promise<void>((resolve) => (go = resolve));
+        let once = false;
+        const paused = composeFor(
+          racedDatabase(
+            db(),
+            /^SELECT operation_id FROM commerce\.payout_release_intents/,
+            async () => {
+              if (once || !ready()) return;
+              once = true;
+              arrived();
+              await mayGo;
+            },
+          ),
+          world,
+          fake.providers,
+        );
+        return { paused, reached, go };
+      };
+      const others = [
+        ['a replayed key', {}, { noResend: true }],
+        ["a person's READ", { read: true }, {}],
+      ] as const;
+
+      test.each(others)(
+        '%s that read the earlier "not taken" cannot end a repeat that is on its way: its paid answer is applied',
+        async (_name, how, options) => {
+          const { s, operationId } = await notTaken();
+          const asked = await repeat(s.payout.id);
+          const before = calls();
+          const reference = `po_${randomUUID().slice(0, 8)}`;
+          let answer!: () => void;
+          const answered = new Promise<void>((resolve) => (answer = resolve));
+          fake.scripts.createPayout.script(
+            succeed(
+              answered.then(() => ({
+                status: 'SUCCEEDED' as const,
+                providerReference: reference,
+                amount: usd(8_700n),
+                occurredAt: PROVIDER_TIME,
+              })) as never,
+            ),
+          );
+          const { paused, reached, go } = pausedBeforeApplying();
+          const late = paused.payoutCalls.advance({ operationId, ...how }, options);
+          await reached;
+          const main = app.payoutCalls.advance(followUpOf(asked));
+          await expect.poll(calls, { timeout: 20_000 }).toBe(before + 1);
+          go();
+          expect(await late).toEqual({ kind: 'WAITING', reason: 'IN_PROGRESS' });
+          expect((await intents(s.payout.id))[0]?.resolution).toBeNull();
+          answer();
+          expect((await main).kind).toBe('APPLIED');
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+          expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
+          const paid = await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+            operationId,
+          });
+          expect(paid.disposition).toBe('APPLIED');
+          expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+          expect(calls()).toBe(before + 1);
+        },
+      );
+
+      test.each(others)(
+        '%s that finishes first does not cancel a repeat that was not sent yet',
+        async (_name, how, options) => {
+          const { s, operationId } = await notTaken();
+          const asked = await repeat(s.payout.id);
+          const before = calls();
+          expect(await app.payoutCalls.advance({ operationId, ...how }, options)).toEqual({
+            kind: 'WAITING',
+            reason: 'IN_PROGRESS',
+          });
+          expect(calls()).toBe(before);
+          fake.scripts.createPayout.script(taken());
+          expect((await app.payoutCalls.advance(followUpOf(asked))).kind).toBe('APPLIED');
+          expect(calls()).toBe(before + 1);
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+        },
+      );
+
+      test.each([
+        ['before the repeat is sent', false],
+        ['after the repeat was paid', true],
+      ] as const)(
+        'the first request\'s own advance applies its "not taken" late, %s: nothing changes and no item is opened',
+        async (_name, sentFirst) => {
+          const s = await held();
+          const followUp = followUpOf(await release(s.payout.id));
+          const before = calls();
+          fake.scripts.createPayout.script(unavailable());
+          const { paused, reached, go } = pausedBeforeApplying(() => calls() > before);
+          const first = paused.payoutCalls.advance(followUp);
+          await reached;
+          // another request about the payout applied the same answer from the record
+          await app.payoutCalls.advance(followUp, { noResend: true });
+          const asked = await repeat(s.payout.id);
+          const send = async () => {
+            fake.scripts.createPayout.script(taken());
+            expect((await app.payoutCalls.advance(followUpOf(asked))).kind).toBe('APPLIED');
+          };
+          if (sentFirst) await send();
+          go();
+          expect(await first).toEqual(
+            sentFirst
+              ? { kind: 'RESOLVED', resolution: 'APPLIED' }
+              : { kind: 'WAITING', reason: 'IN_PROGRESS' },
+          );
+          if (!sentFirst) await send();
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+          expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
+        },
+      );
+
+      test('one "send again" sends once: an advance that overlaps a repeat not taken again sends nothing more', async () => {
+        const { s, operationId } = await notTaken();
+        const asked = await repeat(s.payout.id);
+        const before = calls();
+        fake.scripts.createPayout.script(unavailable());
+        const { paused, reached, go } = pausedBeforeApplying(() => calls() > before);
+        const main = paused.payoutCalls.advance(followUpOf(asked));
+        await reached;
+        fake.scripts.createPayout.script(taken());
+        expect(await app.payoutCalls.advance({ operationId })).toEqual({
+          kind: 'WAITING',
+          reason: 'IN_PROGRESS',
+        });
+        expect(calls()).toBe(before + 1);
+        go();
+        expect(await main).toMatchObject({
+          reconciliationKind: 'PROVIDER_NOT_APPLIED',
+          resolved: true,
+        });
+        expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+      });
+
+      test('an old "too busy" does not hide that the repeat was refused: the request stays open for a report', async () => {
+        const { s, operationId } = await notTaken();
+        const asked = await repeat(s.payout.id);
+        const before = calls();
+        const late = pausedBeforeApplying();
+        const replay = late.paused.payoutCalls.advance({ operationId }, { noResend: true });
+        await late.reached;
+        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_REJECTED, 'createPayout'));
+        const own = pausedBeforeApplying(() => calls() > before);
+        const main = own.paused.payoutCalls.advance(followUpOf(asked));
+        await own.reached;
+        late.go();
+        const open = { reconciliationKind: 'PROVIDER_NOT_APPLIED', resolved: false };
+        expect(await replay).toMatchObject(open);
+        own.go();
+        expect(await main).toMatchObject(open);
+        expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
       });
 
       test('not taken again: the item stays open, and it may be repeated once more', async () => {
@@ -2024,8 +2190,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const insert = () =>
           rows(
             `INSERT INTO commerce.payout_release_repeats
-               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
-             VALUES ($1, 2, $2, $3, now()) RETURNING id`,
+               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at,
+                after_attempt)
+             VALUES ($1, 2, $2, $3, now(), 1) RETURNING id`,
             [operationId, OTHER_STAFF, third],
           );
         const change = (what: string) =>
@@ -2041,6 +2208,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           'asked_by_user_id = gen_random_uuid()',
           "asked_at = asked_at + interval '1 day'",
           'sequence_number = 7',
+          'after_attempt = 7',
         ]) {
           await expect(change(what), what).rejects.toMatchObject({
             cause: { constraint: 'payout_release_repeats_ask_fixed' },
@@ -2062,8 +2230,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await expect(
           rows(
             `INSERT INTO commerce.payout_release_repeats
-               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at)
-             VALUES ($1, 1, $2, $3, now()) RETURNING id`,
+               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at,
+                after_attempt)
+             VALUES ($1, 1, $2, $3, now(), 1) RETURNING id`,
             [waiting.operationId, OTHER_STAFF, STAFF],
           ),
         ).rejects.toMatchObject({

@@ -184,6 +184,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payout_release_intents.rule_policy_version',
         // G-COM-005-9 (migration 0151): a repeat's number, never an amount
         'payout_release_repeats.sequence_number',
+        // the call's attempts when a repeat was asked, never an amount
+        'payout_release_repeats.after_attempt',
         'reconciliation_items.version',
       ].sort(),
     );
@@ -744,6 +746,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'released_by_user_id',
         'asked_by_user_id',
         'asked_at',
+        'after_attempt',
         'resolution',
         'resolved_at',
         'reconciliation_item_id',
