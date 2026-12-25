@@ -43,11 +43,11 @@ export const DISPUTE_FINDING: Readonly<Record<DisputeCheck['finding'], DisputeCh
     ),
   });
 
-/** A win that a later report took away is never shown as a win that still counts. */
+/** A win that a report took away, also one that agrees but was saved after it, is never shown as one that still counts. */
 export function disputeCheckText(check: DisputeCheck): DisputeCheckText {
   if (check.finding !== 'ALL_WON' || check.allows_payout) return DISPUTE_FINDING[check.finding];
   return text(
-    'The provider showed every dispute as won, but a later report disagrees. This check no longer counts.',
+    'The provider showed every dispute as won, but a report has come in that this check does not cover. It no longer counts.',
     'The disputes stop the payout again. Check again.',
   );
 }

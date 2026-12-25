@@ -35,9 +35,11 @@ describe('what a check of the disputes found', () => {
     }
   });
 
-  it('a win that a later report took away says that it no longer counts', () => {
+  it('a win that a report took away says that it no longer counts, not that the report disagrees', () => {
     expect(disputeCheckText(check('ALL_WON'))).toEqual({
-      found: expect.stringContaining('no longer counts') as string,
+      found: expect.stringContaining(
+        'a report has come in that this check does not cover',
+      ) as string,
       next: expect.stringContaining('Check again') as string,
     });
   });
