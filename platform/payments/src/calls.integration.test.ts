@@ -27,6 +27,7 @@ import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
+  findCallOfAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,
@@ -1624,6 +1625,28 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await inTx((tx) => listOwnAnswers(tx, randomUUID()))).toEqual([]);
       await expect(inTx((tx) => listOwnAnswers(tx, 'nope'))).rejects.toThrow(TypeError);
       await expect(listOwnAnswers(db() as never, randomUUID())).rejects.toThrow(TypeError);
+    });
+
+    test('G-COM-002-20: the call one of whose own answers named a provider object, by provider and operation', async () => {
+      const c = await contradicted();
+      const provider = c.fake.providers.provider;
+      const find = (input: object) =>
+        inTx((tx) =>
+          findCallOfAnswer(tx, {
+            provider,
+            operation: c.call.operation,
+            providerReference: c.reference,
+            ...input,
+          } as never),
+        );
+      expect(await find({})).toBeUndefined();
+      await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      expect(await find({})).toBe(c.operationId);
+      expect(await find({ provider: 'another' })).toBeUndefined();
+      expect(await find({ operation: 'createPayout' })).toBeUndefined();
+      expect(await find({ providerReference: `${c.reference}x` })).toBeUndefined();
+      await expect(find({ operation: 'getPayoutStatus' })).rejects.toThrow(TypeError);
+      await expect(findCallOfAnswer(db() as never, {} as never)).rejects.toThrow(TypeError);
     });
 
     test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {

@@ -132,6 +132,7 @@ export type {
   RecordCallRequest,
 } from './created-records.js';
 export {
+  findCallOfAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,

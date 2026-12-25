@@ -48,8 +48,8 @@ import { type CommandRuntime, audit } from './command-support.js';
  * connection and no row. Each request takes three steps: a short transaction locks the request, moves
  * it to `PREPARING` and reads Identity's own section; the storage calls run with nothing held, each
  * bounded by its own timeout and by the run (a stop or the `runBoundMs` bound); a second short
- * transaction locks the request again and marks it only if it is still `PREPARING` and its owner is not
- * erased. A stored file is never overwritten, so a second run, or one after a stop between any two
+ * transaction locks the owner and the request again and marks it only if it is still `PREPARING` and its
+ * owner is not erased. A stored file is never overwritten, so a second run, or one after a stop between any two
  * steps, meets the files that are there; the request row decides which run marks it. A run refused at the
  * last step because the request was closed removes the files itself; if that fails, the cleanup pass does.
  * - `PRIVACY_EXPORT_RETENTION` (the retention class `identity-privacy-export`, 7 days, founder round 15
@@ -374,7 +374,9 @@ async function build(
 }
 
 /**
- * Step 3, one short transaction: the request is locked and checked again, then marked. `closed` means
+ * Step 3, one short transaction: the owner, then the request, are locked and checked again, and the request
+ * is marked. The order is the erasure's own (the person, then their requests), so the two never wait for
+ * each other: an erasure still open is waited for and then wins, a later one waits for this step. `closed` means
  * it stopped being this run's to finish (the owner was erased, or it failed) while step 2 ran, so the
  * files written there must go.
  */
@@ -386,9 +388,12 @@ function finish(
   failAfterMs: number,
 ): Promise<Outcome | 'closed'> {
   return database.transaction(async (tx): Promise<Outcome | 'closed'> => {
+    const found = await exportRequestRepository.find(tx, exportId);
+    if (found === undefined) return 'closed';
+    const owner = await runtime.store.lockUserForDeletionRequest(tx, found.userId);
     const request = await exportRequestRepository.find(tx, exportId, true);
     if (request === undefined) return 'closed';
-    if (await ownerErased(runtime, tx, request)) {
+    if (owner !== 'ok') {
       if (isOpen(request)) {
         await failRequest(runtime, tx, actor, request, { cause: 'user_erased' });
       }
