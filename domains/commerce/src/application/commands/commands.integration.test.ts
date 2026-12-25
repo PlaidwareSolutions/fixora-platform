@@ -35,6 +35,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type Job,
   type World,
@@ -51,6 +52,7 @@ import {
   usd,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
+import { JOB_OF_CHARGE_LIMIT_MS } from './runtime.js';
 
 /**
  * FIX-COM-002 Part 1 on a real PostgreSQL with the scripted provider (plan section 6): the ask in
@@ -1576,6 +1578,45 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
             expect(fake.scripts.capture.callCount).toBe(1);
           },
         );
+
+        test.each([1, 2])(
+          'look %i at the job never answers: the charge is recorded all the same, and a person is told',
+          async (hangs) => {
+            const never = new Promise<never>(() => undefined);
+            const scopes = world.scopes;
+            const read = scopes.get.bind(scopes);
+            const { id, outcome } = await chargedWhile((job) => {
+              stands(job, 'TAKEN_BACK');
+              let looks = 0;
+              scopes.get = (workOrderId) => {
+                looks += 1;
+                return looks < hangs ? read(workOrderId) : (never as never);
+              };
+            }).finally(() => {
+              scopes.get = read;
+            });
+            expect(outcome).toMatchObject({ kind: 'APPLIED' });
+            expect((await paymentOf(id)).state).toBe('CAPTURED');
+            expect(await shown(id)).toEqual(TOLD);
+          },
+          JOB_OF_CHARGE_LIMIT_MS + 5_000,
+        );
+
+        test('the item is recorded as about the request of this charge', async () => {
+          const { id, asked } = await chargedWhile((job) => {
+            stands(job, 'TAKEN_BACK');
+          });
+          const { operationId } = followUpOf(asked);
+          const [item] = (await paymentOf(id)).reconciliation_items;
+          expect(
+            await inTx(async (tx) => [
+              await reconciliationRepository.operationOfItem(tx, String(item?.id)),
+              (await reconciliationRepository.listItemsOfOperation(tx, operationId)).map(
+                (about) => about.kind,
+              ),
+            ]),
+          ).toEqual([operationId, ['CHARGED_JOB_TAKEN_BACK']]);
+        });
 
         test.each(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'])(
           'the work was done (%s) before the job was cancelled: nobody is told',

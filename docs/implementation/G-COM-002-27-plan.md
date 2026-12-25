@@ -22,12 +22,12 @@ When a charge is recorded, Commerce asks once more how the job stands, in the sa
 - **Item and charge are saved together,** so there is no charge without its item.
 - **"Taken back" is asked twice,** as before the send (G-COM-002-22): the work may be completed between the two reads.
 - **The item does not stop the money from going back.** `RetryDeclinedRefund` ignores it.
-- **The look runs inside the transaction,** on the decision pool, as for `CapturePayment`. The payment is locked while it runs.
+- **The look runs inside the transaction,** on the decision pool, as for `CapturePayment`. The payment is locked while it runs, so it gets **three seconds** (`JOB_OF_CHARGE_LIMIT_MS`), both looks together. After that the job counts as unknown: the charge is saved and the item opened. The limit ends the waiting, not the hung read itself: that keeps its connection until the database or the network ends it.
 - **`fixora-worker` cannot read the job** (it has none of these ports). A charge it records is one whose answer nobody saved for ten minutes. It always opens the item: rare, and a false alarm costs one look.
 - **A kind of its own,** because `WORK_ORDER_NOT_CHARGEABLE` tells staff that nothing was sent.
-- **Deploy:** an old worker refuses an event with the new kind. Replace all `fixora-worker` instances together, as for earlier kinds (`docs/runbooks/payment-dispute-item.md`).
+- **Deploy:** an old worker refuses an event with the new kind. Replace all `fixora-worker` instances together, as for earlier kinds (`docs/runbooks/payment-dispute-item.md`, "Before the version with `CHARGED_JOB_TAKEN_BACK` reaches Staging").
 
-**Tests:** `commands.integration.test.ts`, "G-COM-002-27"; with the real takeover over HTTP, `apps/api` `payment-after-completion.integration.test.ts`. **Broken by hand, one at a time, all caught and restored:** nobody told; "taken back" not asked again; a cancelled work order ignored; an unknown answer let through; the item blocks the refund; completed work ignored.
+**Tests:** `commands.integration.test.ts`, "G-COM-002-27"; with the real takeover over HTTP, `apps/api` `payment-after-completion.integration.test.ts`. **Broken by hand, one at a time, all caught and restored:** nobody told; "taken back" not asked again; a cancelled work order ignored; an unknown answer let through; the item blocks the refund; completed work ignored; no time limit, or one for the first look only; the item saved without the request it is about.
 
 ## 3. Part 2, plan only: taken back after the charge was recorded
 
