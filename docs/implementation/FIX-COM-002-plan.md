@@ -831,3 +831,39 @@ Two provider calls move no money but keep a request open: creating a payer's cus
 **Broken by hand, each caught and restored (16):** for a customer record and for an onboarding, no item for an unclear answer, for a call past its lease and for a conflict, a plain error for a `MISMATCH`, and the next request not refused by the open item; an item opened at every request; an item for a request already resolved; an item not announced; `ResolveReconciliationItem` closing the item; and the kind or the closing of a money call's `MISMATCH`. Two of the onboarding breaks were not caught at first; tests were added.
 
 **After the independent review (2026-12-24; approved, three minor findings), six more, each caught and restored:** a call still on its way answered as held (both calls); the onboarding request's lock removed, with eight requests at once; an onboarding request ended meanwhile not checked; and a new request sent after a late refusal while the item is open (both calls). The late answers, success and refusal, have a test for each call.
+
+# Part 17: no second hold, raise or refund while the first may still succeed (G-COM-002-14, item 2; 2026-12-24)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field. It uses `readPaymentCallStanding` of the payments package (ADR-0019 PC-9, clarification 2026-12-24).
+
+## P17-1. Check before building
+
+Run on `main` at 1ada59e00 with the scripted provider and a real test database: after a declined report, a second hold, raise or partial refund was sent in 48 of 48 cases (16 each), before and after the first call's own late "succeeded", and also while an open conflict item said the two disagreed. A late "succeeded" opened no item for a refund when the call record was not settled first, and a late "pending" under another reference opened none for any of the three.
+
+## P17-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P17-D1 | **What clears an earlier request** | Never sent; applied success; the call's own answer that it took nothing, at its only attempt; or an item about it that a person closed once the call could no longer answer, with none open. Everything else is in the way | Trusting a declined report (it is what let the second request out); trusting a lookup that finds nothing |
+| P17-D2 | **Only one attempt** | A second attempt's decline says nothing about the first attempt, so it does not clear the request (G-COM-005-9) | Reading the last answer only |
+| P17-D3 | **Where a hold is looked for** | On every payment of the work order: a new card means a new payment | The payment itself, which never has an earlier hold |
+| P17-D4 | **Twice** | At the request, and in the claim just before the send. A request held back there stays open and nothing is sent; the sweep hands it to a person | Closing it at once with an item, as a payout retry does: once the earlier request is cleared, a repeated key may still send this one |
+| P17-D5 | **A late "pending"** | Another reference than the report's opens the conflict item. The same reference opens none, because news can arrive out of order, but the request still counts as undecided | An item for every pending answer |
+| P17-D6 | **A call that never answers** | The sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item past the margin, unless one about the request is open. It looks back seven days, at most 1,000 requests a run | Ending the wait by time alone |
+| P17-D7 | **A person's check** | Closing an item counts only when the call could no longer answer at that moment: its lease had ended, or its caller had already recorded that it got no answer. If it was closed earlier, the sweep opens a new one | Counting any closed item |
+| P17-D8 | **A success reported and applied** | Does not hold back the next partial refund: it counts against the charge under the same lock | Waiting for the call's own answer |
+
+The homeowner sees the message the app already shows for this error code. A decline that is the call's own answer still lets them enter another card at once (part-owner's answer of 2026-12-24).
+
+## P17-3. Acceptance mapped to tests
+
+- `second-request.integration.test.ts`: for a hold, a raise and a refund, with the call record settled by the report and not: refused before the late answer and after each kind of late answer; one item; allowed after a person's check; at once after the call's own decline; the sweep's item when no answer comes; a contradicting report between the request and the send (hold and raise). Also: an item closed too early; a second attempt; the refund limit after a reported success, and two refunds at once.
+- `report-races.integration.test.ts`: five races between two open refunds of one payment. The rule now prevents that start, so they are set up as asked before it.
+
+- Payments package `calls.integration.test.ts`, "G-COM-002-14": until when an answer is possible, for a call that gave up, one past its lease and one settled by a read; the answer of an earlier attempt never speaks for the latest one.
+
+**Broken by hand, 26 rules, each caught and restored:** an open conflict ignored; an undecided request let through; an applied success not accepted, or accepted only with the call's own answer; "pending" read as nothing taken; the attempts not counted; the call's own decline not enough; an answer still expected ignored; a second open item ignored; an item closed too early counted; no item needed; a hold looked for on its own payment only; the check left out at each of the four requests and before the send; a late "succeeded" and a late "pending" elsewhere that tell nobody; every late "pending" a conflict; the sweep telling nobody, or twice when two run at once; and in the package, the attempt not compared, the end of the lease used for every call, an early report ending the wait, and the time of a read used past the lease. Five were not caught at first; tests were added.
+
+## P17-4. Limits
+
+Those of the register entry G-COM-002-14. The payout retry is item 3 there and is not part of this change. FIX-COM-002 stays IN PROGRESS.

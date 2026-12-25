@@ -22,6 +22,8 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { answerOnResolvedIntent } from './advance.js';
 import {
   type Job,
   type World,
@@ -31,6 +33,7 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
@@ -341,10 +344,13 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect((await appRejection(askRefund(first, tooMuch))).details).toMatchObject({
         rule: 'REFUND_EXCEEDS_REFUNDABLE',
       });
-      await retried(first);
+      const second = await retried(first);
       expect((await appRejection(askRefund(first, tooMuch))).details).toMatchObject({
         rule: 'REFUND_EXCEEDS_REFUNDABLE',
       });
+      // G-COM-002-14: one refund at a time, so the rest is asked for once the new one was paid
+      fake.scripts.refund.script(answer('SUCCEEDED', 're_paid', FIFTY));
+      await app.providerCalls.advance(second.ask);
       await expect(askRefund(first, REST)).resolves.toBeDefined();
     });
 
@@ -365,7 +371,10 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect((await appRejection(askRefund(first, usd(2_551n)))).details).toMatchObject({
         rule: 'REFUND_EXCEEDS_REFUNDABLE',
       });
-      await expect(askRefund(first, usd(2_549n))).resolves.toBeDefined();
+      // (it fits, and is refused only because the two answers disagree: G-COM-002-14)
+      expect((await appRejection(askRefund(first, usd(2_549n)))).details).toMatchObject({
+        precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+      });
       // and the new refund, not sent yet, is not sent any more
       expect(await app.providerCalls.advance(second.ask)).toMatchObject({
         reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
@@ -403,6 +412,35 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await report(first, 'DECLINED')).toMatchObject({ disposition: 'KEPT' });
       expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
       expect(await kindsOf(first.paymentId)).toEqual(['PROVIDER_DECLINED:RESOLVED']);
+    });
+
+    test('a late answer of the call itself that is no decline counts it again, also one that opens no item', async () => {
+      const runtime = runtimeFor(db(), world, fake.providers);
+      for (const [status, conflict, after] of [
+        ['PENDING', false, 'REQUESTED'],
+        ['SUCCEEDED', false, 'REQUESTED'],
+        ['DECLINED', true, 'REQUESTED'],
+        ['DECLINED', false, 'FAILED'],
+      ] as const) {
+        const first = await declined();
+        const second = await retried(first);
+        await inTx(async (tx) => {
+          const intent = await intentRepository.lockIntent(tx, first.ask.operationId);
+          if (intent === undefined) throw new Error('setup');
+          const result = { status, providerReference: 're_late', fact: null } as const;
+          await answerOnResolvedIntent(
+            runtime,
+            tx,
+            intent,
+            { kind: 'RESULT', result: result as never, replayed: false, conflict },
+            { actor: { type: 'user', id: STAFF } },
+          );
+        });
+        expect(await statusOf(first.paymentId, first.refundId), status).toBe(after);
+        expect(await statusOf(first.paymentId, second.refundId)).toBe('REQUESTED');
+        const open = (await kindsOf(first.paymentId)).filter((kind) => kind.endsWith(':OPEN'));
+        expect(open).toEqual(conflict ? ['PROVIDER_ANSWER_CONFLICT:OPEN'] : []);
+      }
     });
   });
 
@@ -553,6 +591,33 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       fake.scripts.refund.script(answer('SUCCEEDED', 're_done', FIFTY));
       await app.providerCalls.advance(second.ask);
       expect(await refused(second)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+    });
+  });
+
+  describe('while another refund of the payment is unclear (G-COM-002-14)', () => {
+    test('one the provider still works on, with no alert: the retry is refused', async () => {
+      const first = await declined();
+      const other = await askRefund(first);
+      fake.scripts.refund.script(answer('PENDING', 're_other', null));
+      expect(await app.providerCalls.advance(other.ask)).toMatchObject({ kind: 'WAITING' });
+      expect(await kindsOf(first.paymentId)).toEqual(['PROVIDER_DECLINED:OPEN']);
+      expect(await refused(first)).toEqual(precondition('EARLIER_REQUEST_UNDECIDED'));
+    });
+
+    test('one that becomes unclear between the press and the send: nothing is sent', async () => {
+      const other = await declined();
+      const first = await decline(await askRefund(other));
+      const second = await retried(first);
+      await report(other, 'CONFIRMED');
+      const calls = fake.scripts.refund.callCount;
+      expect(await app.providerCalls.advance(second.ask)).toEqual({
+        kind: 'WAITING',
+        reason: 'IN_PROGRESS',
+      });
+      expect(fake.scripts.refund.callCount).toBe(calls);
+      // once a person looked at it, the same request may go
+      await closeItems(first.paymentId);
+      expect(await statusOf(first.paymentId, second.refundId)).toBe('REQUESTED');
     });
   });
 

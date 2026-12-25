@@ -662,6 +662,15 @@ Three reads for the payment workbench, all on `payment.staff-read`. No command, 
 - `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
 - No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
 
+# Amendment 2026-12-24: a stuck payout stays visible (G-COM-005-9; section 7)
+
+Recorded under the delegated authority of the engineering lead. Record: `docs/implementation/G-COM-005-9-plan.md`. No state, arrow, event or permission changes.
+
+- **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
+- **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
+- **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
+- **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
@@ -696,3 +705,14 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Section 17: a late report.** When a refund the provider declined is then reported as paid, or as unclear, a person gets an item of its own, also while the declined one is open. If the refund was `FAILED` it becomes `REQUESTED` and counts again, in the same transaction. Nothing else is applied.
 - **Payouts are unchanged.** Any refund, a failed one too, still blocks the payout.
 - **Not decided.** No command settles a refund that counts again, or a new one that was not sent (G-COM-005-13).
+
+# Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
+
+Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
+
+- **Refused at the request.** `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `RefundPayment` are refused (`COMMERCE_PRECONDITION_NOT_MET`) while an earlier request of the same kind is in the way. A hold is looked for on every payment of the work order, a raise and a refund on their own payment. `details.precondition` is `EARLIER_ANSWER_IN_CONFLICT` while an open `PROVIDER_ANSWER_CONFLICT` item names the earlier request, and `EARLIER_REQUEST_UNDECIDED` otherwise.
+- **When the earlier request is out of the way.** It was never sent; it succeeded and that is applied; the call itself answered, at its only attempt, that it took nothing; or a person closed an item about it after the call could no longer answer, and no item about it is open. A decline that only a report states is not enough: the call may still answer that it succeeded.
+- **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
+- **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
+- **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for a request that was reported declined and never answered for itself, unless an item about it is open already.
+- **Not covered.** A capture and a payout have rules of their own.

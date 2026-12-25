@@ -13,6 +13,7 @@ import {
   recordIntent,
   respond,
 } from './payment-commands.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
 import { reasonText } from './reason-text.js';
 import { intentOfRefund, readRefundStanding } from './refund-attempts.js';
 import {
@@ -92,6 +93,8 @@ export async function retryDeclinedRefundCommand(
       }),
       requestedAt: runtime.clock(),
     });
+    // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
+    await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     const item =
       declined.reconciliationItemId === null
         ? undefined

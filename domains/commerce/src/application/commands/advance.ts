@@ -32,7 +32,8 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
-import { replacedRefundsStillFailed } from './refund-attempts.js';
+import { earlierRequestInTheWay } from './earlier-requests.js';
+import { countFailedRefundAgain, replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -568,11 +569,29 @@ export async function answerOnResolvedIntent(
   outcome: CallOutcome,
   run: AdvanceRun,
 ): Promise<void> {
+  if (
+    outcome.kind === 'RESULT' &&
+    (outcome.conflict ||
+      outcome.result.status === 'SUCCEEDED' ||
+      outcome.result.status === 'PENDING')
+  ) {
+    // OD-COM-003-03: a refund marked failed that may have been paid after all counts again, also when
+    // the answer opens no item
+    await countFailedRefundAgain(runtime, tx, intent);
+  }
   if (outcome.kind === 'RESULT' && outcome.conflict) {
     // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
     // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
     // two, a person reconciles them. This holds for an intent resolved RECONCILIATION too: its own
     // item is about another cause, so the disagreement gets an item of its own
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: run.actor,
+      fact: 'fact' in outcome.result ? outcome.result.fact : null,
+    });
+  } else if (
+    outcome.kind === 'RESULT' &&
+    (await contradictsReportedDecline(runtime, tx, intent, outcome.result))
+  ) {
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: run.actor,
       fact: 'fact' in outcome.result ? outcome.result.fact : null,
@@ -609,6 +628,31 @@ export async function answerOnResolvedIntent(
       { actor: run.actor },
     );
   }
+}
+
+/**
+ * G-COM-002-14: whether the call's own late answer says something against a decline that was reported
+ * about it and that ended the request before the call record was settled. "Succeeded" does, whatever
+ * became of the request (`compareWithApplied` covers an applied one). "Pending" does only when it
+ * names another reference than the report: about the same one it is news arriving out of order.
+ */
+async function contradictsReportedDecline(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  result: PaymentCallResult,
+): Promise<boolean> {
+  if (result.status === 'SUCCEEDED') {
+    return (
+      intent.resolution === 'RECONCILIATION' &&
+      result.fact?.origin.kind === 'PROVIDER_RESPONSE' &&
+      !result.fact.needsConfirmation &&
+      (await runtime.providerEvents.reportedDeclineReferences(tx, intent.operationId)).length > 0
+    );
+  }
+  if (result.status !== 'PENDING') return false;
+  const named = await runtime.providerEvents.reportedDeclineReferences(tx, intent.operationId);
+  return named.some((reference) => reference !== null && reference !== result.providerReference);
 }
 
 /**
@@ -1019,15 +1063,35 @@ export function answerWithheld(error: unknown): typeof WITHHELD {
 /** Whether `outcome` is the withheld answer of `answerWithheld`. */
 export const isWithheld = (outcome: unknown): boolean => outcome === WITHHELD;
 
+/**
+ * G-COM-002-14: in the claim, the last moment before the send, no earlier request of the same kind
+ * may be in the way. Nothing is sent then and the request stays open: a repeated key or a person's
+ * READ tries again, and the sweep tells a person when nobody does.
+ */
+async function withholdBehindEarlierRequest(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent === undefined || intent.providerOperation === 'capture') return;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('advance: the intent names no payment');
+  const { providerOperation } = intent;
+  if (await earlierRequestInTheWay(runtime, tx, providerOperation, payment, operationId)) {
+    throw new SendWithheld();
+  }
+}
+
 async function resolutionOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
-  if (intent?.resolution === null || intent === undefined) {
-    throw new Error('advance: a withheld send names an open intent');
-  }
+  if (intent === undefined) throw new Error('advance: the intent vanished');
+  // withheld behind an earlier request: still open, nothing sent
+  if (intent.resolution === null) return IN_PROGRESS_ELSEWHERE;
   return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
 }
 
@@ -1116,6 +1180,7 @@ async function advanceInContext(
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked();
         }
+        await withholdBehindEarlierRequest(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
       error instanceof RefundRetryBlocked ? ('RETRY_BLOCKED' as const) : answerWithheld(error),
@@ -1138,7 +1203,8 @@ async function advanceInContext(
     }
     outcome = sent;
     if (isWithheld(outcome)) {
-      // FIX-COM-002 P3-7: closed by another advance before this claim; nothing was sent
+      // FIX-COM-002 P3-7: closed by another advance before this claim, or an earlier request is in
+      // the way; nothing was sent
       return database.transaction(async (tx) => resolutionOf(runtime, tx, operationId));
     }
   } else {
