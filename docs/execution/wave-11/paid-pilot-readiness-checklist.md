@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 229 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 270 lines below, **17 are met, 239 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 271 lines below, **17 are met, 240 are blocking and 6 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -350,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-2 met, 56 blocking, 4 not checked.
+2 met, 57 blocking, 4 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -414,9 +414,10 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-58 | G-COM-002-16: a raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys" |
 | Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | blocking | "Blocks live keys" |
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | blocking | "Blocks live keys" |
-| Z-70 | G-COM-005-14: a hold of another amount than asked ends in no state | Engineering | blocking | "Blocks live keys". The rule is adopted for test money, not built |
-| Z-71 | G-COM-005-15: a charge or a refund of another amount than asked has no way out | Engineering | blocking | "Blocks live keys" |
-| Z-72 | G-COM-005-16: a refund rejected for another reason than a decline keeps counting | Engineering | blocking | "Blocks live keys" |
+| Z-70 | G-COM-005-15: a hold of another amount than asked ends in no state | Engineering | blocking | "Blocks live keys". The rule is adopted for test money, not built |
+| Z-71 | G-COM-005-16: a charge or a refund of another amount than asked has no way out | Engineering | blocking | "Blocks live keys" |
+| Z-72 | G-COM-005-17: a refund rejected for another reason than a decline keeps counting | Engineering | blocking | "Blocks live keys" |
+| Z-73 | G-COM-005-18: a refund shown under a reference that another refund already holds has no way out | Engineering | blocking | "Blocks live keys" |
 
 ## 14. Refusals that stay
 

@@ -292,7 +292,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 
 **FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes, read test by test at `main` `dcf42524a`, and again for what changed up to `bdb0326b4` (2026-12-25); box 2 also for #803, on `main` at `c9eb16aa9`, and what each open box waits for. **4 are ticked, 3 stay open** (2, 4 and 7). No box is ticked on a change that is not on `main`. File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration` and **WE** `apps/worker/src/commerce-events.integration`.
 
-**Run at `bdb0326b4`:** the Commerce database suite (728), the API access matrix, Commerce routes and payout reads (42), the worker's Commerce events and jobs (32) and the Commerce unit tests (728). All passed. At `dcf42524a`, 10 rules were broken by hand once more, for the boxes and routes that are new since the last read: the permission of the two newest routes, a decline that is not proven, the close of a stuck payout's alert, two audited reasons, who may confirm on payments and payouts, and the confirmer in the audit row on both ways to confirm a payout. Every one was caught, and each was restored.
+**Run at `bdb0326b4`:** the Commerce database suite (728), the API access matrix, Commerce routes and payout reads (42), the worker's Commerce events and jobs (32) and the Commerce unit tests (728). All passed. At `dcf42524a`, 10 rules were broken by hand once more, for the boxes and routes that are new since the last read: the permission of the two newest routes, a decline that is not proven, the close of a stuck payout's alert, two audited reasons, who may confirm on payments and payouts, and the confirmer in the audit row on both ways to confirm a payout. Every one was caught, and each was restored. Two more, for a charge whose answer is unknown: when the first answer is treated as "still waiting", PF "D-8 capture x UNKNOWN" fails. When a later look at the same unclear charge is, nothing failed at first; the same test now checks that the second look still says "unknown" and names the open alert, for every kind of call.
 
 | # | Box | State | Proof, and what is missing |
 | --- | --- | --- | --- |
@@ -335,7 +335,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 
 | # | Exception | Today | Way out |
 | --- | --- | --- | --- |
-| 1 | **A hold of another amount than asked.** This is the requirement's own "reconciliation mismatch" | PF "D-11 ... another amount than asked": the alert closes, the payment stays `AUTHORIZATION_PENDING`, and a new payment is refused (`COMMERCE_LIVE_PAYMENT_EXISTS`). After the close no list shows it | Adopted for test money, to be built (rule A below); G-COM-005-14 |
+| 1 | **A hold of another amount than asked.** This is the requirement's own "reconciliation mismatch" | PF "D-11 ... another amount than asked": the alert closes, the payment stays `AUTHORIZATION_PENDING`, and a new payment is refused (`COMMERCE_LIVE_PAYMENT_EXISTS`). After the close no list shows it | Adopted for test money, to be built (rule A below); G-COM-005-15 |
 | 2 | **A charge the provider rejected for another reason than the card** (G-COM-005-12 c) | The alert closes, the payment stays `CAPTURE_PENDING`, a second try is refused (`DECLINE_NOT_PROVEN`; CR "after a rejection for another reason"). After the close no list shows it | Adopted for test money, to be built (rule B below) |
 | 3 | A charge that was made although its attempt reads declined or unknown (G-COM-005-12 a, b) | The attempt is closed or unknown for good: the Stripe adapter never finds a charge by its operation id | Being built, no pull request yet |
 | 4 | A captured amount that differs from the provider's record | The alert closes and the payout never exists | #830 |
@@ -353,8 +353,8 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 | A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | Yes: the alert cannot be closed (`INTENT_OPEN`) | Nobody yet: a command that ends the request once the provider confirms in writing |
 | The same for a payout, after 24 hours | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`) | Planned with #823, not built |
 | A charge that was sent more than once and then declined | G-COM-005-12 d | **No: the alert can be closed.** The box needs this repaired, with rules A and B | The staff read of the hold settles it only when the hold shows the charge |
-| A charge or refund of another amount than asked | G-COM-005-15 | **No: the alert can be closed.** The box needs this repaired, with rules A and B | Nobody yet |
-| A refund rejected for another reason than a decline | G-COM-005-16 | **No: the alert can be closed.** A new refund can still be asked, up to what is left; the old one keeps counting | Nobody yet: #795 takes a proven decline only |
+| A charge or refund of another amount than asked | G-COM-005-16 | **No: the alert can be closed.** The box needs this repaired, with rules A and B | Nobody yet |
+| A refund rejected for another reason than a decline | G-COM-005-17 | **No: the alert can be closed.** A new refund can still be asked, up to what is left; the old one keeps counting | Nobody yet: #795 takes a proven decline only |
 | A payout of another amount than asked, two paid payouts of one request, or a reported payout that cannot be found | G-COM-005-9 | Yes | Nobody yet |
 | A withheld payout that waits for Trust & Risk's answer, when the request key is lost | G-COM-005-9, case 3 | Yes (`INTENT_OPEN`) | Nobody yet; with the key, the person who released repeats it |
 | A card fee that is never readable | G-COM-005-9, case 2 (rule E) | Yes: the alert opens again | Nobody yet |
@@ -392,7 +392,7 @@ A card fee as large as the contractor's share needs no way out here: the owner d
 3. Box 4: rows 1 to 10. Eight are built or being built; rows 1 and 2 are rules A and B, adopted and not built yet. The alerts that can still be closed are repaired with them.
 4. Box 7: #768 on `main`. No work of its own.
 
-**Blocks live keys, not DONE:** G-COM-005-6, -7 (#824), -9, -10, -11, -12, -14, -15 and -16; G-COM-002-12, -16, -17 and -20; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
+**Blocks live keys, not DONE:** G-COM-005-6, -7 (#824), -9, -10, -11, -12 and -14 to -18; G-COM-002-12, -16, -17 and -20; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
 
 **Not needed for this requirement:** the payment screen and its buttons (FIX-OPSW-008), Staging, a Stripe account.
 

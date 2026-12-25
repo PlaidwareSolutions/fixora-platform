@@ -486,7 +486,15 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       ).toEqual([]);
       // the retry path a replayed request takes (`afterReplay`, review round 2 A) asks nothing and
       // opens no second item; a call the provider did not take is re-sent only by a person's READ
-      await asked.advance({ noResend: true });
+      const again = await asked.advance({ noResend: true });
+      if (ITEM_KIND[code] === 'PROVIDER_OUTCOME_UNKNOWN') {
+        // still unclear and with a person, never reported as merely waiting for its answer
+        expect(again).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN',
+          reconciliationItemId: items[0]?.id,
+        });
+      }
       expect(fake.scripts[method].callCount).toBe(calls + 1);
       expect(await itemsOf(asked)).toHaveLength(1);
       await settled();
