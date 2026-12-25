@@ -740,6 +740,14 @@ Recorded under the delegated authority of the engineering lead. Test money only;
 - **The item is closed by a staff member only.** One closed while the fee is still unreadable is opened again by the next read that fails.
 - The payment is locked before the job decides, so two runs at once set up one payout.
 
+# Amendment 2026-12-25: a charge whose amount differs is read again on request (G-COM-005-9; section 7)
+
+Approved by the engineering lead: a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer from them. Test money only. Record: `docs/implementation/G-COM-005-9-check-capture-again-plan.md`. It changes "nothing is read again" in the amendment above, for a staff member's request only.
+
+- **Section 7, Command contract.** `CheckCaptureAgain` (Mutation), staff, `payment.reconcile`: the provider's record of a capture that showed another amount is read once more, after the commit. The payout is set up as `NOT_ELIGIBLE` only when the amounts are equal, and the open `PAYOUT_NOT_CREATED` items are then closed under that person.
+- **`ResolveReconciliationItem`** refuses an item that shows such a difference (`AMOUNT_DIFFERS`) while no fee is recorded for the capture.
+- No state, arrow, event or permission changes.
+
 # Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
 
 **Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "entering a card again when Stripe did not take the request"). Implementation record: `docs/implementation/G-COM-002-2-plan.md`.
