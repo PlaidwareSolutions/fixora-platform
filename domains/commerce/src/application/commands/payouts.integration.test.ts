@@ -1641,18 +1641,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         );
       });
 
-      test('the window: allowed just inside it, refused just after it, and not restarted by a repeat', async () => {
+      // that a repeat does not restart the window is held by the payments package's own suite
+      test('the window: allowed just inside it, refused just after it', async () => {
         const { s, operationId } = await notTaken();
         await age(operationId, 23 * HOURS - 30);
         const asked = await repeat(s.payout.id);
         fake.scripts.createPayout.script(unavailable());
         await app.payoutCalls.advance(followUpOf(asked));
         expect(calls()).toBe(2);
-        const [call] = await rows<{ old: boolean }>(
-          "SELECT created_at < clock_timestamp() - interval '22 hours' AS old FROM platform.payment_provider_calls WHERE operation_id = $1",
-          [operationId],
-        );
-        expect(call?.old).toBe(true);
         await age(operationId, 23 * HOURS + 1);
         expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_WINDOW_OVER');
       });
@@ -3068,7 +3064,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           (row) => row.resource_id === s.payout.id && row.action === 'payout.reconcile.confirm',
         );
         expect(audited).toHaveLength(1);
-        expect(audited[0]?.after_summary).toMatchObject({ state: 'PAID', provider_read: 'PAID' });
+        // the durable record of who confirmed (FIX-COM-005, hand-off from FIX-COM-006): not the reader
+        expect(audited[0]?.after_summary).toMatchObject({
+          state: 'PAID',
+          provider_read: 'PAID',
+          confirmed_by_user_id: OTHER_STAFF,
+        });
 
         // the read is kept apart: the late reports need no person
         expect(
@@ -4117,6 +4118,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         'payout.reconcile.read',
         'payout.reconcile.confirm',
       ]);
+      // the confirmation names its person on the audit row; a read confirms nothing
+      expect(audit[0]?.after_summary).not.toHaveProperty('confirmed_by_user_id');
+      expect(audit[1]?.after_summary).toMatchObject({ confirmed_by_user_id: STAFF });
       expect(fake.scripts.createPayout.callCount).toBe(1);
 
       // settled: a second CONFIRM or READ is refused

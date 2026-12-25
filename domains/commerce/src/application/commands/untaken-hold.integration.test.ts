@@ -489,7 +489,7 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     expect((await view(paymentId)).state).toBe('AUTHORIZED');
   });
 
-  test('an unclear report while the request is on its way is known by the call it joined, and a person looks first', async () => {
+  test('a declined report after the provider did not take the hold is known by the call it joined, and ends the payment', async () => {
     const job = await firstJob();
     const { paymentId, followUp } = await asked(job);
     const runtime = runtimeFor(db(), world, fake.providers);

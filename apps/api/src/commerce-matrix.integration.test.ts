@@ -748,9 +748,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 22 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 23 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(22);
+    expect(ROWS).toHaveLength(23);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -1072,7 +1072,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor ki
     const logs = a().sink.records;
     expect(logs.length).toBeGreaterThan(0);
     const forbidden =
-      /pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+      /(?:sk|rk|pk)_(?:test|live)_|whsec_|_secret_|pm_test_matrix|cus_fixture_matrix|dp_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
     for (const [name, value] of [
       ['audit', audit],
       ['outbox', outbox],
