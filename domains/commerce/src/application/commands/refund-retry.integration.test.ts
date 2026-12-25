@@ -291,10 +291,12 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     test('staff see the failed refund with the published status and failed_at; the payer sees only the new one', async () => {
       const first = await declined();
       const second = await retried(first);
-      const [failed, asked] = (await paymentOf(first.paymentId)).refunds;
-      expect(failed).toMatchObject({ id: first.refundId, status: 'REQUESTED' });
+      const { refunds } = await paymentOf(first.paymentId);
+      const failed = refunds.find((r) => r.id === first.refundId);
+      const asked = refunds.find((r) => r.id === second.refundId);
+      expect(failed).toMatchObject({ status: 'REQUESTED' });
       expect(failed?.failed_at).toEqual(expect.any(String));
-      expect(asked).toMatchObject({ id: second.refundId, status: 'REQUESTED' });
+      expect(asked).toMatchObject({ status: 'REQUESTED' });
       expect(asked).not.toHaveProperty('failed_at');
       const payer = await app.queries.getPayment(
         { kind: 'payer', userId: first.job.payerUserId },
