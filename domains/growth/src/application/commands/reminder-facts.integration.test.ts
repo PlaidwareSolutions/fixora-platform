@@ -274,20 +274,29 @@ describe('FIX-VS-011: what followed a reminder, recorded as facts (OD-W9-10 A)',
     }
   });
 
-  test('the reminded person who asks for themselves is one check; a requester nobody could read fails the delivery with nothing written, and a redelivery records it (F-8)', async () => {
+  test('the reminded person who asks for themselves is one check; a requester nobody could read fails the delivery with nothing written, and a redelivery records it; both events (F-8)', async () => {
     const r = await reminded();
     w.scripted.calls.length = 0;
     const own = requestEvent(r.home, later(), r.person);
     expect(await deliver(handle.db(), requested(), own)).toEqual(APPLIED);
     expect(w.scripted.calls).toEqual(['contact:in_app']);
-    const requester = randomUUID();
-    const event = requestEvent(r.home, later(), requester);
-    w.scripted.contact.set(`${requester}/in_app`, new Error('identity is away'));
-    await expect(deliver(handle.db(), requested(), event)).rejects.toThrow('identity is away');
-    expect(await factsOf(r.id)).toHaveLength(1);
-    w.scripted.reachable(requester, r.home);
-    expect(await deliver(handle.db(), requested(), event)).toEqual(APPLIED);
-    expect(await factsOf(r.id)).toHaveLength(2);
+    const id = randomUUID();
+    let kept = 1;
+    for (const [consumer, eventBy] of [
+      [requested(), (requester: string) => requestEvent(r.home, later(), requester)],
+      [completed(), () => completedEvent(id)],
+    ] as const) {
+      const requester = randomUUID();
+      w.scripted.requestFacts.set(id, asked(r.home, requester));
+      const event = eventBy(requester);
+      w.scripted.contact.set(`${requester}/in_app`, new Error('identity is away'));
+      await expect(deliver(handle.db(), consumer, event)).rejects.toThrow('identity is away');
+      expect(await factsOf(r.id)).toHaveLength(kept);
+      w.scripted.reachable(requester, r.home);
+      expect(await deliver(handle.db(), consumer, event)).toEqual(APPLIED);
+      kept += 1;
+      expect(await factsOf(r.id)).toHaveLength(kept);
+    }
   });
 
   test('an unreadable or unknown consent answer fails the delivery with nothing written, and a redelivery records the fact', async () => {
