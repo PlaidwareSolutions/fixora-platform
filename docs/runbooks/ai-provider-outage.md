@@ -45,8 +45,8 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
    there**: it is not analysed again when the provider returns. Make sure the review queue is being
    worked.
 2. **A long outage:** **[owner]** may turn processing off (`DIAGNOSIS_PROCESSING`) so new cases wait
-   in `ai-media` for the provider instead of going to a person (the two diagnosis events route there
-   and wait while processing is off).
+   in `ai-media` for the provider instead of going to a person (the AI worker's jobs of the two diagnosis
+   events wait there while processing is off; the case timeline is not affected).
 3. **One `error` line per case, on many cases:** either the provider rejects the request, or the cases
    had nothing to send. Check first whether they have usable media and answers. If they do, it is a Fixora
    change or a provider change; the fix is a code change. Never edit a case by hand.

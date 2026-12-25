@@ -424,7 +424,29 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     expect(await derivedCount(assetId)).toBe(3);
     expect(await transcriptCount(c.caseId)).toBe(1);
     expect(await completedEvents(c.caseId)).toHaveLength(1);
+    // G-OPS-004-7: finished once; the repeats read nothing and ran nothing. With the marker gone (an
+    // upload an older AI worker finished) the next delivery finds the work done and writes it again
+    expect(await finished(job.id)).toBe(1);
+    await db().transaction((tx) =>
+      tx.query('DELETE FROM platform.idempotency_records WHERE operation = $1', [FINISHED]),
+    );
+    await r.processor.process(job);
+    expect(await finished(job.id)).toBe(1);
+    expect(r.toolkit.calls.extractFrames).toBe(after.frames);
+    expect(r.provider.calls()).toBe(after.heard);
   });
+
+  const FINISHED = 'event-consumer:diagnosis.ai-media-finished';
+  /** G-OPS-004-7: the finished markers of one delivery. */
+  const finished = async (eventId: string): Promise<number> =>
+    (
+      await db().transaction((tx) =>
+        tx.query(
+          'SELECT 1 FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2',
+          [FINISHED, eventId],
+        ),
+      )
+    ).rows.length;
 
   test('AC-04: a crash after the objects were written but before they were recorded resumes to the one result', async () => {
     const c = await openCase();
@@ -852,6 +874,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
       expect((await assetRow(assetId)).processing_status).toBe('UPLOADED');
       expect(await openFailures(assetId)).toEqual([]);
       expect(await completedEvents(c.caseId)).toHaveLength(0);
+      expect(await finished(job.id)).toBe(1); // nothing is owed for it any more
     });
 
     test('M1: a case cancelled mid-run stops before the transcription provider, and an exhaustion afterwards opens no Ops failure', async () => {
