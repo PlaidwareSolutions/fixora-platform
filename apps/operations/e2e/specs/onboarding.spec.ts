@@ -454,7 +454,7 @@ test('an account that may not read the company still gets its page, which says s
   await expectAccessible(page, 'a company this account may not read');
   await confirm(page, 'open-case');
   await expect(page.getByTestId('case-linked')).toHaveAttribute('data-how', 'opened');
-  // an unknown company is still named as such, by the list of its technicians
+  // an unknown company still closes the page. The stub names it; the real server refuses it as not permitted
   await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
   await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
   // the same account that may read it again sees the name
