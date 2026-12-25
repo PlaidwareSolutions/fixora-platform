@@ -102,7 +102,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 ## 4c. A lost customer record or company account (2026-12-25)
 
-**Tier HIGH. Test money only. Merges after #827, #884, #885 and #834.** The screen for `recoverCustomerRecord` (G-COM-002-9) and `recoverPayeeAccount` (G-COM-002-11 b). The rules are the server's (`G-COM-002-9-plan.md`, sections 5 and 6; ADR-0019, amendment 2026-12-24, part B).
+**Tier HIGH. Test money only. Merges after #884, #885 and #834.** The screen for `recoverCustomerRecord` (G-COM-002-9) and `recoverPayeeAccount` (G-COM-002-11 b). The rules are the server's (`G-COM-002-9-plan.md`, sections 5 and 6; ADR-0019, amendment 2026-12-24, part B).
 
 **Example.** Fixora asks Stripe to set up a contractor's account and the answer is lost. Ana opens the item, looks, and one account is found. She confirms it, and the item closes. When none is found, the page says that this proves nothing, and offers to send the same request again.
 
