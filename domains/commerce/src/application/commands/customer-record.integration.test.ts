@@ -469,13 +469,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
 
   test('the only request was refused by the provider: a person ends it, and the audit says so', async () => {
     const one = await held();
-    await inTx((tx) =>
-      tx.query(
-        `UPDATE platform.payment_provider_calls
-            SET state = 'NOT_APPLIED', failure_code = 'PROVIDER_REJECTED' WHERE operation_id = $1`,
-        [one.operationId],
-      ),
-    );
+    await inTx((tx) => setTestPaymentCall(tx, one.operationId, 'REFUSED'));
     expect(
       await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
     ).toMatchObject({ result: 'NOT_TAKEN' });

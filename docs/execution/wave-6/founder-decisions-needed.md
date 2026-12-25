@@ -667,7 +667,7 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 - **Why.** If the first person is wrong, the contractor is paid twice. The two-person rule decided on 2026-12-24 covers disputes only.
 - **Options.** (A) One person may do both (today). (B) The person who closed the conflict may not retry that payout; another staff member must.
 - **Recommendation.** B, the same rule as for disputes.
-- **Settled 2026-12-24 for test money: B. Built 2026-12-25** (FIX-COM-002 plan, Part 18). Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
+- **Settled 2026-12-24 for test money: B. Built 2026-12-25** (FIX-COM-002 plan, Part 18), also for `StartPayoutAgain` (Part 20). Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
 - **As before:** staff with two factors within 15 minutes and a reason, never a member of the payee company, audited.
 
 ### OD-COM-002-05 May the person who closed a refund or charge conflict then refund or charge again alone (beside OD-COM-002-04)
@@ -1018,6 +1018,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 | B, a homeowner's customer record | The same as for the account | **Not a separate answer.** The lead took the recommended option under a part-owner's standing instruction; not on a card |
 | D | Option 1: staff may start it again, every check included, only when no provider-call record exists for any request of the payout | **Not a separate answer.** On a card, but the part-owner picked no option and told the lead to take the recommended ones |
 | D, for a payout withheld for another reason, such as a new claim | The same rule, once that reason is settled | **Not a separate answer.** The lead's recommendation under the same instruction; not shown to the part-owner |
+| C and D in one payout | A payout may be started again when every request of it is closed and either provably never sent (no provider-call record exists, read under the lock that a send takes) or settled as C says. The last request must be one of the two as well. Anything unclear, in conflict or still open refuses | **Not a separate answer.** The two lists below did not cover a payout that was refused once and withheld once. The lead took the recommended option on 2026-12-24 under the same instruction. Looked at again before live keys |
 | E | Option 1, for a fee that could not be read: Fixora keeps checking by itself; a person releases. **Narrower than the text below:** a different amount stays with a person | **Not a separate answer.** The lead took the recommended option under the same instruction; not on a card; the lead told the part-owner afterwards |
 
 **The questions as they were raised (2026-12-24).** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs all three built, and also A and B of the amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
@@ -1054,6 +1055,8 @@ A refused or declined repeat stays under the ending of question A: blocked until
 
 With exactly these conditions D also covers a payout withheld for another reason, such as a new claim, once that reason is settled.
 
+**C and D are built (2026-12-24)** as `StartPayoutAgain`: `docs/implementation/FIX-COM-002-plan.md`, Part 20. A provider report about the payout blocks D as well as C (approved by the lead). A and E are built too, each in its own change. Not built: an end for a request that is still open.
+
 **Two cases are excluded:**
 
 - **A request that is still open** (item 3 above). It could still be sent. Whoever ends it must lock it, read the call record again, and close it only when there is still none. Only then can D apply.
@@ -1075,7 +1078,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **Where a new id is still possible although an earlier attempt may have paid** (A, C, D and the ordinary retry read together, 2026-12-24):
 
-- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, which is not built yet. It lowers this risk and does not remove it.
+- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, built since (FIX-COM-002 plan, Parts 18 and 20). It lowers this risk and does not remove it.
 - **The conflict was never recorded** (G-COM-002-13). Nobody is told. Blocks live keys.
 - **Stripe's contradicting answer arrives after the retry was sent.** Example: a report says a $400 payout failed, staff send it again under a new id, and only then does Stripe answer that the first one was made. A conflict item opens and a person is told, but the second $400 has left (`docs/implementation/FIX-COM-002-plan.md`, P14-4). The retry looks for an open conflict only; it does not ask whether the first call has answered for itself. Chosen by the lead on 2026-12-24, not built: a retry, or C, waits until the earlier call has answered for itself (`readPaymentCallStanding`, G-COM-002-14, pull request #785 and the payout pull request after it).
 - **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout.
