@@ -309,6 +309,7 @@ export async function onIntentWithPerson(
   if (
     linked?.status === 'OPEN' &&
     !untaken &&
+    !chargeAfterDecline &&
     !(refundAfterDecline && linked.kind === 'PROVIDER_DECLINED')
   ) {
     return settled('KEPT', linked.id);
