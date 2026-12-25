@@ -305,10 +305,10 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     expect(markup).not.toContain('data-testid="handed-over"');
   });
 
-  it('the person who asked first is told that somebody else must do it, and names nobody', () => {
+  it('the person who asked first keeps the button and is told that somebody else must press it (D-9)', () => {
     const me = '77777777-7777-4777-8777-777777777777';
     const markup = payoutPage(stuck(me), { userId: me });
-    expect(actions(markup)).toEqual([]);
+    expect(actions(markup)).toEqual(['payout-send-same']);
     expect(markup).toContain('somebody else must do this');
     expect(markup).not.toContain(me.slice(0, 8));
   });

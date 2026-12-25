@@ -187,8 +187,8 @@ function SendSameForm({
       }}
     >
       <p>
-        It needs a second person: you can do it because somebody else asked first. It is possible
-        within 23 hours of the first request.
+        It needs a second person: the server refuses it from whoever asked for this payout first. It
+        is possible within 23 hours of the first request.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
@@ -411,7 +411,7 @@ export function PayoutBody({
   // an earlier request that may be unanswered comes first: no new one is made beside it (D-15)
   const again = held !== undefined && (action === 'release' || action === 'retry' || waiting);
   const handedOver = payout.state === 'RELEASE_PENDING' && request?.resolution === 'RECONCILIATION';
-  // the server's hint; who may press is its answer, except for the one thing this page knows for sure
+  // the server's hint; who may press is its answer: the page only says so beforehand (D-9)
   const sameAgain = payout.way_out === 'SEND_SAME_AGAIN' && request !== undefined;
   const askedFirst = sameAgain && request.asked_by_user_id === userId;
   const allowed = [
@@ -449,7 +449,7 @@ export function PayoutBody({
             The provider was too busy or could not be reached, so this payout was not sent as far as
             Fixora knows.{' '}
             {askedFirst
-              ? 'It can be sent again, but somebody else must do this, because you asked for it first. Give another staff member the address of this page. It is possible within 23 hours of your request.'
+              ? 'It can be sent again, but somebody else must do this, because you asked for it first: the server refuses it from you. Give another staff member the address of this page.'
               : ''}
           </p>
         ) : null}
@@ -476,7 +476,7 @@ export function PayoutBody({
             held={held}
           />
         ) : null}
-        {sameAgain && !askedFirst && holds('release') ? (
+        {sameAgain && holds('release') ? (
           <SendSameForm
             key={`same:${versioned}:${request.resolved_at ?? ''}`}
             context={context}

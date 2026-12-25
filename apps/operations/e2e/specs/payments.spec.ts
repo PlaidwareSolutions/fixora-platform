@@ -925,14 +925,20 @@ test('a second person sends the same payout again: the dispute warning comes fir
   noViolations(ps);
 });
 
-test('the person who asked for the payout first is told that somebody else must send it again', async ({
+test('the person who asked for the payout first may press, and the server refuses in words', async ({
   page,
 }) => {
+  expectConsoleErrors(REFUSED_STATUS);
   const ps = busyStub(ME_ID);
   await enter(page, ps, payoutPath(1));
   await expect(page.getByTestId('not-taken')).toContainText('somebody else must do this');
-  await expect(page.locator('[data-action]')).toHaveCount(0);
+  await giveReason(page, SAME);
+  await confirm(page, SAME);
+  await expect(refusal(page)).toContainText('Another staff member must do this');
+  await expect(done(page)).toHaveCount(0);
+  await expect(panel(page, SAME).getByLabel('Reason (required)')).toHaveValue(REASON);
   await axe(page);
+  noViolations(ps);
 });
 
 for (const [code, title] of [
