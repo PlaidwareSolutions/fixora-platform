@@ -3423,6 +3423,114 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ).toEqual([{ kind: 'UNMATCHED_PAYOUT', payout_id: null }]);
       });
 
+      describe('G-COM-002-19, G-COM-002-20: a retry that was too busy is sent again (RepeatPayoutRelease)', () => {
+        const busy = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout');
+        const repeat = async (s: Seeded): Promise<PayoutCommandResult> => {
+          const { version } = await payoutNow(s.payout.id);
+          return inTx((tx) =>
+            app.commands.repeatPayoutRelease(tx, {
+              actor: person(randomUUID()), // neither who released nor who closed an item
+              payoutId: s.payout.id,
+              expectedVersion: version,
+              reason: 'the provider was busy',
+            }),
+          );
+        };
+        const notTakenAgain = { resolved: true };
+        const reportedAlready = { details: { precondition: 'PROVIDER_REPORTED' } };
+        /** Stripe declined the first request and named its payout; the retry was not taken. */
+        const declinedThenBusy = async () => {
+          const call = await inFlight();
+          await call.answer(finalAnswer('DECLINED', call.reference));
+          expect((await payoutNow(call.s.payout.id)).state).toBe('FAILED');
+          const again = followUpOf(await retry(call.s.payout.id));
+          fake.scripts.createPayout.script(busy());
+          await app.payoutCalls.advance(again);
+          return call;
+        };
+        const sends = () => fake.scripts.createPayout.callCount;
+
+        test('nothing speaks against it: the same request goes out again', async () => {
+          const { s } = await declinedThenBusy();
+          const asked = followUpOf(await repeat(s));
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(asked)).kind).toBe('APPLIED');
+          expect(sends()).toBe(2);
+        });
+
+        test('at the button: a "paid" report that names only the first payout refuses it', async () => {
+          const { s, reference } = await declinedThenBusy();
+          // the record of the first request holds this payout, so the report joins it
+          expect((await withoutRequest(reference, 'CONFIRMED', 1)).disposition).toBe(
+            'RECONCILIATION',
+          );
+          await expect(repeat(s)).rejects.toMatchObject(reportedAlready);
+          expect(sends()).toBe(1);
+        });
+
+        /** A person settled the first request; its late answer then named another payout. */
+        const anotherPayout = async () => {
+          const call = await inFlight();
+          await staffSettle(call, 'DECLINED');
+          const other = `${call.reference}_other`;
+          const closeConflicts = async () => {
+            for (const item of await itemsOf(call.s.payout.id)) {
+              if (item.kind === 'PROVIDER_ANSWER_CONFLICT' && item.status === 'OPEN') {
+                await closeItem(call.s, item.id);
+              }
+            }
+          };
+          return { ...call, other, closeConflicts };
+        };
+
+        test('at the button: a report that names only the payout of a kept answer refuses it', async () => {
+          const { s, answer, other, closeConflicts } = await anotherPayout();
+          await answer(finalAnswer('PENDING', other));
+          await closeConflicts();
+          expect(await withoutRequest(other, 'DECLINED', 1)).toEqual(HELD);
+          // that payout failed too, so the retry is allowed; the retry was not taken
+          const again = followUpOf(await retry(s.payout.id));
+          fake.scripts.createPayout.script(busy());
+          await app.payoutCalls.advance(again);
+          await expect(repeat(s)).rejects.toMatchObject(reportedAlready);
+          expect(sends()).toBe(1);
+        });
+
+        test('the same report between the button and the send: nothing is sent', async () => {
+          const { s, reference } = await declinedThenBusy();
+          const asked = followUpOf(await repeat(s));
+          await withoutRequest(reference, 'CONFIRMED', 1);
+          expect(await app.payoutCalls.advance(asked)).toMatchObject(notTakenAgain);
+          expect(sends()).toBe(1);
+        });
+
+        test('the same report between the last check and the claim: the claim sends nothing', async () => {
+          const { s, reference } = await declinedThenBusy();
+          const asked = followUpOf(await repeat(s));
+          let reported = false;
+          const raced = racedClaim(async () => {
+            // still open here: the check before the claim had let it through
+            expect((await intents(s.payout.id)).at(-1)?.resolution).toBeNull();
+            await withoutRequest(reference, 'CONFIRMED', 1);
+            reported = true;
+          });
+          expect(await raced.payoutCalls.advance(asked)).toMatchObject(notTakenAgain);
+          expect(reported).toBe(true);
+          expect(sends()).toBe(1);
+        });
+
+        test('at the button: the first request turns out to have made another payout, and its item is closed', async () => {
+          const { s, answer, other, closeConflicts } = await anotherPayout();
+          const again = followUpOf(await retry(s.payout.id));
+          fake.scripts.createPayout.script(busy());
+          await app.payoutCalls.advance(again);
+          await answer(finalAnswer('PENDING', other));
+          await closeConflicts();
+          await expect(repeat(s)).rejects.toMatchObject(undecided);
+          expect(sends()).toBe(1);
+        });
+      });
+
       test('OD-COM-002-04: a conflict that names only the request, not the payout, counts too', async () => {
         const call = await inFlight();
         const { s } = call;
