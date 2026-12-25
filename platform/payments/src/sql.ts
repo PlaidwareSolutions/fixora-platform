@@ -50,6 +50,29 @@ export const INSERT_CLAIM_SQL =
 export const RECLAIM_SQL =
   "UPDATE platform.payment_provider_calls SET state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, lease_expires_at = clock_timestamp() + make_interval(secs => $3::int), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'NOT_APPLIED' AND failure_code = 'PROVIDER_UNAVAILABLE' AND attempt = $2 RETURNING attempt";
 
+/**
+ * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): the next attempt of a customer or payee call
+ * whose outcome is unknown, only inside the window from the first claim, on the database clock.
+ */
+export const RECLAIM_UNCLEAR_SQL =
+  "UPDATE platform.payment_provider_calls SET state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, answered_at = NULL, lease_expires_at = clock_timestamp() + make_interval(secs => $3::int), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND operation IN ('createCustomerReference', 'onboardPayee') AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp())) AND attempt = $2 AND created_at > clock_timestamp() - make_interval(secs => $4::int) RETURNING attempt";
+
+/**
+ * G-COM-002-9: whoever records the reference of a customer or a payee takes this lock first, so two calls
+ * that name one reference are recorded one after the other and the second sees the first.
+ */
+export const LOCK_REFERENCE_SQL =
+  "SELECT pg_advisory_xact_lock(hashtextextended('payment-reference:' || $1::text || ':' || $2::text, 0))";
+/** Whether another call of the provider holds the reference: `$1` provider, `$2` reference, `$3` this call. */
+export const REFERENCE_HELD_SQL =
+  'SELECT 1 AS found FROM platform.payment_provider_calls WHERE provider = $1 AND provider_reference = $2 AND operation_id <> $3::uuid LIMIT 1';
+/**
+ * The settlement of an unclear customer or payee call by the record a person confirmed (`$2`, made at
+ * `$3`): never a reference another call holds, whatever the provider's list says.
+ */
+export const SETTLE_CREATED_RECORD_SQL =
+  "UPDATE platform.payment_provider_calls c SET state = 'SUCCEEDED', failure_code = NULL, provider_reference = $2, provider_occurred_at = $3, settled_by = 'READ', settled_event_source = NULL, settled_event_id = NULL, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE c.operation_id = $1::uuid AND (c.state = 'UNKNOWN' OR (c.state = 'IN_FLIGHT' AND c.lease_expires_at < clock_timestamp())) AND NOT EXISTS (SELECT 1 FROM platform.payment_provider_calls o WHERE o.provider = c.provider AND o.provider_reference = $2 AND o.operation_id <> c.operation_id)";
+
 /** An amount; nothing when the role is recorded already (the caller then compares, review minor). */
 export const INSERT_AMOUNT_SQL =
   'INSERT INTO platform.payment_provider_call_amounts (operation_id, role, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, role) DO NOTHING';
@@ -100,8 +123,15 @@ export const READ_WEBHOOK_RECEIPT_SQL =
 export const READ_STARTED_SQL = 'SELECT clock_timestamp()::text AS started_at';
 export const INSERT_PAYOUT_READ_SQL =
   "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
+/** A read of a stuck payout (G-COM-005-9): `$5` the references asked about, `$6` the reports known, `$7` those of them that did not say failed, `$8` the payout found, `$9` whether one was shown pending or paid. */
+export const INSERT_STUCK_PAYOUT_READ_SQL =
+  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz, $5::text[], $6::integer, $7::integer, $8, $9::boolean FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout'";
 export const LATEST_PAYOUT_READ_SQL =
-  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+
+/** The latest read that found every payout of a stuck request failed, and whether one that started later showed a payout that had not (G-COM-005-9). */
+export const LATEST_PAYOUT_FAILURE_READ_SQL =
+  "SELECT r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
 /** Whether the first claim of an operation id is younger than the given seconds (database clock). */
 export const IN_REPEAT_WINDOW_SQL =

@@ -234,6 +234,7 @@ describe('source scans', () => {
       'reconcilePayout',
       'refundPayment',
       'releasePayout',
+      'repeatPayoutRelease',
       'resolveReconciliationItem',
       'resolveUnmatchedReconciliationItem',
       'retryDeclinedCapture',

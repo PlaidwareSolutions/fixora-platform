@@ -1127,6 +1127,13 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **To decide before live keys** (also on the paid-pilot readiness checklist, Z-57). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
 - **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
 
+### G-OPSW-008-7 No staff button starts a payout again (lead; Commerce and Operations; raised by the join of #834 and #811)
+
+- **Gap.** `StartPayoutAgain` (G-COM-005-9, C and D) is a server command without a button. For a payout that Stripe refused or that Fixora withheld, the payout's page says that nothing on it moves the payout and sends staff to the commerce lead. That stays true.
+- **What would close it.** The rule of the command in one function that also answers without a person, as `mayRepeat` does; `way_out` with the value `START_NEW` from it; the button with its confirmation, its kept request (D-15) and its refusals in words.
+- **Placeholder (as built).** `way_out` is null for such a payout. It is the next staff button; no owner question.
+- **The same for reading a stuck payout.** Staff can read and confirm such a payout through `ReconcilePayout` (#823), and the page offers no button for it either.
+
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 
 Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.

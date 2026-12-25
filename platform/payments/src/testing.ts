@@ -338,6 +338,20 @@ export async function keptCallAnswers(
   return rows.map((row) => row.compared);
 }
 
+/** G-COM-005-9: another attempt of the call answers late, "pending", and names `reference`. */
+export async function keepLateTestAnswer(
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference)
+     SELECT operation_id, max(attempt) + 1, 'PENDING', true, $2 FROM platform.payment_call_answers
+      WHERE operation_id = $1::uuid GROUP BY operation_id`,
+    [operationId, reference],
+  );
+}
+
 /**
  * G-COM-002-13: makes a kept answer look like one recorded before answers were kept, saved at
  * `savedAt` (or a new one saved then, with `carriedOver` false); `null` removes it. The table refuses both, so its triggers are off for these statements.
