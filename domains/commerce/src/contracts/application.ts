@@ -64,6 +64,14 @@ import {
   type PayoutCreationSummary,
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
+import {
+  type CaptureCheck,
+  type CaptureCheckOutcome,
+  type CheckCaptureAgainInput,
+  type CheckCaptureAgainResult,
+  checkCaptureAgainCommand,
+  runCaptureCheck,
+} from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
@@ -80,6 +88,7 @@ import {
   releasePayoutCommand,
   retryFailedPayoutCommand,
 } from '../application/commands/payout-commands.js';
+import { repeatPayoutReleaseCommand } from '../application/commands/payout-repeat.js';
 import {
   type ReconcilePayoutInput,
   reconcilePayoutCommand,
@@ -447,6 +456,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-005-9: a staff member asks for one more read of a capture whose amount differs. */
+    readonly checkCaptureAgain: (
+      tx: Transaction,
+      input: CheckCaptureAgainInput,
+    ) => Promise<CheckCaptureAgainResult>;
     /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
     readonly resolveUnmatchedReconciliationItem: (
       tx: Transaction,
@@ -467,6 +481,15 @@ export interface CommerceApplication {
      * whose release failed; never automatic.
      */
     readonly retryFailedPayout: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+    /**
+     * G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again,
+     * under the same operation id and inside its window, for a payout the provider was too busy to
+     * take or could not be reached for; never automatic.
+     */
+    readonly repeatPayoutRelease: (
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
@@ -515,6 +538,10 @@ export interface CommerceApplication {
       followUp: FollowUp,
       options?: { readonly resolverUserId?: string; readonly noResend?: boolean },
     ) => Promise<AdvanceOutcome>;
+  };
+  /** G-COM-005-9: the read a `CheckCaptureAgain` asked for, after its commit, under that person. */
+  readonly captureChecks: {
+    readonly run: (check: CaptureCheck, userId: string) => Promise<CaptureCheckOutcome>;
   };
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
@@ -694,12 +721,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
       retryFailedPayout: (tx, input) => retryFailedPayoutCommand(payoutRuntime, tx, input),
+      repeatPayoutRelease: (tx, input) => repeatPayoutReleaseCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     payoutCalls: Object.freeze({
@@ -721,6 +750,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
               // P3-D13: what the after-commit step writes is the system actor's
               actor: PROVIDER_ANSWER_ACTOR,
             }),
+    }),
+    captureChecks: Object.freeze({
+      run: (check: CaptureCheck, userId: string) => runCaptureCheck(payoutRuntime, check, userId),
     }),
     providerCalls: Object.freeze({
       advance: (

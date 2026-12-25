@@ -34,6 +34,7 @@ cancelServiceRequest
 capturePayment
 capturePaymentV2
 changeOrganizationMemberRoles
+checkCaptureAgain
 checkCaseSafety
 checkServiceability
 closeClaim
@@ -332,6 +333,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload
