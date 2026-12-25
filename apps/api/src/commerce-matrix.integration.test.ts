@@ -496,7 +496,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (22 routes x 16 actor ki
     const settled = await until(read, (view) =>
       stage === 'PAYOUT_FAILED'
         ? view.state === 'FAILED'
-        : view.release_requests[0]?.reconciliation_item_id != null,
+        : typeof view.release_requests[0]?.reconciliation_item_id === 'string',
     );
     s.operationId = settled.release_requests[0]?.operation_id ?? '';
   }
