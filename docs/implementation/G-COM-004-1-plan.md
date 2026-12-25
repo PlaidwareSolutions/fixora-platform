@@ -54,10 +54,10 @@ Step 3 is deployed after step 1 is live, and every screen that reads the payment
 
 Step 2 has two migrations, not one. The coordinator accepted the second before it was built; the author of this plan has no conflict with it for step 3.
 
-- **`0160_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
-- **`0161_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
+- **`0157_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
+- **`0158_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
 
-Both only widen: longer lists and one nullable column. **0160 and 0161 are provisional:** other open work holds 0156 to 0159. The numbers must have no gap, so the migration check fails on this branch until the final numbers are given, just before the merge. Until then the branch is tested in a copy in which the two follow the last merged number.
+Both only widen: longer lists and one nullable column. 0157 and 0158 follow 0156 of the label reading (FIX-DIAG-013).
 
 ### Step 2 as built
 
@@ -107,11 +107,13 @@ Both only widen: longer lists and one nullable column. **0160 and 0161 are provi
 
 | Order | What | Why |
 | --- | --- | --- |
-| 1 | Migrations 0160 and 0161 (provisional numbers) | The new code reads the new column on every payment call |
+| 1 | Migrations 0157 and 0158 | The new code reads the new column on every payment call |
 | 2 | `fixora-worker` of step 2 | An older worker cannot read the new subject. Its sweep fails on the report and marks it as waiting for a person (`SWEEP_FAILED`) for good: a later worker does not take it up |
 | 3 | `fixora-api` of step 2 | It holds both the Stripe mapping and the code that stores the report, so neither is live without the other |
 | 4 | The Stripe endpoint is subscribed to `payment_intent.canceled` (the mapping list has it since #838) | Reports of a release are read only from row 3 on. Reports without a Fixora key are read since #838 |
 | 5 | Step 3 | It makes the first release call |
+
+**To check in the sandbox before step 3 (review of step 2, by reading):** Stripe may also send `refund.*` events when a hold is cancelled. With the key of Fixora's release the verifier refuses them (`verifier.ts`), so Stripe would keep sending them.
 
 **A report of a release that arrives too early:** the older API answers `WEBHOOK_PAYLOAD_INVALID` and stores nothing. Stripe sends it again for a limited time, so it is stored only if row 3 is done by then. That time is about three days in live mode; for test mode, which is all Fixora uses, it has to be checked in the sandbox run. After it, somebody has to resend the report from Stripe. Row 4 prevents this.
 
