@@ -12,8 +12,9 @@ import {
   concludeReview,
   startReview,
 } from '../../lib/review/review-api';
-import { useAction } from '../../lib/review/use-action';
+import { REVIEW_COMPLETED_REPORTS, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
+import { CheckedField } from '../checked-field';
 import { ActionPanel } from './action-panel';
 
 /**
@@ -91,7 +92,7 @@ export function closeStatement(heldForPerson: boolean): string {
 
 export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?: boolean }) {
   const { entry, deps } = props;
-  const action = useAction();
+  const action = useAction(REVIEW_COMPLETED_REPORTS);
   const handlers = useHandlers(props);
   const [guidanceId, setGuidanceId] = useDraft(`${scope(entry)}:guidance-id`);
   const [guidanceVersion, setGuidanceVersion] = useDraft(`${scope(entry)}:guidance-version`);
@@ -127,27 +128,22 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
         The approved list is held by the server and cannot be read here: type the reference your
         engineering lead gave you. A reference that is not approved is refused.
       </p>
-      <label htmlFor="guidance-id">Guidance reference (capital letters, digits, underscore)</label>
-      <input
+      <CheckedField
         id="guidance-id"
+        label="Guidance reference (capital letters, digits, underscore)"
         value={guidanceId}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={guidanceId !== '' && !CODE_PATTERN.test(guidanceId)}
-        onChange={(event) => {
-          setGuidanceId(event.target.value);
-        }}
+        invalid={guidanceId !== '' && !CODE_PATTERN.test(guidanceId)}
+        error="Use capital letters, digits and underscores only."
+        onChange={setGuidanceId}
       />
-      <label htmlFor="guidance-version">Guidance version (a whole number)</label>
-      <input
+      <CheckedField
         id="guidance-version"
+        label="Guidance version (a whole number)"
         value={guidanceVersion}
-        inputMode="numeric"
-        autoComplete="off"
-        aria-invalid={guidanceVersion !== '' && version === undefined}
-        onChange={(event) => {
-          setGuidanceVersion(event.target.value);
-        }}
+        numeric
+        invalid={guidanceVersion !== '' && version === undefined}
+        error="Enter a whole number, 1 or higher."
+        onChange={setGuidanceVersion}
       />
     </ActionPanel>
   );
@@ -156,7 +152,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
 export function ConcludeAction(props: ActionProps) {
   const { entry, deps } = props;
   const { settings } = useServices();
-  const action = useAction();
+  const action = useAction(REVIEW_COMPLETED_REPORTS);
   const handlers = useHandlers(props);
   const [code, setCode] = useDraft(`${scope(entry)}:code`);
   const [summary, setSummary] = useDraft(`${scope(entry)}:scope`);
@@ -241,7 +237,7 @@ export function ConcludeAction(props: ActionProps) {
 
 export function SendBackAction(props: ActionProps) {
   const { entry, deps } = props;
-  const action = useAction();
+  const action = useAction(REVIEW_COMPLETED_REPORTS);
   const handlers = useHandlers(props);
   const [notes, setNotes] = useDraft(`${scope(entry)}:send-back-notes`);
   return (
@@ -290,7 +286,7 @@ export function SendBackAction(props: ActionProps) {
 
 export function CompleteAction(props: ActionProps) {
   const { entry, deps } = props;
-  const action = useAction();
+  const action = useAction(REVIEW_COMPLETED_REPORTS);
   const handlers = useHandlers(props);
   const [notes, setNotes] = useDraft(`${scope(entry)}:complete-notes`);
   return (

@@ -20,6 +20,7 @@ import { INCIDENT_REPORTS } from '../complaints/labels';
 import { WorkOrderField, workOrderOf } from '../complaints/work-order-field';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 
 /**
  * The incidents (FIX-OPSW-009 Part 2 D-13): the incidents of one work order, newest first (at most 50;
@@ -86,16 +87,13 @@ function OpenIncidentForm({
           return 'The incident is open.';
         }}
       >
-        <label htmlFor="incident-work-order">Work order identifier</label>
-        <input
+        <CheckedField
           id="incident-work-order"
+          label="Work order identifier"
           value={workOrder}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={workOrder !== '' && !isUuid(wo)}
-          onChange={(event) => {
-            setWorkOrder(event.target.value);
-          }}
+          invalid={workOrder !== '' && !isUuid(wo)}
+          error={NOT_AN_IDENTIFIER}
+          onChange={setWorkOrder}
         />
         <label htmlFor="incident-reason">Reason code (from the approved list)</label>
         <input
@@ -113,15 +111,14 @@ function OpenIncidentForm({
           Upper-case letters, digits and underscores. This screen has no read of the approved list,
           so none is shown.
         </p>
-        <label htmlFor="incident-occurred">When it occurred</label>
-        <input
+        <CheckedField
           id="incident-occurred"
+          label="When it occurred"
           type="datetime-local"
           value={occurred}
-          aria-invalid={occurred !== '' && at === undefined}
-          onChange={(event) => {
-            setOccurred(event.target.value);
-          }}
+          invalid={occurred !== '' && at === undefined}
+          error="Enter a full date and time."
+          onChange={setOccurred}
         />
       </ClaimCommand>
     </section>

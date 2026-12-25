@@ -120,6 +120,8 @@ export class ReviewStub {
   reviews: StubReview[] = [];
   held: StubHeld[] = [];
   evidence = new Map<string, { asset_id: string; content_type: string }[]>();
+  /** How long an evidence link lives. */
+  evidenceLifeMs = 120_000;
   readonly requests: Recorded[] = [];
   /** Requests that broke the contract (a missing key, an extra body field, a wrong type). */
   readonly violations: string[] = [];
@@ -250,7 +252,7 @@ export class ReviewStub {
       assets: items.map((a) => ({
         ...a,
         read_url: `${STORAGE_ORIGIN}/signed/${a.asset_id}?signature=secret-signature`,
-        expires_at: new Date(Date.now() + 120_000).toISOString(),
+        expires_at: new Date(Date.now() + this.evidenceLifeMs).toISOString(),
       })),
     });
   }

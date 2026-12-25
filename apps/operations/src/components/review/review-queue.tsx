@@ -2,14 +2,16 @@
 
 import type { HeldCasesResponse, HumanReviewQueueEntry } from '@fixora/api-client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
+import { useServices } from '../../lib/app-context';
 import type { Refusal } from '../../lib/review/refusals';
 import { routeHeldCase } from '../../lib/review/review-api';
 import { useAction } from '../../lib/review/use-action';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { StateView } from '@fixora/staff-shell';
+import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from './confirm-button';
 import { holdLabels, shortRef, startedBy, when } from './labels';
 import { NotForRealData } from './not-for-real-data';
@@ -104,14 +106,18 @@ function HeldRow({
 }
 
 export function ReviewQueue() {
-  const { state, refresh, busy } = useReviewLists();
+  const { state, refresh, busy, offline } = useReviewLists();
   const { userId } = useShell();
+  const { reporter } = useServices();
   const [routed, setRouted] = useState<
     { readonly caseId: string; readonly reviewId: string } | undefined
   >(undefined);
 
   const [rowRefusal, setRowRefusal] = useState<Refusal | undefined>(undefined);
   const shell = useShell();
+  useEffect(() => {
+    reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/ai-review' });
+  }, [reporter]);
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
   const blocking = rowRefusal?.effect === 'second_factor' ? rowRefusal : listRefusal;
@@ -137,6 +143,12 @@ export function ReviewQueue() {
           Refresh
         </button>
       </p>
+      {offline ? (
+        <OfflineNotice>
+          Sending a case to review is switched off; the lists are read again when you are back
+          online.
+        </OfflineNotice>
+      ) : null}
       {rowRefusal === undefined ? null : <ReviewNotice refusal={rowRefusal} />}
       {routed === undefined ? null : (
         <p role="status" data-testid="routed">
@@ -178,7 +190,9 @@ export function ReviewQueue() {
               </table>
             )}
           </section>
-          <ShellContext.Provider value={{ ...shell, staleLists: state.stale !== undefined }}>
+          <ShellContext.Provider
+            value={{ ...shell, staleLists: state.stale !== undefined || offline || busy }}
+          >
             <section aria-labelledby="held-title" data-section="held">
               <h2 id="held-title">Held cases not yet in the queue</h2>
               {state.lists.held.length === 0 ? (
