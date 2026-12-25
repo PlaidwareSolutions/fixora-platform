@@ -22,10 +22,18 @@ export const PAYOUT_STATUS_WORDS = Object.freeze({
   PAID: 'Paid to your company',
   FAILED: 'The payout did not go through. Contact Fixora support',
 } as const);
-export type PayoutStatus = keyof typeof PAYOUT_STATUS_WORDS;
 
-const isStatus = (value: unknown): value is PayoutStatus =>
-  typeof value === 'string' && Object.hasOwn(PAYOUT_STATUS_WORDS, value);
+/**
+ * The words of a state newer than this app: the row and its amount stay in the report, the words say
+ * the state is not known, and the server's code stands beside them. Never a guess (plan section 6).
+ */
+export const UNKNOWN_STATUS_WORDS = 'Status not known';
+/** A state code as Commerce writes one; anything else in its place is out of contract. */
+const STATUS_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const wordsOf = (status: string): string =>
+  Object.hasOwn(PAYOUT_STATUS_WORDS, status)
+    ? PAYOUT_STATUS_WORDS[status as keyof typeof PAYOUT_STATUS_WORDS]
+    : UNKNOWN_STATUS_WORDS;
 
 /**
  * The fraction digits of each currency this app shows (ISO 4217). Only what Commerce can record
@@ -56,7 +64,8 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 export interface PayoutRow {
   readonly payoutId: string;
   readonly workOrderId: string;
-  readonly status: PayoutStatus;
+  /** The server's code. */
+  readonly status: string;
   readonly words: string;
   /** The exact decimal text of the amount paid out. */
   readonly amount: string;
@@ -77,7 +86,7 @@ export interface PayoutReport {
 
 /**
  * The report from the server's `data`, or undefined when it is out of contract: another company's
- * id, an unreadable time, an unknown state, an amount that is not a positive whole number of a
+ * id, an unreadable time, a state that is no code, an amount that is not a positive whole number of a
  * supported currency's minor units. Nothing of a refused answer is shown. Fields are copied one by
  * one: whatever else an answer carried is never kept or exported.
  */
@@ -92,7 +101,7 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
     const { payout_id: payoutId, work_order_id: workOrderId, status } = item;
     if (typeof payoutId !== 'string' || !UUID.test(payoutId)) return undefined;
     if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
-    if (!isStatus(status)) return undefined;
+    if (typeof status !== 'string' || !STATUS_CODE.test(status)) return undefined;
     const statusChangedText = readAtText(item.status_changed_at);
     const recordedText = readAtText(item.recorded_at);
     const amount = amountText(item.amount);
@@ -104,7 +113,7 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
         payoutId,
         workOrderId,
         status,
-        words: PAYOUT_STATUS_WORDS[status],
+        words: wordsOf(status),
         amount,
         currency: (item.amount as { currency: string }).currency,
         statusChangedAt: item.status_changed_at as string,

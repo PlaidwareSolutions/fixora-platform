@@ -13,6 +13,7 @@ import {
   type PayoutsDisplay,
   type PayoutsRead,
   type StaleReason,
+  UNKNOWN_STATUS_WORDS,
   payoutsCsv,
   payoutsDisplay,
   payoutsFileName,
@@ -83,7 +84,15 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
               <td>
                 <code>{row.workOrderId}</code>
               </td>
-              <td data-testid="payout-words">{row.words}</td>
+              <td data-testid="payout-words">
+                {row.words}
+                {row.words === UNKNOWN_STATUS_WORDS ? (
+                  <>
+                    {' '}
+                    <code>{row.status}</code>
+                  </>
+                ) : null}
+              </td>
               <td data-testid="payout-amount">
                 {row.amount} {row.currency}
               </td>
