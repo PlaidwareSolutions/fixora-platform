@@ -13,6 +13,7 @@ import {
   type PayeeStatusAnswer,
   type PaymentEntry,
   type PaymentFactSubject,
+  type ReleaseAuthorizationAnswer,
   type StatusAnswer,
 } from './ports.js';
 
@@ -114,6 +115,23 @@ export function readMoneyCallAnswer(value: unknown): MoneyCallAnswer {
   });
 }
 
+/**
+ * ADR-0023 RH-9: a release's answer, which also says whether the hold had already ended. Said on a
+ * success only (absent there: this call ended it); on anything else it is an unusable answer.
+ */
+export function readReleaseAuthorizationAnswer(value: unknown): ReleaseAuthorizationAnswer {
+  const answer = readMoneyCallAnswer(value);
+  const ended = endedOf(record(value).holdAlreadyEnded, answer.status === 'SUCCEEDED');
+  return answer.status === 'SUCCEEDED'
+    ? Object.freeze({ ...answer, holdAlreadyEnded: ended ?? false })
+    : answer;
+}
+
+function endedOf(value: unknown, allowed: boolean): boolean | null {
+  if (value === undefined) return null;
+  return typeof value === 'boolean' && allowed ? value : invalid();
+}
+
 function feeWithin(value: unknown, status: string, amount: Money | null): Money | null {
   const fee = optionalAmount(value);
   if (fee === null) return null;
@@ -207,6 +225,11 @@ export function readStatusAnswer(
   // G-COM-002-6: the provider's card fee is a fact about a succeeded capture only
   const processingFee = feeWithin(answer.processingFee, status, amount);
   if (processingFee !== null && subject !== 'CAPTURE') return invalid();
+  // ADR-0023 RH-9: said of a hold that ended, and of nothing else
+  const ended = endedOf(
+    answer.holdAlreadyEnded,
+    subject === 'AUTHORIZATION_RELEASE' && status === 'SUCCEEDED',
+  );
   return Object.freeze({
     found: true,
     subject: subject as PaymentFactSubject,
@@ -215,6 +238,7 @@ export function readStatusAnswer(
     amount,
     occurredAt: instant(answer.occurredAt),
     processingFee,
+    ...(ended === null ? {} : { holdAlreadyEnded: ended }),
   });
 }
 

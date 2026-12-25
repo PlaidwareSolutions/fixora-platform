@@ -8,6 +8,7 @@ import {
   readPayeeOnboardingAnswer,
   readPayeeStatusAnswer,
   readPaymentEntry,
+  readReleaseAuthorizationAnswer,
   readStatusAnswer,
 } from './answers.js';
 
@@ -17,6 +18,49 @@ const USD = (minor: bigint) => money(minor, 'USD');
 const invalid = (run: () => unknown): void => {
   expect(run).toThrow(InvalidAnswer);
 };
+
+describe('a release of a hold (ADR-0023 RH-9)', () => {
+  const released = {
+    status: 'SUCCEEDED',
+    providerReference: 'pi_1',
+    amount: USD(30_000n),
+    occurredAt: AT,
+  };
+
+  test('a success says whether the hold had already ended; unsaid, this call ended it', () => {
+    expect(readReleaseAuthorizationAnswer(released).holdAlreadyEnded).toBe(false);
+    for (const holdAlreadyEnded of [true, false]) {
+      expect(
+        readReleaseAuthorizationAnswer({ ...released, holdAlreadyEnded }).holdAlreadyEnded,
+      ).toBe(holdAlreadyEnded);
+    }
+  });
+
+  test('anything else said of it, or said of an answer that is no success, is unusable', () => {
+    invalid(() => readReleaseAuthorizationAnswer({ ...released, holdAlreadyEnded: 'yes' }));
+    invalid(() => readReleaseAuthorizationAnswer({ ...released, holdAlreadyEnded: null }));
+    invalid(() =>
+      readReleaseAuthorizationAnswer({
+        ...released,
+        status: 'DECLINED',
+        amount: null,
+        holdAlreadyEnded: true,
+      }),
+    );
+    // the amount stays mandatory: a release that names none is unclear
+    invalid(() => readReleaseAuthorizationAnswer({ ...released, amount: null }));
+  });
+
+  test('a status read may say it of an ended hold only', () => {
+    const read = { ...released, found: true, subject: 'AUTHORIZATION_RELEASE' };
+    expect(readStatusAnswer({ ...read, holdAlreadyEnded: true })).toMatchObject({
+      holdAlreadyEnded: true,
+    });
+    expect(readStatusAnswer(read)).not.toHaveProperty('holdAlreadyEnded');
+    invalid(() => readStatusAnswer({ ...read, subject: 'CAPTURE', holdAlreadyEnded: true }));
+    invalid(() => readStatusAnswer({ ...read, status: 'DECLINED', holdAlreadyEnded: true }));
+  });
+});
 
 describe('money call answers (the amount is mandatory on a success)', () => {
   test('a success with reference and amount is read, frozen and copied', () => {
