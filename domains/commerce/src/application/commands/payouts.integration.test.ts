@@ -2416,7 +2416,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           let allowed = 0;
           // several payouts share the rows, each row undone; nothing is ever sent
           const each = 6;
-          const payouts = [];
+          const payouts: { readonly s: Seeded; readonly operationId: string }[] = [];
           while (payouts.length < each) payouts.push(await turnedDown(answer()));
           const before = calls();
           const tryRows = async ({ s, operationId }: (typeof payouts)[number], share: number) => {
@@ -2469,7 +2469,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
                     })
                     .then(
                       () => 'ALLOWED',
-                      (error: AppError) => error.details?.precondition ?? error.code,
+                      (error: unknown) => {
+                        const { code, details } = error as AppError;
+                        return details?.precondition ?? code;
+                      },
                     );
                   throw undo;
                 });
@@ -2615,40 +2618,58 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await refusal(again(s))).toBe('EARLIER_REQUEST_UNDECIDED');
         });
 
-        test('the retry too busy: it may have arrived, so neither button works (a limit); a report about it and a read by a person free it', async () => {
-          const { s, asked } = await retried(declined());
-          fake.scripts.createPayout.script(unavailable());
-          await app.payoutCalls.advance(asked);
-          expect(await refusal(repeat(s.payout.id, OTHER_STAFF))).toBe('PROVIDER_REPORTED');
-          expect(await refusal(again(s))).toBe('EARLIER_REQUEST_UNDECIDED');
-          const basis = async () => {
-            const payout = await payoutNow(s.payout.id);
-            const last = (await intents(s.payout.id)).at(-1);
-            if (last === undefined) throw new Error('no request');
-            return inTx((tx) =>
-              stuckBasis(
-                {
-                  releaseIntents: payoutReleaseIntentRepository,
-                  reconciliation: reconciliationRepository,
-                  providerEvents: providerEventRepository,
-                },
-                tx,
-                payout,
-                last,
-              ),
-            );
-          };
-          expect(await basis()).toBeUndefined();
-          const arrived = `po_${randomUUID().slice(0, 8)}`;
+        /** The ordinary way a payout fails, then the retry: the same limit, older than this rule. */
+        const failedOnce = async () => {
+          const { s, operationId, reference: providerReference } = await releasePending();
           await deliver({
-            subject: 'PAYOUT_RELEASE',
-            outcome: 'CONFIRMED',
-            providerReference: arrived,
-            operationId: asked.operationId,
+            subject: 'PAYOUT_PAID',
+            outcome: 'DECLINED',
+            providerReference,
+            operationId,
+            amountMinor: null,
           });
-          expect(await basis()).toMatchObject({ references: [arrived] });
-          expect(await refusal(again(s))).toBe('EARLIER_REQUEST_UNDECIDED');
-        });
+          return { s, asked: followUpOf(await retry(s.payout.id, STAFF)) };
+        };
+        test.each([
+          ['after a repeat that was turned down', () => retried(declined())],
+          ['after an ordinary failure', failedOnce],
+        ])(
+          'the retry too busy, %s: it may have arrived, so neither button works (a limit) until a report names its payout and a person may read it',
+          async (_name, given) => {
+            const { s, asked } = await given();
+            fake.scripts.createPayout.script(unavailable());
+            await app.payoutCalls.advance(asked);
+            expect(await refusal(repeat(s.payout.id, OTHER_STAFF))).toBe('PROVIDER_REPORTED');
+            expect(await refusal(again(s))).toBe('EARLIER_REQUEST_UNDECIDED');
+            const basis = async () => {
+              const payout = await payoutNow(s.payout.id);
+              const last = (await intents(s.payout.id)).at(-1);
+              if (last === undefined) throw new Error('no request');
+              return inTx((tx) =>
+                stuckBasis(
+                  {
+                    releaseIntents: payoutReleaseIntentRepository,
+                    reconciliation: reconciliationRepository,
+                    providerEvents: providerEventRepository,
+                  },
+                  tx,
+                  payout,
+                  last,
+                ),
+              );
+            };
+            expect(await basis()).toBeUndefined();
+            const arrived = `po_${randomUUID().slice(0, 8)}`;
+            await deliver({
+              subject: 'PAYOUT_RELEASE',
+              outcome: 'CONFIRMED',
+              providerReference: arrived,
+              operationId: asked.operationId,
+            });
+            expect(await basis()).toMatchObject({ references: [arrived] });
+            expect(await refusal(again(s))).toBe('EARLIER_REQUEST_UNDECIDED');
+          },
+        );
       });
 
       test('the repeat was taken and that payout later fails: staff may retry under a new id', async () => {

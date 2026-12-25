@@ -1034,6 +1034,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 - Stripe clearly refused the payout's last request, **and that request had exactly one attempt**. Example of why: a $400 release is recorded as "could not be reached", although Stripe received it. A second person repeats it, and Stripe refuses the repeat with `401`. The last result now reads "refused", but the first attempt may still pay. A new payout has a new id, so Stripe would pay twice.
 - Every earlier request of the payout is settled too: refused or declined at its only attempt, or a payout that Stripe made and then reported as failed. A repeat that was declined does not count: it says nothing about the first attempt.
+  - **Added 2026-12-25 (G-COM-005-19), by the lead at the recommended option under the part-owner's standing instruction; not a separate answer.** It counts when Stripe answered every attempt and the payout then ended as failed. The last request still needs exactly one attempt.
 - No provider report about the payout is recorded. **The one exception** is the reports of an earlier payout that Stripe made and that ended as failed.
 - No `PROVIDER_ANSWER_CONFLICT` item is open, and the person is not the one who closed such an item about this payout (OD-COM-002-04).
 - Every check runs again.
@@ -1114,24 +1115,39 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **LOW (same review): many new captures at once.** Each run reads at most 100 captures that have no item yet, oldest first. If more than 100 of them have a fee that cannot be read in their first 24 hours, newer captures wait until the older ones get an item. Nothing is lost; those payouts are set up later. Owner: the lead.
 
-### G-COM-005-19 A payout reported failed after a refused repeat cannot be paid (lead item; raised by the join of G-COM-005-9 and G-COM-002-19)
+### G-COM-005-19 A payout reported failed after a refused repeat cannot be paid (lead item; raised by the join of G-COM-005-9 and G-COM-002-19). **Blocks live keys.**
 
 Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed.
 
-**Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; the engineering lead decided otherwise on the proposal of an independent review, under a part-owner's standing instruction of 2026-12-24 (not a separate answer). The retry is allowed only when both hold:
+**Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; the engineering lead decided otherwise on the proposal of an independent review, under a part-owner's standing instruction of 2026-12-24 (recommended option taken, not a separate answer). The retry is allowed only when all of these hold:
 
-- **It was sent more than once, and every attempt has its own kept answer** from Stripe (G-COM-002-13). An attempt that never answered, or whose answer was not kept, still refuses.
-- **Every report about that request says "failed".** One report that a payout was made or paid still refuses, also when it names another payout.
+- **Every attempt has its own kept answer** from Stripe (G-COM-002-13), and none of those answers says that a payout was made. An attempt that never answered, or whose answer was not kept, still refuses.
+- **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (second decision of 2026-12-25, after the second review).
+- **No report ever said that one of them was paid**, also not one that later failed. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
+- **Every report names its payout.**
 
 **One more case is allowed with it:** Stripe was too busy, and declined the repeat with an answer that names a payout. The payout is then `FAILED` from that answer, without a report. The same request number gives the same payout, so nothing else can have been made.
 
 **A request sent once and refused is judged as before:** any report about it refuses a new one, also one that says "failed", because the two statements contradict each other.
 
-**A limit:** when the new request is refused too, starting the payout again stays refused, because that rule (G-COM-005-9, rule C) wants a request that was sent once.
+**When the allowed retry is refused or withheld too**, staff may start the payout again (`StartPayoutAgain`). For the requests whose payout failed it now asks the same rule as the retry, not a stricter copy. It allows no new way to pay twice: the retry before it went out under the same rule, and the rule is asked again.
 
-**Still refused, with no command that pays it:** the payout that failed was first reported as made, or as paid. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing. It may be allowed later, once a report that says "failed" about the same payout counts without our request number too (G-COM-002-20, part 1).
+**Payouts that still get stuck, and what frees them:**
 
-**What remains:** if Stripe answered wrongly "refused" to the repeat and made a second payout, and never reported it, Fixora cannot know. The same request number is the guard against that: Stripe answers a repeated number with the first result (its documentation, not our proof).
+| What happened | What staff can do | What frees it |
+| --- | --- | --- |
+| The allowed retry finds Stripe too busy, or cannot reach it. The same holds after any failure that Stripe reported | Nothing. "Send again" refuses after any report about the payout (`PROVIDER_REPORTED`), and "start again" refuses because the retry may have arrived (`EARLIER_REQUEST_UNDECIDED`) | A report from Stripe that names a payout for the retry; a person then reads it at Stripe and confirms it. If the retry never arrived, no such report comes and no command exists |
+| The "failed" report came without our request number, after "made" had come with it | Nothing. The payout stays `RELEASED`; retry and the read at Stripe are both refused, because the call's own record names no payout. A person gets an item | A "failed" report that carries our number. **To check in the sandbox:** whether Stripe's own "failed" reports carry it |
+| The payout was reported paid, then failed | Nothing | No command exists |
+| "Made" is dated after "failed", or at the same moment and received after it | Nothing | A later "failed" report about that payout |
+| An attempt without its own kept answer; an own answer that says a payout was made; a report that names no payout | Nothing | No command exists |
+
+**Remedy (owed before live keys):** one command for these payouts, that reads every payout named for the request at Stripe and lets a person confirm it, also when the payout is `FAILED` or `RELEASED`; and one for a retry that was too busy after a reported failure. **Owner:** the lead.
+
+**What Fixora cannot see (a way to pay twice):**
+
+- Stripe answered wrongly "refused" to the repeat, made a second payout, and never reported it **or reported it without our request number**. A "paid" report without the number, about a payout Fixora does not know, is only kept, and the retry goes out (G-COM-002-20, part 3, not built). The same request number is the guard against the second payout: Stripe answers a repeated number with the first result (its documentation, not our proof).
+- A "paid" report that is still being saved at the moment the retry is claimed does not stop that send. It is older than this change and holds for every retry (limit of G-COM-002-19: news between the last check and the send is not seen).
 
 ### G-COM-002-23 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 
